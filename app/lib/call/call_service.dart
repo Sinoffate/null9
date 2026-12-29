@@ -4,8 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
+import 'call_details.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
+import 'streaming.dart';
+import 'viewer_voice.dart';
+import 'voice_sound.dart';
+import 'watching.dart';
 import 'whispers.dart';
 
 /// Everything the app needs from a call.
@@ -14,6 +20,9 @@ import 'whispers.dart';
 /// library can be replaced.
 abstract interface class CallService {
   ValueListenable<CallState> get state;
+
+  /// How the connection does, about every second during a call. Null while there is none.
+  ValueListenable<CallDetails?> get connection;
 
   /// Joins unmuted, or muted if there is a [MicrophoneProblem]. Throws a [CallException] if it can't. Leaving in the
   /// meantime cancels it.
@@ -52,6 +61,10 @@ abstract interface class CallService {
 
   /// Chooses how to take noise out of the microphone, for this call and later ones.
   Future<void> setNoiseSuppression(NoiseSuppression choice);
+
+  /// Sets how the channel wants voices sent, for this call and later ones. With music, no
+  /// noise is taken out, whatever [setNoiseSuppression] says.
+  Future<void> setSound(VoiceSound sound);
 
   /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
   /// It keeps going while the microphone is closed or muted, and stays on this
@@ -107,15 +120,42 @@ abstract interface class CallService {
   /// system ask the person for permission.
   Future<List<ShareSource>> shareSources();
 
+  /// The encoders of the graphics card that work on this computer, the best first. Empty
+  /// where a share can't use them.
+  Future<List<ShareEncoder>> shareEncoders();
+
   /// Shares at most [height] lines, or the full size if that is null. Sends at most
   /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
   /// share, this completes once the person has chosen.
+  ///
+  /// With [withSound], what the computer plays goes along: only the program of a shared
+  /// window, or else everything but Null9 itself. If that does not work, the picture goes
+  /// on alone, and [CallState.shareNotice] says why.
+  ///
+  /// [encoder] matters only where [shareEncoders] gives some. [CallState.shareEncoder] says
+  /// what is really used.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
+    EncoderChoice encoder = const EncoderChoice(),
   });
+
+  /// Waits for OBS on this computer, which has to know the [password], and then shares its
+  /// stream with its sound. Completes once it has begun, with false if [stopShare] came
+  /// first. [onProblem] says what to change in OBS meanwhile. Later,
+  /// [CallState.shareNotice] does.
+  Future<bool> startStream({
+    required String password,
+    required void Function(String problem) onProblem,
+  });
+
+  /// Where OBS has to send to.
+  static const streamPort = 47009;
+  static const streamAddress = 'http://127.0.0.1:$streamPort/obs';
+
   Future<void> stopShare();
 
   /// Sets the server's limits, for this share and later ones.
@@ -146,6 +186,25 @@ abstract interface class CallService {
 
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
+
+  /// Lets the person see what they share as it is captured, also while nobody watches. It
+  /// captures only as long as it is on screen, and has no sound. Null while they share nothing,
+  /// and where this is not possible.
+  Widget? get preview;
+
+  /// Measures a [CallShare] while someone listens. It gives null while nothing goes over
+  /// the network. Null instead of a stream where this device can't measure it.
+  Stream<StreamDetails?>? detailsOf(CallShare share);
+
+  /// What this device shares and watches through a Null9 server, in the call or not.
+  Watching get watching;
+
+  /// Streams through a Null9 server, in the call or not. This and [startShare] exclude
+  /// each other, because a device has one share at most.
+  Streaming get streaming;
+
+  /// Lets those who only watch hear this person.
+  ViewerVoice get viewerVoice;
 }
 
 /// Something went wrong in a call. [message] is for the user.
@@ -212,10 +271,11 @@ class CallState {
     this.maySpeak = true,
     this.microphoneProblem,
     this.isMicrophoneOpen = false,
-    this.delay,
+    this.isForMusic = false,
     this.people = const [],
     this.shares = const [],
     this.overdue = const {},
+    this.gone = const {},
     this.code,
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
@@ -223,6 +283,10 @@ class CallState {
     this.isPriorityHeard = false,
     this.trouble,
     this.shareNotice,
+    this.isSharingSound = false,
+    this.isStreaming = false,
+    this.shareEncoder,
+    this.heardByViewers = const {},
   });
 
   final CallPhase phase;
@@ -239,14 +303,22 @@ class CallState {
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;
 
-  /// How long a packet takes to reach the server and come back, once known.
-  final Duration? delay;
+  /// Whether the channel wants music, so that no noise is taken out.
+  final bool isForMusic;
+
   final List<CallPerson> people;
+
+  /// What this person shares. In a test call also what the others share. Through a Null9
+  /// server, those are only seen by who opens them, in [CallService.watching].
   final List<CallShare> shares;
 
   /// The [CallPerson.id] and [CallShare.id] of what should be open, but stays closed for
   /// longer than checking its encryption takes.
   final Set<String> overdue;
+
+  /// The [CallPerson.id] of everyone who left this call and is not back. Someone whose
+  /// connection was lost is not among them.
+  final Set<String> gone;
 
   /// The call code, such as `01234 56789 01234 56789 01234 56789`. People who see the same
   /// one share the same keys. Null until there are keys.
@@ -268,8 +340,21 @@ class CallState {
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
 
-  /// Why the last share ended by itself. Null once there is another one.
+  /// Why the last share ended by itself, or lost its sound. Null once there is another one.
   final String? shareNotice;
+
+  /// Whether the sound goes along with what this person shares.
+  final bool isSharingSound;
+
+  /// Whether what this person shares comes from OBS.
+  final bool isStreaming;
+
+  /// What encodes the screen or window that this person shares, where they can choose that.
+  final ShareEncoder? shareEncoder;
+
+  /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
+  /// their share. The media server says so.
+  final Set<String> heardByViewers;
 }
 
 @immutable
@@ -372,11 +457,18 @@ class AudioDevice {
   int get hashCode => Object.hash(id, name);
 }
 
-enum ShareKind { screen, window }
+enum ShareKind { screen, window, stream }
 
 @immutable
 class ShareSource {
   const ShareSource({required this.id, required this.name, required this.kind});
+
+  /// What OBS sends. See [CallService.startStream].
+  static const obs = ShareSource(
+    id: 'obs',
+    name: 'Stream from OBS',
+    kind: ShareKind.stream,
+  );
 
   final String id;
   final String name;

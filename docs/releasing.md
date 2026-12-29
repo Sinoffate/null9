@@ -31,38 +31,45 @@ Sign in to GitHub once with `gh auth login`.
 You do this once, before the first release. In these commands, `KEYS` is a folder on
 the removable drive and `BACKUP` is one on the other drive.
 
-1. Make the main update key. It asks for a new password:
+1. Run `minisign -v`. From version 2 on, minisign makes a new kind of key that the app can't
+   use, unless you add `-E`. The commands below have it. Leave it out with 0.11 and 0.12,
+   which don't know it.
+
+2. Make the main update key. It asks for a new password:
 
    ```sh
-   minisign -G -p KEYS/main.pub -s KEYS/null9-main.key
+   minisign -G -E -p KEYS/main.pub -s KEYS/null9-main.key
    ```
 
-2. Make the backup update key:
+3. Make the backup update key:
 
    ```sh
-   minisign -G -p BACKUP/backup.pub -s BACKUP/null9-backup.key
+   minisign -G -E -p BACKUP/backup.pub -s BACKUP/null9-backup.key
    ```
 
-3. Make the Android key. It asks for a new password:
+   The last line of both `.pub` files has to start with `RW`. If not, make them again with
+   `-E`.
+
+4. Make the Android key. It asks for a new password:
 
    ```sh
    keytool -genkeypair -keystore KEYS/null9-android.p12 -storetype PKCS12 -alias null9 -keyalg RSA -keysize 4096 -validity 10000 -dname CN=Null9
    ```
 
-4. Show the Android key's fingerprint, and copy the line that starts with `SHA256:`:
+5. Show the Android key's fingerprint, and copy the line that starts with `SHA256:`:
 
    ```sh
    keytool -list -v -keystore KEYS/null9-android.p12
    ```
 
-5. Copy `null9-android.p12` to the other drive too. If this key is lost, everyone has to
+6. Copy `null9-android.p12` to the other drive too. If this key is lost, everyone has to
    uninstall the Android app and install it again.
-6. Copy `backup.pub` to `KEYS`, so that both public keys are there. The signing script
+7. Copy `backup.pub` to `KEYS`, so that both public keys are there. The signing script
    compares them with the ones in the app.
-7. Read `release/sign.py`, and copy it to `KEYS`. You always run this copy. Someone who
+8. Read `release/sign.py`, and copy it to `KEYS`. You always run this copy. Someone who
    took over your GitHub account could change the one in the repository so that it takes
    your keys.
-8. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
+9. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
    in `app/release-keys/` through a pull request, as `main.pub`, `backup.pub` and
    `android.sha256`. The last one holds only the fingerprint, in small letters and without
    colons.
@@ -71,7 +78,10 @@ Never copy a `.key` or `.p12` file, or a password, to GitHub, a chat or a cloud 
 Put the other drive away now. Use these keys for nothing else.
 
 In the repository's settings, add a tag rule that lets only you create, change or delete
-tags such as `0.3.0`. A tag starts a release.
+tags such as `0.3.0`. A tag starts a release. Let the rule cover all tags, but add two targets
+of the kind **Exclude by pattern**: `*-test.*` and `webrtc-*`. Otherwise GitHub can't publish
+[test versions](#test-versions) and [our media library](../app/native/webrtc/README.md). The app
+builds check the hash of that library, so nobody can swap it unnoticed.
 
 ## Release a version
 
@@ -116,6 +126,30 @@ or someone you trust has explained it to you outside GitHub:
 ```sh
 git diff --no-index KEYS/sign.py release/sign.py
 ```
+
+## Test versions
+
+A test version such as `0.3.0-test.57` comes out by itself after every change to the app on
+`main`. The [Test builds](../.github/workflows/test-builds.yml) workflow signs it with keys
+that are only for that, as [decision 0009](decisions/0009-test-versions.md) explains.
+
+Its patch notes write themselves, both on GitHub and in the app. They list the lines that
+`app/CHANGELOG.md` gained since the test version before it, then the title of every pull
+request, and say when the server changed too. So a change that people notice needs its line
+there, in words for people who use the app.
+
+You make those keys once. This needs `gh`, `minisign` and `keytool`, but not your drives:
+
+```sh
+python3 -I release/make_test_keys.py
+```
+
+It opens a place for them in GitHub that only `main` can use, puts the private halves there,
+and leaves no copy on your computer. Then it prints one public line. Hand that over. It goes
+in `app/release-keys/test.pub` through a pull request. Until then, nothing is published.
+
+To replace the keys, do the same again. Everyone with a test version then has to install one
+by hand once.
 
 ## Replace a key
 

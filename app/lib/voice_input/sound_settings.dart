@@ -20,6 +20,7 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.isForMusic = false,
     this.sounds,
     this.usesButton = false,
   });
@@ -34,7 +35,10 @@ class SoundSettings extends StatefulWidget {
   /// test is off during a call, because it would play over the other people.
   final Stream<double>? callLevel;
 
-  /// Plays the sounds for muting and deafening. Null where the system can't.
+  /// Whether the channel of the current call is for music, so that no noise is taken out.
+  final bool isForMusic;
+
+  /// Plays the sounds for muting, deafening, joining and leaving. Null where the system can't.
   final TonePlayer? sounds;
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
@@ -208,6 +212,11 @@ class _SoundSettingsState extends State<SoundSettings> {
           onSelectionChanged: (choices) =>
               _changeAndStopTest(settings.withNoise(choices.first)),
         ),
+        if (widget.isForMusic)
+          const Text(
+            'Off in this call, because the channel is for music. Your choice '
+            'counts again in other channels.',
+          ),
         Text(
           'This happens on your device, before anything is sent. Removing most '
           'uses more of your processor. Where that does not work, such as on '
@@ -318,16 +327,50 @@ class _SoundSettingsState extends State<SoundSettings> {
           ),
           if (settings.sounds)
             ToneSettings(
+              groups: ToneSettings.microphone,
               choices: settings.tones,
               onChanged: (tones) => _change(widget.settings.withTones(tones)),
               player: player,
               speakerId: settings.speakerId,
             ),
+          Text('Sounds for joining and leaving', style: text.titleSmall),
+          Text(
+            'Only you hear these too. Move a volume all the way down to turn '
+            'that sound off. While you are deafened, others come and go without '
+            'one.',
+            style: text.bodySmall,
+          ),
+          ToneSettings(
+            groups: ToneSettings.joining,
+            choices: settings.tones,
+            onChanged: (tones) => _change(widget.settings.withTones(tones)),
+            player: player,
+            speakerId: settings.speakerId,
+          ),
         ],
+        Text('Join sounds that people chose', style: text.titleSmall),
+        Text(
+          'People can choose a sound of up to 10 seconds that everyone in the '
+          'voice channel hears when they join. It plays in place of "You join" '
+          'or "Someone joins". Yours is under Account. Move the volume all the '
+          'way down to turn these off.',
+          style: text.bodySmall,
+        ),
+        Slider(
+          value: settings.joinSounds,
+          divisions: 20,
+          label: _inWords(settings.joinSounds),
+          semanticFormatterCallback: (value) =>
+              'Volume of join sounds that people chose, ${_inWords(value)}',
+          onChanged: (volume) => _change(settings.withJoinSounds(volume)),
+        ),
       ],
     );
   }
 }
+
+String _inWords(double volume) =>
+    volume == 0 ? 'Off' : '${(volume * 100).round()}%';
 
 class _DeviceMenu extends StatelessWidget {
   const _DeviceMenu({

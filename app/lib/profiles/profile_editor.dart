@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/file_picker.dart';
 import '../files/image_check.dart';
@@ -29,10 +30,10 @@ class ProfileEditor extends StatefulWidget {
 }
 
 class _ProfileEditorState extends State<ProfileEditor> {
-  late final _name = TextEditingController(
-    text: widget.session.account.displayName,
-  );
-  late final _about = TextEditingController(text: widget.session.account.about);
+  /// What the fields were last filled from.
+  late Account _account = widget.session.account;
+  late final _name = TextEditingController(text: _account.displayName);
+  late final _about = TextEditingController(text: _account.about);
 
   /// What is going on, so that nothing else starts meanwhile.
   String? _busy;
@@ -43,7 +44,24 @@ class _ProfileEditorState extends State<ProfileEditor> {
   static const _mostAbout = 300;
 
   @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_follow);
+  }
+
+  /// Fills in what changed elsewhere, so that saving does not undo it. Keeps what the
+  /// person typed.
+  void _follow() {
+    final (before, now) = (_account, widget.session.account);
+    if (identical(before, now)) return;
+    _account = now;
+    if (_name.text == before.displayName) _name.text = now.displayName;
+    if (_about.text == (before.about ?? '')) _about.text = now.about ?? '';
+  }
+
+  @override
   void dispose() {
+    widget.session.removeListener(_follow);
     _name.dispose();
     _about.dispose();
     super.dispose();

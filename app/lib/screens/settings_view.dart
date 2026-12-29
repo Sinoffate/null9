@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../activity/activity_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
@@ -11,8 +12,10 @@ import '../updates/updates_view.dart';
 import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
+import 'streams_page.dart';
 import 'verified_page.dart';
 import 'voice_pages.dart';
+import 'window_page.dart';
 
 /// One page of the settings.
 class SettingsPage {
@@ -33,6 +36,27 @@ final hotkeysPage = SettingsPage(
   'Hotkeys',
   Icons.keyboard_outlined,
   (_, _, _) => const HotkeysPage(),
+);
+
+/// Only where the app can decode streams on the graphics card.
+final streamsPage = SettingsPage(
+  'Streams',
+  Icons.live_tv_outlined,
+  (settings, _, _) => StreamsPage(settings: settings),
+);
+
+/// Only where the app can see which games run.
+final activityPage = SettingsPage(
+  'Activity',
+  Icons.sports_esports_outlined,
+  (_, session, _) => ActivityPage(games: session.games!),
+);
+
+/// Only where the window can hide in the tray.
+final windowPage = SettingsPage(
+  'Window',
+  Icons.web_asset,
+  (settings, _, _) => WindowPage(settings: settings),
 );
 
 final verifiedPage = SettingsPage(
@@ -65,12 +89,12 @@ final settingsPages = [
   SettingsPage(
     'Account',
     Icons.person_outline,
-    (_, session, _) => AccountPage(session: session),
+    (settings, session, _) => AccountPage(session: session, settings: settings),
   ),
   SettingsPage(
     'Look',
     Icons.palette_outlined,
-    (settings, _, _) => LookPage(settings: settings),
+    (settings, session, _) => LookPage(settings: settings, session: session),
   ),
   SettingsPage(
     'Notifications',
@@ -89,7 +113,10 @@ final settingsPages = [
   ),
   soundPage,
   soundboardPage,
+  streamsPage,
   hotkeysPage,
+  activityPage,
+  windowPage,
   verifiedPage,
   updatesPage,
 ];
@@ -101,11 +128,17 @@ class SettingsList extends StatelessWidget {
     required this.onSelected,
     required this.hasHotkeys,
     required this.hasSoundboard,
+    required this.hasGames,
+    required this.hasCardDecoding,
+    required this.hasTray,
     this.selected,
   });
 
   final bool hasHotkeys;
   final bool hasSoundboard;
+  final bool hasGames;
+  final bool hasCardDecoding;
+  final bool hasTray;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -120,7 +153,7 @@ class SettingsList extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
             child: Text(
-              'Settings',
+              'Null9 settings',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -131,7 +164,10 @@ class SettingsList extends StatelessWidget {
         ),
         for (final page in settingsPages)
           if ((page != hotkeysPage || hasHotkeys) &&
-              (page != soundboardPage || hasSoundboard))
+              (page != soundboardPage || hasSoundboard) &&
+              (page != activityPage || hasGames) &&
+              (page != streamsPage || hasCardDecoding) &&
+              (page != windowPage || hasTray))
             ListButton(
               icon: page.icon,
               text: page.title,

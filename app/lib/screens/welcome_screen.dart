@@ -3,8 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../security_keys/key_dialog.dart';
+import '../security_keys/key_reader.dart';
 import '../state/app_model.dart';
 import '../theme/palette.dart';
+import '../two_factor/models.dart';
+import '../two_factor/two_factor_dialogs.dart';
 import '../updates/update_question.dart';
 import '../updates/updates_view.dart';
 import 'host_panel.dart';
@@ -69,7 +73,8 @@ class WelcomeScreen extends StatelessWidget {
 
 /// Making an account takes two steps, because only the invite says which server to ask who
 /// runs it. A server without accounts leads to [setUp] instead, from either way in.
-enum _Step { signIn, invite, register, setUp }
+/// An account with two-factor sign-in also asks for a [code] or a security key.
+enum _Step { signIn, code, invite, register, setUp }
 
 class _Form extends StatefulWidget {
   const _Form({required this.app});
@@ -84,10 +89,15 @@ class _FormState extends State<_Form> {
   final _address = TextEditingController();
   final _invite = TextEditingController();
   final _code = TextEditingController();
+  final _secondStep = TextEditingController();
   final _displayName = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
   _Step _step = _Step.signIn;
+
+  /// What the server asks for in [_Step.code]. Null from one that knows only codes.
+  SecondStep? _asked;
+  KeyChallenge? _unused;
 
   /// What the invite led to. Set in the last step.
   Invitation? _invitation;
@@ -106,6 +116,7 @@ class _FormState extends State<_Form> {
       _address,
       _invite,
       _code,
+      _secondStep,
       _displayName,
       _username,
       _password,
@@ -134,6 +145,21 @@ class _FormState extends State<_Form> {
               address,
               username: username,
               password: _password.text,
+            );
+          }
+        case _Step.code:
+          final address = ServerAddress.parse(_address.text);
+          // An empty code means the key, for whoever has one.
+          final withKey = _takesKey && _secondStep.text.trim().isEmpty;
+          final proof = withKey
+              ? await _useKey(address, username)
+              : CodeProof(_secondStep.text);
+          if (proof != null) {
+            await widget.app.signIn(
+              address,
+              username: username,
+              password: _password.text,
+              proof: proof,
             );
           }
         case _Step.invite:
@@ -172,7 +198,24 @@ class _FormState extends State<_Form> {
     } on FormatException catch (error) {
       _problem = error.message;
     } on ApiException catch (error) {
-      _problem = error.message;
+      _problem = _step == _Step.code ? explainCode(error) : error.message;
+      if (error.problem == ApiProblem.codeNeeded) {
+        // The first time, that is not a problem.
+        final isFirst = _step == _Step.signIn;
+        if (isFirst) _problem = null;
+        _secondStep.clear();
+        _step = _Step.code;
+        _asked = error.secondStep;
+        _unused = _asked?.key;
+        // There is nothing to choose, so it asks for the key right away.
+        if (isFirst && _takesKey && !_asked!.hasApp) {
+          setState(() => _isBusy = false);
+          return _enter();
+        }
+      } else if (_step == _Step.code && error.problem == ApiProblem.signedOut) {
+        // The password was changed in the meantime.
+        _step = _Step.signIn;
+      }
       if (_step == _Step.setUp && error.problem == ApiProblem.conflict) {
         // Someone else was first, so this one has to sign in like everybody.
         _address.text = '$_newServer';
@@ -180,6 +223,32 @@ class _FormState extends State<_Form> {
       }
     }
     if (mounted) setState(() => _isBusy = false);
+  }
+
+  /// Whether a security key can be the second step, on this device.
+  bool get _takesKey => _asked?.key != null && KeyReader.here != null;
+
+  /// Null if the person changed their mind.
+  Future<Proof?> _useKey(ServerAddress address, String username) async {
+    var challenge = _unused;
+    _unused = null;
+    if (challenge == null) {
+      // Each one is good for one try only.
+      try {
+        await widget.app.signIn(
+          address,
+          username: username,
+          password: _password.text,
+        );
+        // It was turned off in the meantime, so that was enough.
+        return null;
+      } on ApiException catch (error) {
+        challenge = error.secondStep?.key;
+        if (challenge == null) rethrow;
+      }
+    }
+    if (!mounted) return null;
+    return proveWithKey(context, address, challenge);
   }
 
   void _startSetup(ServerAddress address, {String? code}) {
@@ -277,6 +346,13 @@ class _FormState extends State<_Form> {
         'I have an invite',
         _Step.invite,
       ),
+      _Step.code => (
+        _asked?.key == null ? 'Enter your code' : 'Confirm that it is you',
+        'Sign in',
+        'Signing in…',
+        'Back',
+        _Step.signIn,
+      ),
       _Step.invite => (
         'Use an invite',
         'Continue',
@@ -299,7 +375,7 @@ class _FormState extends State<_Form> {
         _cameFrom,
       ),
     };
-    final isSecondStep = _step == _Step.register || _step == _Step.setUp;
+    final isSecondStep = _step != _Step.signIn && _step != _Step.invite;
     return PopScope(
       canPop: !isSecondStep,
       onPopInvokedWithResult: (didPop, _) {
@@ -333,6 +409,48 @@ class _FormState extends State<_Form> {
                 'Null9 contacts the server in the invite when you continue.',
                 style: small,
               ),
+            ] else if (_step == _Step.code) ...[
+              Text(
+                'Two-factor sign-in is on for ${_username.text.trim().toLowerCase()} '
+                'on ${_address.text.trim()}.',
+                style: const TextStyle(fontSize: 16, height: 1.5),
+              ),
+              if (_takesKey) ...[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.key_outlined),
+                    label: const Text('Use my security key'),
+                    onPressed: _isBusy
+                        ? null
+                        : () {
+                            _secondStep.clear();
+                            _enter();
+                          },
+                  ),
+                ),
+                const Text(
+                  'Or type a code:',
+                  style: TextStyle(fontSize: 16, height: 1.5),
+                ),
+              ] else if (_asked?.key != null)
+                const Text(
+                  "This device can't use security keys, so it takes a code.",
+                  style: TextStyle(fontSize: 16, height: 1.5),
+                ),
+              CodeField(
+                controller: _secondStep,
+                isEnabled: !_isBusy,
+                hasApp: _asked?.hasApp ?? true,
+                autofocus: !_takesKey,
+                onSubmitted: _enter,
+              ),
+              ...problem,
+              Text(
+                '${_asked?.key == null ? 'Lost both?' : 'Lost everything?'} The person who runs the server can turn it off for '
+                'you.',
+                style: small,
+              ),
             ] else ...[
               if (_step == _Step.register)
                 HostPanel(info: _host, joining: '${_invitation!.address}'),
@@ -359,7 +477,7 @@ class _FormState extends State<_Form> {
                 ),
               ],
             ),
-            if (_step != _Step.invite)
+            if (_step != _Step.invite && _step != _Step.code)
               Text(
                 _step == _Step.setUp
                     ? 'You run this server, so you can read its text messages and '

@@ -3,12 +3,18 @@ name: App builds
 on:
   pull_request:
     paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
-  push:
-    branches: [main]
-    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
-  # release.yml makes a release's files with the same steps.
+  # release.yml and test-builds.yml make their files with the same steps.
   workflow_call:
+    inputs:
+      test_number:
+        description: The number of a test version, such as 57. Empty for everything else.
+        type: string
+        default: ""
+      test_notes:
+        description: What changed in that test version. The app shows it as patch notes.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -22,6 +28,8 @@ env:
   FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
+  # Our build of it. The hashes below are those in app/native/webrtc/built.json.
+  WEBRTC_RELEASE: webrtc-m150.7871.10-1
 
 defaults:
   run:
@@ -88,13 +96,13 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: 74472289b318d4302ac70ab6d1a55ae051b6914dac13935fd7a63954c3f407ab
+            webrtc_sha256: ff6578a8c8045ef23ab686616293e90aee66b86833488eac9bafe7d9fd33ebf7
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: 07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120
+            webrtc_sha256: 5466c4cb5969b9cf5449106256f272035a916956d8d7f4ab81f7c23eed690471
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
@@ -136,6 +144,11 @@ jobs:
           dart format --output=none --set-exit-if-changed .
           flutter analyze
           flutter test
+      - name: Test where the window goes
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
+          "$RUNNER_TEMP/window_place_test"
       # These press real keys on the build machine's own screen.
       - name: Test push to talk on X11
         if: matrix.name == 'Linux'
@@ -170,11 +183,12 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
-      - name: Test the sounds and the look for a microphone on Windows
+      - name: Test the sounds, games, security keys and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/call/windows_microphone_test.dart
-      # It encrypts the calls, and flutter_webrtc would download it without checking it.
+        run: flutter test test/sounds test/activity test/security_keys test/call/windows_microphone_test.dart
+      # It encrypts the calls, and flutter_webrtc would download another one without checking it.
+      # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
       - name: Get the WebRTC library
         if: matrix.webrtc
@@ -182,11 +196,11 @@ jobs:
           package=$(jq -r '.packages[] | select(.name == "flutter_webrtc").rootUri' \
             app/.dart_tool/package_config.json | tr -d '\r' | sed -E 's#^file://(/[A-Za-z]:)?#\1#; s#^/([A-Za-z]:)#\1#')
           if ! grep -Eq "^binary_version *= *$WEBRTC_VERSION" "$package/third_party/libwebrtc_version.ini"; then
-            echo "::error::flutter_webrtc now wants another WebRTC version. Update WEBRTC_VERSION and the hashes."
+            echo "::error::flutter_webrtc now wants another WebRTC version. Make a new build of it, as app/native/webrtc/README.md says."
             exit 1
           fi
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
+          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip "https://github.com/Sinoffate/null9/releases/download/$WEBRTC_RELEASE/libwebrtc-${{ matrix.webrtc }}-release.zip"
           echo "${{ matrix.webrtc_sha256 }}  webrtc.zip" | sha256sum --check
           mkdir webrtc
           cd webrtc
@@ -197,17 +211,38 @@ jobs:
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
       # The build puts it next to the app.
       - name: Build the share part
-        if: matrix.name == 'Linux'
+        if: matrix.name != 'Android'
         working-directory: app/share_part
-        env:
-          CC: clang-21
-          CXX: clang++-21
         run: |
-          ./install_build_tools.sh
+          if [ "$RUNNER_OS" = Linux ]; then
+            ./install_build_tools.sh
+            export CC=clang-21 CXX=clang++-21
+          fi
           python3 -I prepare_kit.py
           cargo build --release --locked
       - name: Add the licence notice of Opus
         run: scripts/opus_notice.sh
+      # The checks above ran on the version as it is on main.
+      - name: Name the test version
+        if: inputs.test_number
+        env:
+          NUMBER: ${{ inputs.test_number }}
+          NOTES: ${{ inputs.test_notes }}
+        run: python3 -I release/test_builds.py stamp "$NUMBER"
+      # Gradle gives up at the first answer that a download server gets wrong, such as "too
+      # many requests". It keeps what it has, so trying again only gets the rest.
+      - name: Get Gradle's plugins
+        if: matrix.name == 'Android'
+        working-directory: app
+        run: |
+          flutter build apk --release --config-only
+          cd android
+          for pause in 30 90 180 0; do
+            ! ./gradlew --quiet help || exit 0
+            [ "$pause" = 0 ] || echo "::warning::Gradle failed. Trying again in $pause seconds."
+            sleep "$pause"
+          done
+          exit 1
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
@@ -230,6 +265,9 @@ jobs:
         run: |
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
+          # Only the Android app uses this one. It needs Java, so install.sh would refuse on
+          # every computer without it.
+          rm app/build/linux/x64/release/bundle/lib/libdartjni.so
           cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
             -czf out/null9-linux-x64.tar.gz bundle
@@ -238,6 +276,15 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/unpacked"
           tar -C "$RUNNER_TEMP/unpacked" -xf out/null9-linux-x64.tar.gz
+          # This machine has more than most, such as Java. So each library must come from the
+          # archive or the system's own folder, not from a folder that only exists here.
+          cd "$RUNNER_TEMP/unpacked/null9"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share lib/*.so > "$RUNNER_TEMP/libraries"
+          if grep '=>' "$RUNNER_TEMP/libraries" |
+              grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
+            echo "::error::Other computers may not have these libraries."
+            exit 1
+          fi
           # Twice, because people also update with it.
           "$RUNNER_TEMP/unpacked/null9/install.sh"
           "$RUNNER_TEMP/unpacked/null9/install.sh"
@@ -250,12 +297,14 @@ jobs:
         if: matrix.name == 'Windows'
         run: |
           app=app/build/windows/x64/runner/Release
+          test -f "$app/null9-share.exe"
+          test -f "$app/null9-decode.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
           cp "$runtime"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$app/"
-          version=$(sed -En 's/^version: ([0-9.]+)\+.*/\1/p' app/pubspec.yaml | tr -d '\r')
+          version=$(sed -En 's/^version: ([0-9.]+(-test\.[0-9]+)?)\+.*/\1/p' app/pubspec.yaml | tr -d '\r')
           MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp \
-            "/DVersion=$version" "/DAppFolder=$(cygpath -aw "$app")" release\\windows.iss
+            "/DVersion=$version" "/DNumbers=${version/-test/}" "/DAppFolder=$(cygpath -aw "$app")" release\\windows.iss
       - name: Install, update and remove the Windows app
         if: matrix.name == 'Windows'
         shell: pwsh

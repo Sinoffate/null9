@@ -101,6 +101,42 @@ void main() {
     expect(mal.isEncrypted, isFalse);
   });
 
+  test('someone who only watches is never in the call', () {
+    const viewer = Sender(
+      identity: '4:d:watch',
+      name: '',
+      isMe: false,
+      isMuted: true,
+      tracks: [],
+    );
+    final all = people([me, viewer]);
+    expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);
+  });
+
+  test('a picture has its own keys and says nothing about a person', () {
+    SentTrack picture(String owner) => (
+      owner: owner,
+      isAudio: false,
+      isSoundboard: false,
+      isOpen: false,
+      isTalking: false,
+      isSilent: false,
+    );
+    Sender withPicture(Sender one, String owner) => Sender(
+      identity: one.identity,
+      name: one.name,
+      isMe: one.isMe,
+      isMuted: one.isMuted,
+      tracks: [...one.tracks, picture(owner)],
+    );
+    final all = people([
+      withPicture(me, '1:a'),
+      withPicture(_sender('2:b'), 'watch:g'),
+    ]);
+    expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);
+    expect(all.take(2).every((one) => one.isEncrypted), isTrue);
+  });
+
   test('sound that uses the keys of a person is shown for them', () {
     final all = people([me, _sender('2:b:share', keys: '3:c')]);
     final mal = all.singleWhere((one) => one.id == '3:c');

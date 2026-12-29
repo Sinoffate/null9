@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'look.dart';
+import 'raised_border.dart';
 
 /// Every colour and size that the screens use, worked out from a [Look].
 ///
@@ -30,6 +31,9 @@ class Palette extends ThemeExtension<Palette> {
     required this.listDanger,
     required this.accent,
     required this.onAccent,
+    required this.art,
+    required this.artAccent,
+    required this.pictureStrength,
   });
 
   factory Palette.of(
@@ -41,6 +45,16 @@ class Palette extends ThemeExtension<Palette> {
     final text = _readable(look.text, [main]);
     final panel = _shade(main, text, 0.07);
     final code = _shade(main, text, 0.04);
+    final hasScene = look.scene != Scene.none;
+    final strength = look.picture == null ? 0.0 : _strengthOn(main, text);
+    // A picture can hold any color, and all that it makes lie between these two.
+    final art = hasScene
+        ? _artOn(main, look.sceneColour, text)
+        : _mix(main, _white, strength);
+    final artAccent = hasScene
+        ? _artOn(main, look.accent, text)
+        : _mix(main, _black, strength);
+    final backs = [main, panel, art, artAccent];
     final list = look.list;
     final listText = _readable(_ink(list), [list]);
     final selection = _shade(list, listText, 0.16);
@@ -54,9 +68,9 @@ class Palette extends ThemeExtension<Palette> {
       code: code,
       line: _mix(main, text, 0.2),
       text: text,
-      muted: _readable(_mix(text, main, 0.28), [main, panel]),
-      warning: _readable(look.accent, [main, panel]),
-      danger: _readable(leaveColour, [main, panel]),
+      muted: _readable(_mix(text, main, 0.28), backs),
+      warning: _readable(look.accent, backs),
+      danger: _readable(leaveColour, backs),
       list: list,
       bar: bar,
       selection: selection,
@@ -66,6 +80,9 @@ class Palette extends ThemeExtension<Palette> {
       listDanger: _readable(leaveColour, [list, bar]),
       accent: look.accent,
       onAccent: _readable(_ink(look.accent), [look.accent]),
+      art: art,
+      artAccent: artAccent,
+      pictureStrength: strength,
     );
   }
 
@@ -83,9 +100,17 @@ class Palette extends ThemeExtension<Palette> {
   final Color listDanger;
   final Color accent, onAccent;
 
+  /// The strongest colours that a scene is drawn with. Text can be read on both, and on
+  /// everything between them and [main].
+  final Color art, artAccent;
+
+  /// How much of the theme's own picture shows over [main], from 0 to 1.
+  final double pictureStrength;
+
   /// A name in the colour of a role, on the background or a panel. Null for the usual
   /// colour.
-  Color? roleOnMain(Color? colour) => _role(colour, [main, panel]);
+  Color? roleOnMain(Color? colour) =>
+      _role(colour, [main, panel, art, artAccent]);
 
   /// The same, on the channel list.
   Color? roleOnList(Color? colour) => _role(colour, [list, selection]);
@@ -107,9 +132,50 @@ class Palette extends ThemeExtension<Palette> {
   Brightness get brightness => ThemeData.estimateBrightnessForColor(main);
 
   bool get _roomy => look.spacing == Spacing.roomy;
-  double get rowHeight => _roomy ? 36 : 28;
-  double get gap => _roomy ? 22 : 12;
-  Radius get _corner => Radius.circular(look.corners == Corners.round ? 10 : 2);
+  double _space(double roomy, double compact) => _roomy ? roomy : compact;
+
+  /// At least this high, and higher with large text.
+  double get rowHeight => _space(36, 30);
+
+  /// Above a message with a picture and a name, and above one that follows it.
+  double get gap => _space(22, 13);
+  double get smallGap => _space(8, 3);
+
+  /// Inside the field for a new message.
+  double get composerPadding => _space(16, 11);
+
+  /// Between a name and what the person wrote.
+  double get nameGap => _space(6, 2);
+
+  /// The picture beside a message.
+  double get picture => _space(38, 34);
+
+  /// Beside what is in the middle of the window, and in a thread beside it.
+  double get inset => _space(28, 20);
+  EdgeInsets page({double top = 4}) =>
+      EdgeInsets.fromLTRB(inset, top, inset, 28);
+
+  /// Around a message that stands above what is open.
+  EdgeInsets get notice => EdgeInsets.fromLTRB(inset, 12, inset, 0);
+  double get threadInset => _space(20, 16);
+  double get headerHeight => _space(64, 44);
+  double get titleSize => _space(24, 18);
+
+  /// Above the servers' tabs.
+  double get barTop => _space(8, 4);
+  double get tabHeight => _space(44, 40);
+  double get listWidth => _space(300, 264);
+
+  /// Above a heading in a list.
+  double get headingTop => _space(18, 10);
+
+  /// Whether each person in a list of people gets one line instead of two.
+  bool get hasShortRows => !_roomy;
+  Radius get _corner => switch (look.corners) {
+    Corners.round => const Radius.circular(10),
+    Corners.square => const Radius.circular(2),
+    Corners.raised => Radius.zero,
+  };
   BorderRadius get corners => BorderRadius.all(_corner);
 
   double get textScale => switch (look.textSize) {
@@ -133,7 +199,10 @@ class Palette extends ThemeExtension<Palette> {
           outlineVariant: line,
           error: danger,
         );
-    final shape = RoundedRectangleBorder(borderRadius: corners);
+    final isRaised = look.corners == Corners.raised;
+    final shape = isRaised
+        ? const RaisedBorder()
+        : RoundedRectangleBorder(borderRadius: corners);
     final border = OutlineInputBorder(
       borderRadius: corners,
       borderSide: BorderSide(color: muted),
@@ -182,7 +251,8 @@ class Palette extends ThemeExtension<Palette> {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: text,
-          side: BorderSide(color: muted),
+          // No fill: some stand on the channel list, in its text colour.
+          side: isRaised ? BorderSide.none : BorderSide(color: muted),
           shape: shape,
           minimumSize: const Size(48, 48),
           textStyle: buttonText,
@@ -247,6 +317,36 @@ Color _shade(Color back, Color front, double amount) {
   final shaded = _mix(back, front, amount);
   if (_isReadable(front, [shaded])) return shaded;
   return _mix(back, _opposite(front), amount);
+}
+
+/// As much of [colour] on [back] as leaves [text] easy to read.
+///
+/// Goes up in small steps and stops at the first colour that is too close to the text, so
+/// that no colour on the way there is closer.
+Color _artOn(Color back, Color colour, Color text) {
+  const most = 0.42, clear = 7.5;
+  var art = back;
+  for (var amount = 0.02; amount <= most; amount += 0.02) {
+    final next = _mix(back, colour, amount);
+    if (contrast(text, next) < clear) break;
+    art = next;
+  }
+  return art;
+}
+
+/// How much of any picture on [back] leaves [text] easy to read, even on a white or a
+/// black dot.
+double _strengthOn(Color back, Color text) {
+  const most = 0.6, clear = 6;
+  var strength = 0.0;
+  for (var amount = 0.02; amount <= most; amount += 0.02) {
+    if (contrast(text, _mix(back, _white, amount)) < clear ||
+        contrast(text, _mix(back, _black, amount)) < clear) {
+      break;
+    }
+    strength = amount;
+  }
+  return strength;
 }
 
 Color _darker(Color back, Color front) {

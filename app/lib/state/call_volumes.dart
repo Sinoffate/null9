@@ -37,30 +37,28 @@ class CallVolumes {
   /// Removes what was kept about everyone.
   static void forget(Settings settings) => settings.dropChoices(_prefix);
 
-  double of(CallPerson person) =>
-      _chosen[person.userId] ??
-      (_settings.choice<num>(_name(person.userId))?.toDouble() ?? 1).clamp(
-        0,
-        loudest,
-      );
+  double of(String userId) =>
+      _chosen[userId] ??
+      (_settings.choice<num>(_name(userId))?.toDouble() ?? 1).clamp(0, loudest);
 
   /// Changes it for now, such as while a slider moves.
-  void change(CallPerson person, double volume) {
-    _chosen[person.userId] = volume;
+  void change(String userId, double volume) {
+    _chosen[userId] = volume;
     _apply();
   }
 
   /// Keeps it for later calls too.
-  void keep(CallPerson person) {
-    final volume = of(person);
-    _settings.setChoice(_name(person.userId), volume == 1 ? null : volume);
+  void keep(String userId) {
+    final volume = of(userId);
+    _settings.setChoice(_name(userId), volume == 1 ? null : volume);
   }
 
   /// Someone can be in the call with two devices, and can come back later.
   void _apply() {
     for (final person in _calls.state.value.people) {
-      if (person.isMe || person.volume == of(person)) continue;
-      unawaited(_calls.setVolume(person, of(person)));
+      final volume = of(person.userId);
+      if (person.isMe || person.volume == volume) continue;
+      unawaited(_calls.setVolume(person, volume));
     }
   }
 

@@ -6,6 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../theme/palette.dart';
+import '../theme/theme_file.dart';
+import '../theme_sharing/theme_attachment.dart';
+import '../theme_sharing/theme_card.dart';
+import '../theme_sharing/theme_loader.dart';
 import 'file_saver.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
@@ -36,7 +40,7 @@ bool mayBePicture(SharedFile file) =>
       'webp',
     }.contains(file.name.split('.').last.toLowerCase());
 
-/// The files that came with a message. Pictures show as they are.
+/// The files that came with a message. Pictures and themes show as they are.
 class FileList extends StatelessWidget {
   const FileList({
     super.key,
@@ -58,6 +62,8 @@ class FileList extends StatelessWidget {
       for (final file in files)
         if (mayBePicture(file))
           _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
+        else if (mayBeTheme(file))
+          _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else
           _FileRow(file, save: _SaveButton(api, file, saver)),
     ],
@@ -280,6 +286,32 @@ class _PictureState extends State<_Picture> {
           ),
         );
       },
+    );
+  }
+}
+
+class _Theme extends StatelessWidget {
+  const _Theme({
+    super.key,
+    required this.api,
+    required this.file,
+    required this.saver,
+  });
+
+  final Null9Api api;
+  final SharedFile file;
+  final FileSaver saver;
+
+  @override
+  Widget build(BuildContext context) {
+    final save = _SaveButton(api, file, saver);
+    return ThemeLoader(
+      api: api,
+      id: file.id,
+      read: () => api.readFile(file.id, limit: largestThemeFile),
+      builder: (theme, wait) => theme != null
+          ? ThemeCard(theme: theme, note: 'Theme', actions: [save])
+          : _FileRow(file, save: save, note: wait.note, action: wait.action),
     );
   }
 }

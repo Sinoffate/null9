@@ -81,7 +81,15 @@ abstract class ListenerGroup implements RustOpaqueInterface {
     required List<Uint8List> proposals,
   });
 
+  /// The key for the sound of a share in this epoch. A whisper has none. Overwrite it
+  /// after use.
+  Uint8List soundKey();
+
   void stop();
+
+  /// The key for the voice of someone who shares, in this epoch. A whisper has none.
+  /// Overwrite it after use.
+  Uint8List voiceKey();
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SpeakerGroup>>
@@ -149,10 +157,18 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
     required List<Uint8List> proposals,
   });
 
+  /// The key for the sound of a share in this epoch. A whisper has none. Overwrite it
+  /// after use.
+  Uint8List soundKey();
+
   void stop();
 
   /// For the server, right after [`SpeakerGroup::create`]. Empty otherwise.
   Uint8List? takeGroupInfo();
+
+  /// The key for the voice of someone who shares, in this epoch. A whisper has none.
+  /// Overwrite it after use.
+  Uint8List voiceKey();
 
   /// Takes back whatever a device was let in with. If it listens already, it stays until
   /// the server removes it.

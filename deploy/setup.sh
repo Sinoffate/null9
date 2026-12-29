@@ -79,6 +79,13 @@ if [ ! -s secrets/call-signing-key ]; then
     mv secrets/new-key secrets/call-signing-key
     echo "Created secrets/call-signing-key. Never share this file."
 fi
+# Encrypts the keys of people's authenticator apps in the database. With a new one, those
+# people need a recovery code to sign in.
+if [ ! -s secrets/two-factor-key ]; then
+    random 32 > secrets/new-key
+    mv secrets/new-key secrets/two-factor-key
+    echo "Created secrets/two-factor-key. Never share this file, and keep a copy of it."
+fi
 # Whoever has this can make the first account. Once there is one, it does nothing.
 if [ ! -s secrets/setup-code ]; then
     random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code

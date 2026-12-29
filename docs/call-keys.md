@@ -219,7 +219,7 @@ Set LiveKit up like this:
 | Key derivation | HKDF | The default is for passwords and slow on phones. Our keys are already random. In the Flutter kit this needs the lower-level key provider options |
 | Ratchet window | 0 (the kit's default is 16) | MLS already changes the keys, and guessing ahead wastes effort on bad packets |
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded. Sound is only decoded while it is played, so a speaker that stalls says nothing about the keys. The app then keeps what it knew before |
-| Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
+| Codecs | Opus, and VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row. The app takes every other codec out of what it offers and is offered (`allowed_codecs.dart`), and `deploy/livekit.yaml` leaves them out on the server |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
 | Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
 | Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
@@ -227,20 +227,22 @@ Set LiveKit up like this:
 ## Sharing from a separate part
 
 This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
-in [app/share_part](../app/share_part/README.md). On Linux under Wayland, a small
-program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
-kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
+in [app/share_part](../app/share_part/README.md). On Linux under Wayland, and
+on Windows with the encoder of the graphics card, a small program of our own, the **share
+part**, captures the screen and sends it with LiveKit's Rust kit
+([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
 
-**The share part gets the least it needs:** the key for its own pictures and a token that
-only sends. It never gets the device key, the group, the key of the person's voice or
+**The share part gets the least it needs:** the key for its own pictures, one for their sound
+if it sends that, and a token that only sends. It never gets the device key, the group, the key of the person's voice or
 anyone else's key. So it can't listen to the call, even if something in it goes wrong.
 
 ### Its key
 
-- For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
-  `null9 share v1`, context the device's identity. Everyone in the group can work it out,
-  as with the voice keys. This is built: `share_key` in `call-keys/`.
+- It gets the key of the share's own group, as for every share. [Watch keys](watch-keys.md)
+  says who is in that group. The app names the track after the group, `watch:<group id>`.
+- `share_key` in `call-keys/`, with the label `null9 share v1`, was an earlier key for this,
+  which everyone in the call could work out. No app uses it any more.
 - The share part never encrypts with the voice key. Two connections that encrypt with one
   key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
   never pass for a voice, or a voice for a share.
@@ -255,15 +257,13 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
   device's first connection if both had one name.
 - **It is not a member of the group.** Other apps accept media from it only if the group has
   the device `<user id>:<session id>`. They accept pictures only, and decrypt them only with
-  that device's share key. They never try a voice key on them, or a share key on anything
-  from another connection.
+  the key of a share that this device started. They never try a voice key on them.
 - Apps show the share under the device it belongs to, and never list the connection as
   someone in the call. If its device is not in the group, they play nothing from it.
-- A share from the Flutter kit, as on Windows, stays on the device's own connection and
-  uses its voice key as today.
-
-[Watch keys](watch-keys.md) is the design for watching a share without joining the call. Once
-it is built, every share uses the key described there, and not one of the call's.
+- On Windows, the share part shares when the graphics card has an encoder that works, unless
+  the person chose the processor. If it can't capture, the Flutter kit shares instead.
+- A share from the Flutter kit stays on the device's own connection. It has the same kind of
+  key, and never the voice key.
 
 ### Its token
 
@@ -312,7 +312,8 @@ delay and losses of the voice, and lowers the limit during the share when those 
 - The share part writes no log of its own and leaves no memory dump. Once the
   person has chosen, it also stops other programs of the same person from reading its
   memory. It takes no key or token before that. What it reports has
-  states and error types only. The Rust kit's own messages can hold tokens and addresses, so
+  states and error types only, and small pictures of what it captures while the person
+  [looks at a preview](design/watch-screens.md#seeing-what-you-share). The Rust kit's own messages can hold tokens and addresses, so
   they are dropped.
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
   also after a crash.
@@ -325,21 +326,25 @@ delay and losses of the voice, and lowers the limit during the share when those 
   old key after someone was removed. The closed pipe covers a crashed app; this covers a
   frozen one.
 - **The share part stops by itself** if it hears nothing from the app for 4 seconds. So the
-  app says that it is still there every second.
+  app says that it is still there every second. It also stops if the app takes in nothing for
+  as long, because a preview picture fills the pipe, and then no answer gets through.
 - Each side checks the length and form of every message, and takes anything unknown as a
   reason to stop.
 
 | From | Message |
 | --- | --- |
-| App | Start: its name in the call, size and speed limits. The desktop then asks the person |
+| App | Start: its name in the call, size and speed limits. For a stream outside a call that has sound, also the number of the app's process, whose sound it must leave out. The desktop then asks the person |
 | App | Or, for [a stream from OBS](obs-streams.md): the same, then the port and the password to wait with |
-| App | Connect: address and token. The first time, and again after the connection broke |
-| App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
+| App | Connect: address and token, and with sound the name of its track. The first time, and again after the connection broke |
+| App | A key for a slot, and with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
+| App | Not for OBS: show a preview, or stop that |
 | Share part | Did what the message with this number asked |
 | Share part | The person chose something, or a stream has begun, and its size |
-| Share part | Something in OBS is set wrong: the password, the format, or the time between key frames |
+| Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
+| Share part | A preview picture: its size, of at most 960 by 540, and then its pixels. About ten a second, and fewer if the app is slow |
+| Share part | The sound does not go along, and why, such as no right to speak |
 | Share part | Connected. Encrypted and sending. The connection broke |
 | Share part | Ended, and why, such as nothing chosen, or not encrypted |
 
@@ -362,6 +367,9 @@ The checks in the app do not cover this connection, so the share part does its o
 - It checks which codec is really in use, and allows VP8 and H.264 only. It has no
   backup codecs, no dynacast, and no more than one version of the picture.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
+- It subscribes to nothing. Unlike the app, it does not take other codecs out of what the server
+  offers, and relies on the list in `deploy/livekit.yaml` for that. If it ever has to receive
+  something, it needs the app's filter first.
 - It checks the server's certificate as the app does.
 - If its connection breaks, it stops sending. After connecting again, all checks start from
   the beginning.
@@ -691,6 +699,8 @@ The server must:
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
+- **People who can see the channel** can see who is in its call, who is talking, and who is
+  muted or deafened, also without joining. They can't hear it. The Null9 server passes this on and keeps none of it.
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio
   or share.

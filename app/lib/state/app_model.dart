@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../activity/game_sharing.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
 import '../api/host_info.dart';
@@ -11,6 +12,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
+import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
@@ -34,6 +36,7 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.games,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -65,6 +68,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
+
+  /// Null on a phone, which can't tell which game runs.
+  final GameSharing? games;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -112,9 +118,10 @@ class AppModel extends ChangeNotifier {
     ServerAddress address, {
     required String username,
     required String password,
+    Proof? proof,
   }) => _enter(
     address,
-    (api) => api.signIn(username: username, password: password),
+    (api) => api.signIn(username: username, password: password, proof: proof),
   );
 
   /// Makes the first account on the new server at [address].
@@ -193,6 +200,8 @@ class AppModel extends ChangeNotifier {
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
       knownDevices: knownDevices,
       asksAboutLists: isNewSignIn,
+      sharesTyping: () => settings.sharesTyping,
+      games: games,
     );
     opened.start();
   }

@@ -18,10 +18,11 @@ Future<XFile?> _pickWav() => openFile(
   ],
 );
 
-/// Which sound each of muting, unmuting, deafening and undeafening makes, and how loud.
+/// Which sound each tone in [groups] makes, and how loud.
 class ToneSettings extends StatefulWidget {
   const ToneSettings({
     super.key,
+    required this.groups,
     required this.choices,
     required this.onChanged,
     required this.player,
@@ -29,6 +30,18 @@ class ToneSettings extends StatefulWidget {
     this.pickFile = _pickWav,
   });
 
+  static const microphone = [
+    [Tone.mute, Tone.unmute],
+    [Tone.deafen, Tone.undeafen],
+  ];
+  static const joining = [
+    [Tone.join, Tone.arrive, Tone.depart],
+  ];
+
+  /// Those in a group should not sound alike.
+  final List<List<Tone>> groups;
+
+  /// Of all sounds, also those that are not in [groups].
   final Map<Tone, ToneChoice> choices;
   final ValueChanged<Map<Tone, ToneChoice>> onChanged;
   final TonePlayer player;
@@ -46,6 +59,8 @@ class _ToneSettingsState extends State<ToneSettings> {
       "Your file can't be played, so you hear the original sound. "
       'Choose it again.';
 
+  Iterable<Tone> get _tones => widget.groups.expand((group) => group);
+
   @override
   void initState() {
     super.initState();
@@ -55,7 +70,7 @@ class _ToneSettingsState extends State<ToneSettings> {
   ToneChoice _choice(Tone tone) => widget.choices[tone] ?? const ToneChoice();
 
   Future<void> _checkFiles() async {
-    for (final tone in Tone.values) {
+    for (final tone in _tones) {
       final file = _choice(tone).file;
       if (file == null || await widget.player.own.read(file) != null) continue;
       if (!mounted) return;
@@ -95,17 +110,23 @@ class _ToneSettingsState extends State<ToneSettings> {
     }
   }
 
+  /// Changes these sounds, and leaves those of other settings as they are now.
+  void _replace(Map<Tone, ToneChoice> choices) => widget.onChanged({
+    for (final MapEntry(:key, :value) in widget.choices.entries)
+      if (!_tones.contains(key)) key: value,
+    ...choices,
+  });
+
   void _reset() {
-    final before = widget.choices;
-    final onChanged = widget.onChanged;
+    final before = {for (final tone in _tones) tone: ?widget.choices[tone]};
     setState(_problems.clear);
-    onChanged(const {});
+    _replace(const {});
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('The original sounds are back.'),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () => onChanged(before),
+          onPressed: () => _replace(before),
         ),
       ),
     );
@@ -123,11 +144,8 @@ class _ToneSettingsState extends State<ToneSettings> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
-        for (final (closing, opening) in [
-          (Tone.mute, Tone.unmute),
-          (Tone.deafen, Tone.undeafen),
-        ]) ...[
-          for (final tone in [closing, opening]) ...[
+        for (final group in widget.groups) ...[
+          for (final tone in group) ...[
             _ToneRow(
               tone: tone,
               choice: _choice(tone),
@@ -139,14 +157,16 @@ class _ToneSettingsState extends State<ToneSettings> {
             ),
             if (_problems[tone] case final problem?) Problem(problem),
           ],
-          if (_soundAlike(closing, opening))
-            Note(
-              text:
-                  '${closing.title} and ${opening.title} sound the same, so you '
-                  "can't tell them apart.",
-            ),
+          for (final (i, first) in group.indexed)
+            for (final second in group.skip(i + 1))
+              if (_soundAlike(first, second))
+                Note(
+                  text:
+                      '"${first.title}" and "${second.title}" sound the same, so you '
+                      "can't tell them apart.",
+                ),
         ],
-        if (Tone.values.any((tone) => _choice(tone) != const ToneChoice()))
+        if (_tones.any((tone) => _choice(tone) != const ToneChoice()))
           TextButton(
             onPressed: _reset,
             child: const Text('Use the original sounds'),
@@ -209,9 +229,10 @@ class _ToneRowState extends State<_ToneRow> {
   Widget build(BuildContext context) {
     final title = widget.tone.title;
     final choice = widget.choice;
-    final percent = '${(choice.volume * 100).round()}%';
+    String inWords(double volume) =>
+        volume == 0 ? 'Off' : '${(volume * 100).round()}%';
     final chosen = choice.file?.name ?? choice.style.title;
-    final name = SizedBox(width: 84, child: Text(title));
+    final name = SizedBox(width: 108, child: Text(title));
     final menu = MenuAnchor(
       menuChildren: [
         for (final style in ToneStyle.values)
@@ -249,10 +270,10 @@ class _ToneRowState extends State<_ToneRow> {
       Expanded(
         child: Slider(
           value: choice.volume,
-          min: ToneChoice.minVolume,
-          divisions: 18,
+          min: widget.tone.minVolume,
+          divisions: ((1 - widget.tone.minVolume) * 20).round(),
           semanticFormatterCallback: (value) =>
-              'Volume for $title, ${(value * 100).round()}%',
+              'Volume for $title, ${inWords(value)}',
           onChangeStart: (_) => _isDragging = true,
           onChanged: _onVolume,
           onChangeEnd: (_) => _onLetGo(),
@@ -260,12 +281,14 @@ class _ToneRowState extends State<_ToneRow> {
       ),
       SizedBox(
         width: 48,
-        child: ExcludeSemantics(child: Text(percent, textAlign: TextAlign.end)),
+        child: ExcludeSemantics(
+          child: Text(inWords(choice.volume), textAlign: TextAlign.end),
+        ),
       ),
       IconButton(
         tooltip: 'Play $title',
         icon: const Icon(Icons.play_arrow),
-        onPressed: widget.onPlay,
+        onPressed: choice.volume == 0 ? null : widget.onPlay,
       ),
     ];
     return LayoutBuilder(

@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../theme/theme_file.dart';
 
@@ -21,6 +23,8 @@ class Account {
     this.isAdmin = false,
     this.about = '',
     this.picture,
+    this.joinSound,
+    this.hasJoinSounds = true,
   });
 
   Account.fromJson(Json json)
@@ -29,7 +33,9 @@ class Account {
       displayName = json['display_name'] as String,
       isAdmin = json['is_admin'] as bool,
       about = json['about'] as String?,
-      picture = json['picture'] as String?;
+      picture = json['picture'] as String?,
+      joinSound = json['join_sound'] as String?,
+      hasJoinSounds = json.containsKey('join_sound');
 
   final String id;
   final String username;
@@ -44,6 +50,12 @@ class Account {
 
   /// The id of their picture.
   final String? picture;
+
+  /// The id of the sound that others hear when they join a call.
+  final String? joinSound;
+
+  /// False for a server that is too old for those.
+  final bool hasJoinSounds;
 }
 
 /// What someone shows about themselves to people who share a server with them.
@@ -104,6 +116,7 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.maxViewers,
   });
 
   ServerDetails.fromJson(super.json)
@@ -121,6 +134,7 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      maxViewers = json['max_viewers'] as int?,
       super.fromJson();
 
   final String? ownerId;
@@ -161,6 +175,10 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// How many devices outside the call may watch one shared screen. Null if this server is
+  /// too old for that.
+  final int? maxViewers;
+
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
     name: name,
@@ -176,6 +194,7 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    maxViewers: maxViewers,
   );
 }
 
@@ -305,6 +324,7 @@ class Channel implements ListRow {
     this.readSeq = 0,
     this.unread = 0,
     this.mentions = 0,
+    this.sound = const VoiceSound(),
     this.permissions = const {},
   });
 
@@ -326,6 +346,11 @@ class Channel implements ListRow {
       readSeq = json['read_seq'] as int,
       unread = json['unread'] as int,
       mentions = json['mentions'] as int,
+      // Older servers have no choice of it.
+      sound = switch (json['sound']) {
+        final Json sound => VoiceSound.fromJson(sound),
+        _ => const VoiceSound(),
+      },
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -354,6 +379,9 @@ class Channel implements ListRow {
   final int readSeq;
   final int unread;
   final int mentions;
+
+  /// Only voice channels use it.
+  final VoiceSound sound;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -373,6 +401,7 @@ class Channel implements ListRow {
     readSeq: readSeq ?? this.readSeq,
     unread: unread,
     mentions: mentions,
+    sound: sound,
     permissions: permissions,
   );
 }
@@ -382,20 +411,35 @@ class Channel implements ListRow {
 class Caller {
   const Caller({
     this.isMuted = false,
+    this.isSelfMuted = false,
+    this.isDeafened = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
     this.isPriority = false,
+    this.watchGroups = const [],
   });
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
+      isSelfMuted = json['self_muted'] as bool? ?? false,
+      isDeafened = json['deafened'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
       isSharing = json['sharing_screen'] as bool? ?? false,
       // An older server has none.
-      isPriority = json['priority'] as bool? ?? false;
+      isPriority = json['priority'] as bool? ?? false,
+      watchGroups = [
+        for (final id in json['watch_groups'] as List? ?? const [])
+          id as String,
+      ];
 
-  /// By a moderator. The server does not know who muted themselves.
+  /// By a moderator.
   final bool isMuted;
+
+  /// By themselves, on every device that they are in the call with. Their app says so.
+  final bool isSelfMuted;
+
+  /// The same for hearing nothing of the call.
+  final bool isDeafened;
 
   /// Whether someone who was taken out could still listen.
   final bool isBeingRemoved;
@@ -406,21 +450,35 @@ class Caller {
   /// Whether they turned on "priority speaker", and may.
   final bool isPriority;
 
+  /// Names each of their shares that others can ask to watch.
+  final List<String> watchGroups;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
+      other.isSelfMuted == isSelfMuted &&
+      other.isDeafened == isDeafened &&
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
-      other.isPriority == isPriority;
+      other.isPriority == isPriority &&
+      listEquals(other.watchGroups, watchGroups);
 
   @override
-  int get hashCode =>
-      Object.hash(isMuted, isBeingRemoved, isSharing, isPriority);
+  int get hashCode => Object.hash(
+    isMuted,
+    isSelfMuted,
+    isDeafened,
+    isBeingRemoved,
+    isSharing,
+    isPriority,
+    Object.hashAll(watchGroups),
+  );
 
   @override
   String toString() =>
-      'Caller($isMuted, $isBeingRemoved, $isSharing, $isPriority)';
+      'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
+      '$isPriority, $watchGroups)';
 }
 
 @immutable
@@ -431,6 +489,8 @@ class Member {
     required this.displayName,
     this.roleIds = const {},
     this.picture,
+    this.joinSound,
+    this.isJoinSoundOff = false,
   });
 
   Member.fromJson(Json json)
@@ -438,6 +498,8 @@ class Member {
       username = json['username'] as String,
       displayName = json['display_name'] as String,
       picture = json['picture'] as String?,
+      joinSound = json['join_sound'] as String?,
+      isJoinSoundOff = json['join_sound_off'] == true,
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -449,6 +511,13 @@ class Member {
 
   /// The id of their picture.
   final String? picture;
+
+  /// The id of the sound that others hear when they join a call here.
+  final String? joinSound;
+
+  /// Whether a moderator turned it off on this server. The server tells only the person and
+  /// those who could change it.
+  final bool isJoinSoundOff;
 }
 
 /// One kind of reaction to a message.
@@ -500,6 +569,27 @@ class SharedFile {
   final int size;
 }
 
+/// A look for the app that someone shared with everyone on a server.
+@immutable
+class ServerTheme {
+  const ServerTheme({
+    required this.id,
+    required this.name,
+    required this.sharedBy,
+  });
+
+  ServerTheme.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      sharedBy = json['shared_by'] as String;
+
+  final String id;
+  final String name;
+
+  /// The id of a person.
+  final String sharedBy;
+}
+
 /// The author of messages whose account was deleted. The server keeps no more of them.
 const deletedAccountId = '00000000-0000-0000-0000-000000000000';
 
@@ -522,6 +612,8 @@ class Message {
     this.lastReplyAt,
     this.lastReplyBy,
     this.files = const [],
+    this.isStream = false,
+    this.streamEndedAt,
   });
 
   Message.fromJson(Json json)
@@ -543,7 +635,12 @@ class Message {
         _ => null,
       },
       lastReplyBy = json['last_reply_by'] as String?,
-      files = listOf(json['files'], SharedFile.fromJson);
+      files = listOf(json['files'], SharedFile.fromJson),
+      isStream = json['is_stream'] as bool? ?? false,
+      streamEndedAt = switch (json['stream_ended_at']) {
+        final String time => DateTime.parse(time).toLocal(),
+        _ => null,
+      };
 
   final String id;
   final String channelId;
@@ -570,6 +667,13 @@ class Message {
   final String? lastReplyBy;
   final List<SharedFile> files;
 
+  /// Whether this says that someone streams. [body] is the title then, which can be empty,
+  /// and the thread is the chat.
+  final bool isStream;
+
+  /// Null while the stream runs, and for any other message.
+  final DateTime? streamEndedAt;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -593,6 +697,8 @@ class Message {
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
       files: files,
+      isStream: isStream,
+      streamEndedAt: streamEndedAt,
     );
   }
 }
@@ -644,6 +750,81 @@ class ThreadPage {
   /// The one with the newest reply first.
   final List<FollowedThread> threads;
   final bool hasMore;
+}
+
+/// Some of the streams of one server, the newest first.
+@immutable
+class StreamList {
+  const StreamList({
+    this.running = const [],
+    this.ended = const [],
+    this.hasMore = false,
+  });
+
+  StreamList.fromJson(Json json)
+    : running = listOf(json['running'], Message.fromJson),
+      ended = listOf(json['ended'], Message.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  final List<Message> running;
+  final List<Message> ended;
+
+  /// Whether more have ended.
+  final bool hasMore;
+
+  /// The same once [message] is new or has changed. Null if that changes nothing here.
+  StreamList? withMessage(Message message) {
+    if (message.threadRootId case final id?) {
+      if (message.isDeleted || message.isEdited) return null;
+      List<Message> counted(List<Message> all) => [
+        for (final one in all) one.id == id ? one.withReply(message) : one,
+      ];
+      return [...running, ...ended].any((one) => one.id == id)
+          ? StreamList(
+              running: counted(running),
+              ended: counted(ended),
+              hasMore: hasMore,
+            )
+          : null;
+    }
+    if (!message.isStream) return null;
+    List<Message> others(List<Message> all) => [
+      for (final one in all)
+        if (one.id != message.id) one,
+    ];
+    final isGone = message.isDeleted && message.replyCount == 0;
+    final isOver = message.streamEndedAt != null;
+    // One from before the oldest here comes with its own page.
+    final isKnown = !hasMore || message.seq > (ended.lastOrNull?.seq ?? 0);
+    List<Message> sorted(List<Message> all) =>
+        all..sort((a, b) => b.seq.compareTo(a.seq));
+    return StreamList(
+      running: sorted([...others(running), if (!isGone && !isOver) message]),
+      ended: sorted([
+        ...others(ended),
+        if (!isGone && isOver && isKnown) message,
+      ]),
+      hasMore: hasMore,
+    );
+  }
+}
+
+/// A stream that has just begun.
+class StartedStream {
+  const StartedStream(this.message, {this.serverKey});
+
+  StartedStream.fromJson(Json json)
+    : message = Message.fromJson(json),
+      serverKey = switch (json['server_key']) {
+        final String key => base64Decode(key),
+        _ => null,
+      };
+
+  final Message message;
+
+  /// The public key that the server signs with in the keys of the stream. It proves
+  /// nothing about anybody. Null if the server has no keys for calls.
+  final List<int>? serverKey;
 }
 
 /// Where a separate program sends what this device shares, and the token for it.

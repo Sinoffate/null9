@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'call_bar.dart';
 import 'parts.dart';
@@ -12,19 +13,33 @@ class CallPlaces extends InheritedWidget {
     super.key,
     required this.session,
     required this.priority,
+    required this.settings,
     required this.openCall,
     required this.openVerified,
+    required this.watch,
+    required this.openWatched,
+    required this.openStream,
     required super.child,
   });
 
   final Session session;
   final PrioritySpeakers priority;
+  final Settings settings;
 
   /// Shows the channel of the call.
   final VoidCallback openCall;
 
   /// Shows everyone that the person verified.
   final VoidCallback openVerified;
+
+  /// Shows what someone shares in a channel, and starts to watch it if needed.
+  final void Function(String channelId, String userId) watch;
+
+  /// Shows what this person watches already.
+  final VoidCallback openWatched;
+
+  /// Shows a stream with its chat.
+  final void Function(String streamId) openStream;
 
   static CallPlaces of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>()!;
@@ -52,8 +67,13 @@ Future<void> showCallWindow(
     builder: (_) => CallPlaces(
       session: places.session,
       priority: places.priority,
+      settings: places.settings,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
+      watch: (channelId, userId) =>
+          leave(() => places.watch(channelId, userId)),
+      openWatched: () => leave(places.openWatched),
+      openStream: (id) => leave(() => places.openStream(id)),
       child: window,
     ),
   );
@@ -145,7 +165,9 @@ class CallWindow extends StatelessWidget {
                 builder: (_, _) => CallBar(
                   session: places.session,
                   priority: places.priority,
+                  settings: places.settings,
                   onOpen: places.openCall,
+                  onWatch: places.openWatched,
                   isPhone: true,
                   isCallOpen: false,
                 ),
@@ -233,4 +255,7 @@ class Strong {
   const Strong(this.text);
 
   final String text;
+
+  @override
+  String toString() => text;
 }

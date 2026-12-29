@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'key_messages.dart';
 import 'keys/api.dart';
 import 'media_keys.dart';
-import 'share_connection.dart';
 
 enum KeyPhase {
   /// Waiting for a group. There are no keys, so nothing may be sent or played.
@@ -102,16 +101,13 @@ class KeyAgreement {
   String? _groupId;
   Uint8List? _serverKey;
 
-  /// The key that the server signs with, while we are in the group.
+  /// The key of the server, while we are in the group. Every group of this call has it.
   Uint8List? get serverKey => _phase == KeyPhase.ready ? _serverKey : null;
   Timer? _timer;
 
   /// Runs until the server has resumed the call on this connection.
   Timer? _resumeLimit;
   Timer? _resumeAgain;
-
-  /// How often we have stopped using a group.
-  int _stops = 0;
 
   bool get _isActive => _phase == KeyPhase.joining || _phase == KeyPhase.ready;
 
@@ -309,18 +305,14 @@ class KeyAgreement {
       case CallKeyError.unusable:
         final id = _groupId;
         _stop(KeyPhase.joining);
-        _tellStopped('call_rejected', {
-          'group_id': id,
-          'epoch': epoch,
-          'what': what,
-        });
+        _tell('call_rejected', {'group_id': id, 'epoch': epoch, 'what': what});
     }
   }
 
   void _outOfStep(int epoch) {
     final id = _groupId;
     _stop(KeyPhase.joining);
-    _tellStopped('call_out_of_step', {'group_id': id, 'epoch': epoch});
+    _tell('call_out_of_step', {'group_id': id, 'epoch': epoch});
   }
 
   void _refused(Object? about, Object? code) {
@@ -372,10 +364,8 @@ class KeyAgreement {
     members = group.members();
     code = group.callCode();
     _keys.load(group.epoch(), {
-      for (final CallMember(:identity) in members) ...{
+      for (final CallMember(:identity) in members)
         identity: group.mediaKey(sender: identity),
-        shareConnectionOf(identity): group.shareKey(sender: identity),
-      },
     });
     _phase = KeyPhase.ready;
     reason = null;
@@ -385,7 +375,6 @@ class KeyAgreement {
   /// Forgets the group and all its keys. Until the server names another group, messages
   /// about this one are ignored.
   void _stop(KeyPhase next) {
-    _stops++;
     _timer?.cancel();
     _resumed();
     _phase = next;
@@ -397,18 +386,6 @@ class KeyAgreement {
     _group = null;
     _groupId = null;
     _serverKey = null;
-  }
-
-  /// Says something about a group that we have just stopped using, but only once a program
-  /// that had one of its keys has stopped too. The server may count on that.
-  void _tellStopped(String type, Map<String, Object?> more) {
-    final stopped = _keys.lendingStopped;
-    if (stopped == null) return _tell(type, more);
-    final stop = _stops;
-    stopped.then((_) {
-      // Something else may have ended it for the server meanwhile.
-      if (stop == _stops) _tell(type, more);
-    });
   }
 
   static String? _word(Object? value) => value is String ? value : null;

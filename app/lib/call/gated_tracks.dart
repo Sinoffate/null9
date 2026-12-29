@@ -9,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
 import 'loudness.dart';
+import 'share_sound.dart';
 import 'steady_recording.dart';
 
 /// Keeps a track closed until [isAllowed] says that it may carry something.
@@ -85,13 +86,9 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     rtc.MediaStreamTrack track,
     this.isAllowed, {
     bool hasBuiltInNoiseRemoval = true,
+    TrackSource source = TrackSource.microphone,
   }) : _hasBuiltInNoiseRemoval = hasBuiltInNoiseRemoval,
-       super(
-         TrackSource.microphone,
-         stream,
-         track,
-         _options(hasBuiltInNoiseRemoval),
-       ) {
+       super(source, stream, track, _options(hasBuiltInNoiseRemoval)) {
     track.enabled = false;
   }
 
@@ -99,8 +96,29 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   static Future<GatedMicrophone> open(
     bool Function() isAllowed, {
     bool builtInNoiseRemoval = true,
+  }) => _open(isAllowed, builtInNoiseRemoval);
+
+  /// The same for the viewers of a share. This keeps the media library on [deviceId], which
+  /// would otherwise go back to the system's first one, also for a call. The media server
+  /// gets it as the sound of a screen. See `docs/watch-keys.md`.
+  static Future<GatedMicrophone> openForViewers(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+    String? deviceId,
+  }) => _open(
+    isAllowed,
+    builtInNoiseRemoval,
+    deviceId: deviceId,
+    source: TrackSource.screenShareAudio,
+  );
+
+  static Future<GatedMicrophone> _open(
+    bool Function() isAllowed,
+    bool builtInNoiseRemoval, {
+    String? deviceId,
+    TrackSource source = TrackSource.microphone,
   }) async {
-    final options = _options(builtInNoiseRemoval);
+    final options = _options(builtInNoiseRemoval, deviceId);
     final recording = await SteadyRecording.start(
       await LocalTrack.createStream(options),
     );
@@ -111,6 +129,7 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
         stream.getAudioTracks().first,
         isAllowed,
         hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+        source: source,
       ).._recording = recording;
     } catch (_) {
       await recording.stop();
@@ -120,8 +139,11 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
 
   SteadyRecording? _recording;
 
+  /// Closes the track first. WebRTC only counts open ones, and would go on recording
+  /// without any if one goes away while it is open.
   @override
   Future<bool> stop() async {
+    mediaStreamTrack.enabled = false;
     final recording = _recording;
     _recording = null;
     try {
@@ -129,6 +151,14 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     } finally {
       await recording?.stop();
     }
+  }
+
+  /// The kit drops the old track without calling [stop], so this closes it too.
+  @override
+  Future<void> restartTrack([LocalTrackOptions? options]) async {
+    // Without a sender, the kit throws and keeps the old one.
+    if (sender != null) mediaStreamTrack.enabled = false;
+    await super.restartTrack(options);
   }
 
   static AudioCaptureOptions _options(
@@ -222,6 +252,46 @@ class GatedSound extends LocalAudioTrack with _Gated {
   final bool Function() isAllowed;
 }
 
+/// The sound of what we share. It comes from [ShareSound], not from a microphone.
+class GatedShareSound extends LocalAudioTrack with _Gated {
+  GatedShareSound(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    this.isAllowed, {
+    required this.hasBuiltInNoiseRemoval,
+  }) : super(
+         TrackSource.screenShareAudio,
+         stream,
+         track,
+         _options(hasBuiltInNoiseRemoval),
+       ) {
+    track.enabled = false;
+  }
+
+  /// WebRTC cleans no sound that comes from here. But the options of the newest track count
+  /// for all of them, so [builtInNoiseRemoval] has to be that of the microphone.
+  static Future<GatedShareSound> open(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+  }) async {
+    final stream = await LocalTrack.createStream(_options(builtInNoiseRemoval));
+    return GatedShareSound(
+      stream,
+      stream.getAudioTracks().first,
+      isAllowed,
+      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    );
+  }
+
+  static AudioCaptureOptions _options(bool builtInNoiseRemoval) =>
+      GatedMicrophone._options(builtInNoiseRemoval, ShareSound.deviceId);
+
+  final bool hasBuiltInNoiseRemoval;
+
+  @override
+  final bool Function() isAllowed;
+}
+
 class GatedScreen extends LocalVideoTrack with _Gated {
   GatedScreen(
     rtc.MediaStream stream,
@@ -245,6 +315,23 @@ class GatedScreen extends LocalVideoTrack with _Gated {
       isAllowed,
     );
   }
+
+  /// Runs [unpublish], and keeps capturing. The kit lets go of a track together with its
+  /// publication, and the media library crashes when such a track is published again.
+  Future<void> keepWhile(Future<void> Function() unpublish) async {
+    _keeping++;
+    try {
+      await unpublish();
+    } finally {
+      _keeping--;
+    }
+  }
+
+  /// They can be inside each other.
+  int _keeping = 0;
+
+  @override
+  Future<bool> dispose() async => _keeping == 0 && await super.dispose();
 
   @override
   final bool Function() isAllowed;

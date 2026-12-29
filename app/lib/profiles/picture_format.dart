@@ -14,7 +14,16 @@ const maxFrames = 100;
 const minFrameTime = 40;
 const maxPictureBytes = 1000 * 1000;
 
+/// The most pixels on a side of the picture in a theme.
+const backdropSide = 1600;
+
+/// So that the whole theme fits in a file of 1 MB, where this takes a third more.
+const maxBackdropBytes = 740 * 1000;
+
 const _start = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// 8 bits for each of red, green and blue, not interlaced.
+const _backdropKind = [8, 2, 0, 0, 0];
 
 /// One picture as plain pixels: red, green, blue and opacity for each, a byte each.
 typedef Frame = ({Uint8List pixels, int milliseconds});
@@ -34,6 +43,90 @@ bool isProfilePicture(Uint8List bytes) {
     // The packed pixels are damaged.
     return false;
   }
+}
+
+/// The pixels of a picture as the app makes them for themes: red, green, blue and opacity
+/// for each, a byte each. Null for anything else.
+///
+/// It unpacks them itself, so that nothing from a stranger's theme reaches a decoder that
+/// is not written in Dart.
+({int width, int height, Uint8List pixels})? readBackdrop(Uint8List bytes) {
+  if (bytes.length > maxBackdropBytes) return null;
+  try {
+    return _readBackdrop(bytes);
+  } on RangeError {
+    return null;
+  } on FormatException {
+    return null;
+  }
+}
+
+({int width, int height, Uint8List pixels})? _readBackdrop(Uint8List bytes) {
+  for (var i = 0; i < _start.length; i++) {
+    if (bytes[i] != _start[i]) return null;
+  }
+  final parts = _Parts(bytes);
+  final header = parts.next();
+  if (header.kind != 'IHDR' || header.data.length != 13) return null;
+  final sizes = ByteData.sublistView(header.data);
+  final width = sizes.getUint32(0), height = sizes.getUint32(4);
+  if (width == 0 || height == 0) return null;
+  if (width > backdropSide || height > backdropSide) return null;
+  for (var i = 0; i < _backdropKind.length; i++) {
+    if (header.data[8 + i] != _backdropKind[i]) return null;
+  }
+  final unpacked = _Collector((width * 3 + 1) * height);
+  final packed = ZLibDecoder().startChunkedConversion(unpacked);
+  var next = parts.next();
+  if (next.kind != 'IDAT') return null;
+  while (next.kind == 'IDAT') {
+    packed.add(next.data);
+    next = parts.next();
+  }
+  if (next.kind != 'IEND' || next.data.isNotEmpty || !parts.isAtEnd) {
+    return null;
+  }
+  packed.close();
+  if (!unpacked.isFull) return null;
+  return (
+    width: width,
+    height: height,
+    pixels: _undoDifferences(unpacked.bytes, width, height),
+  );
+}
+
+/// Turns rows of differences between neighbours, three bytes for each pixel, back into
+/// pixels.
+Uint8List _undoDifferences(Uint8List rows, int width, int height) {
+  final row = width * 3;
+  final pixels = Uint8List(width * height * 4);
+  var before = Uint8List(row);
+  for (var y = 0; y < height; y++) {
+    final start = y * (row + 1);
+    final kind = rows[start];
+    final now = Uint8List.sublistView(rows, start + 1, start + 1 + row);
+    if (kind > 4) throw const FormatException('Unknown differences');
+    for (var x = 0; x < row; x++) {
+      final left = x < 3 ? 0 : now[x - 3];
+      final up = before[x];
+      now[x] += switch (kind) {
+        0 => 0,
+        1 => left,
+        2 => up,
+        3 => (left + up) >> 1,
+        _ => _paeth(left, up, x < 3 ? 0 : before[x - 3]),
+      };
+    }
+    for (var x = 0; x < width; x++) {
+      final to = (y * width + x) * 4;
+      pixels[to] = now[x * 3];
+      pixels[to + 1] = now[x * 3 + 1];
+      pixels[to + 2] = now[x * 3 + 2];
+      pixels[to + 3] = 255;
+    }
+    before = now;
+  }
+  return pixels;
 }
 
 /// One part of a PNG file.
@@ -163,6 +256,53 @@ class _Counter implements Sink<List<int>> {
 
   @override
   void close() {}
+}
+
+/// Keeps what is unpacked, and stops as soon as it is too much.
+class _Collector implements Sink<List<int>> {
+  _Collector(int size) : bytes = Uint8List(size);
+
+  final Uint8List bytes;
+  int _at = 0;
+  bool get isFull => _at == bytes.length;
+
+  @override
+  void add(List<int> data) {
+    if (data.length > bytes.length - _at) {
+      throw const FormatException('Too much');
+    }
+    bytes.setAll(_at, data);
+    _at += data.length;
+  }
+
+  @override
+  void close() {}
+}
+
+/// Packs a picture for a theme, from pixels with opacity that nothing shows through.
+/// Leaves out the last [bits] of every color, which makes it smaller.
+Uint8List writeBackdrop(
+  Uint8List pixels,
+  int width,
+  int height, {
+  required int bits,
+}) {
+  final colours = Uint8List(width * height * 3);
+  for (var i = 0; i < width * height; i++) {
+    for (var part = 0; part < 3; part++) {
+      colours[i * 3 + part] = pixels[i * 4 + part] >> bits << bits;
+    }
+  }
+  final parts = BytesBuilder(copy: false)..add(_start);
+  _write(parts, 'IHDR', [
+    _numbers([width, height]),
+    _backdropKind,
+  ]);
+  _write(parts, 'IDAT', [
+    ZLibEncoder(level: 6).convert(_differences(colours, width, height, 3)),
+  ]);
+  _write(parts, 'IEND', const []);
+  return parts.takeBytes();
 }
 
 /// Packs a still picture of [stillSide] pixels.
@@ -346,17 +486,30 @@ _Change? _changeBetween(Uint8List before, Uint8List now) {
 Uint8List _pack(Uint8List pixels, int width, int height) {
   final row = width * 4;
   final plain = Uint8List((row + 1) * height);
-  final differences = Uint8List(plain.length);
+  for (var y = 0; y < height; y++) {
+    final to = y * (row + 1) + 1;
+    plain.setRange(to, to + row, pixels, y * row);
+  }
+  final differences = _differences(pixels, width, height, 4);
+  final packer = ZLibEncoder(level: 9);
+  final (one, two) = (packer.convert(plain), packer.convert(differences));
+  return Uint8List.fromList(one.length < two.length ? one : two);
+}
+
+/// The differences between neighbouring pixels of [size] bytes, row by row, each in the
+/// way that leaves the smallest numbers.
+Uint8List _differences(Uint8List pixels, int width, int height, int size) {
+  final row = width * size;
+  final differences = Uint8List((row + 1) * height);
   final tries = [for (var i = 0; i < 5; i++) Uint8List(row)];
   for (var y = 0; y < height; y++) {
     final from = y * row, to = y * (row + 1);
-    plain.setRange(to + 1, to + 1 + row, pixels, from);
     final sums = List.filled(5, 0);
     for (var x = 0; x < row; x++) {
       final value = pixels[from + x];
-      final left = x < 4 ? 0 : pixels[from + x - 4];
+      final left = x < size ? 0 : pixels[from + x - size];
       final up = y == 0 ? 0 : pixels[from + x - row];
-      final corner = x < 4 || y == 0 ? 0 : pixels[from + x - row - 4];
+      final corner = x < size || y == 0 ? 0 : pixels[from + x - row - size];
       final guesses = (0, left, up, (left + up) >> 1, _paeth(left, up, corner));
       void attempt(int kind, int guess) {
         final byte = (value - guess) & 0xFF;
@@ -374,9 +527,7 @@ Uint8List _pack(Uint8List pixels, int width, int height) {
     differences[to] = best;
     differences.setRange(to + 1, to + 1 + row, tries[best]);
   }
-  final packer = ZLibEncoder(level: 9);
-  final (one, two) = (packer.convert(plain), packer.convert(differences));
-  return Uint8List.fromList(one.length < two.length ? one : two);
+  return differences;
 }
 
 /// PNG's own guess at a value from those to the left, above, and in the corner between.
