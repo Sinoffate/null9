@@ -40,6 +40,108 @@ void main() {
     );
   });
 
+  testDesktop('builds a row again only when something in it changes', (
+    tester,
+  ) async {
+    await it.open(tester);
+    it.presence(['ann', 'tess']);
+    await tester.pumpAndSettle();
+    Element row(String name) => tester.element(
+      find.ancestor(
+        of: find.descendant(of: sidebar, matching: find.text(name)),
+        matching: find.byWidgetPredicate(
+          (widget) => widget.key is ValueKey<String>,
+        ),
+      ),
+    );
+    final tess = row('Tess');
+    final before = tess.widget;
+    expect(before.key, const ValueKey('tess'));
+
+    // Mako goes above Tess, so her row only moves.
+    final low = tester.getTopLeft(name('Tess')).dy;
+    it.presence(['ann', 'mako', 'tess']);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(name('Tess')).dy, greaterThan(low));
+    expect(row('Tess'), same(tess));
+    expect(tess.widget, same(before));
+
+    it.presence(
+      ['ann', 'mako', 'tess'],
+      activities: {
+        'tess': {'name': 'Hades', 'since': 1766750000},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(tess.widget, isNot(same(before)));
+    expect(name('Playing Hades'), findsOneWidget);
+    it.presence(['ann', 'mako', 'tess']);
+    await tester.pumpAndSettle();
+    expect(name('Playing Hades'), findsNothing);
+
+    double strength() => tester
+        .widget<Opacity>(
+          find.descendant(
+            of: find.byWidget(row('Tess').widget),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .opacity;
+    expect(strength(), 1);
+    it.presence(['ann', 'mako']);
+    await tester.pumpAndSettle();
+    expect(strength(), lessThan(1));
+    it.presence(['ann', 'mako', 'tess']);
+    await tester.pumpAndSettle();
+    expect(strength(), 1);
+  });
+
+  testDesktop('shows a new name, a new role and who left', (tester) async {
+    await it.open(tester);
+    it.presence(['ann', 'tess', 'vee']);
+    await tester.pumpAndSettle();
+    it.api.memberList = const [
+      Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+      Member(
+        id: 'tess',
+        username: 'tess',
+        displayName: 'Tessa',
+        roleIds: {'builder'},
+      ),
+      Member(id: 'mako', username: 'mako', displayName: 'Mako'),
+      Member(id: 'vee', username: 'vee', displayName: 'Vee'),
+    ];
+    it.live.event('member_updated', 1000, user: 'tess');
+    await tester.pumpAndSettle();
+    expect(name('Tessa'), findsOneWidget);
+    expect(name('Tess'), findsNothing);
+
+    it.api.memberList = it.api.memberList.sublist(0, 3);
+    it.live.event('member_left', 1001, user: 'vee');
+    await tester.pumpAndSettle();
+    expect(name('Vee'), findsNothing);
+
+    it.api.serverList = [
+      serverWith(
+        roles: [
+          for (final role in roles)
+            role.id == 'builder'
+                ? const Role(
+                    id: 'builder',
+                    name: 'Builder',
+                    position: 1,
+                    color: _red,
+                  )
+                : role,
+        ],
+      ),
+    ];
+    it.live.event('server_updated', 1002);
+    await tester.pumpAndSettle();
+    final palette = tester.element(sidebar).palette;
+    expect(colourOf(tester, name('Tessa')), palette.roleOnList(_red));
+  });
+
   testDesktop('goes to the left when the channel list is on the right', (
     tester,
   ) async {
