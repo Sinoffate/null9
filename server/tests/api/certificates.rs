@@ -14,11 +14,13 @@ use uuid::Uuid;
 use crate::{
     common::{Client, DOMAIN, PASSWORD, Reply, TestServer, text},
     two_factor::turn_on,
+    version::Helper,
 };
 
 const SIGN_IN: u8 = 1;
 const CHANGE: u8 = 2;
 const ADD: u8 = 3;
+const UPDATE: u8 = 4;
 
 /// Does what a card and the app do together.
 struct FakeCard(SigningKey);
@@ -227,6 +229,34 @@ async fn a_challenge_is_only_for_one_purpose(db: PgPool) {
     is_refused(off(card.sign(&asked, SIGN_IN)).await);
     let asked = second_step(off(Value::Null).await)["certificate"].clone();
     off(card.sign(&asked, CHANGE)).await.ok(204);
+}
+
+#[sqlx::test]
+async fn an_answer_for_an_update_changes_nothing_else(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let helper = Helper::start(&server);
+    let card = FakeCard::new(1);
+    add_first(&ann, &card).await;
+    let (update, codes) = ("/version/update", "/me/two-factor/recovery-codes");
+    let ask = async |path| {
+        let reply = ann.post(path, json!({ "password": PASSWORD })).await;
+        second_step(reply)["certificate"].take()
+    };
+    let answer = async |path, answer: Value| {
+        ann.post(path, json!({ "password": PASSWORD, "certificate": answer })).await
+    };
+    // The first two are challenges for the other one. In the last one, only what the card
+    // signed is.
+    for (asked_for, signed, used_for) in
+        [(update, CHANGE, codes), (codes, UPDATE, update), (update, CHANGE, update)]
+    {
+        let proof = card.sign(&ask(asked_for).await, signed);
+        is_refused(answer(used_for, proof).await);
+    }
+    assert!(!helper.was_asked());
+    answer(update, card.sign(&ask(update).await, UPDATE)).await.ok(204);
+    assert!(helper.was_asked());
 }
 
 #[sqlx::test]

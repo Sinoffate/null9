@@ -191,7 +191,7 @@ class _NewRecoveryCodesState extends State<NewRecoveryCodes> {
         lost: widget.status.hasApp ? 'authenticator app' : 'security key',
       );
     }
-    return _PasswordAndProof(
+    return PasswordAndProof(
       session: widget.session,
       status: widget.status,
       title: 'Make new recovery codes',
@@ -333,7 +333,7 @@ class RemoveSecurityKey extends StatelessWidget {
   final SecurityKey securityKey;
 
   @override
-  Widget build(BuildContext context) => _PasswordAndProof(
+  Widget build(BuildContext context) => PasswordAndProof(
     session: session,
     status: status,
     title: 'Remove a security key',
@@ -365,7 +365,7 @@ class RemoveAuthenticatorApp extends StatelessWidget {
   final TwoFactorStatus status;
 
   @override
-  Widget build(BuildContext context) => _PasswordAndProof(
+  Widget build(BuildContext context) => PasswordAndProof(
     session: session,
     status: status,
     title: 'Remove the authenticator app',
@@ -393,7 +393,7 @@ class TurnOffTwoFactor extends StatelessWidget {
   final TwoFactorStatus status;
 
   @override
-  Widget build(BuildContext context) => _PasswordAndProof(
+  Widget build(BuildContext context) => PasswordAndProof(
     session: session,
     status: status,
     title: 'Turn off two-factor sign-in',
@@ -475,8 +475,11 @@ class _SignOutOthers extends StatelessWidget {
   );
 }
 
-class _PasswordAndProof extends StatefulWidget {
-  const _PasswordAndProof({
+/// Asks again who someone is, before something that a stolen session must not do. Takes the
+/// second step too, if the account has one.
+class PasswordAndProof extends StatefulWidget {
+  const PasswordAndProof({
+    super.key,
     required this.session,
     required this.status,
     required this.title,
@@ -493,10 +496,10 @@ class _PasswordAndProof extends StatefulWidget {
   final Future<void> Function(String password, Proof? proof) onAction;
 
   @override
-  State<_PasswordAndProof> createState() => _PasswordAndProofState();
+  State<PasswordAndProof> createState() => _PasswordAndProofState();
 }
 
-class _PasswordAndProofState extends State<_PasswordAndProof> with _Asking {
+class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
   final _password = TextEditingController();
   final _code = TextEditingController();
 
@@ -530,6 +533,7 @@ class _PasswordAndProofState extends State<_PasswordAndProof> with _Asking {
         isSecret: true,
         autofocus: true,
         autofillHints: const [AutofillHints.password],
+        onSubmitted: widget.status.isOn ? null : _act,
       ),
       ..._proofFields(
         widget.status,

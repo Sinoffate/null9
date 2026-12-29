@@ -164,7 +164,7 @@ pub async fn start(
     Json(body): Json<Change>,
 ) -> Result<Json<Challenge<CreationChallengeResponse>>> {
     let checker = app.security_keys.checker.as_ref().ok_or(NOT_SET_UP)?;
-    let (mut tx, was_on) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, was_on) = two_factor::with_change_proof(&app, caller, body).await?;
     let (username, display_name): (String, String) =
         sqlx::query_as("SELECT username, display_name FROM users WHERE id = $1")
             .bind(caller.user_id)
@@ -251,7 +251,7 @@ pub async fn remove(
     Path(id): Path<Uuid>,
     Json(body): Json<Change>,
 ) -> Result<StatusCode> {
-    let (mut tx, _) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, _) = two_factor::with_change_proof(&app, caller, body).await?;
     let removed = sqlx::query("DELETE FROM security_keys WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(caller.user_id)

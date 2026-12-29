@@ -585,6 +585,16 @@ class FakeNull9Api implements Null9Api {
     return version;
   }
 
+  /// Runs when the server is asked to update.
+  void Function()? onUpdateServer;
+
+  @override
+  Future<void> updateServer(String password, {Proof? proof}) async {
+    _check('update the server with $password');
+    _checkProof(proof);
+    onUpdateServer?.call();
+  }
+
   @override
   Future<HostInfo> about() async {
     _check('about');

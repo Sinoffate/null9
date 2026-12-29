@@ -86,6 +86,7 @@ fn message(
         Purpose::SignIn => 1,
         Purpose::Change(_) => 2,
         Purpose::Add(_) => 3,
+        Purpose::Update(_) => 4,
     };
     let length = u16::try_from(host.len()).map_err(|_| NOT_SET_UP)?;
     Ok([
@@ -243,7 +244,7 @@ pub async fn start(
     Json(body): Json<Change>,
 ) -> Result<Json<Challenge>> {
     app.certificates.host()?;
-    let (mut tx, was_on) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, was_on) = two_factor::with_change_proof(&app, caller, body).await?;
     let keys = known(&mut tx, caller.user_id).await?;
     tx.commit().await?;
     let purpose = Purpose::Add(caller.session_id);
@@ -319,7 +320,7 @@ pub async fn remove(
     Path(id): Path<Uuid>,
     Json(body): Json<Change>,
 ) -> Result<StatusCode> {
-    let (mut tx, _) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, _) = two_factor::with_change_proof(&app, caller, body).await?;
     let removed = sqlx::query("DELETE FROM certificates WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(caller.user_id)

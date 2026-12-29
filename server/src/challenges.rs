@@ -26,6 +26,8 @@ pub enum Purpose {
     Change(Uuid),
     /// Adding a key, from this session.
     Add(Uuid),
+    /// An update of the server, from this session.
+    Update(Uuid),
 }
 
 struct Waiting<T> {
