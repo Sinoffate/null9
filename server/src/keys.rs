@@ -304,6 +304,7 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
         }
     }
 
+    let mut shown = Vec::new();
     match ask {
         Ask::CallRecord { recording_id } => {
             let allowed = recording::is_allowed(app, channel_id).await.map_err(unavailable)?;
@@ -320,8 +321,8 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
         Ask::CallRecordSeen { recording_id } => {
             return app.keys.saw_recording(line, channel_id, recording_id);
         }
-        Ask::CallJoin { .. } => app.keys.show_recordings(line, channel_id, true),
-        Ask::CallResume { .. } => app.keys.show_recordings(line, channel_id, false),
+        Ask::CallJoin { .. } => shown = app.keys.show_recordings(line, channel_id, true),
+        Ask::CallResume { .. } => shown = app.keys.show_recordings(line, channel_id, false),
         _ => {}
     }
 
@@ -355,6 +356,7 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
         Ask::CallRecord { .. } | Ask::CallRecordStop { .. } | Ask::CallRecordSeen { .. } => Ok(()),
     };
     finish(app, &mut call, channel_id).await;
+    app.keys.correct_recordings(line, channel_id, &shown);
     done
 }
 

@@ -126,6 +126,43 @@ async fn someone_who_joins_sees_the_sign_before_they_get_keys(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_recording_that_ends_while_someone_joins_leaves_no_sign(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let id = record(&mut s.bobs).await;
+    let cat = s.server.join(&s.ann, &s.id, "cat").await;
+    let mut cats = Phone::new(&cat, &s.channel).await;
+    cats.join().await;
+    cats.wait_for("call_recordings").await;
+    saw(&mut cats, &id).await;
+    let seen = json!([cats.identity]);
+    assert_eq!(s.bobs.wait_for("call_record_seen").await["seen"], seen);
+
+    // While the server can't save Ann's commit, nobody else gets into the call.
+    let mut lock = s.server.db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM call_groups FOR UPDATE").fetch_one(&mut *lock).await.unwrap();
+    let meanwhile = async {
+        let is_held = "SELECT count(*) > 0 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while !sqlx::query_scalar::<_, bool>(is_held).fetch_one(&s.server.db).await.unwrap() {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+        // Cat joins on a new connection. Once the list is empty, that one was told of Bob.
+        cats.live = cat.live(json!({})).await;
+        cats.join().await;
+        assert_eq!(s.bobs.wait_for("call_record_seen").await["seen"], json!([]));
+        s.bobs.say("call_record_stop", json!({ "recording_id": id })).await;
+        while s.bobs.wait_for("call_recordings").await["recordings"] != json!([]) {}
+        lock.rollback().await.unwrap();
+    };
+    s.anns.wait_for("call_everyone_ready").await;
+    let both = async { tokio::join!(s.anns.commit(), meanwhile) };
+    time::timeout(Duration::from_secs(20), both).await.unwrap();
+    assert_eq!(cats.wait_for("call_recordings").await["recordings"], signs(&s.bobs, &id));
+    let ended = time::timeout(Duration::from_secs(5), cats.wait_for("call_recordings"));
+    assert_eq!(ended.await.unwrap()["recordings"], json!([]));
+}
+
+#[sqlx::test]
 async fn a_recording_ends_with_the_connection_and_the_call(db: PgPool) {
     let mut s = Scene::start(db).await;
     record(&mut s.anns).await;
