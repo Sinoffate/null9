@@ -351,11 +351,8 @@ impl Feed {
             if self.present.get(&id).is_some_and(|shown| Arc::ptr_eq(&shown.all, &all)) {
                 continue;
             }
-            let mut db = self.app.db.acquire().await?;
-            let access = Access::find(&mut db, id, self.wire.caller.user_id).await?;
-            drop(db);
             // Someone who just left hears about that from `update`.
-            if let Some(access) = access {
+            if let Some(access) = self.current_access(id).await? {
                 self.show_presence(all, &access).await?;
             }
         }
@@ -530,6 +527,23 @@ impl Feed {
                 return Ok(());
             }
         }
+    }
+
+    /// What the person may do at this moment. The one in `access` still counts as long as
+    /// nothing has happened since the event in `cursors`: see `update`.
+    async fn current_access(&self, server_id: Uuid) -> Result<Option<Arc<Access>>, End> {
+        let newest: Option<i64> =
+            sqlx::query_scalar("SELECT last_event FROM servers WHERE id = $1")
+                .bind(server_id)
+                .fetch_optional(&self.app.db)
+                .await?;
+        if newest.is_some()
+            && newest.as_ref() == self.cursors.get(&server_id)
+            && let Some(access) = self.access.get(&server_id)
+        {
+            return Ok(Some(Arc::clone(access)));
+        }
+        Ok(self.find_access(server_id).await?.map(Arc::new))
     }
 
     async fn find_access(&self, server_id: Uuid) -> Result<Option<Access>, End> {

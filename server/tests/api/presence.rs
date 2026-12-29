@@ -208,6 +208,39 @@ async fn people_see_who_is_in_the_calls_of_channels_they_can_see(db: PgPool) {
     bobs.wait_for_presence(&id, &both, json!({})).await;
 }
 
+/// An app's permissions are looked up again as soon as there is an event that it has not
+/// handled, and not before. The changes here are made behind the server's back, so nothing
+/// wakes the app: all it has to go by is the number of the newest event.
+#[sqlx::test]
+async fn a_new_event_counts_even_before_the_app_has_handled_it(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db.clone(), &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let lounge = ann.voice_channel(&id).await;
+    let den = json!({ "name": "den", "kind": "voice" });
+    let den = text(&ann.post(&format!("/servers/{id}/channels"), den).await.ok(201)["id"]);
+    let mut bobs = bob.live(json!({})).await;
+    bobs.wait_for_presence(&id, &[&bob], json!({})).await;
+    let person = |sharing| json!({ (ann.id.as_str()): { "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false } });
+    let quiet = device(&ann, json!([])).await;
+    let sharing = device(&ann, json!([{ "source": "SCREEN_SHARE" }])).await;
+
+    let hide = "INSERT INTO overrides (server_id, channel_id, user_id, allow, deny)
+                SELECT server_id, id, $2::uuid, 0, 128 FROM channels WHERE id = $1::uuid";
+    sqlx::query(hide).bind(&den).bind(&bob.id).execute(&db).await.unwrap();
+    media.set(json!({ (lounge.as_str()): [quiet], (den.as_str()): [quiet] }));
+    let calls = json!({ (lounge.as_str()): person(false), (den.as_str()): person(false) });
+    bobs.wait_for_presence(&id, &[&bob], calls).await;
+
+    let event = "UPDATE servers SET last_event = last_event + 1 WHERE id = $1::uuid";
+    sqlx::query(event).bind(&id).execute(&db).await.unwrap();
+    media.set(json!({ (lounge.as_str()): [sharing], (den.as_str()): [sharing] }));
+    let calls = json!({ (lounge.as_str()): person(true) });
+    bobs.wait_for_presence(&id, &[&bob], calls).await;
+}
+
 #[sqlx::test]
 async fn someone_who_joins_a_server_sees_who_is_there(db: PgPool) {
     let server = TestServer::start(db).await;
