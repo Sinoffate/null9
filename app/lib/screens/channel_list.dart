@@ -163,6 +163,11 @@ class _ChannelListState extends State<ChannelList> {
 
   Session get session => widget.session;
 
+  /// The rows of channels without a call, each with everything that it was made from. The
+  /// next build uses them again where that is still the same. Whatever a row shows or
+  /// offers must be in there, or come from something that the row listens to.
+  Map<String, (Object, Widget)> _rows = {};
+
   @override
   void dispose() {
     _drag.dispose();
@@ -479,69 +484,113 @@ class _ChannelListState extends State<ChannelList> {
         ),
       ),
     );
-    Widget channelRow(Channel channel, Group? group, {required bool isLast}) =>
-        item(
-          Place.channel(channel.id),
-          groupId: channel.groupId,
-          name: channel.name,
-          place: channel.may('manage_channels') && channel.temporary == null
-              ? Place.channel(channel.id)
-              : null,
-          isLast: isLast,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListenableBuilder(
-                listenable: widget.recordings,
-                builder: (_, _) => _ChannelRow(
-                  focusNode: _focusOf(Place.channel(channel.id)),
-                  channel: channel,
-                  people: session.callers(channel.id).length,
-                  isRecorded:
-                      session
-                          .callers(channel.id)
-                          .values
-                          .any((caller) => caller.isRecording) ||
-                      channel.id == session.callChannel?.id &&
-                          widget.recordings.isRecorded,
-                  isSelected:
-                      widget.showSelection &&
-                      !widget.isInThreads &&
-                      !widget.isInStreams &&
-                      channel.id == session.channel?.id,
-                  isInCall: channel.id == session.callChannel?.id,
-                  isJoining: session.isJoining(channel),
-                  joins: session.canJoin(channel),
-                  moves: session.callChannel != null,
-                  onTap: () => widget.onSelected(channel),
-                  onShown: () => widget.onShown(channel),
-                  onBeside: switch (widget.onBeside) {
-                    final onBeside? when channel.id != session.channel?.id =>
-                      () => onBeside(channel),
-                    _ => null,
-                  },
-                  actions: channelActions(channel, group),
-                  deleter: channel.may('manage_channels')
-                      ? deleter(Place.channel(channel.id), channel.name)
-                      : null,
-                ),
-              ),
-              for (final (id, name, caller) in _callersOf(channel))
-                ListenableBuilder(
-                  // An open menu stays with its person when others come and go.
-                  key: ValueKey(id),
-                  listenable: Listenable.merge([
-                    session.codeChecks,
-                    session.talking,
-                    widget.recordings,
-                    widget.whispers,
-                  ]),
-                  builder: (context, _) =>
-                      _callerRow(context, channel, id, name, caller),
-                ),
-            ],
+    bool isSelected(Channel channel) =>
+        widget.showSelection &&
+        !widget.isInThreads &&
+        !widget.isInStreams &&
+        channel.id == session.channel?.id;
+    bool opensBeside(Channel channel) =>
+        widget.onBeside != null && channel.id != session.channel?.id;
+    Widget newChannelRow(
+      Channel channel,
+      Group? group, {
+      required bool isLast,
+    }) => item(
+      Place.channel(channel.id),
+      groupId: channel.groupId,
+      name: channel.name,
+      place: channel.may('manage_channels') && channel.temporary == null
+          ? Place.channel(channel.id)
+          : null,
+      isLast: isLast,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListenableBuilder(
+            // It is about this person's own call, and changes with everything in it.
+            listenable: Listenable.merge([
+              if (channel.id == session.callChannel?.id) widget.recordings,
+            ]),
+            builder: (_, _) => _ChannelRow(
+              focusNode: _focusOf(Place.channel(channel.id)),
+              channel: channel,
+              people: session.callers(channel.id).length,
+              isRecorded:
+                  session
+                      .callers(channel.id)
+                      .values
+                      .any((caller) => caller.isRecording) ||
+                  channel.id == session.callChannel?.id &&
+                      widget.recordings.isRecorded,
+              isSelected: isSelected(channel),
+              isInCall: channel.id == session.callChannel?.id,
+              isJoining: session.isJoining(channel),
+              joins: session.canJoin(channel),
+              moves: session.callChannel != null,
+              onTap: () => widget.onSelected(channel),
+              onShown: () => widget.onShown(channel),
+              onBeside: opensBeside(channel)
+                  ? () => widget.onBeside?.call(channel)
+                  : null,
+              actions: channelActions(channel, group),
+              deleter: channel.may('manage_channels')
+                  ? deleter(Place.channel(channel.id), channel.name)
+                  : null,
+            ),
           ),
-        );
+          for (final (id, name, caller) in _callersOf(channel))
+            ListenableBuilder(
+              // An open menu stays with its person when others come and go.
+              key: ValueKey(id),
+              listenable: Listenable.merge([
+                session.codeChecks,
+                session.talking,
+                widget.recordings,
+                widget.whispers,
+              ]),
+              builder: (context, _) =>
+                  _callerRow(context, channel, id, name, caller),
+            ),
+        ],
+      ),
+    );
+
+    final oldRows = _rows;
+    _rows = {};
+    Widget channelRow(Channel channel, Group? group, {required bool isLast}) {
+      Widget build() => newChannelRow(channel, group, isLast: isLast);
+      final place = Place.channel(channel.id);
+      // Who is in a call, muted or recorded must never be out of date, so a channel with a
+      // call is always built again.
+      if (session.callers(channel.id).isNotEmpty ||
+          channel.id == session.callChannel?.id ||
+          channel.temporary != null ||
+          place == _renamed ||
+          place == _wasRenamed) {
+        return build();
+      }
+      final from = (
+        session,
+        palette,
+        channel,
+        server.permissions,
+        server.groups,
+        isLast: isLast,
+        isSelected: isSelected(channel),
+        isJoining: session.isJoining(channel),
+        joins: session.canJoin(channel),
+        moves: session.callChannel != null,
+        opensBeside: opensBeside(channel),
+        goesUp: stepAfter(server, place, isUp: true) != null,
+        goesDown: stepAfter(server, place, isUp: false) != null,
+      );
+      final row = switch (oldRows[channel.id]) {
+        (final old, final row) when old == from => row,
+        _ => build(),
+      };
+      _rows[channel.id] = (from, row);
+      return row;
+    }
 
     Widget spacerRow(
       ChannelSpacer spacer,
