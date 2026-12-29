@@ -9,6 +9,8 @@ use std::num::NonZeroU32;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use crate::previews::LONGEST;
+
 /// Longer than any real message. A token is the longest thing in one.
 pub const LONGEST_LINE: usize = 16 * 1024;
 
@@ -63,9 +65,9 @@ pub enum Command {
     Limit(Limits),
     /// Leave out all pictures, or go on. Only for a stream, which can't be made smaller.
     Hold(bool),
-    /// Also give the app small pictures of what is captured, or stop that. Not for a stream,
-    /// which OBS shows itself.
-    Preview(bool),
+    /// Also give the app small pictures of what is captured, of at most this size, or stop
+    /// that. Not for a stream, which OBS shows itself.
+    Preview(Option<PreviewSize>),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -90,9 +92,12 @@ impl Command {
             Command::Connect { track, sound, .. } => {
                 !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
             }
+            Command::Preview(Some(PreviewSize { width, height })) => {
+                (1..=LONGEST.0).contains(width) && (1..=LONGEST.1).contains(height)
+            }
             Command::Encoders
             | Command::Hold(_)
-            | Command::Preview(_)
+            | Command::Preview(None)
             | Command::Alive
             | Command::Stop => true,
         }
@@ -144,6 +149,14 @@ pub enum Encoder {
     /// The one that the card's maker added to Windows.
     Card,
     Processor,
+}
+
+/// How large a preview may be. It keeps the shape of what is captured.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewSize {
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -430,7 +443,16 @@ mod tests {
             Ok(Command::Open { port: 47009, password: Password(KEY.into()) })
         );
         assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
-        assert_eq!(read(r#"{"n":1,"do":{"preview":true}}"#), Ok(Command::Preview(true)));
+        assert_eq!(
+            read(r#"{"n":1,"do":{"preview":{"width":1920,"height":1080}}}"#),
+            Ok(Command::Preview(Some(PreviewSize { width: 1920, height: 1080 })))
+        );
+        assert_eq!(read(r#"{"n":1,"do":{"preview":null}}"#), Ok(Command::Preview(None)));
+        for (width, height) in [(0, 540), (960, 0), (1921, 1080), (1920, 1081)] {
+            let line =
+                format!(r#"{{"n":1,"do":{{"preview":{{"width":{width},"height":{height}}}}}}}"#);
+            assert!(read(&line).is_err(), "{line}");
+        }
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
     }

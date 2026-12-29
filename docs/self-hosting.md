@@ -206,7 +206,8 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 
 ## Update
 
-Pick the steps for your machine: [Unraid](#update-on-unraid), or
+People who run the server can also [update it from the app](#update-from-the-app), once you
+turned that on. By hand, pick the steps for your machine: [Unraid](#update-on-unraid), or
 [any other Linux machine](#update-on-another-linux-machine). Do them in order, one block at
 a time, and read what each one says before you go on.
 
@@ -300,12 +301,86 @@ git pull && ./setup.sh voice.example.org && docker compose up -d --build --force
 **3. Check it,** and keep a copy of the two-factor key, as in steps 5 and 6
 [for Unraid](#update-on-unraid).
 
+### Update from the app
+
+A small helper beside the server can install new versions when you press **Update server** in
+the app. It is off until you turn it on, and needs an x86-64 machine.
+
+**1. Update by hand once more**, with the steps above, so that the server knows about it.
+
+**2. Turn it on** in the `deploy` folder. On Unraid, go there first with
+`cd /mnt/user/appdata/null9/deploy`:
+
+```sh
+./app-updates.sh on
+```
+
+That is for stable versions, and stops with a message while there are none. To get every test
+version instead:
+
+```sh
+./app-updates.sh on --test-versions
+```
+
+**Think twice about test versions.** They come out after every change and have faults. GitHub
+holds the key that signs them, so someone who breaks into Null9's GitHub account could take
+over your whole machine the next time you press the button. Stable versions need a key that is
+kept offline.
+
+**3. Press the button.** In the app, open the server's settings, then Updates, press **Check
+for updates**, and then **Update server**. Only accounts that can create servers see it. It
+asks for your password, and for a code if you use two-factor sign-in. Calls end, and the server
+is away for a few minutes.
+
+What the helper does:
+
+- It installs only versions that Null9 signed and that are newer than yours. It checks that
+  before it opens anything it downloaded.
+- It backs up the database to `deploy/backups/before-<version>.backup` and keeps the newest
+  three. If the new version does not start, it puts everything back, and nobody has to sign in
+  again. Shared files are not in there, so still make your own [backups](#back-up-and-restore).
+- It contacts GitHub only after someone pressed the button. GitHub then sees your server's
+  internet address.
+- It replaces the files in `deploy/`, but not `settings.env`, `secrets/` or `files/`. Put your
+  own changes to `compose.yaml` in a `compose.override.yaml` next to it, or they are lost.
+
+Good to know:
+
+- **It has full control of the machine,** because only that lets it start a new version. The
+  Null9 server can't use that. It can only ask for an update.
+- An update never changes the helper itself. When the notes of a version say that there is a
+  new helper, update by hand and turn it on again.
+- If you installed with Git and update by hand later, run `git restore .` in `deploy` before
+  `git pull`. It drops the files that the helper put there.
+- A new main version of PostgreSQL has to be installed by hand. The app says so, and nothing
+  changes until then.
+- To see what it did, run `docker logs null9-updater-updater-1`.
+- To turn it off, run `./app-updates.sh off`.
+
+#### If going back failed too
+
+The app then says to look at the server on its machine. Run the command from step 2 again
+first: the helper tries once more to go back, and its log says how that went. If that doesn't
+help, put the old version back by hand, with the version from the file's name. Everyone has to
+sign in again:
+
+```sh
+./app-updates.sh off
+tar -xf update/work/before.tar
+docker tag null9-server:before null9-server:latest
+docker compose down && docker compose up -d --wait database server
+./restore.sh backups/before-0.3.1.backup
+docker compose up -d
+```
+
+Once it works, delete `update/work` and turn the helper on again.
+
 ## Look after it
 
 The app shows people who run the server which version it is and whether a newer one is out,
 under Updates in the server's settings. Only accounts that can create
 servers see it. The server never looks for new versions itself, so it contacts nobody for
-this.
+this. Only [updating from the app](#update-from-the-app) does, after someone pressed the button.
 
 | To | Run in `deploy/` |
 | --- | --- |
@@ -313,7 +388,7 @@ this.
 | Read the logs | `docker compose logs` |
 | Update | See [Update](#update) |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
-| Let in someone who lost their authenticator app or security key, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
+| Let in someone who lost their authenticator app, security key or smart card, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
@@ -430,7 +505,8 @@ To replace the other keys, delete everything in `deploy/secrets/` but `two-facto
 
 LiveKit has to know the machine's real addresses, so the servers use the machine's
 own network. The database has no network at all: only the Null9 server can reach it,
-through a shared folder. LiveKit's admin API is reachable only from the machine
+through a shared folder. The [update helper](#update-from-the-app) runs only if you turn it on.
+LiveKit's admin API is reachable only from the machine
 itself. Logs leave out access tokens, but they do contain the network addresses of
 callers. Callers can see the server's private network address as well as its public
 one, so that people on the same network can connect directly.

@@ -34,6 +34,7 @@ abstract interface class Streaming {
     ShareSource source, {
     required StreamServer server,
     required int frameRate,
+    int? width,
     int? height,
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),

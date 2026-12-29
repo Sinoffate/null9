@@ -101,7 +101,7 @@ struct Null9Capture {
       });
       if ((answer == Answer::kNew || answer == Answer::kSame) && picture_) {
         Encode(wanted, take, context);
-        if (is_on_card_) Shrink(wanted.with_small, take, context);
+        if (is_on_card_) Shrink(wanted, take, context);
       }
     } else {
       const auto give = [&](const hdr_share::Planes& planes) {
@@ -134,9 +134,9 @@ struct Null9Capture {
   }
 
  private:
-  // Gives the last small picture, and begins the next one if it `is_due`. If that does not work,
+  // Gives the last small picture, and begins the next one if it is wanted. If that does not work,
   // the share goes on without them.
-  void Shrink(bool is_due, Null9Take take, void* context) {
+  void Shrink(const Null9Wanted& wanted, Null9Take take, void* context) {
     if (small_failed_) return;
     try {
       if (small_) {
@@ -150,9 +150,10 @@ struct Null9Capture {
           take(context, &picture);
         });
       }
-      if (!is_due) return;
+      if (wanted.small_width <= 0 || wanted.small_height <= 0) return;
       if (!small_) small_ = std::make_unique<hw_share::SmallPicture>(device_.Get());
-      small_->Begin(picture_.Get(), size_.width, size_.height);
+      small_->Begin(picture_.Get(), size_.width, size_.height, wanted.small_width,
+                    wanted.small_height);
     } catch (const Failure&) {
       small_.reset();
       small_failed_ = true;

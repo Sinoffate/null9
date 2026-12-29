@@ -31,8 +31,8 @@ impl Source for MadeUp {
         let mut next = 0;
         while start.elapsed() < self.ends_after {
             let wanted = if start.elapsed() < self.encoded_for {
-                if previews.is_due(Instant::now()) {
-                    previews.give(Small::of(&mut draw(count)));
+                if let Some(most) = previews.is_due(Instant::now()) {
+                    previews.give(Small::of(&mut draw(count), most));
                 }
                 let Frame { data, is_key } = &card[next % card.len()];
                 show(Picture::Encoded {

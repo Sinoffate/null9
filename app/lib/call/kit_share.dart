@@ -9,7 +9,16 @@ import 'own_share.dart';
 import 'share_support.dart';
 
 /// What the person chose for the picture that they share.
-typedef ShareWish = ({int frameRate, int? height, int? maxKbps});
+typedef ShareWish = ({int frameRate, int? width, int? height, int? maxKbps});
+
+/// The size of the pictures that go out, from the kit's report on them.
+PictureSize? sentSizeIn(Map<dynamic, dynamic>? report) => switch (report) {
+  {'frameWidth': final num width, 'frameHeight': final num height} => (
+    width: width.round(),
+    height: height.round(),
+  ),
+  _ => null,
+};
 
 /// A screen that the kit captures, while it goes out over one connection.
 class KitShare implements ShareOutput {
@@ -27,7 +36,7 @@ class KitShare implements ShareOutput {
   final Room _room;
   final CallEncryption _encryption;
   final GatedScreen track;
-  final ShareEncoding Function(int? sourceHeight) _encodingFor;
+  final ShareEncoding Function(PictureSize? source) _encodingFor;
   final bool Function() _isOver;
   final void Function() _onFailed;
 
@@ -37,7 +46,7 @@ class KitShare implements ShareOutput {
   Future<void> _publishing = Future.value();
 
   ShareEncoding? _encoding;
-  int? _sourceHeight;
+  PictureSize? _source;
   num _settledAt = 0;
 
   /// Whether the picture goes out encrypted, with the keys that it should have.
@@ -108,13 +117,13 @@ class KitShare implements ShareOutput {
     } catch (_) {
       return; // The connection is being rebuilt.
     }
-    final sentHeight = sent?['frameHeight'] as num?;
+    final sentSize = sentSizeIn(sent);
     final frames = sent?['framesEncoded'] as num? ?? 0;
     // Just after a change, the report is still about frames from before it.
-    if (sentHeight != null && frames >= _settledAt) {
-      _sourceHeight = (sentHeight * (_encoding?.shrinkBy ?? 1)).round();
+    if (sentSize != null && frames >= _settledAt) {
+      _source = captured(sentSize, _encoding?.shrinkBy ?? 1, _source);
     }
-    final wanted = _encodingFor(_sourceHeight);
+    final wanted = _encodingFor(_source);
     if (wanted == _encoding || _isOver()) return;
     // Name only what changes. The library refuses a change to anything else.
     var isDone = false;

@@ -80,6 +80,7 @@ class StreamSender implements Streaming {
     ShareSource source, {
     required StreamServer server,
     required int frameRate,
+    int? width,
     int? height,
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
@@ -95,6 +96,7 @@ class StreamSender implements Streaming {
     }
     final stream = _now = _Stream(server, (
       frameRate: frameRate,
+      width: width,
       height: height,
       maxKbps: maxKbps,
     ))..wantsSound = withSound;
@@ -163,7 +165,7 @@ class StreamSender implements Streaming {
     allowance.look(
       delay: delay,
       loss: loss,
-      wanted: _wantedFor(stream, stream.height).bitrate ~/ 1000,
+      wanted: _wantedFor(stream, stream.source).bitrate ~/ 1000,
     );
     _limitPart();
   }
@@ -189,15 +191,16 @@ class StreamSender implements Streaming {
     }
   }
 
-  ShareEncoding _wantedFor(_Stream stream, int? sourceHeight) => _limits.apply(
-    frameRate: stream.wish.frameRate,
-    sourceHeight: sourceHeight,
-    height: stream.wish.height,
-    mostKbps: stream.wish.maxKbps,
-  );
+  ShareEncoding _wantedFor(_Stream stream, PictureSize? source) =>
+      _limits.apply(
+        frameRate: stream.wish.frameRate,
+        sourceHeight: source?.height,
+        height: stream.linesOf(source),
+        mostKbps: stream.wish.maxKbps,
+      );
 
-  ShareEncoding _encodingFor(_Stream stream, int? sourceHeight) {
-    final wanted = _wantedFor(stream, stream.height = sourceHeight);
+  ShareEncoding _encodingFor(_Stream stream, PictureSize? source) {
+    final wanted = _wantedFor(stream, stream.source = source);
     return ShareEncoding(
       frameRate: wanted.frameRate,
       bitrate: switch (_allowance) {
@@ -317,8 +320,8 @@ class StreamSender implements Streaming {
   }
 
   PartLimits _partLimits(_Stream stream) {
-    final encoding = _encodingFor(stream, stream.part?.height);
-    final heights = [?stream.wish.height, ?_limits.maxHeight];
+    final encoding = _encodingFor(stream, stream.part?.size);
+    final heights = [?stream.linesOf(stream.part?.size), ?_limits.maxHeight];
     return PartLimits.within(
       frameRate: encoding.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
@@ -471,7 +474,7 @@ class StreamSender implements Streaming {
         room: room,
         encryption: encryption,
         track: track,
-        encodingFor: (height) => _encodingFor(stream, height),
+        encodingFor: (source) => _encodingFor(stream, source),
         isOver: () => stream.isOver || ended.isCompleted,
         onFailed: end,
       );
@@ -649,8 +652,12 @@ class _Stream {
   String? id;
   SharedWatch? keys;
 
-  /// How many lines the screen or window has, once known.
-  int? height;
+  /// The size of the screen or window, once known.
+  PictureSize? source;
+
+  /// The most lines that the person wants of a picture of the size [source].
+  int? linesOf(PictureSize? source) =>
+      linesWithin(width: wish.width, height: wish.height, source: source);
   bool wasLive = false;
 
   /// The window whose sound goes along, or null for that of the whole computer.

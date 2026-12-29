@@ -120,13 +120,22 @@ class UpdateChecks extends ChangeNotifier {
 
   /// Asks GitHub now, because the person wants to know. Throws an
   /// [UpdateCheckException] with the reason if that does not work out.
-  Future<void> look({AppVersion? downTo}) async {
+  ///
+  /// [forTestServer] also puts test versions in [latest], for a server that gets them. It
+  /// offers none for the app.
+  Future<void> look({AppVersion? downTo, bool forTestServer = false}) async {
     final installed = (await loadPatchNotes()).first.version;
     final withTests = getsTests(installed);
-    final releases = await _source.fetch(downTo: downTo, withTests: withTests);
+    final releases = await _source.fetch(
+      downTo: downTo,
+      withTests: withTests || forTestServer,
+    );
     // The person may have changed their mind meanwhile.
     if (withTests != getsTests(installed)) return;
-    found = newerThan(installed, releases);
+    found = [
+      for (final release in newerThan(installed, releases))
+        if (withTests || !release.version.isTest) release,
+    ];
     latest = releases;
     notifyListeners();
   }
