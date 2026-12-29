@@ -14,7 +14,7 @@ import 'parts.dart';
 import 'welcome_screen.dart';
 
 /// The whole app.
-class Null9 extends StatelessWidget {
+class Null9 extends StatefulWidget {
   const Null9({
     super.key,
     required this.app,
@@ -33,25 +33,48 @@ class Null9 extends StatelessWidget {
   final StreamWindows? streamWindows;
 
   @override
+  State<Null9> createState() => _Null9State();
+}
+
+class _Null9State extends State<Null9> {
+  /// What the colours were made from, and the colours. New ones draw the whole app again, so
+  /// other settings, such as a volume, must not make any.
+  (Object, Palette, ThemeData)? _colours;
+
+  (Palette, ThemeData) _coloursOf(Settings settings) {
+    final from = (
+      settings.look,
+      settings.showsRoleColours,
+      settings.showsChannelLooks,
+    );
+    if (_colours case (final old, final palette, final theme)
+        when old == from) {
+      return (palette, theme);
+    }
+    final palette = Palette.of(
+      settings.look,
+      showsRoleColours: settings.showsRoleColours,
+      showsChannelLooks: settings.showsChannelLooks,
+    );
+    final theme = palette.theme;
+    _colours = (from, palette, theme);
+    return (palette, theme);
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: settings,
-    builder: (_, _) => FileSettings(
-      settings: settings,
-      child: _app(
-        Palette.of(
-          settings.look,
-          showsRoleColours: settings.showsRoleColours,
-          showsChannelLooks: settings.showsChannelLooks,
-        ),
-      ),
-    ),
+    listenable: widget.settings,
+    builder: (_, _) => FileSettings(settings: widget.settings, child: _app()),
   );
 
-  Widget _app(Palette palette) {
+  Widget _app() {
+    final Null9(:app, :settings, :updates, :notifications, :streamWindows) =
+        widget;
+    final (palette, theme) = _coloursOf(settings);
     return MaterialApp(
       title: 'Null9',
       debugShowCheckedModeBanner: false,
-      theme: palette.theme,
+      theme: theme,
       // Colors follow the sliders in the settings at once.
       themeAnimationStyle: AnimationStyle.noAnimation,
       builder: (context, child) => MediaQuery(
