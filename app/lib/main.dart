@@ -22,8 +22,10 @@ import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
+import 'sounds/tones.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
 import 'state/saved_hotkeys.dart';
@@ -94,6 +96,7 @@ Future<void> main() async {
       ]),
     );
   }
+  final soundPlayer = SoundPlayer.forThisSystem();
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -102,7 +105,17 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
-    soundPlayer: SoundPlayer.forThisSystem(),
+    soundPlayer: soundPlayer,
+    // Nobody can turn this one off, or make it quieter.
+    playRecordingSound: () => soundPlayer == null
+        ? playToEndOnPhone(recordingSound())
+        : soundPlayer
+              .start(
+                recordingSound(),
+                name: 'Recording',
+                speakerId: voice.settings.speakerId,
+              )
+              .done,
     idleTime: phone == null
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),

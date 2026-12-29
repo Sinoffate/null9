@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
 import '../api/host_info.dart';
@@ -36,6 +37,8 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.recordingFiles = const SystemRecordingFiles(),
+    this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
     this.games,
@@ -70,6 +73,12 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
+
+  /// Where this person's recordings go.
+  final RecordingFiles recordingFiles;
+
+  /// Says by ear that a call is recorded, and completes when the sound has ended.
+  final Future<bool> Function()? playRecordingSound;
 
   /// How long nobody has used this computer. Null on a system that never says so, where
   /// nobody is moved for being away.

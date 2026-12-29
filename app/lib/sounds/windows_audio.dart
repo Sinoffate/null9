@@ -49,8 +49,8 @@ typedef _HeaderC = Uint32 Function(IntPtr, Pointer<_WaveHeader>, Uint32);
 typedef _Header = int Function(int, Pointer<_WaveHeader>, int);
 
 /// Plays [samples], and returns when they have been heard or [isStopped] says so. [speaker]
-/// is the endpoint ID that WebRTC also uses.
-void playOnWindows(
+/// is the endpoint ID that WebRTC also uses. False if it was not played to its end.
+bool playOnWindows(
   Int16List samples,
   int rate,
   String? speaker,
@@ -80,7 +80,7 @@ void playOnWindows(
       winmm.lookupFunction<Uint32 Function(IntPtr), int Function(int)>(name);
 
   final device = speaker == null ? null : _findDevice(winmm, speaker);
-  using((arena) {
+  return using((arena) {
     final format = arena<_WaveFormat>();
     format.ref
       ..formatTag = _pcm
@@ -112,10 +112,13 @@ void playOnWindows(
         sleep(const Duration(milliseconds: 10));
       }
     }
+    // The next call sets the same mark for a sound that it ends.
+    final isWhole = header.ref.flags & _done != 0;
     // Windows lets go of the memory only after this.
     act('waveOutReset')(handle.value);
     unprepare(handle.value, header, size);
     act('waveOutClose')(handle.value);
+    return isWhole;
   });
 }
 

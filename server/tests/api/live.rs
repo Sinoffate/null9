@@ -326,7 +326,7 @@ async fn a_new_event_counts_even_before_the_app_has_handled_it(db: PgPool) {
     let den = text(&ann.post(&format!("/servers/{id}/channels"), den).await.ok(201)["id"]);
     let mut bobs = bob.live(json!({})).await;
     bobs.wait_for_presence(&id, &[&bob], json!({})).await;
-    let person = |sharing| json!({ (ann.id.as_str()): { "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false } });
+    let person = |sharing| json!({ (ann.id.as_str()): { "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false, "recording": false } });
     let quiet = device(&ann, json!([])).await;
     let sharing = device(&ann, json!([{ "source": "SCREEN_SHARE" }])).await;
 

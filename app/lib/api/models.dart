@@ -143,6 +143,7 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.isRecordingAllowed = true,
     this.away,
     this.knowsAway = true,
     this.maxViewers,
@@ -163,6 +164,8 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      // An older server has no such choice.
+      isRecordingAllowed = json['recording_allowed'] as bool? ?? true,
       away = switch (json['away']) {
         final Json away => Away.fromJson(away),
         _ => null,
@@ -215,6 +218,9 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// Whether the owner lets people record calls on their own devices.
+  final bool isRecordingAllowed;
+
   /// Null when this is off, and for people who can't see the channel.
   final Away? away;
 
@@ -240,6 +246,7 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    isRecordingAllowed: isRecordingAllowed,
     away: away,
     knowsAway: knowsAway,
     maxViewers: maxViewers,
@@ -501,6 +508,7 @@ class Caller {
     this.isBeingRemoved = false,
     this.isSharing = false,
     this.isPriority = false,
+    this.isRecording = false,
     this.watchGroups = const [],
   });
 
@@ -512,6 +520,7 @@ class Caller {
       isSharing = json['sharing_screen'] as bool? ?? false,
       // An older server has none.
       isPriority = json['priority'] as bool? ?? false,
+      isRecording = json['recording'] as bool? ?? false,
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
@@ -535,6 +544,9 @@ class Caller {
   /// Whether they turned on "priority speaker", and may.
   final bool isPriority;
 
+  /// Whether any of their devices records the call, as its app says.
+  final bool isRecording;
+
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
@@ -547,6 +559,7 @@ class Caller {
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
       other.isPriority == isPriority &&
+      other.isRecording == isRecording &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -557,13 +570,14 @@ class Caller {
     isBeingRemoved,
     isSharing,
     isPriority,
+    isRecording,
     Object.hashAll(watchGroups),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$isPriority, $watchGroups)';
+      '$isPriority, $isRecording, $watchGroups)';
 }
 
 @immutable

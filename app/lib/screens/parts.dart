@@ -197,6 +197,7 @@ class Note extends StatelessWidget {
   const Note({
     super.key,
     required this.text,
+    this.title,
     this.icon = Icons.warning_amber_rounded,
     this.action,
     this.isBelow = false,
@@ -204,6 +205,9 @@ class Note extends StatelessWidget {
   });
 
   final String text;
+
+  /// The most important part, in front of [text].
+  final String? title;
   final IconData icon;
   final Widget? action;
 
@@ -236,8 +240,17 @@ class Note extends StatelessWidget {
                 Icon(icon, color: colour),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    text,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        if (title case final title?)
+                          TextSpan(
+                            text: '$title ',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        TextSpan(text: text),
+                      ],
+                    ),
                     style: TextStyle(fontSize: 16, color: palette.text),
                   ),
                 ),

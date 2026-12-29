@@ -82,6 +82,9 @@ class CallEncryption extends E2EEManager {
     'whisper:',
   ];
 
+  /// Whether a track with this name has keys of its own.
+  static bool hasOwnKeys(String name) => _ownKeys.any(name.startsWith);
+
   // The sounds from a soundboard go out at the same time as the voice, so they have a key of
   // their own too. It comes and goes with the one for the voice.
 
@@ -176,7 +179,7 @@ class CallEncryption extends E2EEManager {
   ({String name, MediaKeys keys})? _keysFor(TrackSubscribedEvent event) {
     final sender = event.participant.identity;
     final name = event.publication.name;
-    if (!_ownKeys.any(name.startsWith)) {
+    if (!hasOwnKeys(name)) {
       final call = keys;
       // The key of the call is only for voices. A share always has keys of its own.
       return call == null || event.track is! RemoteAudioTrack
