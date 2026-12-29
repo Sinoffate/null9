@@ -47,9 +47,10 @@ void main() {
       final file = writeStill(noise(stillSide, 1));
       expect((await _open(file, side: 64)).single.side, 64);
       expect((await _open(file, side: 999)).single.side, stillSide);
-      // It still moves.
+      // It still moves, at the size it had.
       final moving = await _open(movingPicture, side: 64);
       expect(moving.length, greaterThan(1));
+      expect(moving.first.side, movingSide);
     });
 
     test('moves as it did', () async {
