@@ -47,6 +47,7 @@ postgres_version() { sed -n 's/^ *image: postgres:\([0-9]*\).*/\1/p' "$1/compose
 # Address, file and the most bytes. What arrives counts for nothing until it is checked.
 get() {
     for _ in 1 2 3; do
+        # shellcheck disable=SC3040 # This container's shell has it.
         if (set -o pipefail; wget -q -T 60 -O - "$1" | head -c "$3" > "$2"); then return 0; fi
     done
     return 1
@@ -181,7 +182,20 @@ answers() {
     compose exec -T server /null9-server healthcheck < /dev/null 2> /dev/null &&
         wget -q -T 3 -O /dev/null http://127.0.0.1:7880/
 }
-start_all_but_proxy() { compose up -d --no-build --force-recreate database livekit server >&2; }
+# An update that was cut short can leave a second container of the same part. Docker Compose
+# then tidies up but starts nothing, so this removes them first. The data is not in them.
+start() {
+    compose rm -s -f "$@" >&2 && compose up -d --no-build --no-deps "$@" >&2
+}
+start_database() {
+    start database || return 1
+    for _ in $(seq 120); do
+        if in_database pg_isready -q -U null9 -d null9 < /dev/null 2> /dev/null; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+start_all_but_proxy() { start_database && start livekit server; }
 stop_all_but_database() { compose stop caddy livekit server >&2; }
 
 # Remembers how far an update got, also when the machine stops. No file means that none is
@@ -233,7 +247,7 @@ install() {
 }
 
 finish() {
-    if compose up -d --no-build --force-recreate caddy >&2; then
+    if start caddy; then
         clear_work
         docker image rm "null9-server:$version" > /dev/null 2>&1
         tell "done"
@@ -250,7 +264,7 @@ undo() {
     if [ "$(cat "$work/phase")" != stopped ]; then
         tar -xf "$work/before.tar" -C "$dir" || return 1
         docker tag "$image:before" "$image:latest" || return 1
-        compose up -d --no-build --wait --force-recreate database >&2 || return 1
+        start_database || return 1
         in_database psql -qU postgres -v ON_ERROR_STOP=1 \
             -c "DROP DATABASE IF EXISTS null9_restored" \
             -c "CREATE DATABASE null9_restored OWNER null9" < /dev/null >&2 || return 1
@@ -261,7 +275,7 @@ undo() {
             < /dev/null >&2 || return 1
     fi
     start_all_but_proxy && is_well || return 1
-    phase undone && compose up -d --no-build --force-recreate caddy >&2 || return 1
+    phase undone && start caddy || return 1
     in_database psql -qU postgres -c "DROP DATABASE IF EXISTS null9_replaced" < /dev/null >&2
     return 0
 }
@@ -314,7 +328,7 @@ if [ -e "$work/phase" ]; then
     case $(cat "$work/phase") in
         open) finish ;;
         undone)
-            compose up -d --no-build caddy >&2
+            start caddy
             clear_work
             tell failed interrupted
             ;;

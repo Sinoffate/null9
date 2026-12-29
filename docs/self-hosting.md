@@ -368,8 +368,9 @@ sign in again:
 ./app-updates.sh off
 tar -xf update/work/before.tar
 docker tag null9-server:before null9-server:latest
-docker compose up -d --force-recreate
+docker compose down && docker compose up -d --wait database server
 ./restore.sh backups/before-0.3.1.backup
+docker compose up -d
 ```
 
 Once it works, delete `update/work` and turn the helper on again.

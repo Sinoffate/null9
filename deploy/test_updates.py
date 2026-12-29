@@ -172,6 +172,10 @@ def refuse_to_replace():
         sys.exit("Error: a Null9 server is running on this machine. Stop it first.")
 
 
+def as_root():
+    return ["docker", "run", "--rm", "-v", f"{DEPLOY}:/deploy", "--entrypoint", "/usr/bin/env", UPDATER]
+
+
 def clean_up(saved):
     helper = {**os.environ, "NULL9_DIR": str(DEPLOY), "NULL9_CHANNEL": "test"}
     for command, where in (
@@ -181,7 +185,12 @@ def clean_up(saved):
           f"null9-server:{BAD}"], os.environ),
     ):
         subprocess.run(command, cwd=DEPLOY, env=where, capture_output=True, check=False)
-    for name in (*LEFT, "updater/test-keys"):
+        if command[-1] == "--volumes":
+            # Some of it belongs to root, and this may run as someone else.
+            names = [f"/deploy/{name}" for name in (*LEFT, "updater/test-keys")]
+            subprocess.run([*as_root(), "rm", "-rf", *names], capture_output=True, check=False)
+    # Without the helper's image, nothing here was made by root.
+    for name in LEFT:
         path = DEPLOY / name
         shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
     for path, content in saved.items():
@@ -291,9 +300,9 @@ def main(work):
     check("the owner's settings, keys and helper stay", (DEPLOY / "app-updates.sh").read_bytes() == kept and
           (DEPLOY / "secrets/two-factor-key").read_text() == keys and
           (DEPLOY / "settings.env").read_text() == "NULL9_YOUNGEST_AGE=18\n")
-    saved = list((DEPLOY / "backups").iterdir())
-    check("there is a private backup", len(saved) == 1 and saved[0].stat().st_size > 1000 and
-          saved[0].parent.stat().st_mode & 0o77 == 0, saved)
+    folder, *saved = run(*as_root(), "find", "/deploy/backups", "-exec", "stat", "-c", "%a %s", "{}", ";").splitlines()
+    check("there is a private backup", folder.startswith("700 ") and len(saved) == 1 and
+          int(saved[0].split()[1]) > 1000, [folder, *saved])
     refused("the same version is not installed twice", "nothing-newer")
 
     # It ruins the database and never starts.
@@ -314,16 +323,18 @@ def main(work):
               files == {name: (DEPLOY / name).read_bytes() for name in files})
 
     is_back("a version that does not start is undone", update(server), "did-not-start")
-    before = press(server)
-    for _ in range(240):
-        if status()["detail"] == "starting":
-            break
-        time.sleep(0.25)
-    container = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
-    run("docker", "kill", container)
-    during = status()
-    run("docker", "start", container)
-    is_back("an update that was cut short is undone", finished(during), "interrupted")
+    # As when the machine stops: while it starts the new version, and while it goes back.
+    for moment, press_in in (("starting", server), ("going-back", None)):
+        press(press_in)
+        for _ in range(600):
+            if status()["detail"] == moment:
+                break
+            time.sleep(0.1)
+        container = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
+        run("docker", "kill", container)
+        during = status()
+        run("docker", "start", container)
+        is_back(f"an update that was cut short is undone ({moment})", finished(during), "interrupted")
 
     run("./app-updates.sh", "off", cwd=DEPLOY)
     check("it can be turned off", server.ask("GET", "/version")["update"] is None)
