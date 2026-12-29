@@ -298,6 +298,12 @@ void main() {
         'b sees who whispers',
         () => b.whispers.toMe.single.isTalking,
       );
+      for (final one in [a, b, c]) {
+        final speaker = one.app.state.value.people.firstWhere(
+          (person) => person.userId == a.id,
+        );
+        expect(speaker.isTalking, isFalse);
+      }
       // Silence takes only a few packets.
       expect(normal.packets, greaterThan(2));
       expect(normal.energy, lessThan(1e-6));
