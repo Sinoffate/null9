@@ -144,6 +144,11 @@ jobs:
           dart format --output=none --set-exit-if-changed .
           flutter analyze
           flutter test
+      - name: Test where the window goes
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
+          "$RUNNER_TEMP/window_place_test"
       # These press real keys on the build machine's own screen.
       - name: Test push to talk on X11
         if: matrix.name == 'Linux'

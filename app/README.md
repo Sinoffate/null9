@@ -364,6 +364,15 @@ manager, such as openbox, or no window can fill the screen. The windows for stre
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
 Windows after every change of the Flutter version.
 
+The runners remember where the app's window was (`window_memory` in `linux/runner` and
+`windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.
+`native/window_place.h` decides where it goes if its monitor is gone, and has a small test:
+
+```sh
+c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
+/tmp/window_place_test
+```
+
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each
 time, so use a database that you can throw away. It needs a system key store and an

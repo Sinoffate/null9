@@ -12,6 +12,25 @@ function Invoke-Setup($Program, $Arguments, [switch] $Fails) {
     if (-not $Fails -and $setup.ExitCode -ne 0) { throw "$Program ended with $($setup.ExitCode)." }
 }
 
+Add-Type -Name Window -Namespace Null9 -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(
+    IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+[DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+'@
+
+function Get-Place($Process) {
+    $Process.Refresh()
+    $window = $Process.MainWindowHandle
+    if ($window -eq [IntPtr]::Zero) { throw 'The app shows no window.' }
+    if ([Null9.Window]::IsZoomed($window)) { return 'maximized' }
+    $rect = New-Object Null9.Window+Rect
+    [void][Null9.Window]::GetWindowRect($window, [ref] $rect)
+    "$($rect.Left),$($rect.Top) to $($rect.Right),$($rect.Bottom)"
+}
+
 Invoke-Setup $Installer $silent
 if (Get-Process null9 -ErrorAction Ignore) { throw 'A silent install started the app without being asked.' }
 
@@ -19,12 +38,23 @@ $first = Start-Process "$app\null9.exe" -PassThru
 Start-Sleep 10
 if ($first.HasExited) { throw "The app stopped by itself with $($first.ExitCode)." }
 
+# A person moves the window, and it must be there again after the update.
+[void][Null9.Window]::SetWindowPos($first.MainWindowHandle, [IntPtr]::Zero, 130, 60, 820, 560, 0x14)
+Start-Sleep 2
+$place = Get-Place $first
+if ($place -ne '130,60 to 950,620') { throw "The window did not move, but is at $place." }
+
 # The app starts this and closes. Here it stays open, so the installer has to close it.
 Invoke-Setup $Installer ($silent + '/RELAUNCH=1')
 Start-Sleep 5
 if (-not $first.HasExited) { throw 'The old app is still running.' }
 $second = Get-Process null9 -ErrorAction Ignore
 if (-not $second) { throw 'The updated app did not start.' }
+Start-Sleep 5
+$place = Get-Place $second
+if ($place -ne '130,60 to 950,620') { throw "After the update, the window is at $place." }
+[void][Null9.Window]::ShowWindow($second.MainWindowHandle, 3)
+Start-Sleep 2
 $second | Stop-Process -Force
 $second | Wait-Process
 
@@ -36,6 +66,12 @@ Invoke-Setup $Installer ($silent + '/RELAUNCH=1') -Fails
 Start-Sleep 5
 $third = Get-Process null9 -ErrorAction Ignore
 if (@($third).Count -ne 1) { throw "After a failed update, $(@($third).Count) copies of the app run." }
+Start-Sleep 5
+if ((Get-Place $third) -ne 'maximized') { throw 'The window did not stay maximized.' }
+[void][Null9.Window]::ShowWindow($third.MainWindowHandle, 9)
+Start-Sleep 2
+$place = Get-Place $third
+if ($place -ne '130,60 to 950,620') { throw "No longer maximized, the window is at $place." }
 $third | Stop-Process -Force
 $third | Wait-Process
 Remove-Item $notices
