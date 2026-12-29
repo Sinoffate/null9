@@ -3,25 +3,34 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../screens/parts.dart';
+import '../security_keys/key_dialog.dart';
+import '../security_keys/key_reader.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'qr_picture.dart';
 
-/// Says what went wrong with a code, for the sign-in screen too.
+/// Says what went wrong with a code or a key, for the sign-in screen too.
 String explainCode(ApiException error) => switch (error.problem) {
   ApiProblem.codeWrong =>
     'That code is not right, or it was already used. Wait for the next one, '
         "and check that your device's clock is right.",
+  ApiProblem.keyWrong => 'The server did not accept that key. Try again.',
+  ApiProblem.codeNeeded => 'Type a code. It is needed to go on.',
   ApiProblem.tooFast =>
     'Too many tries. Wait a few minutes, or use a recovery code.',
   _ => error.message,
 };
 
-/// Turns it on, in three steps: the password, the authenticator app, the recovery codes.
+/// Adds an authenticator app, in three steps: the password, the authenticator app, the recovery codes.
 class TurnOnTwoFactor extends StatefulWidget {
-  const TurnOnTwoFactor({super.key, required this.session});
+  const TurnOnTwoFactor({
+    super.key,
+    required this.session,
+    required this.status,
+  });
 
   final Session session;
+  final TwoFactorStatus status;
 
   @override
   State<TurnOnTwoFactor> createState() => _TurnOnTwoFactorState();
@@ -29,6 +38,7 @@ class TurnOnTwoFactor extends StatefulWidget {
 
 class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
   final _password = TextEditingController();
+  final _proof = TextEditingController();
   final _code = TextEditingController();
   bool _signsOutOthers = false;
   AuthenticatorKey? _key;
@@ -37,20 +47,33 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
   @override
   void dispose() {
     _password.dispose();
+    _proof.dispose();
     _code.dispose();
     super.dispose();
   }
 
-  Future<void> _start() => ask(() async {
-    _key = await widget.session.api.startTwoFactor(_password.text);
-    _password.clear();
-  });
+  Future<void> _start() =>
+      prove(widget.session, widget.status, _proof.text, (proof) async {
+        _key = await widget.session.api.startTwoFactor(
+          _password.text,
+          proof: proof,
+        );
+        _password.clear();
+      });
 
   Future<void> _confirm() => ask(
-    () async => _recoveryCodes = await widget.session.api.confirmTwoFactor(
-      _code.text,
-      signOutOthers: _signsOutOthers,
-    ),
+    () async {
+      final codes = await widget.session.api.confirmTwoFactor(
+        _code.text,
+        signOutOthers: _signsOutOthers,
+      );
+      if (codes.isNotEmpty) {
+        _recoveryCodes = codes;
+      } else if (mounted) {
+        // Those from before still work.
+        Navigator.pop(context);
+      }
+    },
     explain: (error) => switch (error.problem) {
       // Those are not needed yet, and there are none.
       ApiProblem.tooFast => 'Too many tries. Wait a minute, then try again.',
@@ -63,12 +86,16 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
 
   @override
   Widget build(BuildContext context) {
-    if (_recoveryCodes case final codes?) return _RecoveryCodes(codes);
+    if (_recoveryCodes case final codes?) {
+      return _RecoveryCodes(codes, lost: 'authenticator app');
+    }
     final key = _key;
     if (key == null) {
       return _Step(
         key: const ValueKey('password'),
-        title: 'Turn on two-factor sign-in',
+        title: widget.status.isOn
+            ? 'Add an authenticator app'
+            : 'Turn on two-factor sign-in',
         action: 'Continue',
         isBusy: isBusy,
         problem: problem,
@@ -85,6 +112,12 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
             isSecret: true,
             autofocus: true,
             autofillHints: const [AutofillHints.password],
+            onSubmitted: widget.status.isOn ? null : _start,
+          ),
+          ..._proofFields(
+            widget.status,
+            _proof,
+            isEnabled: !isBusy,
             onSubmitted: _start,
           ),
         ],
@@ -93,7 +126,7 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
     return _Step(
       key: const ValueKey('app'),
       title: 'Add Null9 to your authenticator app',
-      action: 'Turn on',
+      action: widget.status.isOn ? 'Add' : 'Turn on',
       isBusy: isBusy,
       problem: problem,
       onAction: _confirm,
@@ -121,17 +154,11 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
           autofillHints: const [AutofillHints.oneTimeCode],
           onSubmitted: _confirm,
         ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          title: const Text('Sign out my other devices'),
-          subtitle: const Text(
-            'Do this if someone else may know your password.',
-          ),
-          value: _signsOutOthers,
+        _SignOutOthers(
+          isOn: _signsOutOthers,
           onChanged: isBusy
               ? null
-              : (isOn) => setState(() => _signsOutOthers = isOn!),
+              : (isOn) => setState(() => _signsOutOthers = isOn),
         ),
       ],
     );
@@ -140,9 +167,14 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
 
 /// Replaces the recovery codes, and shows the new ones.
 class NewRecoveryCodes extends StatefulWidget {
-  const NewRecoveryCodes({super.key, required this.session});
+  const NewRecoveryCodes({
+    super.key,
+    required this.session,
+    required this.status,
+  });
 
   final Session session;
+  final TwoFactorStatus status;
 
   @override
   State<NewRecoveryCodes> createState() => _NewRecoveryCodesState();
@@ -153,33 +185,227 @@ class _NewRecoveryCodesState extends State<NewRecoveryCodes> {
 
   @override
   Widget build(BuildContext context) {
-    if (_codes case final codes?) return _RecoveryCodes(codes);
-    return _PasswordAndCode(
+    if (_codes case final codes?) {
+      return _RecoveryCodes(
+        codes,
+        lost: widget.status.hasApp ? 'authenticator app' : 'security key',
+      );
+    }
+    return _PasswordAndProof(
+      session: widget.session,
+      status: widget.status,
       title: 'Make new recovery codes',
       text: 'The ones you have now stop working.',
       action: 'Make new codes',
-      onAction: (password, code) async {
-        final codes = await widget.session.api.newRecoveryCodes(password, code);
+      onAction: (password, proof) async {
+        final codes = await widget.session.api.newRecoveryCodes(
+          password,
+          proof: proof,
+        );
         if (mounted) setState(() => _codes = codes);
       },
     );
   }
 }
 
-class TurnOffTwoFactor extends StatelessWidget {
-  const TurnOffTwoFactor({super.key, required this.session});
+/// Adds a security key, and turns the second step on if it is the first kind.
+class AddSecurityKey extends StatefulWidget {
+  const AddSecurityKey({
+    super.key,
+    required this.session,
+    required this.status,
+  });
 
   final Session session;
+  final TwoFactorStatus status;
 
   @override
-  Widget build(BuildContext context) => _PasswordAndCode(
-    title: 'Turn off two-factor sign-in',
+  State<AddSecurityKey> createState() => _AddSecurityKeyState();
+}
+
+class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
+  final _password = TextEditingController();
+  final _proof = TextEditingController();
+  late final _name = TextEditingController(
+    text: 'Security key ${widget.status.keys.length + 1}',
+  );
+  bool _signsOutOthers = false;
+  List<String>? _recoveryCodes;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _proof.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    KeyChallenge? challenge;
+    await prove(widget.session, widget.status, _proof.text, (proof) async {
+      if (_name.text.trim().isEmpty) {
+        throw const FormatException('Give the key a name.');
+      }
+      challenge = await widget.session.api.startSecurityKey(
+        _password.text,
+        proof: proof,
+      );
+    });
+    final asked = challenge;
+    if (asked == null || !mounted) return;
+    await ask(
+      () async {
+        final answer = await addKey(context, widget.session.address, asked);
+        if (answer == null) return;
+        final codes = await widget.session.api.confirmSecurityKey(
+          answer,
+          name: _name.text.trim(),
+          signOutOthers: _signsOutOthers,
+        );
+        if (codes.isNotEmpty) {
+          _recoveryCodes = codes;
+        } else if (mounted) {
+          Navigator.pop(context);
+        }
+      },
+      explain: (error) => switch (error.problem) {
+        ApiProblem.offline =>
+          '${error.message} The key may be added already. Cancel to see. If '
+              'it is, make new recovery codes.',
+        _ => explainCode(error),
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_recoveryCodes case final codes?) {
+      return _RecoveryCodes(codes, lost: 'security key');
+    }
+    return _Step(
+      title: 'Add a security key',
+      action: 'Continue',
+      isBusy: isBusy,
+      problem: problem,
+      onAction: _add,
+      children: [
+        const Text(
+          'You need a FIDO2 security key, such as a YubiKey. It works only with '
+          'this server, at the address that you use now.',
+        ),
+        LabelledField(
+          label: 'Password',
+          controller: _password,
+          isEnabled: !isBusy,
+          isSecret: true,
+          autofocus: true,
+          autofillHints: const [AutofillHints.password],
+        ),
+        ..._proofFields(widget.status, _proof, isEnabled: !isBusy),
+        LabelledField(
+          label: 'Name for this key',
+          help: 'So that you can tell your keys apart.',
+          controller: _name,
+          isEnabled: !isBusy,
+          onSubmitted: _add,
+        ),
+        _SignOutOthers(
+          isOn: _signsOutOthers,
+          onChanged: isBusy
+              ? null
+              : (isOn) => setState(() => _signsOutOthers = isOn),
+        ),
+      ],
+    );
+  }
+}
+
+class RemoveSecurityKey extends StatelessWidget {
+  const RemoveSecurityKey({
+    super.key,
+    required this.session,
+    required this.status,
+    required this.securityKey,
+  });
+
+  final Session session;
+  final TwoFactorStatus status;
+  final SecurityKey securityKey;
+
+  @override
+  Widget build(BuildContext context) => _PasswordAndProof(
+    session: session,
+    status: status,
+    title: 'Remove a security key',
+    text: status.hasApp || status.keys.length > 1
+        ? '“${securityKey.name}” will no longer let you sign in.'
+        : '“${securityKey.name}” is your only second step. Without it, your '
+              'password alone will be enough to sign in, and your recovery '
+              'codes stop working.',
+    action: 'Remove',
+    onAction: (password, proof) async {
+      await session.api.removeSecurityKey(
+        securityKey.id,
+        password,
+        proof: proof,
+      );
+      if (context.mounted) Navigator.pop(context);
+    },
+  );
+}
+
+class RemoveAuthenticatorApp extends StatelessWidget {
+  const RemoveAuthenticatorApp({
+    super.key,
+    required this.session,
+    required this.status,
+  });
+
+  final Session session;
+  final TwoFactorStatus status;
+
+  @override
+  Widget build(BuildContext context) => _PasswordAndProof(
+    session: session,
+    status: status,
+    title: 'Remove the authenticator app',
     text:
-        'Your password alone will be enough to sign in. Your recovery codes '
-        'stop working, and you can remove Null9 from your authenticator app.',
+        'Signing in will take a security key or a recovery code. '
+        '${status.keys.length == 1 ? 'You have only one key, so add a second one first. ' : ''}'
+        'If you lose your keys and the recovery codes, only the person who runs '
+        'the server can let you back in.',
+    action: 'Remove',
+    onAction: (password, proof) async {
+      await session.api.removeAuthenticatorApp(password, proof: proof);
+      if (context.mounted) Navigator.pop(context);
+    },
+  );
+}
+
+class TurnOffTwoFactor extends StatelessWidget {
+  const TurnOffTwoFactor({
+    super.key,
+    required this.session,
+    required this.status,
+  });
+
+  final Session session;
+  final TwoFactorStatus status;
+
+  @override
+  Widget build(BuildContext context) => _PasswordAndProof(
+    session: session,
+    status: status,
+    title: 'Turn off two-factor sign-in',
+    text: status.keys.isEmpty
+        ? 'Your password alone will be enough to sign in. Your recovery codes '
+              'stop working, and you can remove Null9 from your authenticator '
+              'app.'
+        : 'Your password alone will be enough to sign in. Your security keys '
+              'are removed, and your recovery codes stop working.',
     action: 'Turn off',
-    onAction: (password, code) async {
-      await session.api.turnOffTwoFactor(password, code);
+    onAction: (password, proof) async {
+      await session.api.turnOffTwoFactor(password, proof: proof);
       if (context.mounted) Navigator.pop(context);
     },
   );
@@ -203,29 +429,74 @@ mixin _Asking<T extends StatefulWidget> on State<T> {
       await action();
     } on ApiException catch (error) {
       problem = explain(error);
+    } on FormatException catch (error) {
+      problem = error.message;
     }
     if (mounted) setState(() => isBusy = false);
   }
+
+  /// Does [action] with the second step, if the account has one: with the code that was
+  /// typed, or else with a security key.
+  Future<void> prove(
+    Session session,
+    TwoFactorStatus status,
+    String code,
+    Future<void> Function(Proof? proof) action,
+  ) => ask(() async {
+    if (!status.isOn) return action(null);
+    if (code.trim().isNotEmpty || status.keys.isEmpty) {
+      return action(CodeProof(code));
+    }
+    try {
+      await action(null);
+    } on ApiException catch (error) {
+      final challenge = error.secondStep?.key;
+      if (challenge == null || !mounted) rethrow;
+      final proof = await proveWithKey(context, session.address, challenge);
+      if (proof != null) await action(proof);
+    }
+  });
 }
 
-class _PasswordAndCode extends StatefulWidget {
-  const _PasswordAndCode({
+class _SignOutOthers extends StatelessWidget {
+  const _SignOutOthers({required this.isOn, required this.onChanged});
+
+  final bool isOn;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    contentPadding: EdgeInsets.zero,
+    controlAffinity: ListTileControlAffinity.leading,
+    title: const Text('Sign out my other devices'),
+    subtitle: const Text('Do this if someone else may know your password.'),
+    value: isOn,
+    onChanged: onChanged == null ? null : (isOn) => onChanged!(isOn!),
+  );
+}
+
+class _PasswordAndProof extends StatefulWidget {
+  const _PasswordAndProof({
+    required this.session,
+    required this.status,
     required this.title,
     required this.text,
     required this.action,
     required this.onAction,
   });
 
+  final Session session;
+  final TwoFactorStatus status;
   final String title;
   final String text;
   final String action;
-  final Future<void> Function(String password, String code) onAction;
+  final Future<void> Function(String password, Proof? proof) onAction;
 
   @override
-  State<_PasswordAndCode> createState() => _PasswordAndCodeState();
+  State<_PasswordAndProof> createState() => _PasswordAndProofState();
 }
 
-class _PasswordAndCodeState extends State<_PasswordAndCode> with _Asking {
+class _PasswordAndProofState extends State<_PasswordAndProof> with _Asking {
   final _password = TextEditingController();
   final _code = TextEditingController();
 
@@ -236,7 +507,12 @@ class _PasswordAndCodeState extends State<_PasswordAndCode> with _Asking {
     super.dispose();
   }
 
-  Future<void> _act() => ask(() => widget.onAction(_password.text, _code.text));
+  Future<void> _act() => prove(
+    widget.session,
+    widget.status,
+    _code.text,
+    (proof) => widget.onAction(_password.text, proof),
+  );
 
   @override
   Widget build(BuildContext context) => _Step(
@@ -255,10 +531,39 @@ class _PasswordAndCodeState extends State<_PasswordAndCode> with _Asking {
         autofocus: true,
         autofillHints: const [AutofillHints.password],
       ),
-      CodeField(controller: _code, isEnabled: !isBusy, onSubmitted: _act),
+      ..._proofFields(
+        widget.status,
+        _code,
+        isEnabled: !isBusy,
+        onSubmitted: _act,
+      ),
     ],
   );
 }
+
+/// What to fill in for the second step, if the account has one.
+List<Widget> _proofFields(
+  TwoFactorStatus status,
+  TextEditingController code, {
+  required bool isEnabled,
+  VoidCallback? onSubmitted,
+}) => [
+  if (status.isOn) ...[
+    if (status.keys.isNotEmpty)
+      Text(
+        KeyReader.here == null
+            ? "This device can't use security keys, so it takes a code."
+            : 'Null9 then asks for your security key. No key with you? Type a '
+                  'code instead.',
+      ),
+    CodeField(
+      controller: code,
+      isEnabled: isEnabled,
+      hasApp: status.hasApp,
+      onSubmitted: onSubmitted,
+    ),
+  ],
+];
 
 /// Takes a code from the app or a recovery code, so it can't ask for a number keyboard.
 class CodeField extends StatelessWidget {
@@ -267,22 +572,28 @@ class CodeField extends StatelessWidget {
     required this.controller,
     required this.isEnabled,
     required this.onSubmitted,
+    this.hasApp = true,
     this.autofocus = false,
   });
 
   final TextEditingController controller;
   final bool isEnabled;
+
+  /// Whether the account has an authenticator app. Otherwise only recovery codes work.
+  final bool hasApp;
   final bool autofocus;
-  final VoidCallback onSubmitted;
+  final VoidCallback? onSubmitted;
 
   @override
   Widget build(BuildContext context) => LabelledField(
-    label: 'Code from your authenticator app',
-    help: "Can't use the app? Type one of your recovery codes instead.",
+    label: hasApp ? 'Code from your authenticator app' : 'Recovery code',
+    help: hasApp
+        ? "Can't use the app? Type one of your recovery codes instead."
+        : 'Each one works once.',
     controller: controller,
     isEnabled: isEnabled,
     autofocus: autofocus,
-    autofillHints: const [AutofillHints.oneTimeCode],
+    autofillHints: hasApp ? const [AutofillHints.oneTimeCode] : null,
     onSubmitted: onSubmitted,
   );
 }
@@ -335,9 +646,12 @@ class _Step extends StatelessWidget {
 
 /// Shows the codes, which nobody can show again.
 class _RecoveryCodes extends StatelessWidget {
-  const _RecoveryCodes(this.codes);
+  const _RecoveryCodes(this.codes, {required this.lost});
 
   final List<String> codes;
+
+  /// What they are for the loss of.
+  final String lost;
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -352,8 +666,8 @@ class _RecoveryCodes extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 14,
           children: [
-            const Text(
-              'Two-factor sign-in is on. If you lose your authenticator app, '
+            Text(
+              'Two-factor sign-in is on. If you lose your $lost, '
               'each of these lets you sign in once.',
             ),
             _Copyable(
@@ -361,11 +675,10 @@ class _RecoveryCodes extends StatelessWidget {
               button: 'Copy codes',
               said: 'Recovery codes copied.',
             ),
-            const Text(
-              'Keep them somewhere safe, and not only on the device with your '
-              'authenticator app. Null9 cannot show them again. Without them '
-              'and the app, only the person who runs the server can let you '
-              'back in.',
+            Text(
+              'Keep them somewhere safe, and not only together with your $lost. '
+              'Null9 cannot show them again. Without them and your $lost, only '
+              'the person who runs the server can let you back in.',
             ),
           ],
         ),

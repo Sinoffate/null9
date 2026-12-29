@@ -10,6 +10,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
+import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
@@ -107,10 +108,10 @@ class AppModel extends ChangeNotifier {
     ServerAddress address, {
     required String username,
     required String password,
-    String? code,
+    Proof? proof,
   }) => _enter(
     address,
-    (api) => api.signIn(username: username, password: password, code: code),
+    (api) => api.signIn(username: username, password: password, proof: proof),
   );
 
   /// Makes the first account on the new server at [address].

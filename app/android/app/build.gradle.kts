@@ -40,6 +40,12 @@ kotlin {
     }
 }
 
+dependencies {
+    // Security keys at sign-in. Update the hashes in gradle/verification-metadata.xml too.
+    implementation("com.yubico.yubikit:android:3.4.0")
+    implementation("com.yubico.yubikit:fido:3.4.0")
+}
+
 flutter {
     source = "../.."
 }

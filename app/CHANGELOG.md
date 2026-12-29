@@ -10,6 +10,9 @@ The first version of the app, for testing calls between a few people.
 - Turn on two-factor sign-in (2FA) in Null9 settings, under Account, with any authenticator
   app. Signing in then takes a code as well as your password. Save the recovery codes, in
   case you lose the app.
+- Or use a security key, such as a YubiKey, on Windows, Linux and Android. Add it in the same
+  place. Then signing in takes your password and a touch of the key. Add a second key as a
+  spare. The person who runs the server has to update it first.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
