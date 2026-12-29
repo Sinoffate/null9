@@ -2,8 +2,8 @@
 
 **Status:** Proposals for release 0.4.0
 ([#217](https://github.com/Sinoffate/null9/issues/217)). The project owner has not seen
-them yet. Built, but not released: [priority speaker](#priority-speaker),
-[soundboard](#soundboard) and [recording](#recording).
+them yet. Built, but not released: [whispers](#whispers) without their screens,
+[priority speaker](#priority-speaker), [soundboard](#soundboard) and [recording](#recording).
 
 This says what each screen shows and what it needs. The rules from
 [main screens](main-screens.md) hold here too. How whispers stay private is decided in
