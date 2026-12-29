@@ -336,6 +336,9 @@ class Session extends ChangeNotifier {
   /// Null for someone who is not on the server on screen.
   Member? memberOf(String userId) => _members[_serverId]?[userId];
 
+  /// Another object whenever anything about the members changed.
+  Object? get membersState => _members[_serverId];
+
   int get memberCount => _members[_serverId]?.length ?? 0;
 
   String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
