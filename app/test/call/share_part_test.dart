@@ -373,6 +373,7 @@ void main() {
         ..say({'is': 'connected'})
         ..say({'is': 'encrypted'})
         ..say({'is': 'lost'})
+        ..say({'is': 'problem', 'what': 'service'})
         ..say({'is': 'problem', 'what': 'password'})
         ..say({'is': 'problem', 'what': 'settings'})
         ..say({'is': 'problem', 'what': 'key_frames'})

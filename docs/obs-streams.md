@@ -3,15 +3,16 @@
 How someone can stream from OBS into a voice channel, with nobody but the people who watch
 able to see or hear it. This is the design. It builds on
 [call keys](call-keys.md#sharing-from-a-separate-part) and [watch keys](watch-keys.md), so read
-those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310). It works in the app for Linux, and is
-built for Windows, where nobody has tried it with OBS yet.
+those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310). It works in the app for Linux
+and Windows.
 
 ## What people get
 
 - In a voice channel, the share window offers **Stream from OBS**, next to screens and windows.
 - It shows an address and a password to put into OBS once: service **WHIP**, the address as
   the server, and the password as the bearer token.
-- It then waits, and says so if OBS has another password or a setting that does not work.
+- It then waits, and says so if OBS has another service, another password or a setting that
+  does not work.
 - When they press Start Streaming in OBS, the stream appears in the channel like any other
   share, with picture and sound. When OBS stops, the share ends.
 - The picture goes out as OBS made it. The app does not encode it again, so it loses no
@@ -77,6 +78,8 @@ It is part of the share part, and runs only while the person has chosen Stream f
   doesn't replace the first.
 - Media counts only if it comes from 127.0.0.1 and passes DTLS with the fingerprint from the
   request that had the password.
+- With another service than WHIP, OBS speaks RTMP to the same address. We know that by its first
+  byte, which no web request begins with, and say so in the app.
 - Nothing about a request is logged or passed on, apart from which of a few known problems it had.
 
 - On Windows, the program takes the port for itself alone, as another could otherwise listen on it

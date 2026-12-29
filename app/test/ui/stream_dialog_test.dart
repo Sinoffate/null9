@@ -68,7 +68,16 @@ void main() {
     await open(tester);
     expect(calls.streamPassword, hasLength(43));
     expect(find.text('http://127.0.0.1:47009/obs'), findsOneWidget);
-    expect(find.textContaining('up to 7000 Kbps'), findsOneWidget);
+    expect(find.textContaining('only need step 3'), findsOneWidget);
+    expect(find.text('Service: WHIP', findRichText: true), findsOneWidget);
+    expect(
+      find.text('Keyframe Interval: 1 s', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('up to 7000 Kbps', findRichText: true),
+      findsOneWidget,
+    );
     expect(find.textContaining('at most 1080 lines'), findsOneWidget);
     calls.stream!.complete(true);
     await tester.pumpAndSettle();
@@ -143,5 +152,6 @@ void main() {
     store.isBroken = true;
     await open(tester);
     expect(find.textContaining('a new token each time'), findsOneWidget);
+    expect(find.textContaining('only need step 3'), findsNothing);
   });
 }
