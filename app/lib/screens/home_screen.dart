@@ -41,6 +41,7 @@ import 'priority_parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
 import 'settings_view.dart';
+import 'temporary_channel.dart';
 import 'stream_view.dart';
 import 'streams_view.dart';
 import 'watched_share_source.dart';
@@ -624,7 +625,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 serverId: server.id,
                 channelId: channel.id,
               ),
-            if (channel.may('manage_channels'))
+            if (channel.temporary != null)
+              TemporaryChannelMenu(session: session, channel: channel)
+            else if (channel.may('manage_channels'))
               IconButton(
                 tooltip: 'Channel settings',
                 onPressed: () => unawaited(

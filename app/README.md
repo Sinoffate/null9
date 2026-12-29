@@ -125,6 +125,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   from games what goes on in them. `game_sharing.dart` puts it together.
 - `lib/screens/` has the screens. To add a page to the settings, add it to
   `settingsPages` in `settings_view.dart`.
+  `temporary_channel.dart` has all of what a temporary channel shows.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
   not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
   secret.

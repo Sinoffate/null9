@@ -29,6 +29,7 @@ import 'channel_settings.dart';
 import 'menu_gestures.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
+import 'temporary_channel.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
 
@@ -255,16 +256,31 @@ class _ChannelListState extends State<ChannelList> {
       final kindName = kind == ChannelKind.voice ? 'voice' : 'text';
       return (
         'Make a $kindName channel$where',
-        () =>
-            showChannelDialog(context, session, kind: kind, groupId: group?.id),
+        () => showChannelDialog(
+          context,
+          session,
+          kind: kind,
+          groupId: group?.id,
+          onOpen: widget.onShown,
+        ),
       );
     }
 
-    /// Both kinds of new channel in [group], or outside every group.
+    /// Every kind of new channel in [group], or outside every group.
     List<(String, VoidCallback)> makers(Group? group) => [
       if (mayMakeIn(group))
         for (final kind in [ChannelKind.voice, ChannelKind.text])
           maker(group == null ? '' : ' in ${group.name}', kind, group),
+      if (group != null && mayMakeTemporary(group))
+        (
+          'Make a temporary channel in ${group.name}',
+          () => showTemporaryWindow(
+            context,
+            session,
+            group,
+            onOpen: widget.onShown,
+          ),
+        ),
     ];
 
     (String, VoidCallback) spacerMaker(
@@ -328,7 +344,9 @@ class _ChannelListState extends State<ChannelList> {
       Channel channel,
       Group? group,
     ) => [
-      if (channel.may('manage_channels')) ...[
+      if (channel.temporary != null)
+        ...temporaryChanges(context, session, channel)
+      else if (channel.may('manage_channels')) ...[
         (
           'Settings for ${channel.name}',
           () => unawaited(
@@ -348,7 +366,7 @@ class _ChannelListState extends State<ChannelList> {
           ),
       ],
       ...makers(group),
-      if (maySpace(group))
+      if (maySpace(group) && channel.temporary == null)
         spacerMaker(
           'Add a spacer below ${channel.name}',
           channel.kind,
@@ -425,7 +443,7 @@ class _ChannelListState extends State<ChannelList> {
           Place.channel(channel.id),
           groupId: channel.groupId,
           name: channel.name,
-          place: channel.may('manage_channels')
+          place: channel.may('manage_channels') && channel.temporary == null
               ? Place.channel(channel.id)
               : null,
           isLast: isLast,
@@ -435,6 +453,7 @@ class _ChannelListState extends State<ChannelList> {
               _ChannelRow(
                 focusNode: _focusOf(Place.channel(channel.id)),
                 channel: channel,
+                people: session.callers(channel.id).length,
                 isSelected:
                     widget.showSelection &&
                     !widget.isInThreads &&
@@ -538,14 +557,17 @@ class _ChannelListState extends State<ChannelList> {
       final rows = mayMakeIn(group) ? all : withoutDoubles(all);
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
+      final ways = makers(group);
       return [
-        if (mayMakeIn(group))
+        if (ways.isNotEmpty)
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
             isLast: rows.isEmpty,
-            place: group == null ? null : Place.group(group.id),
+            place: group == null || !mayMakeIn(group)
+                ? null
+                : Place.group(group.id),
             child: ActionMenu(
               hasKeys: true,
               actions: groupActions(group, first),
@@ -564,7 +586,9 @@ class _ChannelListState extends State<ChannelList> {
                       focusNode: group == null
                           ? null
                           : _focusOf(Place.group(group.id)),
-                      onPressed: maker('', kind, group).$2,
+                      onPressed: mayMakeIn(group)
+                          ? maker('', kind, group).$2
+                          : ways.single.$2,
                       icon: const Icon(Icons.add, size: 20),
                     ),
                   ),
@@ -669,7 +693,8 @@ class _ChannelListState extends State<ChannelList> {
             icon: Icons.add,
             text: 'Make a channel',
             colour: palette.listMuted,
-            onTap: () => showChannelDialog(context, session),
+            onTap: () =>
+                showChannelDialog(context, session, onOpen: widget.onShown),
           ),
         if (server.permissions.contains('create_invites'))
           ListButton(
@@ -684,7 +709,7 @@ class _ChannelListState extends State<ChannelList> {
       actions: groupActions(
         null,
         ChannelKind.text,
-        after: server.rowsOf(ChannelKind.text, null).lastOrNull?.id,
+        after: server.lastingRowsOf(ChannelKind.text, null).lastOrNull?.id,
       ),
       builder: (_) => list,
     );
@@ -694,6 +719,7 @@ class _ChannelListState extends State<ChannelList> {
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
+    required this.people,
     required this.isSelected,
     required this.isInCall,
     required this.isJoining,
@@ -708,6 +734,9 @@ class _ChannelRow extends StatelessWidget {
   });
 
   final Channel channel;
+
+  /// How many are in its call.
+  final int people;
   final bool isSelected;
   final bool isInCall;
   final bool isJoining;
@@ -719,7 +748,7 @@ class _ChannelRow extends StatelessWidget {
   final VoidCallback onShown;
   final VoidCallback? onBeside;
 
-  /// What someone who manages channels can do here.
+  /// What else this person can do here.
   final List<(String, VoidCallback)> actions;
   final (String, VoidCallback)? deleter;
   final FocusNode? focusNode;
@@ -729,6 +758,7 @@ class _ChannelRow extends StatelessWidget {
     final palette = context.palette;
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
+    final temporary = channel.temporary;
     return ListButton(
       leading: ChannelIcon(
         kind: channel.kind,
@@ -736,8 +766,14 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
+      sign: temporary == null ? null : TemporarySign(temporary, people: people),
       label: [
-        '${channel.name}, $kind channel',
+        if (temporary == null)
+          '${channel.name}, $kind channel'
+        else ...[
+          '${channel.name}, temporary $kind channel',
+          ?temporary.placesText(people),
+        ],
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
@@ -747,7 +783,7 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? _Badge(channel.mentions)
-          : isInCall || isJoining
+          : isJoining || isInCall && temporary == null
           ? Text(
               isJoining ? 'Joining…' : "You're here",
               style: TextStyle(fontSize: 13, color: palette.listMuted),
@@ -1188,6 +1224,7 @@ class ListButton extends StatelessWidget {
     this.isBold = false,
     this.isSelected = false,
     this.trailing,
+    this.sign,
     this.tip,
     this.menu = const [],
     this.deleter,
@@ -1199,6 +1236,9 @@ class ListButton extends StatelessWidget {
   /// In place of [icon].
   final Widget? leading;
   final String text;
+
+  /// At the end of the row, or below [text] where there is no room.
+  final Widget? sign;
   final String? label;
   final Color colour;
   final bool isBold;
@@ -1223,6 +1263,15 @@ class ListButton extends StatelessWidget {
   Widget _row(BuildContext context) {
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    final name = Text(
+      text,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 16,
+        color: colour,
+        fontWeight: isBold ? FontWeight.bold : null,
+      ),
+    );
     final row = Semantics(
       label: label ?? text,
       hint: tip,
@@ -1252,15 +1301,17 @@ class ListButton extends StatelessWidget {
                 children: [
                   leading ?? Icon(icon, size: 18, color: palette.listMuted),
                   Expanded(
-                    child: Text(
-                      text,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: colour,
-                        fontWeight: isBold ? FontWeight.bold : null,
-                      ),
-                    ),
+                    child: sign == null
+                        ? name
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [name, ?sign],
+                            ),
+                          ),
                   ),
                   ?trailing,
                 ],
