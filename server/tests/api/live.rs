@@ -1,4 +1,7 @@
-use crate::common::{TestServer, text};
+use crate::{
+    common::{TestServer, text},
+    presence::{Media, device},
+};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -306,4 +309,38 @@ async fn a_connection_that_missed_something_reloads(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(live.next_of("resync").await["server_id"], id);
+}
+
+/// An app's permissions are looked up again as soon as there is an event that it has not
+/// handled, and not before. The changes here are made behind the server's back, so nothing
+/// wakes the app: all it has to go by is the number of the newest event.
+#[sqlx::test]
+async fn a_new_event_counts_even_before_the_app_has_handled_it(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db.clone(), &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let lounge = ann.voice_channel(&id).await;
+    let den = json!({ "name": "den", "kind": "voice" });
+    let den = text(&ann.post(&format!("/servers/{id}/channels"), den).await.ok(201)["id"]);
+    let mut bobs = bob.live(json!({})).await;
+    bobs.wait_for_presence(&id, &[&bob], json!({})).await;
+    let person = |sharing| json!({ (ann.id.as_str()): { "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false } });
+    let quiet = device(&ann, json!([])).await;
+    let sharing = device(&ann, json!([{ "source": "SCREEN_SHARE" }])).await;
+
+    server.allow_changes_without_event("overrides").await;
+    let hide = "INSERT INTO overrides (server_id, channel_id, user_id, allow, deny)
+                SELECT server_id, id, $2::uuid, 0, 128 FROM channels WHERE id = $1::uuid";
+    sqlx::query(hide).bind(&den).bind(&bob.id).execute(&db).await.unwrap();
+    media.set(json!({ (lounge.as_str()): [quiet], (den.as_str()): [quiet] }));
+    let calls = json!({ (lounge.as_str()): person(false), (den.as_str()): person(false) });
+    bobs.wait_for_presence(&id, &[&bob], calls).await;
+
+    let event = "UPDATE servers SET last_event = last_event + 1 WHERE id = $1::uuid";
+    sqlx::query(event).bind(&id).execute(&db).await.unwrap();
+    media.set(json!({ (lounge.as_str()): [sharing], (den.as_str()): [sharing] }));
+    let calls = json!({ (lounge.as_str()): person(true) });
+    bobs.wait_for_presence(&id, &[&bob], calls).await;
 }
