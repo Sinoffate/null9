@@ -216,7 +216,7 @@ async fn a_muted_or_timed_out_person_cannot_whisper_anywhere(db: PgPool) {
     let own = device(&bob, json!([])).await;
     let rooms = json!({ (other.as_str()): [host, whispering], (lounge.as_str()): [own] });
     media.set(rooms.clone());
-    let person = json!({ "sharing_screen": false, "muted": false, "being_removed": false, "priority": false });
+    let person = json!({ "sharing_screen": false, "muted": false, "being_removed": false, "priority": false, "recording": false });
     let calls = json!({
         (other.as_str()): { (ann.id.as_str()): person },
         (lounge.as_str()): { (bob.id.as_str()): person },

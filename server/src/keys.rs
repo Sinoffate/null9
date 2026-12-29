@@ -4,6 +4,7 @@
 
 mod call;
 mod group;
+mod recording;
 mod watch;
 mod whisper;
 mod wire;
@@ -25,6 +26,7 @@ use uuid::Uuid;
 
 use self::{
     call::{Call, Device, Saved},
+    recording::Recordings,
     watch::{Answer, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
@@ -57,6 +59,7 @@ pub struct Calls {
     /// The people in each call who have to go, but who still have its keys.
     removing: Mutex<HashMap<Uuid, HashSet<Uuid>>>,
     whispers: Option<Mutex<Whispers>>,
+    pub recordings: Recordings,
     watching: Option<Mutex<Watching>>,
     /// Only one at a time looks up who may whisper to whom. Otherwise an older answer
     /// could be used after a newer one.
@@ -277,6 +280,11 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     check_pace(&app.limits, device.session, &ask)?;
     let Some(server) = &app.keys.server else { return Err(Code::Unavailable) };
 
+    if let Ask::CallRecordStop { recording_id } = ask {
+        app.keys.stop_recording(line, channel_id, recording_id);
+        return Ok(());
+    }
+
     // Leaving is always allowed. For anything else, look at the permissions of this moment.
     if let Ask::CallLeave = ask {
         // Not for a call that this connection never used. Otherwise made-up ids would give
@@ -294,6 +302,27 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
             }
             return Err(Code::Forbidden);
         }
+    }
+
+    match ask {
+        Ask::CallRecord { recording_id } => {
+            let allowed = recording::is_allowed(app, channel_id).await.map_err(unavailable)?;
+            if !allowed {
+                app.keys.stop_recording(line, channel_id, recording_id);
+                return Err(Code::Forbidden);
+            }
+            if !app.keys.is_recording(recording_id) {
+                // Everyone in the call hears a sound.
+                app.limits.call_change(device.session).map_err(|_| Code::SlowDown)?;
+            }
+            return app.keys.record(line, channel_id, recording_id);
+        }
+        Ask::CallRecordSeen { recording_id } => {
+            return app.keys.saw_recording(line, channel_id, recording_id);
+        }
+        Ask::CallJoin { .. } => app.keys.show_recordings(line, channel_id, true),
+        Ask::CallResume { .. } => app.keys.show_recordings(line, channel_id, false),
+        _ => {}
     }
 
     let call = app.keys.call(channel_id);
@@ -322,6 +351,8 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
             current.resume(from, device, (group_id, epoch), &confirmation_tag, now);
             Ok(())
         }
+        // Handled above.
+        Ask::CallRecord { .. } | Ask::CallRecordStop { .. } | Ask::CallRecordSeen { .. } => Ok(()),
     };
     finish(app, &mut call, channel_id).await;
     done
@@ -681,6 +712,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
         app.keys.send(line, channel_id, say);
     }
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
+    app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
@@ -707,6 +739,7 @@ async fn save(db: &PgPool, channel_id: Uuid, state: Option<Saved>) -> Result<()>
 
 pub async fn disconnect(app: &App, line: Line) {
     lock(&app.keys.lines).remove(&line.id);
+    app.keys.end_recordings_on(line.id);
     for channel_id in line.calls {
         // One that is gone from the list is over.
         let Some(call) = lock(&app.keys.calls).get(&channel_id).cloned() else { continue };
@@ -756,6 +789,9 @@ pub async fn watch(app: App) {
         }
         app.keys.tidy();
         app.keys.whisper(|all| all.tick(Instant::now()));
+        if let Err(error) = recording::check(&app).await {
+            tracing::warn!(?error, "could not check who may record, trying again");
+        }
         if let Err(error) = check_whispers(&app, None).await {
             tracing::warn!(?error, "could not check the whispers, trying again");
         }

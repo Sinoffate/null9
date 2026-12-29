@@ -203,6 +203,20 @@ void main() {
     expect(find.byIcon(Icons.dns_outlined), findsNothing);
   });
 
+  testDesktop('asks people not to record', (tester) async {
+    final it = OpenApp();
+    await it.openSettings(tester, 'Server');
+    await tapOn(tester, find.text('Ask people not to record calls'));
+    it.api.serverList = [serverWith(isRecordingAllowed: false)];
+    await tapOn(tester, find.text('Save'));
+    expect(it.api.log, contains('change server {"recording":false}'));
+    expect(isEnabled(tester, 'Save'), isFalse);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isTrue,
+    );
+  });
+
   testWidgets('fits on a phone', (tester) async {
     final it = OpenApp();
     await it.openSettings(tester, 'Server', size: phone);

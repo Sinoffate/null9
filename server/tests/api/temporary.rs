@@ -227,7 +227,7 @@ async fn a_full_one_lets_nobody_else_in(db: PgPool) {
     set(json!([bobs, phone]));
     let present = |sharing: bool| {
         json!({
-            "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false,
+            "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false, "recording": false,
         })
     };
     let calls = json!({

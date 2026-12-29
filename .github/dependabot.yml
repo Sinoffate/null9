@@ -42,6 +42,10 @@ updates:
     schedule:
       interval: "weekly"
   - package-ecosystem: "cargo"
+    directory: "/app/packages/call_recorder/rust"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
     directory: "/app/share_part"
     schedule:
       interval: "weekly"

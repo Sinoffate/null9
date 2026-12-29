@@ -23,6 +23,7 @@ mod previews;
 mod priority;
 mod profiles;
 mod reactions;
+mod recording;
 mod security_keys;
 mod setup;
 mod shares;

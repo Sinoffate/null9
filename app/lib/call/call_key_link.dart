@@ -6,6 +6,7 @@ import 'call_encryption.dart';
 import 'call_key_library.dart';
 import 'key_agreement.dart';
 import 'keys/api.dart';
+import 'recording_agreement.dart';
 import 'whisper_agreement.dart';
 
 /// Carries the call key messages of one voice channel to and from the Null9 server.
@@ -199,7 +200,15 @@ class CallKeyLink implements WhisperHost {
     this._encryption,
     this._onChanged,
     this._onWhispersChanged,
+    void Function(RecordingEnd why) onRecordingEnded,
   ) {
+    recordings = RecordingAgreement(
+      channelId: channel.channelId,
+      send: channel.send,
+      onChanged: _onChanged,
+      onEnded: onRecordingEnded,
+      isConnected: () => channel.isConnected,
+    );
     whispers = WhisperAgreement(
       me: me,
       host: this,
@@ -216,6 +225,7 @@ class CallKeyLink implements WhisperHost {
     );
     _listening = [
       channel.messages.listen((message) {
+        recordings.receive(message);
         _keys.receive(message);
         whispers.receive(message);
       }),
@@ -227,6 +237,7 @@ class CallKeyLink implements WhisperHost {
       }),
       channel.disconnections.listen((_) {
         _isConnected = false;
+        recordings.disconnected();
         whispers.callChanged();
       }),
     ];
@@ -234,13 +245,15 @@ class CallKeyLink implements WhisperHost {
 
   /// Starts agreeing on keys for [encryption]. [onChanged] runs after every change. When
   /// there are no keys any more, it must close every track before it returns.
-  /// [onWhispersChanged] is the same for each whisper.
+  /// [onWhispersChanged] is the same for each whisper. When [onRecordingEnded] runs, our
+  /// recording must take nothing more by the time that it returns.
   static Future<CallKeyLink> open({
     required KeyChannel channel,
     required String me,
     required CallEncryption encryption,
     required void Function() onChanged,
     required void Function() onWhispersChanged,
+    required void Function(RecordingEnd why) onRecordingEnded,
   }) async {
     await loadCallKeyLibrary();
     return CallKeyLink._(
@@ -250,6 +263,7 @@ class CallKeyLink implements WhisperHost {
       encryption,
       onChanged,
       onWhispersChanged,
+      onRecordingEnded,
     );
   }
 
@@ -264,6 +278,7 @@ class CallKeyLink implements WhisperHost {
   final void Function() _onChanged;
   final void Function() _onWhispersChanged;
   late final WhisperAgreement whispers;
+  late final RecordingAgreement recordings;
 
   /// Without a connection there are no whispers. After a new one, only once the call has
   /// caught up.
@@ -345,6 +360,7 @@ class CallKeyLink implements WhisperHost {
       unawaited(one.cancel());
     }
     whispers.close();
+    recordings.close();
     _keys.leave();
     if (!_firstAnswer.isCompleted) _firstAnswer.complete();
     // The unused key packages go with it.
