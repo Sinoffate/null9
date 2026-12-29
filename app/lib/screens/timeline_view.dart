@@ -10,6 +10,7 @@ import '../api/null9_api.dart';
 import '../message_body/message_copying.dart';
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
+import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
@@ -61,6 +62,38 @@ class _TimelineViewState extends State<TimelineView>
   /// to both sides of it, so that nothing moves.
   Message? _target;
   static const _olderKey = ValueKey('older');
+
+  /// The messages on screen, each with what it was built from. Flutter skips a widget that
+  /// is the same object as before, and most changes in the app touch no message.
+  final Map<String, (Object, MessageTile)> _tiles = {};
+  Object? _tilesFrom;
+
+  /// Everything outside a message that [MessageTile] and [_tile] read, but for what reaches
+  /// them through the context. What changes here must be another object, not an edited one.
+  Object? get _aroundTiles {
+    final server = _session.server;
+    return (
+      _session,
+      _timeline,
+      _session.membersState,
+      server?.id,
+      server?.name,
+      server?.ownerId,
+      server?.permissions,
+      server?.roles,
+      widget.channel.permissions,
+      // It depends on every channel and group.
+      _session.mayOpen(const WhyPlace()),
+    );
+  }
+
+  void _dropOldTiles() {
+    final from = _aroundTiles;
+    // Those that were scrolled away stay here, so start over now and then.
+    if (from == _tilesFrom && _tiles.length < 200) return;
+    _tilesFrom = from;
+    _tiles.clear();
+  }
 
   Session get _session => widget.session;
   Timeline get _timeline => widget.timeline;
@@ -258,8 +291,12 @@ class _TimelineViewState extends State<TimelineView>
     bool isInThread = false,
     bool follows = false,
   }) {
+    final from = (message, follows);
+    if (_tiles[message.id] case (final old, final tile) when old == from) {
+      return tile;
+    }
     final isMine = message.authorId == _session.account.id;
-    return MessageTile(
+    final tile = MessageTile(
       key: ValueKey(message.id),
       session: _session,
       message: message,
@@ -279,9 +316,12 @@ class _TimelineViewState extends State<TimelineView>
           ? () => _delete(message)
           : null,
     );
+    _tiles[message.id] = (from, tile);
+    return tile;
   }
 
   Widget _messages() {
+    _dropOldTiles();
     final palette = context.palette;
     final held = _heldAt;
     final shown = [
@@ -315,6 +355,14 @@ class _TimelineViewState extends State<TimelineView>
       target,
       ownId: _session.account.id,
     );
+    // Without this, a new message would give every other one a new place, and Flutter would
+    // make them all again.
+    late final places = {
+      for (final (at, message) in pending.reversed.indexed) message.nonce: at,
+      for (final (at, message) in shown.reversed.indexed)
+        message.id: pending.length + at,
+    };
+    int? placeOf(Key key) => places[(key as ValueKey<String>).value];
     Widget item(int index) {
       EdgeInsets gap(Object message) => EdgeInsets.only(
         top: followers.contains(message) ? palette.smallGap : palette.gap,
@@ -381,6 +429,10 @@ class _TimelineViewState extends State<TimelineView>
             padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
             sliver: SliverList.builder(
               itemCount: newer + (_timeline.hasNewer ? 1 : 0),
+              findChildIndexCallback: (key) => switch (placeOf(key)) {
+                final at? when at < newer => newer - 1 - at,
+                _ => null,
+              },
               // This side grows downwards, from the target on.
               itemBuilder: (context, index) => index < newer
                   ? item(newer - 1 - index)
@@ -402,6 +454,10 @@ class _TimelineViewState extends State<TimelineView>
           ),
           sliver: SliverList.builder(
             itemCount: count - newer + (hasTop ? 1 : 0),
+            findChildIndexCallback: (key) => switch (placeOf(key)) {
+              final at? when at >= newer => at - newer,
+              _ => null,
+            },
             itemBuilder: (context, index) => item(newer + index),
           ),
         ),
