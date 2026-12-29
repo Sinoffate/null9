@@ -38,9 +38,7 @@ class WindowsCards implements CardReader {
           'GetForegroundWindow',
         )();
     unawaited(
-      Isolate.run(
-            () => using((arena) => _Store(arena).ask(order, chosen, window)),
-          )
+      _askElsewhere(order, chosen, window)
           .then(
             (answer) {
               if (!running.isCompleted) running.complete(answer);
@@ -55,6 +53,15 @@ class WindowsCards implements CardReader {
   }
 
   bool _isBusy = false;
+
+  /// On its own, because the other isolate gets a copy of everything around the closure.
+  static Future<CardAnswer> _askElsewhere(
+    CardOrder order,
+    Uint8List? chosen,
+    int window,
+  ) => Isolate.run(
+    () => using((arena) => _Store(arena).ask(order, chosen, window)),
+  );
 
   @override
   void cancel() {
