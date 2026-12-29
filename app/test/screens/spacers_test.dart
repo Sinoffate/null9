@@ -159,6 +159,34 @@ void main() {
     ));
   });
 
+  test('temporary channels stay last, whatever spacers do', () {
+    const crew = SpacerPlace('Crew'), match = Place.channel('match');
+    final server = _server().withChannels([
+      for (final channel in _server().channels)
+        if (channel.id != 'notes') channel,
+      const Channel(
+        id: 'match',
+        name: 'Match',
+        position: 7,
+        kind: ChannelKind.voice,
+        groupId: 'Staff',
+        temporary: Temporary(),
+        permissions: all,
+      ),
+    ]);
+    expect(server.rowsOf(ChannelKind.voice, 'Staff').map((row) => row.id), [
+      'desk',
+      'Crew',
+      'match',
+    ]);
+    // The server refuses a place after one.
+    expect(stepAfter(server, crew, isUp: false), null);
+    for (final isLower in [false, true]) {
+      expect(dropSpot(server, crew, match, isLower: isLower), null);
+      expect(dropSpot(server, games, match, isLower: isLower)?.after, 'Crew');
+    }
+  });
+
   test('of gaps and lines side by side, one is left', () {
     ChannelSpacer plain(String id, SpacerStyle style) =>
         _spacer(id, 0, style: style);

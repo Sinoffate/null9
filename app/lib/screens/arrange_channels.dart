@@ -122,15 +122,15 @@ DropSpot? _rowSpot(
               const {};
     if (!(held?.contains('manage_channels') ?? true)) return null;
   }
-  final all = server.rowsOf(kind, groupId);
+  final all = server.lastingRowsOf(kind, groupId);
   final others = [
     for (final other in all)
       if (other.id != row.id) other,
   ];
-  // Voice channels stay before text channels.
+  // Voice channels stay before text channels, and before temporary ones.
   final index = over == null
       ? 0
-      : over.kind == kind
+      : over.kind == kind && !(over is Channel && over.temporary != null)
       ? others.indexWhere((other) => other.id == over.id) + (isLower ? 1 : 0)
       : kind == ChannelKind.voice
       ? others.length
@@ -210,7 +210,7 @@ DropSpot? _groupSpot(
     if (row == null)
       for (final group in server.groups) group.id
     else
-      for (final other in server.rowsOf(row.kind, row.groupId)) other.id,
+      for (final other in server.lastingRowsOf(row.kind, row.groupId)) other.id,
   ];
   final from = ids.indexOf(item.id);
   final to = isUp ? from - 1 : from + 1;
@@ -226,16 +226,19 @@ DropSpot? _groupSpot(
 }) {
   if (spacer.groupId == null) {
     // Outside groups each kind has a heading of its own, and passing that is a step.
-    final own = server.rowsOf(spacer.kind, null);
+    final own = server.lastingRowsOf(spacer.kind, null);
     final (edge, next) = isUp
         ? (own.first, ChannelKind.voice)
         : (own.last, ChannelKind.text);
     if (edge.id == spacer.id && spacer.kind != next) {
-      final last = isUp ? server.rowsOf(next, null).lastOrNull : null;
+      final last = isUp ? server.lastingRowsOf(next, null).lastOrNull : null;
       return (id: last?.id, kind: next);
     }
   }
-  final rows = rowsIn(server, spacer.groupId);
+  final rows = [
+    ...server.lastingRowsOf(ChannelKind.voice, spacer.groupId),
+    ...server.lastingRowsOf(ChannelKind.text, spacer.groupId),
+  ];
   final from = rows.indexWhere((row) => row.id == spacer.id);
   final to = isUp ? from - 1 : from + 1;
   if (to < 0 || to >= rows.length) return null;
@@ -394,7 +397,7 @@ class Arranger {
 
   /// What [spacer] comes right after now.
   ({String? id}) _before(ChannelSpacer spacer) {
-    final rows = session.server!.rowsOf(spacer.kind, spacer.groupId);
+    final rows = session.server!.lastingRowsOf(spacer.kind, spacer.groupId);
     final at = rows.indexWhere((row) => row.id == spacer.id);
     return (id: at <= 0 ? null : rows[at - 1].id);
   }
@@ -459,7 +462,7 @@ class Arranger {
     final channel = session.channelOf(old.id);
     if (channel == null) return;
     final oldIds = [
-      for (final other in before.rowsOf(old.kind, old.groupId)) other.id,
+      for (final other in before.lastingRowsOf(old.kind, old.groupId)) other.id,
     ];
     final oldAt = oldIds.indexOf(old.id);
     final after = (id: oldAt <= 0 ? null : oldIds[oldAt - 1]);
@@ -476,7 +479,7 @@ class Arranger {
     } else {
       back = null;
     }
-    final rows = session.server!.rowsOf(channel.kind, channel.groupId);
+    final rows = session.server!.lastingRowsOf(channel.kind, channel.groupId);
     final around = rows.whereType<Channel>().toList();
     final at = around.indexWhere((other) => other.id == old.id) + 1;
     final above = rows.reversed

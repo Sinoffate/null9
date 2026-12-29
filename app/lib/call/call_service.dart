@@ -313,6 +313,7 @@ class CallState {
     this.ownRecording,
     this.lastRecording,
     this.trouble,
+    this.wasTakenOut = false,
     this.shareNotice,
     this.isSharingSound = false,
     this.isStreaming = false,
@@ -370,6 +371,9 @@ class CallState {
 
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
+
+  /// Whether the call ended because the server took this person out.
+  final bool wasTakenOut;
 
   /// Why the last share ended by itself, or lost its sound. Null once there is another one.
   final String? shareNotice;
