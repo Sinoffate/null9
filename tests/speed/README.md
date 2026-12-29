@@ -11,8 +11,8 @@ You need x86-64 Linux with at least four processor cores, Docker, Python 3.12 or
 For the app you also need these, by their names on Ubuntu:
 
 ```sh
-sudo apt-get install dbus ffmpeg gnome-keyring imagemagick libsecret-tools openbox pulseaudio \
-  pulseaudio-utils xdotool xvfb
+sudo apt-get install dbus ffmpeg gnome-keyring imagemagick libsecret-tools pulseaudio \
+  pulseaudio-utils xdotool xfwm4 xvfb
 ```
 
 Start a PostgreSQL that is only for these tests. **They delete its database `null9_speed`**, and
@@ -37,7 +37,8 @@ docker rm null9-taken
 
 ## Run
 
-Close other heavy programs first. Each run takes one to three minutes.
+Close other heavy programs first. A run of `server.py` takes about a minute, and one of `app.py` about
+three.
 
 ```sh
 cd tests/speed
@@ -71,8 +72,9 @@ transactions up to ten seconds late.
 copy of the app is the other person in the call, and later shares a screen that always moves.
 How many pictures arrive depends on that copy too, which encodes them on the two cores that the
 server and the tests also use. So divide the processor use by the pictures before you compare.
-`--noise off` turns noise removal off, and
-`--pictures` keeps pictures of the screen, to see that the app did what it should.
+The microphone hears a quiet room, noise at about -60 dB, because noise removal has less to do when
+it hears exact silence. `--noise off` turns noise removal off, and `--pictures` keeps pictures of
+the screen, to see that the app did what it should.
 
 To compare memory, use `own_memory_mb`. `memory_mb` also counts the files of the program that are in
 memory, and that changed by 5 MB between runs of the very same server.
