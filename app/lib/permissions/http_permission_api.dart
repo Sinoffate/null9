@@ -26,10 +26,15 @@ class HttpPermissionApi implements PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    int? maxViewers,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
-    body: {'name': ?name, 'screen_limits': ?screenLimits?.toJson()},
+    body: {
+      'name': ?name,
+      'screen_limits': ?screenLimits?.toJson(),
+      'max_viewers': ?maxViewers,
+    },
   );
 
   @override
@@ -245,6 +250,16 @@ class HttpPermissionApi implements PermissionApi {
   @override
   Future<void> endTimeout(String serverId, String userId) =>
       _ask('DELETE', '/servers/$serverId/timeouts/$userId');
+
+  @override
+  Future<void> setJoinSoundOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) => _ask(
+    isOff ? 'PUT' : 'DELETE',
+    '/servers/$serverId/members/$userId/join-sound/off',
+  );
 
   @override
   Future<void> removeMember(String serverId, String userId) =>

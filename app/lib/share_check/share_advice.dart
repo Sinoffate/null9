@@ -94,6 +94,10 @@ class ShareAdvice {
 
   /// People can still type a higher rate.
   static const _rates = [60, 30, 15];
+
+  /// What the encoder of a graphics card is expected to manage: 1080 lines at 60 frames per
+  /// second. NVENC does more, but the computers of the viewers decode on the processor.
+  static const pixelsOnCard = 1920 * 1080 * 60;
   static const _heights = [2160, 1440, 1080, 720, 540, 360];
   static const _fewestKbps = 150;
 

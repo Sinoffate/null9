@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../permissions/ranks.dart';
@@ -37,6 +38,7 @@ class ProfileWindow extends StatefulWidget {
 
 class _ProfileWindowState extends State<ProfileWindow> {
   late final StreamSubscription<String> _changes;
+  late final StreamSubscription<void> _reconnections;
   Profile? _profile;
   ApiException? _problem;
 
@@ -46,12 +48,14 @@ class _ProfileWindowState extends State<ProfileWindow> {
     _changes = widget.session.profileChanges.listen((userId) {
       if (userId == widget.userId) unawaited(_load());
     });
+    _reconnections = widget.session.reconnections.listen((_) => _load());
     unawaited(_load());
   }
 
   @override
   void dispose() {
     unawaited(_changes.cancel());
+    unawaited(_reconnections.cancel());
     super.dispose();
   }
 
@@ -125,6 +129,8 @@ class _ProfileWindowState extends State<ProfileWindow> {
                   ),
                 ],
               ),
+              if (session.activityOf(userId) case final activity?)
+                ActivityPanel(activity: activity),
               if (_profile case Profile(:final about) when about.isNotEmpty)
                 SelectableText(about, style: const TextStyle(fontSize: 16)),
               if (_problem case final problem?)

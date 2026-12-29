@@ -30,8 +30,22 @@ pub struct Watching {
     outbox: Vec<(u64, Uuid, WatchSay)>,
 }
 
+/// A new share.
+pub struct Start<'a> {
+    pub group_id: Uuid,
+    pub channel_id: Uuid,
+    pub info: &'a Bytes,
+    pub taken_out: HashSet<Uuid>,
+    pub stream_id: Option<Uuid>,
+    /// It goes on whether its sharer is in the call or not.
+    pub outside: bool,
+}
+
 struct Share {
     channel_id: Uuid,
+    stream_id: Option<Uuid>,
+    /// The sharer does not have to be in the call.
+    outside: bool,
     sharer: Device,
     line: Option<u64>,
     lost: Option<Instant>,
@@ -67,12 +81,19 @@ struct Seat {
 }
 
 enum Step {
-    /// The sharer's app has to check this key package. The first part is its reference.
-    Offered(Bytes, Bytes),
+    /// The sharer's app has to check this key package.
+    Offered(Offer),
     /// The sharer's app did, so it can be proposed.
     LetIn(Bytes),
     /// In the group. Holds the epoch it began with, until the picture uses it.
     Watching(Option<u64>),
+}
+
+struct Offer {
+    reference: Bytes,
+    key_package: Bytes,
+    /// Whether the sharer's app got it on this connection.
+    told: bool,
 }
 
 /// The newest commit that was accepted.
@@ -151,6 +172,28 @@ impl Watching {
         self.groups.values().any(|s| s.channel_id == channel_id && s.sharer == device)
     }
 
+    /// True while this device has a group for a share that does not need the call.
+    pub fn streams(&self, device: Device, channel_id: Uuid) -> bool {
+        let mut own = self.groups.values().filter(|s| s.sharer == device);
+        own.any(|s| s.channel_id == channel_id && s.outside)
+    }
+
+    /// The channel, stream, user and group of every share that is a stream.
+    pub fn running(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
+        let of = |(id, s): (&Uuid, &Share)| Some((s.channel_id, s.stream_id?, s.sharer.user, *id));
+        self.groups.iter().filter_map(of).collect()
+    }
+
+    /// These have ended for the server, whatever their apps still send.
+    pub fn end_streams(&mut self, ids: &[Uuid]) {
+        let ended = |share: &Share| share.stream_id.is_some_and(|id| ids.contains(&id));
+        let groups: Vec<Uuid> =
+            self.groups.iter().filter(|(_, share)| ended(share)).map(|(id, _)| *id).collect();
+        for group_id in groups {
+            self.end(group_id, WatchEnd::Over, WatchEnd::Over);
+        }
+    }
+
     /// The channel, user and group of everyone who shares.
     pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         self.groups.iter().map(|(id, s)| (s.channel_id, s.sharer.user, *id)).collect()
@@ -179,13 +222,12 @@ impl Watching {
         &mut self,
         line: u64,
         sharer: Device,
-        (group_id, channel_id): (Uuid, Uuid),
-        info: &Bytes,
-        taken_out: HashSet<Uuid>,
+        new: Start,
         now: Instant,
     ) -> Result<(), Code> {
+        let Start { group_id, channel_id, info, taken_out, stream_id, outside } = new;
         let place = self.calls.get(&channel_id).and_then(|call| call.get(&sharer));
-        if place.is_none_or(|place| !place.member || place.line != Some(line)) {
+        if !outside && place.is_none_or(|place| !place.member || place.line != Some(line)) {
             return Err(Code::NotInCall);
         }
         if self.groups.contains_key(&group_id) {
@@ -201,6 +243,8 @@ impl Watching {
         }
         let share = Share {
             channel_id,
+            stream_id,
+            outside,
             sharer,
             line: Some(line),
             lost: None,
@@ -256,13 +300,10 @@ impl Watching {
         if let Some(reason) = refused {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         } else {
-            let step = Step::Offered(reference.into(), key_package.clone());
+            let reference = reference.into();
+            let step = Step::Offered(Offer { reference, key_package, told: false });
             let seat = Seat { line: Some(line), lost: None, outside: !in_call, step };
             share.seats.insert(device, seat);
-            if let Some(line) = share.line {
-                let offer = WatchSay::WatchOffer { device: device.to_string(), key_package };
-                self.outbox.push((line, group_id, offer));
-            }
         }
         self.refresh(group_id, now);
         Ok(())
@@ -278,10 +319,10 @@ impl Watching {
     ) -> Result<(), Code> {
         let share = self.shared(line, device, group_id)?;
         for seat in share.seats.values_mut() {
-            if let Step::Offered(reference, package) = &seat.step
-                && packages.contains(reference)
+            if let Step::Offered(offer) = &seat.step
+                && packages.contains(&offer.reference)
             {
-                seat.step = Step::LetIn(package.clone());
+                seat.step = Step::LetIn(offer.key_package.clone());
             }
         }
         self.refresh(group_id, now);
@@ -474,24 +515,29 @@ impl Watching {
             share.waiting = share.waiting.map(|_| now);
             // It may have missed this.
             share.told_ready = false;
-            for (device, seat) in &share.seats {
-                if let Step::Offered(_, key_package) = &seat.step {
-                    let (device, key_package) = (device.to_string(), key_package.clone());
-                    says.push(WatchSay::WatchOffer { device, key_package });
+            for seat in share.seats.values_mut() {
+                if let Step::Offered(offer) = &mut seat.step {
+                    offer.told = false;
                 }
             }
-            // Always, because the app sends nothing before it knows of every removal.
-            says.push(share.say_proposals());
         } else if let Some(seat) = share.seats.get_mut(&device) {
             (seat.line, seat.lost) = (Some(line), None);
         }
+        let is_sharer = share.sharer == device;
         self.outbox.extend(says.into_iter().map(|say| (line, group_id, say)));
+        if is_sharer {
+            self.pass_on_offers(group_id);
+            // Always, because the app sends nothing before it knows of every removal.
+            let say = self.groups.get(&group_id).map(Share::say_proposals);
+            self.outbox.extend(say.map(|say| (line, group_id, say)));
+        }
         self.refresh(group_id, now);
     }
 
     // What happens to them.
 
-    /// Takes over who is in a call. A share ends when its sharer leaves.
+    /// Takes over who is in a call. A share ends when its sharer leaves, unless it is one
+    /// that goes on outside.
     pub fn set_call(&mut self, channel_id: Uuid, call: HashMap<Device, Place>, now: Instant) {
         if call.is_empty() {
             self.calls.remove(&channel_id);
@@ -554,7 +600,7 @@ impl Watching {
         let Some(share) = self.groups.get_mut(&group_id) else { return };
         let nobody = HashMap::new();
         let call = self.calls.get(&share.channel_id).unwrap_or(&nobody);
-        if !call.contains_key(&share.sharer) {
+        if !share.outside && !call.contains_key(&share.sharer) {
             return self.end(group_id, WatchEnd::NotInCall, WatchEnd::Over);
         }
         let is_late = |lost: Option<Instant>| lost.is_some_and(|lost| now >= lost + LOST);
@@ -581,6 +627,7 @@ impl Watching {
         }
 
         self.tell_ready(group_id);
+        self.pass_on_offers(group_id);
         let failed = self.propose(group_id, now);
         let Some(share) = self.groups.get(&group_id) else { return };
         if failed || share.waiting.is_some_and(|since| now >= since + PATIENCE) {
@@ -650,6 +697,24 @@ impl Watching {
         failed
     }
 
+    /// Passes on each key package once. Someone who asks again while still in the group has
+    /// to wait until they are out, because the sharer's app then forgets everything that it
+    /// was offered by them.
+    fn pass_on_offers(&mut self, group_id: Uuid) {
+        let Some(share) = self.groups.get_mut(&group_id) else { return };
+        let Some(line) = share.line else { return };
+        let members = share.group.members();
+        for (device, seat) in &mut share.seats {
+            let Step::Offered(offer) = &mut seat.step else { continue };
+            if offer.told || members.contains(device) {
+                continue;
+            }
+            offer.told = true;
+            let (device, key_package) = (device.to_string(), offer.key_package.clone());
+            self.outbox.push((line, group_id, WatchSay::WatchOffer { device, key_package }));
+        }
+    }
+
     /// Tells the sharer, once, that everyone who watched before can use the newest key.
     fn tell_ready(&mut self, group_id: Uuid) {
         let Some(share) = self.groups.get_mut(&group_id) else { return };
@@ -680,7 +745,7 @@ impl Watching {
         if let (Some(reason), Some(line)) = (reason, seat.line) {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         }
-        if let (Step::Offered(..), Some(line)) = (seat.step, share.line) {
+        if let (Step::Offered(Offer { told: true, .. }), Some(line)) = (seat.step, share.line) {
             let ended = WatchSay::WatchOfferEnded { device: device.to_string() };
             self.outbox.push((line, group_id, ended));
         }

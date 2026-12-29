@@ -97,7 +97,7 @@ class ServerSettingsView extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
     // Another part starts at its top.
     key: ValueKey((session.serverId, place.runtimeType)),
-    padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+    padding: context.palette.page(top: 8),
     child: Material(
       type: MaterialType.transparency,
       child: !session.mayOpen(place)

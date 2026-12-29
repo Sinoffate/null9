@@ -47,7 +47,7 @@ class _UpdateQuestionState extends State<UpdateQuestion> {
           constraints: const BoxConstraints(maxWidth: 448),
           child: const Text(
             'Null9 can look for a new version when it starts, at most once a '
-            'day. It asks GitHub, where Null9 is published. GitHub then sees '
+            'day, or once an hour if you get test versions. It asks GitHub, where Null9 is published. GitHub then sees '
             'your internet address, as any website does, and nothing else '
             'about you.\n\n'
             'Nothing is installed by itself. You can change this in the '

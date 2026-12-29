@@ -15,6 +15,9 @@ class CallAccessException implements Exception {
 /// Where a separate program connects to share, and the token that lets it in once.
 typedef SharePlace = ({String server, String token});
 
+/// The stream that a share in a call is for the Null9 server. [end] says that it is over.
+typedef CallStream = ({String id, void Function() end});
+
 /// Everything needed to join one call.
 ///
 /// Calls through a Null9 server agree on keys through [keys]. The test client has no such
@@ -26,29 +29,35 @@ class CallAccess {
     this.testKey,
     this.keys,
     this.askToShare,
+    this.beginStream,
   });
 
   /// For a call through a Null9 server, which gave out [server] and [token]. [askToShare]
-  /// asks it for a place for a share. It gives null when there is none right now.
+  /// asks it for a place for a share, which may send sound too if the person may speak. It
+  /// gives null when there is none right now. [beginStream] puts a share on the streams page.
   factory CallAccess.withCallKeys({
     required String server,
     required String token,
     required KeyChannel keys,
-    Future<SharePlace?> Function()? askToShare,
+    Future<SharePlace?> Function({required bool withSound})? askToShare,
+    Future<CallStream?> Function()? beginStream,
   }) => CallAccess._(
     server: addressOf(server),
     token: token.trim(),
     keys: keys,
+    beginStream: beginStream,
     askToShare: askToShare == null
         ? null
-        : () async => switch (await askToShare()) {
-            (:final server, :final token) => (
-              server: addressOf(server),
-              token: token.trim(),
-            ),
-            null => null,
-          },
+        : ({required withSound}) async =>
+              switch (await askToShare(withSound: withSound)) {
+                final place? => checked(place),
+                null => null,
+              },
   );
+
+  /// The same place, if we may connect to it. Otherwise throws a [CallAccessException].
+  static SharePlace checked(SharePlace place) =>
+      (server: addressOf(place.server), token: place.token.trim());
 
   /// Checks what was typed, and throws a [CallAccessException] if it is unusable.
   factory CallAccess.parse({
@@ -117,7 +126,11 @@ class CallAccess {
   final KeyChannel? keys;
 
   /// Null where a separate program can't share.
-  final Future<SharePlace?> Function()? askToShare;
+  final Future<SharePlace?> Function({required bool withSound})? askToShare;
+
+  /// Says that this device shares in the call from now on. Gives null where that does not
+  /// work, and then the share goes on without it.
+  final Future<CallStream?> Function()? beginStream;
 
   // The token and key are left out so that they cannot end up in a log.
   @override

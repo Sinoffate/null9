@@ -79,6 +79,27 @@ void main() {
     expect(releases.single.notes, isEmpty);
   });
 
+  test('lists test versions only when asked', () async {
+    answerWith([
+      _entry('0.4.0-test.9', prerelease: true),
+      _entry('0.4.0-test.10', prerelease: true),
+      // Its name and GitHub's mark don't agree.
+      _entry('0.4.0-test.11'),
+      _entry('0.5.0', prerelease: true),
+      _entry('0.3.0'),
+    ]);
+    Future<List<String>> versions({required bool withTests}) async => [
+      for (final release in await source().fetch(withTests: withTests))
+        '${release.version}',
+    ];
+    expect(await versions(withTests: false), ['0.3.0']);
+    expect(await versions(withTests: true), [
+      '0.4.0-test.10',
+      '0.4.0-test.9',
+      '0.3.0',
+    ]);
+  });
+
   test('drops invisible characters and cuts very long notes', () async {
     answerWith([
       _entry('0.4.0', body: '- a\u202Eb\u200Bc\u0007d\r\n- e'),

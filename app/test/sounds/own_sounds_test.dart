@@ -18,6 +18,13 @@ class _Heard implements SoundPlayer {
   @override
   Future<void> play(Int16List samples, {String? speakerId}) async =>
       played.add(samples);
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => throw UnimplementedError();
 }
 
 void main() {
@@ -109,21 +116,24 @@ void main() {
   });
 
   test('damaged choices fall back, and no path gets in', () {
-    final fallback = ToneChoice.fromJson({
+    final fallback = ToneChoice.fromJson(Tone.mute, {
       'style': 'gone',
       'file': '../../secrets',
       'name': 'x',
       'volume': 'loud',
     });
     expect(fallback, const ToneChoice());
-    expect(ToneChoice.fromJson({'volume': 0}).volume, ToneChoice.minVolume);
-    expect(ToneChoice.fromJson({'volume': 9}).volume, 1);
-    expect(ToneChoice.fromJson({'volume': double.nan}).volume, 0.5);
+    expect(
+      ToneChoice.fromJson(Tone.mute, {'volume': 0}).volume,
+      Tone.mute.minVolume,
+    );
+    expect(ToneChoice.fromJson(Tone.mute, {'volume': 9}).volume, 1);
+    expect(ToneChoice.fromJson(Tone.mute, {'volume': double.nan}).volume, 0.5);
     final own = ToneChoice(
       style: ToneStyle.bells,
       file: OwnSound(id: 'a' * 64, name: 'x.wav'),
       volume: 0.7,
     );
-    expect(ToneChoice.fromJson(own.toJson()), own);
+    expect(ToneChoice.fromJson(Tone.mute, own.toJson()), own);
   });
 }

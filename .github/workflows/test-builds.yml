@@ -1,0 +1,99 @@
+name: Test builds
+
+# Publishes a test version after every change to the app on main, which people who chose
+# test versions then get in the app. docs/decisions/0009 says how it is kept apart from
+# releases.
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml", ".github/workflows/test-builds.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: test-builds-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # What changed since the last test version, for the app and for its page on GitHub.
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      text: ${{ steps.notes.outputs.text }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.run_number }}
+        run: |
+          python3 -I release/test_builds.py notes "$NUMBER" > "$RUNNER_TEMP/notes.md"
+          end=$(openssl rand -hex 16)
+          {
+            echo "text<<$end"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: notes
+    permissions:
+      contents: read
+    uses: ./.github/workflows/app-builds.yml
+    with:
+      test_number: ${{ github.run_number }}
+      test_notes: ${{ needs.notes.outputs.text }}
+
+  # Only this job can write and has the test keys, and it runs nothing from the app or its
+  # packages. GitHub gives the environment's secrets to main alone.
+  publish:
+    needs: [notes, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: test-builds
+      deployment: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the test key
+        id: key
+        run: |
+          if [ -e app/release-keys/test.pub ]; then
+            echo "here=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing is published until app/release-keys/test.pub is there."
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.here
+        with:
+          pattern: null9-*
+          merge-multiple: true
+          path: built
+      - name: Install the signing tools
+        if: steps.key.outputs.here
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign apksigner
+      - name: Sign and publish
+        if: steps.key.outputs.here
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_UPDATE_KEY: ${{ secrets.TEST_UPDATE_KEY }}
+          TEST_ANDROID_KEY: ${{ secrets.TEST_ANDROID_KEY }}
+          TEST_ANDROID_PASSWORD: ${{ secrets.TEST_ANDROID_PASSWORD }}
+          NUMBER: ${{ github.run_number }}
+          NOTES: ${{ needs.notes.outputs.text }}
+        run: |
+          mv built/app-release.apk built/null9-android.apk
+          python3 -I release/test_builds.py publish "$NUMBER" built

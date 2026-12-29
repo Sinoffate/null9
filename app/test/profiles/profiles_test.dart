@@ -82,7 +82,25 @@ void main() {
     await letPicturesLoad(tester);
   }
 
+  /// The app stays open while the server starts again.
+  Future<void> updateServer(WidgetTester tester) async {
+    it.live.drop();
+    await tester.pump(const Duration(seconds: 5));
+    it.live.ready({'s1': 100});
+    await tester.pumpAndSettle();
+  }
+
   group('a picture', () {
+    testDesktop('appears once the server was updated', (tester) async {
+      it.api.memberList = people;
+      await openWithPictures(tester);
+      expect(shownIn(tester, pictureOf('tess', sidebar)), isNull);
+      it.api.memberList = [people[0], _tess(picture: 'moving')];
+      await updateServer(tester);
+      await letPicturesLoad(tester);
+      expect(shownIn(tester, pictureOf('tess', sidebar)), isNotNull);
+    });
+
     testDesktop('is shown for who has one, and a letter for others', (
       tester,
     ) async {
@@ -257,6 +275,15 @@ void main() {
         tester,
         find.descendant(of: window, matching: button('Try again')),
       );
+      expect(find.textContaining('I solder things.'), findsOneWidget);
+    });
+
+    testDesktop('has more once the server was updated', (tester) async {
+      await it.open(tester);
+      it.api.failure = const ApiException(ApiProblem.notFound, 'Not found.');
+      await tapOn(tester, pictureOf('tess', sidebar));
+      it.api.failure = null;
+      await updateServer(tester);
       expect(find.textContaining('I solder things.'), findsOneWidget);
     });
 
@@ -440,6 +467,27 @@ void main() {
       await tester.pumpAndSettle();
       await tapOn(tester, button('Save'));
       expect(it.api.log, contains('call me Annie, null'));
+    });
+
+    testDesktop('gets pictures once the server was updated', (tester) async {
+      const older = {
+        'id': 'ann',
+        'username': 'ann',
+        'display_name': 'Ann',
+        'is_admin': true,
+      };
+      it.api.account = Account.fromJson(older);
+      await openEditor(tester);
+      expect(find.textContaining('This server is too old'), findsOneWidget);
+      await tester.enterText(field('Display name'), 'Not saved yet');
+
+      it.api.account = Account.fromJson(const {...older, 'about': 'My words'});
+      await updateServer(tester);
+      expect(find.textContaining('This server is too old'), findsNothing);
+      expect(button('Choose a picture'), findsOneWidget);
+      // Saving now must not empty what was there, or lose what was typed.
+      expect(find.text('My words'), findsOneWidget);
+      expect(find.text('Not saved yet'), findsOneWidget);
     });
 
     testDesktop('changes from another device arrive', (tester) async {

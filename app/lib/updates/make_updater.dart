@@ -26,15 +26,16 @@ Future<Updater?> makeUpdater(CallService calls) async {
   };
   if (installer == null) return null;
   final keys = await loadReleaseKeys(rootBundle);
-  if (keys.isEmpty) return null;
+  final testKeys = await loadReleaseKeys(rootBundle, forTests: true);
+  if (keys.isEmpty && testKeys.isEmpty) return null;
   final download = UpdateDownload(
     system: installer.system,
     folder: getApplicationCacheDirectory,
     downloads: testUpdates?.resolve('download/'),
-    isSigned: ({required list, required signature}) async {
+    isSigned: ({required list, required signature, required isTest}) async {
       await loadCallKeyLibrary();
       return isReleaseSigned(
-        publicKeys: keys,
+        publicKeys: isTest ? testKeys : keys,
         signature: signature,
         list: list,
       );
@@ -50,12 +51,17 @@ Future<Updater?> makeUpdater(CallService calls) async {
   );
 }
 
-/// The public keys that came with the app.
-Future<List<String>> loadReleaseKeys(AssetBundle bundle) async {
+/// The public keys that came with the app: the owner's own, or [forTests] the one that
+/// GitHub signs test versions with. Decision 0009 says why they must never mix.
+Future<List<String>> loadReleaseKeys(
+  AssetBundle bundle, {
+  bool forTests = false,
+}) async {
   final files = await AssetManifest.loadFromAssetBundle(bundle);
   final names = files.listAssets();
   return [
-    for (final name in ['release-keys/main.pub', 'release-keys/backup.pub'])
-      if (names.contains(name)) await bundle.loadString(name, cache: false),
+    for (final name in forTests ? const ['test'] : const ['main', 'backup'])
+      if (names.contains('release-keys/$name.pub'))
+        await bundle.loadString('release-keys/$name.pub', cache: false),
   ];
 }

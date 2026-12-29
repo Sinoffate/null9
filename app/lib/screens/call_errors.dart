@@ -263,7 +263,7 @@ class _BlockedNotesState extends State<BlockedNotes> {
                   case final some when some.isNotEmpty)
                 if (_words(some) case (final title, final text))
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                    padding: context.palette.notice,
                     child: CallMessage(
                       title: title,
                       text: text,

@@ -25,6 +25,14 @@ class SystemSecret implements SecretStore {
         note: 'known_devices.saved',
       );
 
+  /// What OBS must say to stream through this app.
+  SystemSecret.streamPassword(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('stream_password'),
+        note: 'stream_password.saved',
+      );
+
   final Settings _settings;
   final SystemKeyEntry _entry;
   final String _note;
