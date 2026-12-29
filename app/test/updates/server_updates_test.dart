@@ -1,21 +1,78 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/certificates/card_order.dart';
+import 'package:null9/certificates/card_reader.dart';
+import 'package:null9/security_keys/key_reader.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_updates.dart';
 import 'package:null9/updates/server_version.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/updates/update_question.dart';
 
+import '../fake_card_reader.dart';
+import '../fake_key_reader.dart';
 import '../fake_settings_store.dart';
 import '../permissions/open_app.dart';
 
-ServerVersion _runs(String version, {bool isReleased = true}) =>
-    ServerVersion(AppVersion.tryParse(version)!, isReleased: isReleased);
+ServerVersion _runs(
+  String version, {
+  bool isReleased = true,
+  ServerUpdate? update,
+}) => ServerVersion(
+  AppVersion.tryParse(version)!,
+  isReleased: isReleased,
+  update: update,
+);
+
+ServerUpdate _says(
+  ServerUpdateState state, {
+  String detail = '',
+  String version = '9999.0.0',
+  bool getsTests = false,
+  int at = 1,
+}) => ServerUpdate(
+  getsTests: getsTests,
+  state: state,
+  detail: detail,
+  version: AppVersion.tryParse(version),
+  at: at,
+);
+
+const _next = Duration(seconds: 3);
+
+/// Progress never settles.
+Future<void> _wait(WidgetTester tester) async {
+  await tester.pump(_next);
+  await tester.pump();
+  await tester.pump();
+}
+
+/// Presses the button and answers the question, but for the last press.
+Future<void> _ask(WidgetTester tester, {String? code}) async {
+  await tapOn(tester, find.text('Check for updates'));
+  await tapOn(tester, find.text('Update server'));
+  final fields = find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.byType(TextField),
+  );
+  expect(fields, findsNWidgets(code == null ? 1 : 2));
+  await tester.enterText(fields.first, 'long password');
+  if (code != null) await tester.enterText(fields.last, code);
+}
+
+Finder get _confirm => find.descendant(
+  of: find.byType(AlertDialog),
+  matching: find.widgetWithText(FilledButton, 'Update server'),
+);
 
 void main() {
   test('a test build is older than the release it leads to', () {
@@ -115,6 +172,247 @@ void main() {
     expect('$opened', endsWith('/docs/self-hosting.md#update'));
     expect(copied, '$opened');
     expect(find.textContaining('The address is copied'), findsOneWidget);
+  });
+
+  testDesktop('updates the server, and follows it while it is away', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api.version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    await it.openSettings(tester, 'Updates');
+    expect(find.text('Show how to update'), findsNothing);
+    await _ask(tester);
+    expect(find.textContaining('This ends all calls'), findsOneWidget);
+    expect(it.api.log, isNot(contains(startsWith('update the server'))));
+
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(it.api.log, contains('update the server with long password'));
+    expect(find.text('Asking the server to update…'), findsOneWidget);
+    // Nobody can ask twice.
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Update server').last,
+          )
+          .onPressed,
+      isNull,
+    );
+
+    it.api.version = _runs(
+      '0.0.1',
+      update: _says(ServerUpdateState.working, detail: 'downloading', at: 2),
+    );
+    await _wait(tester);
+    expect(find.text('Downloading Null9 9999.0.0…'), findsOneWidget);
+
+    it.api.failure = const ApiException(ApiProblem.offline, 'No answer.');
+    await _wait(tester);
+    expect(find.textContaining('The server is away'), findsOneWidget);
+    expect(find.text('No answer.'), findsNothing);
+
+    it.api
+      ..failure = null
+      ..version = _runs(
+        '9999.0.0',
+        update: _says(ServerUpdateState.done, at: 3),
+      );
+    await _wait(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The server was updated to Null9 9999.0.0.'),
+      findsOneWidget,
+    );
+    expect(find.text('This server runs Null9 9999.0.0'), findsOneWidget);
+    expect(find.text('Update server'), findsNothing);
+  });
+
+  testDesktop('asks for a code, and stays open when the answer is wrong', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api
+      ..twoFactorOn = true
+      ..version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    await it.openSettings(tester, 'Updates');
+    await _ask(tester, code: '000000');
+    await tapOn(tester, _confirm);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('Asking the server'), findsNothing);
+    await tapOn(tester, find.text('Cancel'));
+    expect(find.text('Update server'), findsOneWidget);
+  });
+
+  testDesktop('takes a security key from someone who has no app', (
+    tester,
+  ) async {
+    final reader = FakeKeyReader();
+    final before = KeyReader.here;
+    KeyReader.here = reader;
+    addTearDown(() => KeyReader.here = before);
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api
+      ..knowsKeys = true
+      ..securityKeys.add(
+        SecurityKey(id: 'k1', name: 'Mine', addedAt: DateTime(2026)),
+      )
+      ..version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    var asked = 0;
+    it.api.onUpdateServer = () => asked++;
+    await it.openSettings(tester, 'Updates');
+    // Nobody types a code.
+    await _ask(tester, code: '');
+    expect(find.text('Recovery code'), findsOneWidget);
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Use your security key'), findsOneWidget);
+    expect(asked, 0);
+
+    // Changing your mind asks for nothing.
+    reader.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('Update the server?'), findsOneWidget);
+    expect(asked, 0);
+
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    reader.touch();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(asked, 1);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Asking the server to update…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testDesktop('lets a smart card sign for an update only', (tester) async {
+    final before = CardReader.here;
+    final reader = FakeCardReader();
+    CardReader.here = reader;
+    addTearDown(() => CardReader.here = before);
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api
+      ..knowsCards = true
+      ..cards.add(SecurityKey(id: 'c1', name: 'Mine', addedAt: DateTime(2026)))
+      ..version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    var asked = 0;
+    it.api.onUpdateServer = () => asked++;
+    await it.openSettings(tester, 'Updates');
+    await _ask(tester, code: '');
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(reader.asked.single.$1.purpose, CardPurpose.updateServer);
+    expect(asked, 0);
+    reader.sign();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(asked, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testDesktop('stops waiting for a helper that does nothing', (tester) async {
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api.version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    await it.openSettings(tester, 'Updates');
+    await _ask(tester);
+    await tester.tap(_confirm);
+    await tester.pump();
+    for (var i = 0; i < 11; i++) {
+      await _wait(tester);
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The server has not begun'), findsOneWidget);
+    expect(find.text('Update server'), findsOneWidget);
+
+    // It stopped in the middle, so the server no longer offers updates.
+    await tapOn(tester, find.text('Update server'));
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'long password',
+    );
+    await tester.tap(_confirm);
+    await tester.pump();
+    it.api.version = _runs('0.0.1');
+    await _wait(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('stopped answering'), findsOneWidget);
+    expect(find.text('Show how to update'), findsOneWidget);
+  });
+
+  testDesktop('gives up on a server that stays away', (tester) async {
+    final it = OpenApp();
+    it.api.version = _runs(
+      '0.0.1',
+      update: _says(ServerUpdateState.working, detail: 'starting'),
+    );
+    await it.open(tester);
+    await tester.tap(find.text('Server settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Updates').last);
+    await _wait(tester);
+    it.api.failure = const ApiException(ApiProblem.offline, 'No answer.');
+    for (var i = 0; i < 401; i++) {
+      await _wait(tester);
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('nothing new for 20 minutes'), findsOneWidget);
+  });
+
+  testDesktop('offers test versions only to a server that gets them', (
+    tester,
+  ) async {
+    for (final getsTests in [false, true]) {
+      final it = OpenApp();
+      it.releases.versions = ['9999.0.0-test.7'];
+      it.api.version = _runs(
+        '0.0.1',
+        update: _says(ServerUpdateState.idle, getsTests: getsTests),
+      );
+      await it.openSettings(tester, 'Updates');
+      await tapOn(tester, find.text('Check for updates'));
+      expect(
+        find.text('Null9 9999.0.0-test.7 is out.'),
+        getsTests ? findsWidgets : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  });
+
+  test('has words for all that the helper says', () {
+    final script = File('../deploy/updater/update.sh').readAsStringSync();
+    final words = [
+      for (final match in RegExp(
+        r'tell (working|failed) ([a-z-]+)',
+      ).allMatches(script))
+        [match[1]!, match[2]!],
+      for (final match in RegExp(
+        r'(?:problem=|undo_or_say )([a-z-]+)',
+      ).allMatches(script))
+        ['failed', match[1]!],
+    ];
+    expect(words.length, greaterThan(20));
+    for (final [state, detail] in words) {
+      if (detail == 'failed') continue;
+      final states = ServerUpdateState.values.byName(state);
+      expect(
+        _says(states, detail: detail).says,
+        isNot(_says(states, detail: 'never heard of').says),
+        reason: '$state $detail',
+      );
+    }
   });
 
   testDesktop('is not there for people who do not run the server', (

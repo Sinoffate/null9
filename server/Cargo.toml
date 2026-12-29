@@ -17,8 +17,11 @@ null9-call-keys = { path = "../call-keys", version = "0.1.0" }
 openmls = "0.10.0"
 openmls_basic_credential = "0.7.0"
 openmls_rust_crypto = "0.7.0"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 rand = "0.10.5"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
+rsa = { version = "0.10.0", default-features = false, features = ["encoding", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"
@@ -35,7 +38,6 @@ webauthn-rs = { version = "0.6.3", default-features = false }
 
 [dev-dependencies]
 openmls_basic_credential = { version = "0.7.0", features = ["test-utils"] }
-p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
 tokio-tungstenite = "0.29"
 

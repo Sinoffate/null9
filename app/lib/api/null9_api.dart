@@ -72,6 +72,10 @@ abstract interface class Null9Api {
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
+  /// Asks for an update of the server, which ends all calls. Takes a proof if the
+  /// account has a second step, like the changes to that.
+  Future<void> updateServer(String password, {Proof? proof});
+
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
   Future<void> deleteAccount(String password);
@@ -94,10 +98,10 @@ abstract interface class Null9Api {
   /// Makes the earlier recovery codes useless.
   Future<List<String>> newRecoveryCodes(String password, {Proof? proof});
 
-  /// Removes the authenticator app and every security key.
+  /// Removes the authenticator app, and every security key and smart card.
   Future<void> turnOffTwoFactor(String password, {Proof? proof});
 
-  /// Leaves the security keys.
+  /// Leaves the security keys and smart cards.
   Future<void> removeAuthenticatorApp(String password, {Proof? proof});
 
   /// Asks for a new security key. Nothing changes until [confirmSecurityKey].
@@ -110,6 +114,15 @@ abstract interface class Null9Api {
     required bool signOutOthers,
   });
   Future<void> removeSecurityKey(String keyId, String password, {Proof? proof});
+
+  /// The same three for a certificate on a smart card.
+  Future<CardChallenge> startCard(String password, {Proof? proof});
+  Future<List<String>> confirmCard(
+    NewCard answer, {
+    required String name,
+    required bool signOutOthers,
+  });
+  Future<void> removeCard(String cardId, String password, {Proof? proof});
 
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
@@ -314,6 +327,9 @@ enum ApiProblem {
 
   /// The server did not accept the answer of the security key.
   keyWrong,
+
+  /// The same for a smart card.
+  cardWrong,
 
   /// Anything else that the server refused or could not do.
   refused,

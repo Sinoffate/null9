@@ -3,15 +3,22 @@
 The Windows and Linux apps get WebRTC from `libwebrtc`, a ready-made library that
 `flutter_webrtc` downloads. It decodes H.264 on the processor and has no way to put in another
 decoder ([#381](https://github.com/Sinoffate/null9/issues/381)). So we build it ourselves, from
-the same commits and with the same scripts, and with two small patches:
+the same commits and with the same scripts, but with a newer Opus and three small patches:
 
 | Patch | For | What it does |
 | --- | --- | --- |
 | `decoder.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app give a decoder for H.264. WebRTC's own decoder takes over whenever it can't go on |
 | `no_h265.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Leaves out H.265, which Null9 does not use |
+| `newest_opus.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Puts Opus 1.6.1 in place of the copy from March 2025 that comes with WebRTC |
 
-Neither changes WebRTC itself, or anything about keys and encryption. As long as the app gives no
-decoder, H.264 is decoded as before.
+None of them changes WebRTC's own code, or anything about keys and encryption. As long as the app
+gives no decoder, H.264 is decoded as before.
+
+Opus comes from Chromium's `third_party/opus`, at the commit that
+[webrtc-build.yml](../../../.github/workflows/webrtc-build.yml) names. That copy has the build file
+WebRTC needs, and two small changes that Chromium lists in its `patches` folder. Its licence text
+is the same as before. The extras of Opus 1.6 that use machine learning are not in it:
+[they did not help](../../../docs/voice-settings.md#the-version-of-opus).
 
 [The reasons are in a decision record](../../../docs/decisions/0011-own-build-of-the-media-library.md).
 The decoder itself is not in here, so that a change to it does not need a new library.
@@ -24,7 +31,8 @@ Needed after a change to a patch, or for another version of `flutter_webrtc`.
    [webrtc-build.yml](../../../.github/workflows/webrtc-build.yml). `VERSION` in `webrtc-build`
    has to name the version that `third_party/libwebrtc_version.ini` in `flutter_webrtc` asks
    for. Take the commit of `libwebrtc` that was the newest when that version came out. Make the
-   patches fit.
+   patches fit. Once WebRTC itself comes with Opus 1.6.1 or newer (`third_party/opus/README.chromium`
+   at Chromium's commit in `DEPS`), remove `newest_opus.patch` and the checkout of Chromium.
 2. Open a pull request. "WebRTC build" takes some hours and prints the hashes.
 3. Put a new release name, the number of the run and both hashes into `built.json`, in the same
    pull request. A security engineer reviews all of it.

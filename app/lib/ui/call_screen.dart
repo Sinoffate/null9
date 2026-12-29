@@ -33,6 +33,7 @@ class CallScreen extends StatelessWidget {
       () => calls.startShare(
         choice.source,
         frameRate: choice.frameRate,
+        width: choice.width,
         height: choice.height,
         maxKbps: choice.maxKbps,
       ),

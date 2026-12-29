@@ -14,7 +14,8 @@ namespace {
 using Microsoft::WRL::ComPtr;
 
 // Each pixel is the average of 16 places in the part of the picture that it stands for. With
-// one place only, small text would flicker.
+// one place only, small text would flicker. Each place already takes in the pixels around it, so
+// they stand closer together, and at the full size all are the same. Otherwise text would blur.
 constexpr char kShaders[] = R"(
 Texture2D<float4> picture : register(t0);
 SamplerState between_pixels : register(s0);
@@ -32,13 +33,13 @@ Corner WholePicture(uint corner : SV_VertexID) {
 }
 
 float4 Shrink(Corner corner) : SV_Target {
-  float2 across = ddx(corner.at);
-  float2 down = ddy(corner.at);
+  float2 size;
+  picture.GetDimensions(size.x, size.y);
+  float2 spread = max(float2(ddx(corner.at.x), ddy(corner.at.y)) - 1 / size, 0);
   float3 color = 0;
   [unroll] for (uint i = 0; i < 16; i++) {
     float2 shift = (float2(i % 4, i / 4) - 1.5) / 4;
-    float2 at = corner.at + shift.x * across + shift.y * down;
-    color += picture.SampleLevel(between_pixels, at, 0).rgb;
+    color += picture.SampleLevel(between_pixels, corner.at + shift * spread, 0).rgb;
   }
   return float4(color / 16, 1);
 }
@@ -74,9 +75,10 @@ SmallPicture::SmallPicture(ID3D11Device* device) : device_(device) {
   Check(device_->CreateSamplerState(&sampler, &between_pixels_), "CreateSamplerState");
 }
 
-void SmallPicture::Resize(int width, int height) {
-  const double scale = std::min({static_cast<double>(kMostWidth) / width,
-                                 static_cast<double>(kMostHeight) / height, 1.0});
+void SmallPicture::Resize(int width, int height, int most_width, int most_height) {
+  const double scale =
+      std::min({static_cast<double>(std::min(most_width, kMostWidth)) / width,
+                static_cast<double>(std::min(most_height, kMostHeight)) / height, 1.0});
   const auto fit = [scale](int length) {
     return std::max(1, static_cast<int>(std::lround(length * scale)));
   };
@@ -100,9 +102,10 @@ void SmallPicture::Resize(int width, int height) {
         "CreateTexture2D");
 }
 
-void SmallPicture::Begin(ID3D11ShaderResourceView* picture, int width, int height) {
+void SmallPicture::Begin(ID3D11ShaderResourceView* picture, int width, int height, int most_width,
+                         int most_height) {
   if (is_waiting_) return;
-  Resize(width, height);
+  Resize(width, height, most_width, most_height);
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context_->VSSetShader(whole_picture_.Get(), nullptr, 0);
   context_->PSSetShader(shrink_.Get(), nullptr, 0);

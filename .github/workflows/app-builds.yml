@@ -2,7 +2,7 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "server/Dockerfile", ".dockerignore", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
   # release.yml and test-builds.yml make their files with the same steps.
   workflow_call:
@@ -118,7 +118,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev \
-            libsecret-1-dev desktop-file-utils xdotool xvfb
+            libsecret-1-dev desktop-file-utils opensc softhsm2 xdotool xvfb
       - name: Install Flutter
         run: |
           git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
@@ -187,10 +187,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
-      - name: Test the sounds, games, security keys and the look for a microphone on Windows
+      - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/activity test/security_keys test/call/windows_microphone_test.dart
+        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
       # It encrypts the calls, and flutter_webrtc would download another one without checking it.
       # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
@@ -320,9 +320,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # For updates from the app, which docs/decisions/0012 describes.
+  server:
+    name: Server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pack the server
+        env:
+          NUMBER: ${{ inputs.test_number }}
+          NOTES: ${{ inputs.test_notes }}
+        run: |
+          if [ -n "$NUMBER" ]; then python3 -I release/test_builds.py stamp "$NUMBER"; fi
+          version=$(sed -n 's/^## \([^ ]*\).*/\1/p' app/CHANGELOG.md | head -n 1)
+          release/server_package.sh "$version" null9-server-linux-x64.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: null9-server
+          path: null9-server-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
   signing:
     name: Signing script
-    needs: build
+    needs: [build, server]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

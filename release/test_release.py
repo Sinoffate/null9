@@ -1,6 +1,6 @@
 """Tests for version.py, sign.py, test_builds.py and make_test_keys.py, with throwaway keys and a stand-in for GitHub.
 
-Run with the folder that holds the three built files: python3 -I release/test_release.py built
+Run with the folder that holds the four built files: python3 -I release/test_release.py built
 """
 
 import base64
@@ -30,7 +30,10 @@ MAIN = "d" * 40
 OLD = "e" * 40
 MIDDLE = "b" * 40
 PASSWORD = "only for this test"
-FILES = ("null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-android.apk")
+FILES = (
+    "null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-android.apk",
+    "null9-server-linux-x64.tar.gz",
+)
 
 FAKE_GH = '''#!/usr/bin/env python3
 import hashlib, json, os, shutil, sys

@@ -3,6 +3,7 @@
 mod accounts;
 mod activity;
 mod away;
+mod certificates;
 mod common;
 mod deletion;
 mod files;
