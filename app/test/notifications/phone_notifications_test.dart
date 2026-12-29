@@ -5,6 +5,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/notifications/phone.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -110,6 +111,46 @@ void main() {
     expect(quiet.socket.isClosed, isTrue);
     expect(phone.wakesIn, isNull);
     expect(live.sockets, hasLength(2));
+  });
+
+  group('someone who was quiet in a call for long', () {
+    test('counts as away only if the phone can ask them first', () async {
+      const off = Duration(minutes: 30);
+      phone.offTime = off;
+      final notifications = await start();
+      expect(await notifications.screenOffTime(), off);
+
+      phone.allows = const PhoneState(mayNotify: false, mayUseBattery: true);
+      await notifications.phone!.refresh();
+      expect(await notifications.screenOffTime(), isNull);
+
+      phone.allows = const PhoneState(mayNotify: true, mayUseBattery: true);
+      await notifications.phone!.refresh();
+      expect(await notifications.screenOffTime(), off);
+      await notifications.phone!.setOn(false);
+      expect(await notifications.screenOffTime(), isNull);
+    });
+
+    test('is asked with a notification that is gone after', () async {
+      final notifications = await start();
+      await go(AppLifecycleState.paused);
+      notifications.stillThere(isAsking: true, isHeard: true);
+      await pumpEventQueue();
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Are you still there?');
+      // The lock screen shows it as it is.
+      expect(notice.isPrivate, isFalse);
+      notifications.stillThere(isAsking: false, isHeard: true);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('is asked only in the window while Null9 is on screen', () async {
+      final notifications = await start();
+      notifications.stillThere(isAsking: true, isHeard: true);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
   });
 
   test('shows what the server says, and nothing else', () async {

@@ -26,6 +26,7 @@ class HttpPermissionApi implements PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    (Away?,)? away,
     int? maxViewers,
   }) => _ask(
     'PATCH',
@@ -33,6 +34,7 @@ class HttpPermissionApi implements PermissionApi {
     body: {
       'name': ?name,
       'screen_limits': ?screenLimits?.toJson(),
+      if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
     },
   );

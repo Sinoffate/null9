@@ -36,6 +36,8 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.idleTime,
+    this.askStillThere,
     this.games,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
@@ -68,6 +70,13 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
+
+  /// How long nobody has used this computer. Null on a system that never says so, where
+  /// nobody is moved for being away.
+  final Future<Duration?> Function()? idleTime;
+
+  /// Plays the sound that goes with the question.
+  final void Function()? askStillThere;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;

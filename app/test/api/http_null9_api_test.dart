@@ -1195,6 +1195,35 @@ void main() {
     );
   });
 
+  test('knows an away channel, also from an older server', () {
+    ServerDetails read(Json more) => ServerDetails.fromJson({
+      'id': 's1',
+      'name': 'nullHybrid',
+      'seq': 1,
+      'owner_id': 'u1',
+      'permissions': <String>[],
+      'roles': <Json>[],
+      'groups': <Json>[],
+      'channels': <Json>[],
+      'threads': {'unread': 0, 'mentioned': 0},
+      'screen_limits': <String, Object?>{},
+      ...more,
+    });
+    expect(read({}).knowsAway, isFalse);
+    expect(read({'away': null}).knowsAway, isTrue);
+    expect(read({'away': null}).away, isNull);
+    final away = read({
+      'away': {'channel_id': 'c1', 'minutes': 20},
+    }).withChannels(const []);
+    expect(away.away, const Away(channelId: 'c1', minutes: 20));
+    expect(
+      read({
+        'away': {'channel_id': null, 'minutes': 20},
+      }).away!.channelId,
+      isNull,
+    );
+  });
+
   group('a profile', () {
     const me = {
       'id': 'u1',

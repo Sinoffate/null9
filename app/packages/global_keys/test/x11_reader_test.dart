@@ -9,7 +9,8 @@ import 'package:global_keys/src/polling_watcher.dart';
 import 'package:global_keys/src/x11_reader.dart';
 import 'package:test/test.dart';
 
-/// Needs an X11 server that nobody is using, and xdotool. CI starts one with xvfb-run.
+/// Needs an X11 server that nobody is using, and xdotool. CI starts one with xvfb-run. All
+/// tests that press keys there are in this file, because files run at the same time.
 void main() {
   final ready = Platform.environment['NULL9_TEST_X11'] == '1';
 
@@ -69,6 +70,29 @@ void main() {
       await xdotool(['keyup', 'm', 'keyup', 'shift', 'keyup', 'ctrl']);
       expect(presses, ['mute', 'deafen']);
       await hotkeys.stop();
+    },
+    skip: ready
+        ? false
+        : 'set NULL9_TEST_X11=1 on an X11 server that nobody is using',
+  );
+
+  test(
+    'the idle time starts again with any key',
+    () async {
+      Future<void> press() async {
+        final result = await Process.run('xdotool', ['key', 'w']);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+      }
+
+      // Xvfb starts again when its last client leaves.
+      final client = X11Reader.open();
+      addTearDown(client.close);
+      await press();
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      final idle = (await KeySystem.x11.idleTime())!;
+      expect(idle.inMilliseconds, inInclusiveRange(1400, 5000));
+      await press();
+      expect((await KeySystem.x11.idleTime())!.inMilliseconds, lessThan(1000));
     },
     skip: ready
         ? false

@@ -987,8 +987,8 @@ never learns who talks or whether someone is at their computer:
   It says why, and offers the way back.
 - It moves only its own device, never the person's other ones. There is no request to move
   someone for being away, and no `call_moved` arrives, so that one always means a moderator.
-- It stays where it is while it shares a screen, when the person lacks `connect` in the away
-  channel, or when the call is in another server.
+- It stays where it is while it shares a screen or streams one, when the person lacks
+  `connect` in the away channel, or when the call is in another server.
 
 `GET /servers/{server}` gives `away` in the same form, or `null` when it is off. It is also
 `null` for someone who cannot see the channel. Deleting the channel turns this off. The owner

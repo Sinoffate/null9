@@ -155,6 +155,27 @@ class Notifier {
 
   Future<void> clearCall() => _inOrder(() => _system.clear(_callId));
 
+  /// The phone's own lasting notification has -1.
+  static const _stillThereId = -2;
+
+  /// Asks someone who has been away from a call whether they are still there. Turning the
+  /// screen on is an answer, so this needs no button. [isHeard] is whether speaking is one.
+  Future<void> askStillThere({required bool isHeard}) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _stillThereId,
+        title: 'Are you still there?',
+        body:
+            'You have been quiet in a call, and will be moved to the away channel in a '
+            'minute. Turn on the screen ${isHeard ? 'or speak ' : ''}to stay.',
+        isPrivate: false,
+      ),
+    ),
+  );
+
+  Future<void> clearStillThere() =>
+      _inOrder(() => _system.clear(_stillThereId));
+
   /// Says that someone waits to be let in to what this person shares. It names nobody,
   /// because the notification could be in the picture.
   Future<void> askedToWatch() async {

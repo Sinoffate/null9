@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../away/away_question.dart';
+import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../call/card_decoding.dart';
 import '../call/watching.dart';
@@ -31,6 +33,7 @@ import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../ui/tray.dart';
 import '../updates/update_checks.dart';
+import '../voice_input/voice_settings.dart';
 import 'beside.dart';
 import 'call_bar.dart';
 import 'call_errors.dart';
@@ -115,6 +118,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Soundboard? _board;
   bool _isBoardOpen = false;
 
+  /// Null where the system never says how long nobody has used it.
+  AwayWatch? _away;
+  var _isAsking = false;
+
   /// Whether the window to pick a share is open.
   var _isPicking = false;
 
@@ -143,7 +150,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
     _beside = Beside(_session, widget.settings);
+    if (widget.app.idleTime case final idleTime?) {
+      _away = AwayWatch(
+        session: _session,
+        idleTime: idleTime,
+        askStillThere: widget.app.askStillThere,
+      )..addListener(_onAway);
+    }
   }
+
+  void _onAway() {
+    final isAsking = _away!.secondsLeft != null;
+    widget.notifications.stillThere(
+      isAsking: isAsking,
+      // Whoever holds a button to talk can't reach it on a dark phone.
+      isHeard:
+          _away!.maySpeak &&
+          (_session.voice.settings.mode == VoiceMode.voiceActivation ||
+              _session.calls.state.value.isMicrophoneOpen),
+    );
+    if (_isAsking || !isAsking) return;
+    _isAsking = true;
+    unawaited(
+      showAwayQuestion(
+        _inside.currentContext!,
+        _away!,
+      ).whenComplete(() => _isAsking = false),
+    );
+  }
+
+  /// Below [CallPlaces], which the windows about a call need.
+  final _inside = GlobalKey();
 
   @override
   void dispose() {
@@ -152,6 +189,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    _away?.dispose();
     _volumes.dispose();
     _priority.dispose();
     _board?.dispose();
@@ -559,6 +597,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 padding: context.palette.notice,
                 child: CallEnded(session: _session, onGoBack: _goBackToCall),
               ),
+            MovedAwayNote(session: _session),
             ViewerQuestion(session: _session),
             // Beside the picture it says so in place of it.
             if (_pane != _Pane.watching)
@@ -1197,6 +1236,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: LeftBehindQuestion(
                 session: _session,
                 child: LayoutBuilder(
+                  key: _inside,
                   builder: (context, box) {
                     _session.hasRoomForThread = box.maxWidth >= 1040;
                     return box.maxWidth < phoneWidth

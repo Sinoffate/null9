@@ -1,5 +1,5 @@
 /// Tells the app whether the talk key is held and when a hotkey is pressed, also while
-/// another app is in front.
+/// another app is in front. Also tells how long nobody has used the computer.
 ///
 /// Nothing here reads, keeps or logs any other key.
 library;
