@@ -455,9 +455,10 @@ text channel can stay open beside it, and people choose which one.
 
 ![The ping of a call and what is behind it](desktop-voice-details.png)
 
-The call panel shows the ping. It opens a panel with packet loss, jitter and data in both
-directions, how long sound is held back, and the codec. On a phone it is on the page of the
-call, because the panel has no room for it.
+The call panel shows the ping, beside "Encrypted" and no longer beside the name as in the
+picture, so that the name has room next to "More". The ping opens a panel with packet loss,
+jitter and data in both directions, how long sound is held back, and the codec. On a phone it
+is on the page of the call, because the panel has no room for it.
 
 - It opens and closes like the details of a stream, below.
 - The first sentence says what is wrong, or that the connection looks fine. The ping then
