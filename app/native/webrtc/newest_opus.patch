@@ -1,0 +1,13 @@
+diff --git a/scripts/build.py b/scripts/build.py
+--- a/scripts/build.py
++++ b/scripts/build.py
+@@ -932,6 +932,9 @@ def build_libwebrtc(ctx: Context, name: str, t: Target):
+                 shutil.copytree(src, os.path.join(dst, item))
+             else:
+                 shutil.copy2(src, dst)
++        opus = os.path.join(ctx.src_dir, 'third_party', 'opus')
++        rm_rf(opus)
++        shutil.copytree(os.environ['NEWEST_OPUS'], opus)
+         for patch in patches:
+             run(['git', 'apply', '-v', '--ignore-space-change', '--ignore-whitespace',
+                  '--whitespace=nowarn', os.path.join(ctx.libwebrtc_dir, 'patches', patch)],

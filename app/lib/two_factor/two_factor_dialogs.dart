@@ -2,19 +2,22 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../certificates/card_dialog.dart';
+import '../certificates/card_order.dart';
 import '../screens/parts.dart';
 import '../security_keys/key_dialog.dart';
-import '../security_keys/key_reader.dart';
 import '../state/session.dart';
+import 'device_proof.dart';
 import 'models.dart';
 import 'qr_picture.dart';
 
-/// Says what went wrong with a code or a key, for the sign-in screen too.
+/// Says what went wrong with a code, a key or a card, for the sign-in screen too.
 String explainCode(ApiException error) => switch (error.problem) {
   ApiProblem.codeWrong =>
     'That code is not right, or it was already used. Wait for the next one, '
         "and check that your device's clock is right.",
   ApiProblem.keyWrong => 'The server did not accept that key. Try again.',
+  ApiProblem.cardWrong => 'The server did not accept that card. Try again.',
   ApiProblem.codeNeeded => 'Type a code. It is needed to go on.',
   ApiProblem.tooFast =>
     'Too many tries. Wait a few minutes, or use a recovery code.',
@@ -186,10 +189,7 @@ class _NewRecoveryCodesState extends State<NewRecoveryCodes> {
   @override
   Widget build(BuildContext context) {
     if (_codes case final codes?) {
-      return _RecoveryCodes(
-        codes,
-        lost: widget.status.hasApp ? 'authenticator app' : 'security key',
-      );
+      return _RecoveryCodes(codes, lost: _mainStep(widget.status));
     }
     return PasswordAndProof(
       session: widget.session,
@@ -208,29 +208,44 @@ class _NewRecoveryCodesState extends State<NewRecoveryCodes> {
   }
 }
 
-/// Adds a security key, and turns the second step on if it is the first kind.
-class AddSecurityKey extends StatefulWidget {
-  const AddSecurityKey({
+/// What to call the loss of someone's second step.
+String _mainStep(TwoFactorStatus status) => switch (status) {
+  TwoFactorStatus(hasApp: true) => 'authenticator app',
+  TwoFactorStatus(keys: [_, ...]) => ProofDevice.key.label,
+  _ => ProofDevice.card.label,
+};
+
+/// Adds a security key or a smart card, and turns the second step on if it is the first
+/// kind.
+class AddDevice extends StatefulWidget {
+  const AddDevice({
     super.key,
     required this.session,
     required this.status,
+    required this.device,
   });
 
   final Session session;
   final TwoFactorStatus status;
+  final ProofDevice device;
 
   @override
-  State<AddSecurityKey> createState() => _AddSecurityKeyState();
+  State<AddDevice> createState() => _AddDeviceState();
 }
 
-class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
+class _AddDeviceState extends State<AddDevice> with _Asking {
   final _password = TextEditingController();
   final _proof = TextEditingController();
   late final _name = TextEditingController(
-    text: 'Security key ${widget.status.keys.length + 1}',
+    text: switch (widget.device) {
+      ProofDevice.key => 'Security key ${widget.status.keys.length + 1}',
+      ProofDevice.card => 'Smart card ${widget.status.cards.length + 1}',
+    },
   );
   bool _signsOutOthers = false;
   List<String>? _recoveryCodes;
+
+  String get _what => widget.device == ProofDevice.key ? 'key' : 'card';
 
   @override
   void dispose() {
@@ -240,28 +255,54 @@ class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
     super.dispose();
   }
 
+  /// Lets the new one answer. Null if the person changed their mind.
+  Future<List<String>?> _answer(Object asked) async {
+    final api = widget.session.api;
+    final address = widget.session.address;
+    final name = _name.text.trim();
+    switch (asked) {
+      case final KeyChallenge asked:
+        final answer = await addKey(context, address, asked);
+        if (answer == null) return null;
+        return api.confirmSecurityKey(
+          answer,
+          name: name,
+          signOutOthers: _signsOutOthers,
+        );
+      case final CardChallenge asked:
+        final answer = await addCard(context, address, asked);
+        if (answer == null) return null;
+        return api.confirmCard(
+          answer,
+          name: name,
+          signOutOthers: _signsOutOthers,
+        );
+      default:
+        return null;
+    }
+  }
+
   Future<void> _add() async {
-    KeyChallenge? challenge;
+    Object? challenge;
     await prove(widget.session, widget.status, _proof.text, (proof) async {
       if (_name.text.trim().isEmpty) {
-        throw const FormatException('Give the key a name.');
+        throw FormatException('Give the $_what a name.');
       }
-      challenge = await widget.session.api.startSecurityKey(
-        _password.text,
-        proof: proof,
-      );
+      final api = widget.session.api;
+      challenge = switch (widget.device) {
+        ProofDevice.key => await api.startSecurityKey(
+          _password.text,
+          proof: proof,
+        ),
+        ProofDevice.card => await api.startCard(_password.text, proof: proof),
+      };
     });
     final asked = challenge;
     if (asked == null || !mounted) return;
     await ask(
       () async {
-        final answer = await addKey(context, widget.session.address, asked);
-        if (answer == null) return;
-        final codes = await widget.session.api.confirmSecurityKey(
-          answer,
-          name: _name.text.trim(),
-          signOutOthers: _signsOutOthers,
-        );
+        final codes = await _answer(asked);
+        if (codes == null) return;
         if (codes.isNotEmpty) {
           _recoveryCodes = codes;
         } else if (mounted) {
@@ -270,7 +311,7 @@ class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
       },
       explain: (error) => switch (error.problem) {
         ApiProblem.offline =>
-          '${error.message} The key may be added already. Cancel to see. If '
+          '${error.message} The $_what may be added already. Cancel to see. If '
               'it is, make new recovery codes.',
         _ => explainCode(error),
       },
@@ -280,19 +321,26 @@ class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
   @override
   Widget build(BuildContext context) {
     if (_recoveryCodes case final codes?) {
-      return _RecoveryCodes(codes, lost: 'security key');
+      return _RecoveryCodes(codes, lost: widget.device.label);
     }
     return _Step(
-      title: 'Add a security key',
+      title: 'Add a ${widget.device.label}',
       action: 'Continue',
       isBusy: isBusy,
       problem: problem,
       onAction: _add,
       children: [
-        const Text(
-          'You need a FIDO2 security key, such as a YubiKey. It works only with '
-          'this server, at the address that you use now.',
-        ),
+        Text(switch (widget.device) {
+          ProofDevice.key =>
+            'You need a FIDO2 security key, such as a YubiKey. It works only '
+                'with this server, at the address that you use now.',
+          ProofDevice.card =>
+            'You need a smart card with a certificate, or a YubiKey with one in '
+                'its smart card (PIV) part. The server gets only the public key, '
+                'not the names in the certificate. It does not check whether the '
+                'certificate has ended or was revoked, so remove the card here if '
+                'you lose it.',
+        }),
         LabelledField(
           label: 'Password',
           controller: _password,
@@ -303,8 +351,8 @@ class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
         ),
         ..._proofFields(widget.status, _proof, isEnabled: !isBusy),
         LabelledField(
-          label: 'Name for this key',
-          help: 'So that you can tell your keys apart.',
+          label: 'Name for this $_what',
+          help: 'So that you can tell your ${_what}s apart.',
           controller: _name,
           isEnabled: !isBusy,
           onSubmitted: _add,
@@ -320,35 +368,44 @@ class _AddSecurityKeyState extends State<AddSecurityKey> with _Asking {
   }
 }
 
-class RemoveSecurityKey extends StatelessWidget {
-  const RemoveSecurityKey({
+class RemoveDevice extends StatelessWidget {
+  const RemoveDevice({
     super.key,
     required this.session,
     required this.status,
-    required this.securityKey,
+    required this.device,
+    required this.one,
   });
 
   final Session session;
   final TwoFactorStatus status;
-  final SecurityKey securityKey;
+  final ProofDevice device;
+  final SecurityKey one;
 
   @override
   Widget build(BuildContext context) => PasswordAndProof(
     session: session,
     status: status,
-    title: 'Remove a security key',
-    text: status.hasApp || status.keys.length > 1
-        ? '“${securityKey.name}” will no longer let you sign in.'
-        : '“${securityKey.name}” is your only second step. Without it, your '
+    title: 'Remove a ${device.label}',
+    text: status.hasApp || status.devices > 1
+        ? '“${one.name}” will no longer let you sign in.'
+        : '“${one.name}” is your only second step. Without it, your '
               'password alone will be enough to sign in, and your recovery '
               'codes stop working.',
     action: 'Remove',
     onAction: (password, proof) async {
-      await session.api.removeSecurityKey(
-        securityKey.id,
-        password,
-        proof: proof,
-      );
+      await switch (device) {
+        ProofDevice.key => session.api.removeSecurityKey(
+          one.id,
+          password,
+          proof: proof,
+        ),
+        ProofDevice.card => session.api.removeCard(
+          one.id,
+          password,
+          proof: proof,
+        ),
+      };
       if (context.mounted) Navigator.pop(context);
     },
   );
@@ -370,9 +427,9 @@ class RemoveAuthenticatorApp extends StatelessWidget {
     status: status,
     title: 'Remove the authenticator app',
     text:
-        'Signing in will take a security key or a recovery code. '
-        '${status.keys.length == 1 ? 'You have only one key, so add a second one first. ' : ''}'
-        'If you lose your keys and the recovery codes, only the person who runs '
+        'Signing in will take ${_devicesOf(status)} or a recovery code. '
+        '${status.devices == 1 ? 'You have only one, so add a second one first. ' : ''}'
+        'If you lose all of them and the recovery codes, only the person who runs '
         'the server can let you back in.',
     action: 'Remove',
     onAction: (password, proof) async {
@@ -397,12 +454,12 @@ class TurnOffTwoFactor extends StatelessWidget {
     session: session,
     status: status,
     title: 'Turn off two-factor sign-in',
-    text: status.keys.isEmpty
+    text: status.devices == 0
         ? 'Your password alone will be enough to sign in. Your recovery codes '
               'stop working, and you can remove Null9 from your authenticator '
               'app.'
         : 'Your password alone will be enough to sign in. Your security keys '
-              'are removed, and your recovery codes stop working.',
+              'and smart cards are removed, and your recovery codes stop working.',
     action: 'Turn off',
     onAction: (password, proof) async {
       await session.api.turnOffTwoFactor(password, proof: proof);
@@ -436,23 +493,29 @@ mixin _Asking<T extends StatefulWidget> on State<T> {
   }
 
   /// Does [action] with the second step, if the account has one: with the code that was
-  /// typed, or else with a security key.
+  /// typed, or else with a security key or a smart card.
   Future<void> prove(
     Session session,
     TwoFactorStatus status,
     String code,
-    Future<void> Function(Proof? proof) action,
-  ) => ask(() async {
+    Future<void> Function(Proof? proof) action, {
+    CardPurpose purpose = CardPurpose.change,
+  }) => ask(() async {
     if (!status.isOn) return action(null);
-    if (code.trim().isNotEmpty || status.keys.isEmpty) {
+    if (code.trim().isNotEmpty || status.devices == 0) {
       return action(CodeProof(code));
     }
     try {
       await action(null);
     } on ApiException catch (error) {
-      final challenge = error.secondStep?.key;
-      if (challenge == null || !mounted) rethrow;
-      final proof = await proveWithKey(context, session.address, challenge);
+      final step = error.secondStep;
+      if (step == null || devicesFor(step).isEmpty || !mounted) rethrow;
+      final proof = await proveWithDevice(
+        context,
+        session.address,
+        step,
+        purpose,
+      );
       if (proof != null) await action(proof);
     }
   });
@@ -486,6 +549,7 @@ class PasswordAndProof extends StatefulWidget {
     required this.text,
     required this.action,
     required this.onAction,
+    this.purpose = CardPurpose.change,
   });
 
   final Session session;
@@ -493,6 +557,9 @@ class PasswordAndProof extends StatefulWidget {
   final String title;
   final String text;
   final String action;
+
+  /// What the server takes the second step for.
+  final CardPurpose purpose;
   final Future<void> Function(String password, Proof? proof) onAction;
 
   @override
@@ -515,6 +582,7 @@ class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
     widget.status,
     _code.text,
     (proof) => widget.onAction(_password.text, proof),
+    purpose: widget.purpose,
   );
 
   @override
@@ -545,6 +613,21 @@ class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
   );
 }
 
+List<ProofDevice> _kindsOf(TwoFactorStatus status) => [
+  if (status.keys.isNotEmpty) ProofDevice.key,
+  if (status.cards.isNotEmpty) ProofDevice.card,
+];
+
+List<ProofDevice> _usable(TwoFactorStatus status) => [
+  ..._kindsOf(status).where((one) => one.worksHere),
+];
+
+/// Such as "a security key or a smart card".
+String _devicesOf(TwoFactorStatus status, {bool many = false}) =>
+    _kindsOf(status)
+        .map((one) => many ? '${one.label}s' : 'a ${one.label}')
+        .join(' or ');
+
 /// What to fill in for the second step, if the account has one.
 List<Widget> _proofFields(
   TwoFactorStatus status,
@@ -553,12 +636,14 @@ List<Widget> _proofFields(
   VoidCallback? onSubmitted,
 }) => [
   if (status.isOn) ...[
-    if (status.keys.isNotEmpty)
+    if (status.devices > 0)
       Text(
-        KeyReader.here == null
-            ? "This device can't use security keys, so it takes a code."
-            : 'Null9 then asks for your security key. No key with you? Type a '
-                  'code instead.',
+        _usable(status).isEmpty
+            ? "This device can't use ${_devicesOf(status, many: true)}, so it "
+                  'takes a code.'
+            : 'Null9 then asks for your '
+                  '${_usable(status).map((one) => one.label).join(' or ')}. '
+                  "Don't have it with you? Type a code instead.",
       ),
     CodeField(
       controller: code,

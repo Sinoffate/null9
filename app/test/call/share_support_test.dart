@@ -202,4 +202,50 @@ void main() {
         .apply(frameRate: 30, sourceHeight: null);
     expect(share.shrinkBy, 1);
   });
+
+  group('a picked size', () {
+    const ultrawide = (width: 3440, height: 1440);
+    const normal = (width: 2560, height: 1440);
+
+    test('holds the width too, and the picture keeps its shape', () {
+      expect(linesWithin(width: 1920, height: 1080, source: ultrawide), 803);
+      expect(linesWithin(width: 2560, height: 1080, source: normal), 1080);
+      expect(linesWithin(width: 3440, height: 1440, source: ultrawide), 1440);
+      expect(linesWithin(width: 1920, height: 1080, source: normal), 1080);
+    });
+
+    test('never makes a picture larger', () {
+      const small = (width: 800, height: 600);
+      final lines = linesWithin(width: 3840, height: 2160, source: small);
+      const limits = ShareLimits();
+      final sent = limits.apply(
+        frameRate: 30,
+        sourceHeight: small.height,
+        height: lines,
+      );
+      expect(sent.shrinkBy, 1);
+    });
+
+    test('counts only the height until the source is known', () {
+      expect(linesWithin(width: 1920, height: 1080), 1080);
+    });
+
+    test('does not creep when what is sent is rounded', () {
+      PictureSize source = captured(ultrawide, 1, null);
+      for (final width in [1920, 1600, 2560]) {
+        final lines = linesWithin(width: width, height: 1080, source: source)!;
+        final shrinkBy = source.height / lines;
+        final sent = (
+          width: source.width ~/ shrinkBy ~/ 2 * 2,
+          height: source.height ~/ shrinkBy ~/ 2 * 2,
+        );
+        source = captured(sent, shrinkBy, source);
+        expect(source, ultrawide);
+      }
+    });
+
+    test('follows a window that changes size', () {
+      expect(captured(normal, 1, ultrawide), normal);
+    });
+  });
 }

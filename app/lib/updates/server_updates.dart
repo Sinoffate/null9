@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../certificates/card_order.dart';
 import '../message_body/message_body.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
@@ -149,6 +150,7 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
             'minutes. It backs up its database first, and goes back to the old '
             'version if the new one does not start.',
         action: 'Update server',
+        purpose: CardPurpose.updateServer,
         onAction: (password, proof) async {
           await widget.session.api.updateServer(password, proof: proof);
           if (context.mounted) Navigator.pop(context, true);

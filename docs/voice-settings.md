@@ -62,6 +62,42 @@ Measured on 2026-12-27 as described at the top, at a constant bitrate:
 - **Not measured:** real microphones and instruments, Windows, Android, and the score of music
   at 256 kbps.
 
+## The version of Opus
+
+WebRTC still comes with a copy of Opus from March 2025, between versions 1.5.2 and 1.6. From the
+next build of [our media library](../app/native/webrtc/README.md), the apps for Windows and Linux
+have Opus 1.6.1, the newest release. It is for its fixes. **It sounds the same.** Scores of Opus
+alone on 2026-12-29, one channel at a constant bitrate:
+
+| Sound | Bitrate | Loss | March 2025 | 1.6.1 |
+| --- | --- | --- | --- | --- |
+| Speech | 32 kbps | None | 4.04 | 4.04 |
+| Speech | 96 kbps | None | 4.51 | 4.51 |
+| Speech | 96 kbps | 5% | 4.36 | 4.36 |
+| Band | 96 kbps | None | 4.71 | 4.71 |
+| Castanets | 96 kbps | None | 4.73 | 4.73 |
+
+All 24 combinations tried, from 32 to 128 kbps, differed by 0.002 at most. Both versions decode what
+the other encoded, from 6 to 256 kbps, so apps with either can talk to each other.
+
+Opus 1.6 can also use machine learning. Speech at 96 kbps with 5% loss, 12 patterns of loss each:
+
+| | At random | Bursts of about 60 ms |
+| --- | --- | --- |
+| Opus's plain guess at lost sound, without repair data | 4.37 | 4.39 |
+| Guess by machine learning (Deep PLC), without repair data | 4.33 | 4.35 |
+| Repair data for one packet (`useinbandfec`), as now | 4.37 | 4.35 |
+| Much more repair data (DRED), plain guess | 4.37 | 4.34 |
+| Much more repair data (DRED), guess by machine learning | 4.29 | 4.29 |
+
+- **We leave these out.** They bring no better score, and WebRTC can't use DRED without changes
+  to its own code.
+- Deep PLC scored lower with the band and castanets too. The score compares with the original
+  sound, so it may be unfair to a guess that sounds natural but differs. Nobody has listened.
+- The third extra, which adds high tones to narrow voices, only works at low bitrates. Ours
+  already carry the full range.
+- WebRTC normally fills gaps itself, without Opus. That was not part of this comparison.
+
 ## Constant or variable bitrate
 
 | | Variable | Constant |

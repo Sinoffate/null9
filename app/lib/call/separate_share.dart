@@ -67,10 +67,11 @@ class SeparateShare {
   /// Whether it passes on what OBS sends.
   bool get isStream => _isStream;
 
-  /// How many lines the chosen screen or window, or the stream has. Null until there is
-  /// one.
-  int? get height => _height;
-  int? _height;
+  /// The size of the chosen screen or window, or the stream. Null until there is one. It
+  /// stays the same when a window changes size later.
+  PictureSize? get size => _size;
+  PictureSize? _size;
+  int? get height => _size?.height;
 
   /// What encodes the pictures now. Null for a stream, which OBS encodes.
   ShareEncoder? get encoder => _isStream ? null : _part.encoder;
@@ -125,7 +126,7 @@ class SeparateShare {
 
   bool _begin((int, int)? chosen) {
     if (chosen == null || _isStopping) return false;
-    _height = chosen.$2;
+    _size = (width: chosen.$1, height: chosen.$2);
     _onChanged();
     return true;
   }
@@ -161,7 +162,7 @@ class SeparateShare {
 
   /// Shows the person what it captures. Null before they have chosen something, and for a
   /// stream, which OBS shows itself.
-  Widget? get preview => _isStream || _height == null || _isStopping
+  Widget? get preview => _isStream || _size == null || _isStopping
       ? null
       : PartPreview(
           key: ObjectKey(this),
