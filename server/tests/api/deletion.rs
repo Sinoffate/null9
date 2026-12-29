@@ -11,6 +11,7 @@ use crate::{
     common::{Client, PASSWORD, TestServer, text},
     files::wait_until_empty,
     profiles::picture,
+    security_keys::add_with_code,
     themes::{share, theme},
     two_factor::turn_on,
 };
@@ -48,6 +49,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
+    ("security_keys.name", "goes with the row"),
+    ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
@@ -95,6 +98,7 @@ const OTHERS: &str = "
     recovery_codes: code_hash
     removed_files: id
     roles: id server_id name position permissions color
+    security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers
     sessions: id token_hash created_at last_used_at expires_at
@@ -178,7 +182,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
     zan.set_join_sound(vec![1; 100]).await.ok(200);
-    turn_on(zan).await;
+    let (_, codes) = turn_on(zan).await;
+    add_with_code(zan, "Zanzibar's key", &codes[0]).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;

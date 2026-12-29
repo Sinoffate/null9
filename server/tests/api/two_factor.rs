@@ -24,7 +24,7 @@ impl Authenticator {
     }
 
     /// The code from a number of steps ago or ahead.
-    fn code(&self, steps: i64) -> String {
+    pub fn code(&self, steps: i64) -> String {
         let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         // Not just before the next code, or the server could already be past it.
         while now() % 30 >= 27 {
@@ -40,7 +40,7 @@ impl Authenticator {
     }
 }
 
-async fn start(person: &Client) -> Authenticator {
+pub async fn start(person: &Client) -> Authenticator {
     let key = person.post("/me/two-factor", json!({ "password": PASSWORD })).await.ok(200);
     Authenticator::new(&key["key"])
 }
@@ -77,7 +77,13 @@ async fn signing_in_takes_a_code_only_once_it_is_confirmed(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
     let status = async || ann.get("/me/two-factor").await.ok(200);
-    let off = json!({ "is_available": true, "is_on": false, "recovery_codes_left": 0 });
+    let expected = |is_on: bool, codes: u8| {
+        json!({
+            "is_available": true, "is_on": is_on, "has_app": is_on, "recovery_codes_left": codes,
+            "are_security_keys_available": true, "security_keys": [],
+        })
+    };
+    let off = expected(false, 0);
     assert_eq!(status().await, off);
     ann.post("/me/two-factor", json!({ "password": "not the password" })).await.ok(403);
     is_refused(
@@ -95,11 +101,15 @@ async fn signing_in_takes_a_code_only_once_it_is_confirmed(db: PgPool) {
     let codes = recovery_codes(&confirm(app.code(-1)).await.ok(200));
     assert_eq!(codes.len(), 8);
     assert!(codes.iter().all(|code| code.len() == 19), "{codes:?}");
-    let on = json!({ "is_available": true, "is_on": true, "recovery_codes_left": 8 });
-    assert_eq!(status().await, on);
+    assert_eq!(status().await, expected(true, 8));
 
     // It cannot be replaced without turning it off.
-    ann.post("/me/two-factor", json!({ "password": PASSWORD })).await.ok(409);
+    is_refused(
+        ann.post("/me/two-factor", json!({ "password": PASSWORD })).await,
+        "two_factor_needed",
+    );
+    let again = json!({ "password": PASSWORD, "code": codes[7] });
+    ann.post("/me/two-factor", again).await.ok(409);
     confirm(app.code(0)).await.ok(409);
 
     for nothing in [None, Some(""), Some(" ")] {

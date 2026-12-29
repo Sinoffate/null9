@@ -55,6 +55,7 @@ mod previews;
 mod profiles;
 mod reactions;
 mod roles;
+mod security_keys;
 mod servers;
 pub mod setup;
 mod sound;
@@ -103,6 +104,7 @@ pub struct Shared {
     activities: activity::Said,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
+    security_keys: security_keys::SecurityKeys,
     started: Instant,
 }
 
@@ -127,6 +129,7 @@ impl App {
             voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
+            security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -139,6 +142,10 @@ impl App {
             erase: Notify::new(),
             started: Instant::now(),
         }))
+    }
+
+    pub fn has_security_keys(&self) -> bool {
+        self.security_keys.are_available()
     }
 
     /// Call after committing something that may have deleted files.
@@ -200,6 +207,10 @@ fn router(app: App) -> Router {
         .route("/me/two-factor/confirm", post(two_factor::confirm))
         .route("/me/two-factor/recovery-codes", post(two_factor::replace_recovery_codes))
         .route("/me/two-factor/off", post(two_factor::turn_off))
+        .route("/me/two-factor/app/remove", post(two_factor::remove_app))
+        .route("/me/two-factor/security-keys", post(security_keys::start))
+        .route("/me/two-factor/security-keys/confirm", post(security_keys::confirm))
+        .route("/me/two-factor/security-keys/{key}/remove", post(security_keys::remove))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))
