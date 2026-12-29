@@ -944,7 +944,9 @@ start from now. The server then sends:
   not. It is left out when there are none. Only `calls` says who is in the call.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
   left out when there is none.
-- `muted` means muted by a moderator. The server does not know who muted themselves.
+- `muted` means muted by a moderator.
+- `self_muted` and `deafened` are there, and `true`, while the person closed their own
+  microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media
@@ -955,6 +957,26 @@ start from now. The server then sends:
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).
+
+### Muted and deafened
+
+While a device is in a call, its app says over the same connection what the person closed:
+
+```json
+{ "type": "voice_state", "channel_id": "<channel id>", "muted": true, "deafened": false }
+```
+
+- Send it on joining, with every change, and again after every `ready`. Send it with both set
+  to `false` on leaving. The server keeps only the last one from each device.
+- Someone who is deafened is muted too. Someone who may not speak counts as muted. A microphone
+  that push to talk or voice activation closes does not.
+- The server passes it on in `presence` to everyone who can see the channel, for as long as
+  this connection lasts and the device is in that call. Someone in the call on several devices
+  is muted, or deafened, only if they are on all of them.
+- During a call, see by yourself whose microphone is closed, and show someone as deafened only
+  if it is.
+- The server keeps this in memory only. It is never stored or logged. Any app can claim it, so
+  it does not prove that someone hears nothing.
 
 ### What someone plays
 

@@ -70,6 +70,7 @@ mod typing;
 mod upload_test;
 mod version;
 mod voice;
+mod voice_state;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -100,6 +101,7 @@ pub struct Shared {
     talking: talking::Talking,
     activities: activity::Said,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
+    voice_states: voice_state::Said,
     started: Instant,
 }
 
@@ -121,6 +123,7 @@ impl App {
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
             talkers: watch::Sender::default(),
+            voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,

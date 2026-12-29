@@ -21,7 +21,7 @@ use crate::{
     keys,
     media::{Media, Rooms},
     talking::Talkers,
-    temporary,
+    temporary, voice_state,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -39,13 +39,23 @@ pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
-    /// By a moderator. The server does not know who muted themselves.
+    /// By a moderator.
     muted: bool,
+    /// By themselves, on every device that they are in the call with. Their apps say so.
+    #[serde(skip_serializing_if = "is_false")]
+    self_muted: bool,
+    /// The same for hearing nothing of the call.
+    #[serde(skip_serializing_if = "is_false")]
+    deafened: bool,
     /// They may not be in the call any more, but may still hear it.
     being_removed: bool,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     watch_groups: BTreeSet<Uuid>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 /// What an app needs to ask to watch a stream.
@@ -149,7 +159,7 @@ pub async fn watch(app: App) {
             }
         }
         app.talking.set_devices(&rooms.in_calls);
-        let calls = list(&rooms, &removing, &app.keys, failures);
+        let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -212,15 +222,24 @@ fn list(
     rooms: &Rooms,
     removing: &HashSet<(Uuid, Uuid)>,
     keys: &keys::Calls,
+    voice_states: &voice_state::Said,
     failures: u32,
 ) -> Calls {
     let mut calls = Calls::new();
     for device in &rooms.in_calls {
-        let Some((user, _)) = device.owner() else { continue };
+        let Some((user, session)) = device.owner() else { continue };
         // After a while without news, only those who have to go still matter.
         if failures < FAILURES_ALLOWED || removing.contains(&(device.channel_id, user)) {
             let people = calls.entry(device.channel_id).or_default();
-            people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+            let closed = voice_states.of(session, device.channel_id);
+            let person = people.entry(user).or_insert(InCall {
+                self_muted: true,
+                deafened: true,
+                ..InCall::default()
+            });
+            person.sharing_screen |= device.sharing_screen;
+            person.self_muted &= closed.muted;
+            person.deafened &= closed.deafened;
         }
     }
     for share in &rooms.sharing {
