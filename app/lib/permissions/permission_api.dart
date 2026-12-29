@@ -103,6 +103,13 @@ abstract interface class PermissionApi {
 
   /// Takes someone off the server. They can come back with an invite.
   Future<void> removeMember(String serverId, String userId);
+
+  /// Turns the sound off that others hear when someone joins a call, or allows it again.
+  Future<void> setJoinSoundOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  });
   Future<List<Ban>> bans(String serverId);
   Future<void> ban(String serverId, String userId, {String reason});
   Future<void> undoBan(String serverId, String userId);

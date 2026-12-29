@@ -18,6 +18,7 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../profiles/profile_pictures.dart';
+import '../sounds/join_sounds.dart';
 import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
 import 'code_checks.dart';
@@ -173,6 +174,7 @@ class Session extends ChangeNotifier {
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final pictures = ProfilePictures(api);
+  late final _joinSounds = LoadedJoinSounds(api);
 
   /// What people stream, also without being in voice.
   late final streams = Streams(
@@ -1197,6 +1199,20 @@ class Session extends ChangeNotifier {
     }
     return null;
   }
+
+  /// Loads the sound that someone in the call chose for joining. Null if they have none, or
+  /// a moderator of the server that the call is on turned it off.
+  LoadJoinSound? joinSoundOf(String userId) =>
+      switch (_members[_callServerId]?[userId]?.joinSound) {
+        null => null,
+        final id => () => _joinSounds.load(id),
+      };
+
+  /// The servers where a moderator turned off this person's own join sound.
+  List<ServerSummary> get serversWithoutMyJoinSound => [
+    for (final server in servers)
+      if (_members[server.id]?[account.id]?.isJoinSoundOff ?? false) server,
+  ];
 
   /// Changes what others see of the person, and answers once the server has it. Throws an
   /// [ApiException] if that did not work out.

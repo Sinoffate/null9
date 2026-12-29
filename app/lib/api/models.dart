@@ -23,6 +23,8 @@ class Account {
     this.isAdmin = false,
     this.about = '',
     this.picture,
+    this.joinSound,
+    this.hasJoinSounds = true,
   });
 
   Account.fromJson(Json json)
@@ -31,7 +33,9 @@ class Account {
       displayName = json['display_name'] as String,
       isAdmin = json['is_admin'] as bool,
       about = json['about'] as String?,
-      picture = json['picture'] as String?;
+      picture = json['picture'] as String?,
+      joinSound = json['join_sound'] as String?,
+      hasJoinSounds = json.containsKey('join_sound');
 
   final String id;
   final String username;
@@ -46,6 +50,12 @@ class Account {
 
   /// The id of their picture.
   final String? picture;
+
+  /// The id of the sound that others hear when they join a call.
+  final String? joinSound;
+
+  /// False for a server that is too old for those.
+  final bool hasJoinSounds;
 }
 
 /// What someone shows about themselves to people who share a server with them.
@@ -456,6 +466,8 @@ class Member {
     required this.displayName,
     this.roleIds = const {},
     this.picture,
+    this.joinSound,
+    this.isJoinSoundOff = false,
   });
 
   Member.fromJson(Json json)
@@ -463,6 +475,8 @@ class Member {
       username = json['username'] as String,
       displayName = json['display_name'] as String,
       picture = json['picture'] as String?,
+      joinSound = json['join_sound'] as String?,
+      isJoinSoundOff = json['join_sound_off'] == true,
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -474,6 +488,13 @@ class Member {
 
   /// The id of their picture.
   final String? picture;
+
+  /// The id of the sound that others hear when they join a call here.
+  final String? joinSound;
+
+  /// Whether a moderator turned it off on this server. The server tells only the person and
+  /// those who could change it.
+  final bool isJoinSoundOff;
 }
 
 /// One kind of reaction to a message.

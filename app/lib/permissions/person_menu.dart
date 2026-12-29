@@ -26,7 +26,8 @@ List<Widget> personActions(
   Channel? call,
 }) {
   final server = session.server;
-  if (server == null || session.memberOf(userId) == null) return const [];
+  final member = session.memberOf(userId);
+  if (server == null || member == null) return const [];
   final may = server.permissions.contains;
   final isBelow = session.outranks(Subject.person(userId));
   // Only where these entries have a place to lead to.
@@ -34,6 +35,28 @@ List<Widget> personActions(
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return [
     if (call != null && isBelow) ...callActions(context, session, userId, call),
+    if (isBelow &&
+        may('mute_members') &&
+        (member.joinSound != null || member.isJoinSoundOff))
+      MenuItemButton(
+        leadingIcon: Icon(
+          member.isJoinSoundOff
+              ? Icons.music_note_outlined
+              : Icons.music_off_outlined,
+        ),
+        onPressed: () => attempt(
+          context,
+          session,
+          () => session.api.permissions.setJoinSoundOff(
+            server.id,
+            userId,
+            isOff: !member.isJoinSoundOff,
+          ),
+        ),
+        child: Text(
+          member.isJoinSoundOff ? 'Allow join sound' : 'Turn off join sound',
+        ),
+      ),
     if (isBelow && may('time_out_members'))
       MenuItemButton(
         leadingIcon: const Icon(Icons.schedule),

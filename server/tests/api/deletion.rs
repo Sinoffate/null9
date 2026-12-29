@@ -33,6 +33,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("files.name", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
     ("invites.created_by", "goes with the row"),
+    ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("log.actor_id", "emptied"),
     ("log.details", "loses the reason in entries about them"),
     ("log.user_id", "emptied"),
@@ -81,9 +82,10 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     invites: id code server_id created_at expires_at max_uses uses role_id
+    join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify
+    members: server_id joined_at joined_seq notify join_sound_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
     overrides: server_id channel_id group_id role_id allow deny
@@ -175,6 +177,7 @@ async fn every_column_is_on_a_list(db: PgPool) {
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
+    zan.set_join_sound(vec![1; 100]).await.ok(200);
     turn_on(zan).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);

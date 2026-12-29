@@ -62,6 +62,13 @@ abstract interface class Null9Api {
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
 
+  /// Takes a sound as `joinSoundToBytes` makes it.
+  Future<Account> setJoinSound(Uint8List sound);
+  Future<Account> removeJoinSound();
+
+  /// Someone's join sound. It is untrusted.
+  Future<Uint8List> readJoinSound(String soundId);
+
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 

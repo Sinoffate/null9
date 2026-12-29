@@ -348,10 +348,29 @@ class _SoundSettingsState extends State<SoundSettings> {
             speakerId: settings.speakerId,
           ),
         ],
+        Text('Join sounds that people chose', style: text.titleSmall),
+        Text(
+          'People can choose a sound of up to 10 seconds that everyone in the '
+          'voice channel hears when they join. It plays in place of "You join" '
+          'or "Someone joins". Yours is under Account. Move the volume all the '
+          'way down to turn these off.',
+          style: text.bodySmall,
+        ),
+        Slider(
+          value: settings.joinSounds,
+          divisions: 20,
+          label: _inWords(settings.joinSounds),
+          semanticFormatterCallback: (value) =>
+              'Volume of join sounds that people chose, ${_inWords(value)}',
+          onChanged: (volume) => _change(settings.withJoinSounds(volume)),
+        ),
       ],
     );
   }
 }
+
+String _inWords(double volume) =>
+    volume == 0 ? 'Off' : '${(volume * 100).round()}%';
 
 class _DeviceMenu extends StatelessWidget {
   const _DeviceMenu({

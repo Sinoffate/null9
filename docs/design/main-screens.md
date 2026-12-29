@@ -240,6 +240,24 @@ as the sounds for muting.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
 
+### Join sounds that people choose
+
+**Asked for by the project owner, 2026-12-29:** a sound of up to 10 seconds that everyone in
+the voice channel hears when someone joins, and that person too. Each person chooses their own.
+
+- **Choosing one** is under "Account" in the settings. The app takes a WAV file and plays it
+  before asking "Use this sound?", because others will hear it.
+- **It replaces** "You join" for the person, and "Someone joins" for the others.
+- **One at a time.** Whoever joins while another one plays gets the usual sound, so that
+  several people can't add up to a noise. It ends early when they leave.
+- **Listeners decide.** "Voice and sound" has one volume for all of them. At the bottom the
+  usual sounds play instead. While deafened, and for someone whose own volume is at zero,
+  none plays. Null9 also makes a sound quieter if it is much louder than speech.
+- **Moderators** who can mute members can turn someone's off, in the menu of that person, and
+  allow it again. The person reads on their account page where it is off.
+- If the sound has not loaded within 3 seconds, the usual one plays.
+- Phones play these too, but have none of the other sounds.
+
 ![The question before a move ends a share](desktop-move-while-sharing.png)
 
 ## People list

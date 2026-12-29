@@ -308,15 +308,45 @@ class FakeNull9Api implements Null9Api {
   /// What people say about themselves.
   final Map<String, String> abouts = {};
 
-  Account _changeMe({String? displayName, String? about, String? picture}) =>
-      account = Account(
-        id: account.id,
-        username: account.username,
-        displayName: displayName ?? account.displayName,
-        isAdmin: account.isAdmin,
-        about: about ?? account.about,
-        picture: picture,
-      );
+  /// The samples behind the ids of join sounds.
+  final Map<String, Uint8List> joinSounds = {};
+
+  @override
+  Future<Account> setJoinSound(Uint8List sound) async {
+    _check('set join sound');
+    final id = 'sound-${joinSounds.length}';
+    joinSounds[id] = sound;
+    return _changeMe(picture: account.picture, joinSound: () => id);
+  }
+
+  @override
+  Future<Account> removeJoinSound() async {
+    _check('remove join sound');
+    return _changeMe(picture: account.picture, joinSound: () => null);
+  }
+
+  @override
+  Future<Uint8List> readJoinSound(String soundId) async {
+    _check('join sound $soundId');
+    return joinSounds[soundId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  Account _changeMe({
+    String? displayName,
+    String? about,
+    String? picture,
+    String? Function()? joinSound,
+  }) => account = Account(
+    id: account.id,
+    username: account.username,
+    displayName: displayName ?? account.displayName,
+    isAdmin: account.isAdmin,
+    about: about ?? account.about,
+    picture: picture,
+    joinSound: joinSound == null ? account.joinSound : joinSound(),
+    hasJoinSounds: account.hasJoinSounds,
+  );
 
   @override
   Future<Account> updateMe({String? displayName, String? about}) async {

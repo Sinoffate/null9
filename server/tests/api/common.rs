@@ -260,6 +260,12 @@ impl Client {
         Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
     }
 
+    pub async fn set_join_sound(&self, samples: Vec<u8>) -> Reply {
+        let request = self.raw(Method::PUT, "/me/join-sound").body(samples);
+        let response = request.send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
     pub fn raw(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let request = client.request(method, format!("http://{}/api/v1{path}", self.address));

@@ -7,6 +7,7 @@ mod common;
 mod deletion;
 mod files;
 mod invites;
+mod join_sounds;
 mod keys;
 mod live;
 mod log;

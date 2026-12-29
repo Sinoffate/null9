@@ -35,6 +35,7 @@ pub mod events;
 mod extract;
 mod files;
 mod invites;
+mod join_sounds;
 mod keys;
 mod layers;
 mod limits;
@@ -189,6 +190,7 @@ fn router(app: App) -> Router {
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
+        .route("/join-sounds/{sound}", get(join_sounds::show))
         .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
         .route("/me/two-factor", get(two_factor::show).post(two_factor::start))
@@ -221,6 +223,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
+        .route(
+            "/servers/{server}/members/{user}/join-sound/off",
+            put(join_sounds::turn_off).delete(join_sounds::allow),
+        )
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -298,6 +304,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
