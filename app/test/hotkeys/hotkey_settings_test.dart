@@ -12,6 +12,7 @@ import 'package:null9/voice_input/voice_settings.dart';
 import '../fake_call_service.dart';
 import '../fake_voice.dart';
 import '../voice_input/fake_watcher.dart';
+import 'fake_held_keys_watcher.dart';
 import 'fake_hotkey_watcher.dart';
 
 void main() {
@@ -37,7 +38,11 @@ void main() {
     );
     hotkeys = Hotkeys(
       voice: voice,
-      watchers: KeyWatchers(talk: talk, hotkeys: watcher),
+      watchers: KeyWatchers(
+        talk: talk,
+        held: FakeHeldKeysWatcher(),
+        hotkeys: watcher,
+      ),
       save: (_) {},
       choices: choices,
     );
@@ -326,9 +331,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        'Everything in a call and your sounds will have no key. Next channel, '
-        'previous channel and search go back to Alt + Down, Alt + Up and '
-        'Ctrl + K. Push to talk stays as it is.',
+        'Everything in a call, your whispers and your sounds will have no key. '
+        'Next channel, previous channel and search go back to Alt + Down, '
+        'Alt + Up and Ctrl + K. Push to talk stays as it is.',
       ),
       findsOneWidget,
     );

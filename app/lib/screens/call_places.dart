@@ -5,6 +5,7 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
 
@@ -15,6 +16,7 @@ class CallPlaces extends InheritedWidget {
     required this.session,
     required this.priority,
     required this.recordings,
+    required this.whispers,
     required this.settings,
     required this.openCall,
     required this.openVerified,
@@ -28,6 +30,9 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+
+  /// Null on a phone.
+  final Whispers? whispers;
 
   /// Shows the channel of the call.
   final VoidCallback openCall;
@@ -71,6 +76,7 @@ Future<void> showCallWindow(
       session: places.session,
       priority: places.priority,
       recordings: places.recordings,
+      whispers: places.whispers,
       settings: places.settings,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),

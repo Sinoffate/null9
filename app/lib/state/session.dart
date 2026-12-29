@@ -270,6 +270,61 @@ class Session extends ChangeNotifier {
   final _callConnections = StreamController<void>.broadcast(sync: true);
   final _callDisconnections = StreamController<void>.broadcast(sync: true);
   final _whisperAnswers = WhisperAnswers();
+  final _whisperChanges = StreamController<void>.broadcast(sync: true);
+
+  /// Whose whispers this person accepts. Null until the server has said so.
+  WhisperChoices? get whisperChoices => _whisperChoices;
+  WhisperChoices? _whisperChoices;
+
+  /// Whether the app shows who whispers to this person. It plays no whisper otherwise.
+  bool get showsWhispers => _showsWhispers;
+  bool _showsWhispers = false;
+  set showsWhispers(bool shows) {
+    _showsWhispers = shows;
+    if (!_whisperChanges.isClosed) _whisperChanges.add(null);
+  }
+
+  Future<void> loadWhisperChoices() async {
+    try {
+      _setWhisperChoices(await api.whisperChoices());
+    } on ApiException {
+      // The server keeps to them anyway. The next connection tries again.
+    }
+  }
+
+  void _setWhisperChoices(WhisperChoices choices) {
+    if (_ended.isCompleted) return;
+    _whisperChoices = choices;
+    _whisperChanges.add(null);
+    notifyListeners();
+  }
+
+  /// Takes effect here at once, also if the server can't be reached. Throws an
+  /// [ApiException] then, because the server would forget it.
+  Future<void> setWhispersOn({required bool on}) => _changeWhispers(
+    (old) => WhisperChoices(areOn: on, blocked: old.blocked),
+    () => api.setWhispersOn(on: on),
+  );
+
+  Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
+      _changeWhispers(
+        (old) => WhisperChoices(
+          areOn: old.areOn,
+          blocked: blocked
+              ? {...old.blocked, userId}
+              : ({...old.blocked}..remove(userId)),
+        ),
+        () => api.setWhispersBlocked(userId, blocked: blocked),
+      );
+
+  Future<void> _changeWhispers(
+    WhisperChoices Function(WhisperChoices old) change,
+    Future<void> Function() save,
+  ) async {
+    _setWhisperChoices(change(_whisperChoices ?? const WhisperChoices()));
+    await save();
+  }
+
   final _watchMessages = StreamController<Json>.broadcast(sync: true);
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
@@ -751,6 +806,7 @@ class Session extends ChangeNotifier {
     switch (update) {
       case LiveReady(:final cursors):
         _notificationChanges.add(null);
+        unawaited(loadWhisperChoices());
         _onReady(cursors);
         _talking.reconnected();
         _closedNews.reconnected();
@@ -764,6 +820,8 @@ class Session extends ChangeNotifier {
         _watchMessages.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveWhispersChanged():
+        unawaited(loadWhisperChoices());
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -969,6 +1027,12 @@ class Session extends ChangeNotifier {
   /// Who is in the call in a channel of the server on screen.
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
+
+  /// The user ids in every call on a server, by channel.
+  Map<String, Iterable<String>> peopleInCalls(String serverId) => {
+    for (final MapEntry(:key, :value) in (_calls[serverId] ?? const {}).entries)
+      key: value.keys,
+  };
 
   /// Who the server says is in the call that this device is in.
   Map<String, Caller> get callersInCall =>
@@ -1457,6 +1521,16 @@ class Session extends ChangeNotifier {
   String? get callServerId => _callServerId;
 
   /// The voice channel that this device is in.
+  /// Every voice channel of the server on screen, as far as this person sees.
+  List<Channel> get voiceChannels => [
+    for (final channel in server?.channels ?? const <Channel>[])
+      if (channel.kind == ChannelKind.voice) channel,
+  ];
+
+  /// The name of a channel on the server that the call is on.
+  String? nameInCallOf(String channelId) =>
+      _channel(_details[_callServerId], channelId)?.name;
+
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
   /// Whether the server of the call lets people record it.
@@ -2125,6 +2199,7 @@ class Session extends ChangeNotifier {
       _watchConnections,
       _presences,
       _notificationChanges,
+      _whisperChanges,
       _profileChanges,
       _reconnections,
     ]) {
@@ -2176,9 +2251,14 @@ class _CallKeyChannel implements KeyChannel {
   @override
   WhisperAnswers get whisperAnswers => _session._whisperAnswers;
 
-  // The app can't show who whispers yet (#220).
   @override
-  bool acceptsWhispersFrom(String userId) => false;
+  bool acceptsWhispersFrom(String userId) =>
+      _session.showsWhispers &&
+      // Before the server has said it, it leaves out whoever is blocked.
+      (_session.whisperChoices?.accepts(userId) ?? true);
+
+  @override
+  Stream<void> get whisperChanges => _session._whisperChanges.stream;
 
   @override
   Future<({String server, String token})> whisperAccess(

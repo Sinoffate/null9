@@ -114,6 +114,7 @@ void main() {
               onSelected: (_) {},
               hasHotkeys: false,
               hasSoundboard: false,
+              hasWhispers: false,
               hasGames: false,
               hasCardDecoding: false,
               hasTray: has,

@@ -22,6 +22,8 @@ import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../whispers/whisper_parts.dart';
+import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
 import 'caller_menu.dart';
 import 'channel_drag.dart';
@@ -76,6 +78,7 @@ class ChannelList extends StatefulWidget {
     super.key,
     required this.session,
     required this.recordings,
+    this.whispers,
     required this.volumes,
     required this.onSelected,
     required this.onShown,
@@ -92,6 +95,9 @@ class ChannelList extends StatefulWidget {
   final Session session;
   final Recordings recordings;
   final CallVolumes volumes;
+
+  /// Null on a phone.
+  final Whispers? whispers;
 
   /// Called when a channel is clicked, which joins the call in a voice channel.
   final void Function(Channel channel) onSelected;
@@ -218,6 +224,8 @@ class _ChannelListState extends State<ChannelList> {
   ) {
     final session = widget.session;
     final isInCall = channel.id == session.callChannel?.id;
+    // A whisper can reach the other channels too.
+    final isInServerCall = session.serverId == session.callServerId;
     final state = session.calls.state.value;
     return _CallerRow(
       session: session,
@@ -248,6 +256,13 @@ class _ChannelListState extends State<ChannelList> {
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       sign: _signOf(channel, id),
+      whisper: !isInServerCall
+          ? null
+          : widget.whispers?.isWhisperingToMe(id) ?? false
+          ? 'Whispering to you'
+          : widget.whispers?.hearsMe(id) ?? false
+          ? 'Hears you'
+          : null,
       isRecording:
           caller.isRecording || isInCall && widget.recordings.isRecording(id),
       isMissing:
@@ -519,6 +534,7 @@ class _ChannelListState extends State<ChannelList> {
                     session.codeChecks,
                     session.talking,
                     widget.recordings,
+                    widget.whispers,
                   ]),
                   builder: (context, _) =>
                       _callerRow(context, channel, id, name, caller),
@@ -949,6 +965,7 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.whisper,
     this.isRecording = false,
     this.isMissing = false,
     required this.isTalking,
@@ -975,6 +992,9 @@ class _CallerRow extends StatelessWidget {
 
   /// What to say while their soundboard plays.
   final String? sound;
+
+  /// What a whisper between them and this person does now.
+  final String? whisper;
   final bool isRecording;
 
   /// Whether this device records the call, but not them yet.
@@ -1001,7 +1021,9 @@ class _CallerRow extends StatelessWidget {
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
     // The most important one, because there is only room for one.
-    final _CallerMark? mark = isRecording
+    final _CallerMark? mark = whisper != null
+        ? (icon: whisperIcon, words: whisper!, colour: palette.listAccent)
+        : isRecording
         ? (icon: recordingIcon, words: 'Recording', colour: palette.listDanger)
         : isMissing
         ? (
@@ -1034,6 +1056,7 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        ?whisper,
         if (isRecording) 'recording this call',
         if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',

@@ -51,6 +51,12 @@ enum Tone {
 Int16List recordingSound() =>
     _make(const [1100, 1100, 1100], ToneStyle.original);
 
+/// Someone starts to whisper to this person.
+Int16List whisperSound() => _make(const [1235, 1649], ToneStyle.original);
+
+/// The person holds the key of a whisper, and nobody hears them.
+Int16List nobodyHearsSound() => _make(const [294, 294], ToneStyle.retro);
+
 Int16List _make(List<double> notes, ToneStyle style) {
   final spacing = (style.spacing * toneRate).round();
   final sound = Float64List(

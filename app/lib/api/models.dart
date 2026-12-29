@@ -956,6 +956,22 @@ class CallGrant {
   final ScreenLimits screenLimits;
 }
 
+/// Whose whispers this person accepts, on every server and device of theirs.
+class WhisperChoices {
+  const WhisperChoices({this.areOn = true, this.blocked = const {}});
+
+  WhisperChoices.fromJson(Json json)
+    : areOn = json['on'] as bool,
+      blocked = {for (final id in json['blocked'] as List) id as String};
+
+  final bool areOn;
+
+  /// User ids.
+  final Set<String> blocked;
+
+  bool accepts(String userId) => areOn && !blocked.contains(userId);
+}
+
 class WhisperGrant {
   const WhisperGrant({required this.url, required this.token});
 

@@ -139,6 +139,9 @@ The first version of the app, for testing calls between a few people.
 - Record a call to a file on your own computer, on Windows and Linux, under "More" in the call.
   Everyone sees who records, and hears a sound when it starts. Someone's voice is only in the
   file once their app shows that. A server can ask people not to record.
+- Whisper to some people or channels while you hold a key, on Windows and Linux. Choose who
+  hears it, and the key, in Null9 settings, under Whispers. You see who hears you, and who
+  whispers to you. You can turn whispers off, or block them from one person.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows

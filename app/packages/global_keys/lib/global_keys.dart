@@ -4,6 +4,7 @@
 /// Nothing here reads, keeps or logs any other key.
 library;
 
+export 'src/held_keys.dart' show HeldKeysWatcher, HeldSign;
 export 'src/hold_trigger.dart';
 export 'src/hold_watcher.dart' show HoldWatcher;
 export 'src/hotkey.dart';

@@ -19,7 +19,9 @@ class Hotkeys extends ChangeNotifier {
   }) {
     _subscriptions = [
       _watchers.hotkeys.presses.listen(_onPress),
-      _watchers.hotkeys.lost.listen((_) => unawaited(_watch())),
+      _watchers.held.changes.listen(_onHeld),
+      for (final lost in [_watchers.hotkeys.lost, _watchers.held.lost])
+        lost.listen((_) => unawaited(_watch())),
     ];
     voice.addListener(_tellSystem);
     voice.calls.state.addListener(_onCall);
@@ -35,6 +37,7 @@ class Hotkeys extends ChangeNotifier {
 
   late final List<StreamSubscription<void>> _subscriptions;
   final _presses = StreamController<HotkeyUse>.broadcast();
+  final _holds = StreamController<(HotkeyUse, HeldSign)>.broadcast(sync: true);
   var _results = const <String, StartResult>{};
   var _isInCall = false;
   var _isDisposed = false;
@@ -52,6 +55,9 @@ class Hotkeys extends ChangeNotifier {
   /// The action whose key was pressed. Each press comes once.
   Stream<HotkeyUse> get presses => _presses.stream;
 
+  /// What happens to the keys that the person holds, other than to talk.
+  Stream<(HotkeyUse, HeldSign)> get holds => _holds.stream;
+
   HotkeyChoices get choices => _choices;
   HotkeyChoices _choices;
 
@@ -66,7 +72,10 @@ class Hotkeys extends ChangeNotifier {
   Future<void> change(HotkeyChoices choices) async {
     final old = _choices;
     _set(choices);
-    if (mapEquals(old.duringCall, choices.duringCall)) return;
+    if (mapEquals(old.duringCall, choices.duringCall) &&
+        mapEquals(old.held, choices.held)) {
+      return;
+    }
     // Desktops on Wayland ask for permission the first time. Ask while the person is in
     // the settings, not in the middle of their next call.
     await _watch();
@@ -126,7 +135,8 @@ class Hotkeys extends ChangeNotifier {
       alt: held.contains(PhysicalKeyboardKey.altLeft),
     );
     for (final action in _choices.uses) {
-      if (_choices[action] != pressed) continue;
+      // Nothing tells for certain that the window hears about the release.
+      if (action.isHeld || _choices[action] != pressed) continue;
       // The system reports this press as well, so it must not count here too.
       if (action.reach == HotkeyReach.call &&
           (!_isInCall || _results[action.id] is Watching)) {
@@ -139,8 +149,7 @@ class Hotkeys extends ChangeNotifier {
   }
 
   void _onPress(String id) {
-    final action =
-        HotkeyAction.values.asNameMap()[id] ?? SoundHotkey.fromId(id);
+    final action = HotkeyUse.fromId(id);
     if (action == null) return;
     if (_isQuiet) {
       _onTaken?.call(action);
@@ -149,10 +158,22 @@ class Hotkeys extends ChangeNotifier {
     }
   }
 
+  void _onHeld((String, HeldSign) change) {
+    final (id, sign) = change;
+    final action = HotkeyUse.fromId(id);
+    if (action == null) return;
+    if (sign == HeldSign.down) {
+      if (_isQuiet) return _onTaken?.call(action);
+      if (!_isInCall) return;
+    }
+    _holds.add((action, sign));
+  }
+
   void _tellSystem() => _watchers.onChosen?.call(
     talkKey: voice.settings.mode == VoiceMode.pushToTalk
         ? voice.settings.talkKey
         : null,
+    held: _choices.held,
     hotkeys: _choices.duringCall,
   );
 
@@ -167,18 +188,24 @@ class Hotkeys extends ChangeNotifier {
       unawaited(_watch());
     } else {
       _turn++;
-      unawaited(_watchers.hotkeys.stop());
+      unawaited(_stop());
     }
   }
+
+  Future<void> _stop() =>
+      Future.wait([_watchers.hotkeys.stop(), _watchers.held.stop()]);
 
   /// Watches the chosen hotkeys, or only tries them when there is no call.
   Future<void> _watch() async {
     final turn = ++_turn;
-    final results = await _watchers.hotkeys.start(_choices.duringCall);
+    final [pressed, held] = await Future.wait([
+      _watchers.hotkeys.start(_choices.duringCall),
+      _watchers.held.start(_choices.held),
+    ]);
     if (turn != _turn || _isDisposed) return;
-    if (!_isInCall) await _watchers.hotkeys.stop();
+    if (!_isInCall) await _stop();
     if (_isDisposed) return;
-    _results = results;
+    _results = {...pressed, ...held};
     notifyListeners();
   }
 
@@ -191,8 +218,9 @@ class Hotkeys extends ChangeNotifier {
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
-    unawaited(_watchers.hotkeys.stop());
+    unawaited(_stop());
     unawaited(_presses.close());
+    unawaited(_holds.close());
     super.dispose();
   }
 }

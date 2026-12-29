@@ -11,11 +11,13 @@ import 'package:null9/voice_input/voice_settings.dart';
 import '../fake_call_service.dart';
 import '../fake_voice.dart';
 import '../voice_input/fake_watcher.dart';
+import 'fake_held_keys_watcher.dart';
 import 'fake_hotkey_watcher.dart';
 
 void main() {
   late FakeCallService calls;
   late FakeHotkeyWatcher watcher;
+  late FakeHeldKeysWatcher held;
   late VoiceInput voice;
   late Hotkeys hotkeys;
   late List<HotkeyChoices> saved;
@@ -47,9 +49,10 @@ void main() {
       voice: voice,
       watchers: KeyWatchers(
         talk: talk,
+        held: held = FakeHeldKeysWatcher(),
         hotkeys: watcher,
-        onChosen: ({required talkKey, required hotkeys}) =>
-            told.add((talkKey, hotkeys.keys.join(' '))),
+        onChosen: ({required talkKey, required held, required hotkeys}) =>
+            told.add((talkKey, [...held.keys, ...hotkeys.keys].join(' '))),
       ),
       save: saved.add,
       choices: choices ?? muteOnly,
@@ -124,6 +127,41 @@ void main() {
       hotkeys.change(muteOnly.having(HotkeyAction.leave, ctrlM));
       expect(hotkeys.refused, isNull);
       time.flushMicrotasks();
+    });
+  });
+
+  group('a key to hold for a whisper', () {
+    const raid = WhisperHotkey('raid');
+    final choices = muteOnly.having(raid, const Hotkey(HoldKey.f9));
+
+    test('is watched during a call, and says each change', () {
+      run((time) {
+        final heard = <(HotkeyUse, HeldSign)>[];
+        hotkeys.holds.listen(heard.add);
+        expect(held.watching, isNull);
+        calls.join(access);
+        time.flushMicrotasks();
+        expect(held.watching, {raid.id: HoldKey.f9});
+        expect(watcher.watching, {'mute': ctrlM});
+        for (final sign in HeldSign.values) {
+          held.say(raid.id, sign);
+        }
+        expect(heard, [for (final sign in HeldSign.values) (raid, sign)]);
+        expect(pressed, isEmpty);
+      }, choices: choices);
+    });
+
+    test('comes back after a restart, and nothing else can have it', () {
+      final again = HotkeyChoices.fromJson(choices.toJson());
+      expect(again, choices);
+      expect(
+        again.usersOf(
+          const Hotkey(HoldKey.f9, ctrl: true),
+          talkKey: null,
+          besides: HotkeyAction.deafen,
+        ),
+        [raid],
+      );
     });
   });
 

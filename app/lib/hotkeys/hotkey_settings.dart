@@ -18,6 +18,7 @@ class HotkeySettings extends StatefulWidget {
     required this.hotkeys,
     required this.system,
     this.sounds = const [],
+    this.whispers = const [],
     this.only,
   });
 
@@ -26,6 +27,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// The person's sounds, which can have keys too.
   final List<SoundHotkey> sounds;
+
+  /// The person's whispers, which can too.
+  final List<WhisperHotkey> whispers;
 
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
@@ -77,9 +81,12 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     return false;
   }
 
-  /// The saved keys don't know what a sound is called.
-  String _titleOf(HotkeyUse use) =>
-      [...widget.sounds, use].firstWhere((one) => one == use).title;
+  /// The saved keys don't know what a sound or a whisper is called.
+  String _titleOf(HotkeyUse use) => [
+    ...widget.sounds,
+    ...widget.whispers,
+    use,
+  ].firstWhere((one) => one == use).title;
 
   void _wait(HotkeyUse action) {
     _hotkeys.beginChoosing(_onTaken);
@@ -126,8 +133,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
   };
 
   void _onPhysical(PhysicalKeyboardKey physical) {
-    // More keys follow, except that Ctrl alone is fine to hold for talking.
-    if (_waiting != HotkeyAction.talk && _modifiers.contains(physical)) return;
+    // More keys follow, except that Ctrl alone is fine to hold.
+    if (!_waiting!.isHeld && _modifiers.contains(physical)) return;
     final key = HoldKey.fromUsb(physical.usbHidUsage);
     if (key == null) return _refuse("That key can't be used. Try another one.");
     _choose(key);
@@ -168,9 +175,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     alt: _isHeld(PhysicalKeyboardKey.altLeft),
   );
 
-  /// The talk key works with and without Ctrl, Shift and Alt.
+  /// A key to hold works with and without Ctrl, Shift and Alt.
   Hotkey _waitingFor(HoldTrigger trigger, Hotkey hotkey) =>
-      _waiting == HotkeyAction.talk ? Hotkey(trigger) : hotkey;
+      _waiting!.isHeld ? Hotkey(trigger) : hotkey;
 
   void _choose(HoldTrigger trigger) {
     final action = _waiting!;
@@ -186,7 +193,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         );
       }
     }
-    if (action != HotkeyAction.talk) {
+    if (!action.isHeld) {
       if (_isHeld(PhysicalKeyboardKey.altRight)) {
         return _refuse(
           'Use the left Alt key. The right one types characters on many '
@@ -258,8 +265,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       builder: (context) => AlertDialog(
         title: const Text('Reset hotkeys?'),
         content: const Text(
-          'Everything in a call and your sounds will have no key. Next channel, '
-          'previous channel and search go back to Alt + Down, Alt + Up and '
+          'Everything in a call, your whispers and your sounds will have no key. '
+          'Next channel, previous channel and search go back to Alt + Down, Alt + Up and '
           'Ctrl + K. Push to talk stays as it is.',
         ),
         actions: [
@@ -311,13 +318,22 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                   Text(
                     hasNoService
                         ? "Your desktop can't pass keys on, so they work only while "
-                              'Null9 is in front, and push to talk does not work at '
-                              'all.'
+                              'Null9 is in front, and push to talk and whispers do '
+                              'not work at all.'
                         : _limits,
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
                     if (action.reach == HotkeyReach.call) _row(action),
+                  if (widget.whispers.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _heading('Your whispers'),
+                    const Text(
+                      'Hold one of these, and only the people you picked hear '
+                      'you.',
+                    ),
+                    for (final whisper in widget.whispers) _row(whisper),
+                  ],
                   if (widget.sounds.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _heading('Your sounds'),
@@ -456,6 +472,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     }
     if (action == HotkeyAction.talk) {
       yield* _talkLines(key.trigger);
+    } else if (action.isHeld) {
+      yield* _whisperLines(key.trigger);
     } else if (key.isUsedInWriting) {
       yield '${key.label} is also used in writing, so it can set this off '
           'while you type.';
@@ -475,6 +493,20 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       yield 'Some desktops cut you off when you press or let go of other keys, '
           'and your microphone can stay open for up to 10 seconds after you '
           'let go. An X11 session, if your system has one, has neither problem.';
+    }
+  }
+
+  Iterable<String> _whisperLines(HoldTrigger key) sync* {
+    if (key is HoldKey && key.typesText) {
+      yield _onWayland
+          ? '${key.label} will stop typing in every app during a call.'
+          : '${key.label} also types, so typing it whispers.';
+    }
+    if (_onWayland) {
+      yield 'Some desktops cut you off when you press or let go of other keys, '
+          'and a whisper can go on for up to 10 seconds after you let go. '
+          'Where the desktop is not sure that you let go, nobody hears you '
+          'until you open your microphone again.';
     }
   }
 

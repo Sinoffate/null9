@@ -156,6 +156,7 @@ class LiveKitCallService implements CallService {
 
   /// How loud the sounds of others are.
   double _soundboardVolume = 1;
+  double _whisperVolume = 1;
 
   /// The sound of what we share, if the person wants that sent too.
   ShareSoundSender? _shareSound;
@@ -1912,6 +1913,12 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> askAboutWhispersAgain() async => _keys?.whispers.askAgain();
 
+  @override
+  Future<void> setWhisperVolume(double volume) async {
+    _whisperVolume = volume;
+    await _applyVolumes();
+  }
+
   Future<GatedMicrophone> _openForWhisper(bool Function() isAllowed) async {
     final track = await openMicrophone(
       isAllowed,
@@ -1969,6 +1976,7 @@ class LiveKitCallService implements CallService {
             target: plan.target,
             isReady: _whispers?.isReady(plan.whisper) ?? false,
             isOpen: _whispers?.isOpen(plan.whisper) ?? false,
+            isPaused: plan.whisper?.isPaused ?? false,
             listeners: plan.whisper?.listeners ?? const [],
             asking: plan.asking,
             impostors: plan.impostors,
@@ -2110,9 +2118,8 @@ class LiveKitCallService implements CallService {
     final speaker = _speakerOf(person, publication);
     final chosen = _volumes[speaker] ?? 1;
     if (_isSoundboard(publication)) return chosen * others * _soundboardVolume;
-    return _isWhisper(publication) || _isPriority(speaker)
-        ? chosen
-        : chosen * others;
+    if (_isWhisper(publication)) return chosen * _whisperVolume;
+    return _isPriority(speaker) ? chosen : chosen * others;
   }
 
   /// This never opens a closed track. The library keeps those silent whatever

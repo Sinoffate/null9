@@ -935,6 +935,18 @@ class HttpNull9Api implements Null9Api {
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
 
   @override
+  Future<WhisperChoices> whisperChoices() =>
+      readAnswer(_ask('GET', '/me/whispers'), WhisperChoices.fromJson);
+
+  @override
+  Future<void> setWhispersOn({required bool on}) =>
+      _ask('PUT', '/me/whispers', body: {'on': on});
+
+  @override
+  Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
+      _ask(blocked ? 'PUT' : 'DELETE', '/me/whispers/blocked/$userId');
+
+  @override
   Future<WhisperGrant> whisperTo(String channelId) => readAnswer(
     _ask('POST', '/channels/$channelId/whisper'),
     WhisperGrant.fromJson,
