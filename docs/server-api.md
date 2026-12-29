@@ -299,7 +299,7 @@ call. Like a picture, the server can read it.
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `away`? | `manage_server` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `recording_allowed`?, `away`? | `manage_server` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -318,7 +318,7 @@ call. Like a picture, the server can read it.
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
+`owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
@@ -423,7 +423,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `spacer_updated` | Changed: `style`, `text`, `align`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`. `user_id` is who made it |
-| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers` |
+| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `recording_allowed` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
@@ -971,6 +971,19 @@ While a priority speaker talks, each app plays the others more quietly for its o
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
 
+### Recording
+
+People record a call on their own device. This server only passes on the sign, with the
+messages in [call-key-messages.md](call-key-messages.md#recording).
+
+- `recording_allowed` in a server's settings starts as `true`. With `false`, this server
+  refuses every new recording, and ends running ones within about a second. The app then
+  does not offer it.
+- `presence` says who records, with `recording`. Everyone who sees the channel gets that, so
+  people know before they join.
+- A changed app, or another program, can record without telling this server.
+- Nothing about a recording is stored or logged.
+
 ### Away channel
 
 A server can have a voice channel for people who are away. Set it with `away` in
@@ -1077,7 +1090,7 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "watch_groups": ["<group id>"] } } },
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": ["<group id>"] } } },
   "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
   "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } }
 }
@@ -1099,6 +1112,8 @@ start from now. The server then sends:
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
+- `recording` means that one of the person's devices [records the call](#recording), as its app
+  says.
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media

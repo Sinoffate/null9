@@ -206,6 +206,7 @@ void main() {
   test('changes only what is given of a server', () async {
     await api.updateServer('s1', name: 'New');
     await api.updateServer('s1', screenLimits: const ScreenLimits(maxFps: 30));
+    await api.updateServer('s1', isRecordingAllowed: false);
     await api.updateServer(
       's1',
       away: (const Away(channelId: 'c1', minutes: 20),),
@@ -220,6 +221,7 @@ void main() {
       {
         'screen_limits': {'max_height': null, 'max_fps': 30, 'max_kbps': null},
       },
+      {'recording_allowed': false},
       {
         'away': {'channel_id': 'c1', 'minutes': 20},
       },

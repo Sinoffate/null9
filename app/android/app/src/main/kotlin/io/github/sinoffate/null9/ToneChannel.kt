@@ -9,7 +9,10 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-/** Plays the sounds that the Dart code makes or loads, as part of the call. One at a time. */
+/**
+ * Plays the sounds that the Dart code makes or loads, as part of the call. One at a time, but
+ * nothing ends or replaces one that has to be heard to its end.
+ */
 class ToneChannel(messenger: BinaryMessenger) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -27,7 +30,12 @@ class ToneChannel(messenger: BinaryMessenger) {
                 end()
                 result.success(null)
             }
-            call.method == "play" && samples != null -> play(samples, result)
+            call.method == "play" && samples != null -> {
+                end()
+                play(samples, result, canEnd = true)
+            }
+            call.method == "playToEnd" && samples != null ->
+                play(samples, result, canEnd = false)
             else -> result.notImplemented()
         }
     }
@@ -39,8 +47,7 @@ class ToneChannel(messenger: BinaryMessenger) {
         }
     }
 
-    private fun play(samples: ByteArray, result: MethodChannel.Result) {
-        end()
+    private fun play(samples: ByteArray, result: MethodChannel.Result, canEnd: Boolean) {
         val track = try {
             start(samples)
         } catch (error: RuntimeException) {
@@ -49,11 +56,11 @@ class ToneChannel(messenger: BinaryMessenger) {
             return
         }
         val done = Runnable {
-            finish = null
+            if (canEnd) finish = null
             track.release()
             result.success(null)
         }
-        finish = done
+        if (canEnd) finish = done
         main.postDelayed(done, samples.size * 1000L / (RATE * BYTES) + LATENCY)
     }
 
@@ -75,8 +82,13 @@ class ToneChannel(messenger: BinaryMessenger) {
             .setBufferSizeInBytes(samples.size)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
-        track.write(samples, 0, samples.size)
-        track.play()
+        try {
+            check(track.write(samples, 0, samples.size) == samples.size)
+            track.play()
+        } catch (error: RuntimeException) {
+            track.release()
+            throw error
+        }
         return track
     }
 

@@ -42,7 +42,7 @@ impl Scene {
     /// Waits until everyone is told whether Bob is a priority speaker.
     async fn wait_until(&self, priority: bool) {
         let bob = json!({ "sharing_screen": false, "muted": false, "being_removed": false,
-            "priority": priority });
+            "priority": priority, "recording": false });
         let calls = json!({ (self.channel.as_str()): { (self.bob.id.as_str()): bob } });
         // A new connection is told how things are now.
         let mut live = self.bob.live(json!({})).await;

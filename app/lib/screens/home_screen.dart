@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +19,8 @@ import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -112,6 +115,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
   late final PrioritySpeakers _priority;
+  late final Recordings _recordings;
   late final Beside _beside;
 
   /// Null where Null9 can't play sounds into a call.
@@ -140,6 +144,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
     _priority = PrioritySpeakers(_session, widget.settings);
+    _recordings = Recordings(
+      _session,
+      widget.settings,
+      files: widget.app.recordingFiles,
+      playSound: widget.app.playRecordingSound,
+      isInFront: () {
+        final state = WidgetsBinding.instance.lifecycleState;
+        return mounted &&
+            _isInFront &&
+            (state == null || state == AppLifecycleState.resumed);
+      },
+    );
+    _recordings.stops.listen((words) {
+      if (!mounted) return;
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          words,
+          TextDirection.ltr,
+        ),
+      );
+    });
     if (_session.calls.canPlaySounds) {
       _board = Soundboard(
         calls: _session.calls,
@@ -192,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _away?.dispose();
     _volumes.dispose();
     _priority.dispose();
+    _recordings.dispose();
     _board?.dispose();
     _beside.dispose();
     super.dispose();
@@ -208,8 +235,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Also when a dialog in front of this closes.
+    unawaited(_recordings.confirmSeen());
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _session.tryNow();
+    if (state != AppLifecycleState.resumed) return;
+    _session.tryNow();
+    unawaited(_recordings.confirmSeen());
   }
 
   /// Before the text field that has the focus, or it would take the key.
@@ -510,6 +546,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     session: _session,
     settings: widget.settings,
     priority: _priority,
+    recordings: _recordings,
     onOpen: _openCall,
     onWatch: _openWatched,
     onSoundboard: _board == null ? null : _toggleBoard,
@@ -577,6 +614,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: SingleChildScrollView(
         child: Column(
           children: [
+            // The first one, so that no other message can push it out of sight.
+            RecordingNotes(
+              recordings: _recordings,
+              calls: _session.calls,
+              onMute: () => CallActions(
+                context,
+                _session,
+                widget.settings,
+                _priority,
+              ).mute,
+              onLeave: () => unawaited(
+                CallActions(
+                  context,
+                  _session,
+                  widget.settings,
+                  _priority,
+                ).leave(),
+              ),
+            ),
             for (final (notice, onDismiss) in [
               (widget.app.notice, widget.app.dismissNotice),
               (_session.voice.notice, _session.voice.dismissNotice),
@@ -766,6 +822,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   channel: channel,
                   volumes: _volumes,
                   priority: _priority,
+                  recordings: _recordings,
                   isPhone: isPhone,
                 )
               : TimelineView(
@@ -968,6 +1025,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             : ChannelList(
                 session: _session,
+                recordings: _recordings,
                 volumes: _volumes,
                 onSelected: _choose,
                 onShown: _open,
@@ -1083,6 +1141,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : ChannelList(
                       session: _session,
+                      recordings: _recordings,
                       volumes: _volumes,
                       onSelected: _choose,
                       onShown: _open,
@@ -1223,6 +1282,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: CallPlaces(
               session: _session,
               priority: _priority,
+              recordings: _recordings,
               settings: widget.settings,
               openCall: _openCall,
               openVerified: _openVerified,

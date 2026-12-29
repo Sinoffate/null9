@@ -3,7 +3,7 @@
 **Status:** Proposals for release 0.4.0
 ([#217](https://github.com/Sinoffate/null9/issues/217)). The project owner has not seen
 them yet. Built, but not released: [whispers](#whispers) without their screens,
-[priority speaker](#priority-speaker) and [soundboard](#soundboard).
+[priority speaker](#priority-speaker), [soundboard](#soundboard) and [recording](#recording).
 
 This says what each screen shows and what it needs. The rules from
 [main screens](main-screens.md) hold here too. How whispers stay private is decided in
@@ -286,6 +286,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Several people can record at once. The sign then names them all.
 - The sound can't be turned off. It plays for someone who is deafened too.
 - On Android, people see and hear the sign, but can't record.
+- FLAC files differ in size: 30 to 90 MB for each hour of speech. The window says about 60.
 
 ## New permissions
 

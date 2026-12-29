@@ -57,6 +57,18 @@ void main() {
     }
   });
 
+  test('the sound of a recording is three equal notes, and like no other', () {
+    final samples = recordingSound();
+    final spacing = (ToneStyle.original.spacing * toneRate).round();
+    for (var note = 0; note < 3; note++) {
+      final start = samples.skip(note * spacing).take(spacing).toList();
+      expect(pitch(start), closeTo(880, 20));
+    }
+    expect([
+      for (final (tone, style) in all) tone.samples(style).join(','),
+    ], isNot(contains(samples.join(','))));
+  });
+
   test('none is much louder than another of its style', () {
     double loudness(List<int> samples) {
       const moment = toneRate ~/ 20;

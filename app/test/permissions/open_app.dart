@@ -25,6 +25,7 @@ import '../fake_releases.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../notifications/fake_notices.dart';
+import '../recording/fake_recording_files.dart';
 import '../notifications/fake_phone.dart';
 import 'fake_permission_api.dart';
 
@@ -78,6 +79,7 @@ ServerDetails serverWith({
   VoiceSound sound = const VoiceSound(),
   int? maxViewers = 25,
   DateTime? timedOutUntil,
+  bool isRecordingAllowed = true,
   Away? away,
   bool knowsAway = true,
   bool hasVoice = true,
@@ -92,6 +94,7 @@ ServerDetails serverWith({
   away: away,
   knowsAway: knowsAway,
   timedOutUntil: timedOutUntil,
+  isRecordingAllowed: isRecordingAllowed,
   ownerId: ownerId,
   permissions: held,
   roles: roles,
@@ -168,6 +171,13 @@ class OpenApp {
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
   late AppModel app;
+  final recordingFiles = FakeRecordingFiles();
+
+  /// How often the sound that announces a recording played.
+  int recordingSounds = 0;
+
+  /// Says whether it was really played.
+  Future<bool> Function()? recordingSound;
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
@@ -212,6 +222,11 @@ class OpenApp {
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
+      recordingFiles: recordingFiles,
+      playRecordingSound: () async {
+        recordingSounds++;
+        return await recordingSound?.call() ?? true;
+      },
     );
     final notifications = AppNotifications(
       app: app,

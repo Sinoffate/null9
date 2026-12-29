@@ -413,6 +413,47 @@ With real media, next to the tests for the Flutter kit:
 9. On an upload just large enough for both, the voice keeps its targets for delay and gaps
    while a share starts and runs.
 
+## Recording a call
+
+A person can record a call on their own computer. The Null9 server can't hear a call, so it
+only passes on the sign that someone records.
+
+### The sign
+
+- The app asks the server to put up the sign, and writes nothing until the server has
+  passed it on and 1.5 seconds have gone by, in which everyone hears a sound.
+- Each app answers after it shows the sign and has played that sound, also while its
+  window is minimised. If the sound could not be played, it answers only once the window is
+  in front, so that the sign was on the screen. Until then, the person who uses it is silent in the file.
+- Someone who joins gets the sign before any keys, and arrives muted.
+- The sign stays until the file is closed. Nobody can turn off the sign in the call panel, or
+  its sound.
+- The recording ends at once when the app loses the Null9 server, leaves the call or may not
+  record any more. It never starts again by itself.
+
+### What is in the file
+
+- Only sound that was decrypted with a voice or soundboard key of the call, from people in
+  `seen`. The name that
+  belongs to the key decides both, never what the media server says about a track. So a
+  whisper stays out even if the server calls it something else.
+- The person's own voice as the others get it: after muting and push-to-talk. The sounds from
+  their soundboard too.
+- Nothing from someone whose volume is zero, and nothing at all while the person is deafened.
+  Everyone else is as loud as they are heard. Shared screens and their sound are left out.
+- WebRTC hands over nothing of a track while it is switched off.
+- While the computer sleeps, nothing. The file goes on where it was.
+
+### The file
+
+It is a FLAC file and is not encrypted, which the app says before the start. On Linux only
+its owner may read it. On Windows it gets the rights of its folder. It is written straight to the folder that the person chose. Its name
+has the date and time, and nothing about the channel or the people. The app logs neither.
+After a crash or a full disk, what was written until then can be played.
+
+**What this can't do:** a changed app can record without the sign, and a dishonest server can
+hide the sign, or say that someone has seen it. The app says so.
+
 ## Failing safely
 
 Encryption must be proved by the app, never assumed or taken from the server's word.
@@ -432,6 +473,7 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   ask for pauses in it, which would give away which sound it is. The track has a name that
   marks it as a soundboard. If the media server puts that name on a voice, or takes it away
   here, the app tries the wrong key and plays nothing.
+- **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.
   LiveKit reports only when decryption starts or stops working. So when a receiver had
