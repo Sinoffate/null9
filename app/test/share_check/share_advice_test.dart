@@ -127,4 +127,35 @@ void main() {
       expect((advice.kbps, advice.bound), (40000, null));
     },
   );
+
+  for (final source in const [
+    Size(1920, 1080),
+    Size(2560, 1440),
+    Size(3840, 2160),
+    Size(2560, 1080),
+    Size(3440, 1440),
+    Size(3840, 1600),
+    Size(5120, 2160),
+  ]) {
+    test('a graphics card gets 1080 lines at 60 for games from $source', () {
+      final advice = ShareAdvice.work(
+        aim: ShareAim.motion,
+        source: source,
+        pixelsPerSecond: ShareAdvice.pixelsOnCard,
+      );
+      expect((advice.height, advice.frameRate), (1080, 60));
+    });
+  }
+
+  test(
+    'a graphics card keeps the text of an ultrawide screen at full size',
+    () {
+      final advice = ShareAdvice.work(
+        aim: ShareAim.detail,
+        source: const Size(3440, 1440),
+        pixelsPerSecond: ShareAdvice.pixelsOnCard,
+      );
+      expect((advice.height, advice.frameRate), (1440, 30));
+    },
+  );
 }

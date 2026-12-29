@@ -522,8 +522,14 @@ targets.
 - The server accepts an upload test only from someone signed in, with a limit on its size
   and on how often it runs.
 - The call comes first: the upload test is short, and stops if the sound suffers.
+- Resolution and frames per second are lists. Both begin with "Recommended", which follows
+  the check. Sizes are listed for 16:9 and 21:9, and "Other…" takes any height or frame rate.
+- A picture fits into the size that someone picked and keeps its shape. An ultrawide screen
+  shared at 1920 × 1080 goes out with 1920 columns and fewer lines, without black bars. A
+  picture is never made larger. When a window changes its shape during a share that the share
+  part sends, only the height is sure to stay within the picked size.
 - A choice that the computer, connection or server cannot manage is still listed, with
-  the reason beside it.
+  the reason beside it. For now that is only what the server does not allow.
 - Without hardware encoding, the app says so and suggests a lower setting.
 - "Sharp text" and "Smooth motion" decide what gives way first when the connection gets
   worse: frame rate or detail.

@@ -135,14 +135,15 @@ The first version of the app, for testing calls between a few people.
 - Watch up to four shared screens and streams at once. Click one to make it large, or open
   each in a window of its own. If your connection is too slow for all of them, some pause so
   that your call stays clear.
-- Share a screen or a window from Windows or Linux, at the frame rate and picture height
-  you choose. Null9 checks your upload while you choose, and recommends settings that should
+- Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
+  from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
 - On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
   Intel graphics. Choose the encoder and the NVENC preset in the share window.
+  Null9 then recommends 1080 lines at 60 frames per second for games, on ultrawide screens too.
 - On Windows, your graphics card can decode the streams you watch, when the person who shares
   encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
   Null9 settings, under Streams.
