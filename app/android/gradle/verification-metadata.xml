@@ -53,6 +53,17 @@
             <sha256 value="925fec4cc86dc07906b7e35b400927eaf83ce6af4bc00772dedca3818aaa6767"/>
          </artifact>
       </component>
+      <component group="com.yubico.yubikit" name="piv" version="3.4.0">
+         <artifact name="piv-3.4.0.jar">
+            <sha256 value="e25ba51414a41276f1adc46a56fd2673f43ee216f5157196e9a4bd0101b6d66f"/>
+         </artifact>
+         <artifact name="piv-3.4.0.module">
+            <sha256 value="30b27aa786984c84359df8ddd1a6b3fa4802f2972b4b1f42ed6608c9ccb4cc72"/>
+         </artifact>
+         <artifact name="piv-3.4.0.pom">
+            <sha256 value="fa5c6fb20fbd6892e5d6e8d8b38d681d0254c775c3affb4cea842ca2652bd3b1"/>
+         </artifact>
+      </component>
       <component group="io.github.webrtc-sdk" name="android" version="150.7871.10">
          <artifact name="android-150.7871.10.aar">
             <sha256 value="a7fce0bd117e52e7dcf5f89a8a706ff4b7c03fb54f496fb404a03f87b215e343"/>

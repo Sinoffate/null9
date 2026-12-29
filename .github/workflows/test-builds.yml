@@ -1,12 +1,12 @@
 name: Test builds
 
-# Publishes a test version after every change to the app on main, which people who chose
-# test versions then get in the app. docs/decisions/0009 says how it is kept apart from
+# Publishes a test version after every change to the app or the server on main, which people
+# who chose test versions then get in the app. docs/decisions/0009 says how it is kept apart from
 # releases.
 on:
   push:
     branches: [main]
-    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml", ".github/workflows/test-builds.yml"]
+    paths: ["app/**", "call-keys/**", "server/**", "deploy/**", ".dockerignore", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml", ".github/workflows/test-builds.yml"]
   workflow_dispatch:
 
 permissions: {}

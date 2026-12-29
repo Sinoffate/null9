@@ -166,7 +166,7 @@ void main() {
     await choose(tester, Tone.mute, 'Choose a file…');
     expect(choices, isEmpty);
     expect(find.text('Too long.'), findsOneWidget);
-    await choose(tester, Tone.mute, 'Soft');
+    await choose(tester, Tone.mute, 'Mallet');
     expect(find.text('Too long.'), findsNothing);
   });
 
@@ -242,12 +242,12 @@ void main() {
   testWidgets('going back to the original leaves other sounds alone', (
     tester,
   ) async {
-    const soft = ToneChoice(style: ToneStyle.soft);
-    const all = {Tone.mute: soft, Tone.join: soft};
+    const mallet = ToneChoice(style: ToneStyle.mallet);
+    const all = {Tone.mute: mallet, Tone.join: mallet};
     await show(tester, initial: all, groups: ToneSettings.joining);
     await tester.tap(reset);
     await tester.pumpAndSettle();
-    expect(choices, {Tone.mute: soft});
+    expect(choices, {Tone.mute: mallet});
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(choices, all);

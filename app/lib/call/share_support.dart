@@ -123,6 +123,34 @@ int? parseFrameRate(String text) {
   return (height, height != null);
 }
 
+/// The width and height of a picture.
+typedef PictureSize = ({int width, int height});
+
+/// How many lines a picture of the size [source] may have to fit into [width] and
+/// [height]. It keeps its shape, so a picture of another shape gets fewer lines. Null means
+/// no limit. Before [source] is known, only [height] counts.
+int? linesWithin({int? width, int? height, PictureSize? source}) {
+  if (width == null || source == null || source.width <= width) return height;
+  final lines = max(1, width * source.height ~/ source.width);
+  return min(height ?? lines, lines);
+}
+
+/// The size of a captured picture, from the [sent] one that was shrunk by [shrinkBy].
+/// Sent sizes are rounded, so a size close to the one [before] is still the same. Without
+/// that, the limits would creep.
+PictureSize captured(PictureSize sent, double shrinkBy, PictureSize? before) {
+  final now = (
+    width: (sent.width * shrinkBy).round(),
+    height: (sent.height * shrinkBy).round(),
+  );
+  final rounding = 2 * shrinkBy + 1;
+  return before != null &&
+          (now.width - before.width).abs() <= rounding &&
+          (now.height - before.height).abs() <= rounding
+      ? before
+      : now;
+}
+
 /// The most a server lets a share use. Null means no limit.
 class ShareLimits {
   const ShareLimits({this.maxFrameRate, this.maxHeight, this.maxKbps});

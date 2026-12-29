@@ -450,10 +450,10 @@ async fn shows_the_app_what_it_captures_when_asked() {
     let mut app = App::start();
     app.wait(1).await;
     assert_eq!(app.previews.try_iter().count(), 0);
-    let previews = app.look().await;
-    assert!((5..=12).contains(&previews.len()), "{} in a second", previews.len());
+    let previews = app.look(320, 1080).await;
+    assert!((20..=33).contains(&previews.len()), "{} in a second", previews.len());
     for preview in &previews {
-        assert_eq!((preview.width, preview.height), (640, 360));
+        assert_eq!((preview.width, preview.height), (320, 180));
         // The made-up picture is green and yellow.
         let [_, _, blue, opaque] = preview.color();
         assert_eq!(opaque, 255);
@@ -471,7 +471,7 @@ async fn shows_the_app_what_a_graphics_card_encodes() {
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
-    assert!(app.look().await.len() >= 5);
+    assert!(app.look(320, 1080).await.len() >= 5);
     friend.sees_more().await;
 }
 
@@ -484,7 +484,7 @@ async fn a_slow_app_does_not_hold_up_the_share() {
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
-    app.say(json!({ "preview": true }));
+    app.say(json!({ "preview": { "width": 960, "height": 540 } }));
     app.is_frozen.store(true, Relaxed);
     for _ in 0..2 {
         sleep(Duration::from_secs(1)).await;
@@ -504,7 +504,7 @@ async fn ends_when_the_app_freezes_during_a_preview() {
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
-    app.say(json!({ "preview": true }));
+    app.say(json!({ "preview": { "width": 960, "height": 540 } }));
     app.is_frozen.store(true, Relaxed);
     sleep(Duration::from_millis(500)).await;
     // The last that it hears. The answer has to wait for the preview.

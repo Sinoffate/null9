@@ -36,4 +36,3 @@ version of the Null9 server is in `server/`, the library for call keys is in
 - How should people share screens under Wayland on Linux? LiveKit's Flutter kit asks for
   permission twice and crashes when it lists windows
   ([#7](https://github.com/Sinoffate/null9/issues/7)).
-- Can Opus 1.6 features be used through LiveKit's media library?
