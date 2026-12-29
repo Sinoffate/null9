@@ -2088,6 +2088,8 @@ class LiveKitCallService implements CallService {
         reports,
         volumeOf: (track) => volumes[track] ?? 1,
         received: volumes.keys,
+        // A whisper must not look like talking in the call, also not when it just ended.
+        closed: [if (!_mayTalk) _microphone?.mediaStreamTrack.id],
       );
       final isPlaying = _sounds?.position != null;
       if (isChanged || isPlaying != _wasPlayingSound) _refresh();
