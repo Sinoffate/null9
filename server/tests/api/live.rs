@@ -162,6 +162,25 @@ async fn nonsense_and_too_many_connections_are_refused(db: PgPool) {
     ann.get("/live").await.ok(400);
 }
 
+/// 192 KiB, which is far more than arrives at once.
+#[sqlx::test]
+async fn a_message_can_be_as_long_as_the_limit_and_no_longer(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let mut live = server.admin("ann").await.live(json!({})).await;
+    live.next_of("ready").await;
+    let message = |bytes: usize| {
+        let mut message = json!({ "type": "watch_ask", "group_id": uuid::Uuid::nil(), "x": "" });
+        message["x"] = json!("x".repeat(bytes - message.to_string().len()));
+        assert_eq!(message.to_string().len(), bytes);
+        message
+    };
+    let limit = 192 * 1024;
+    live.say(message(limit)).await;
+    live.next_of("watch_refused").await;
+    live.say(message(limit + 1)).await;
+    live.is_dropped().await;
+}
+
 #[sqlx::test]
 async fn reading_on_one_device_shows_on_the_others_and_to_nobody_else(db: PgPool) {
     let server = TestServer::start(db).await;
