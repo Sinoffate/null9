@@ -19,6 +19,7 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
 /// The messages of a channel or a thread, and the box to write in.
@@ -703,30 +704,36 @@ class _Composer extends StatelessWidget {
                 session: session,
                 channelId: channelId,
                 controller: controller,
-                child: TextField(
+                child: RestingCursor(
                   controller: controller,
                   focusNode: focusNode,
-                  onChanged: onTyped,
-                  autofocus: hasKeyboard,
-                  minLines: 1,
-                  maxLines: 8,
-                  textCapitalization: TextCapitalization.sentences,
-                  keyboardType: TextInputType.multiline,
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    contentPadding: EdgeInsets.all(palette.composerPadding),
-                    prefixIcon: switch (maxFileBytes) {
-                      final max? => AttachButton(
-                        files: files,
-                        maxFileBytes: max,
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    onChanged: onTyped,
+                    autofocus: hasKeyboard,
+                    minLines: 1,
+                    maxLines: 8,
+                    textCapitalization: TextCapitalization.sentences,
+                    keyboardType: TextInputType.multiline,
+                    decoration: InputDecoration(
+                      hintText: hint,
+                      contentPadding: EdgeInsets.all(palette.composerPadding),
+                      prefixIcon: switch (maxFileBytes) {
+                        final max? => AttachButton(
+                          files: files,
+                          maxFileBytes: max,
+                        ),
+                        null => null,
+                      },
+                      suffixIcon: IconButton(
+                        tooltip: 'Send',
+                        color: palette.text,
+                        icon: const Icon(Icons.send_outlined),
+                        onPressed: over > 0 || tooMany || isEmpty
+                            ? null
+                            : onSend,
                       ),
-                      null => null,
-                    },
-                    suffixIcon: IconButton(
-                      tooltip: 'Send',
-                      color: palette.text,
-                      icon: const Icon(Icons.send_outlined),
-                      onPressed: over > 0 || tooMany || isEmpty ? null : onSend,
                     ),
                   ),
                 ),
