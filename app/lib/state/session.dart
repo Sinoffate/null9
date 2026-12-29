@@ -340,6 +340,7 @@ class Session extends ChangeNotifier {
   String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
 
   void start() {
+    _secondTry?.cancel();
     _startAgain?.cancel();
     unawaited(_start());
   }
@@ -886,6 +887,25 @@ class Session extends ChangeNotifier {
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;
     if (_channel(server, id) != null) selectChannel(id);
+  }
+
+  /// Makes a voice channel that goes away by itself, and leaves the person where they are.
+  /// Null if they went to another server meanwhile.
+  Future<Channel?> makeTemporaryChannel(
+    String name, {
+    required String groupId,
+    int? maxPeople,
+  }) async {
+    final serverId = _serverId!;
+    final id = await api.makeTemporaryChannel(
+      serverId,
+      groupId: groupId,
+      name: name,
+      maxPeople: maxPeople,
+    );
+    await _load(serverId);
+    if (_isDisposed || _serverId != serverId) return null;
+    return _channel(server, id);
   }
 
   static bool _areEqual<T>(
@@ -1575,9 +1595,12 @@ class Session extends ChangeNotifier {
     String? serverId,
     Channel channel, {
     _LeftCall? left,
+    bool isSecondTry = false,
   }) async {
     if (serverId == null) return;
     _sayOfCall(null);
+    _sinceAsking = isSecondTry ? null : (Stopwatch()..start());
+    final before = calls.state.value;
     final joining = _tryJoin(
       serverId,
       channel,
@@ -1590,19 +1613,71 @@ class Session extends ChangeNotifier {
     if (problem == null || attempt != _callAttempt) return;
     final closed = _isCallOpen ? null : _closed ?? _lastClosed;
     if (!_isCallOpen) _closed = null;
+    // Joining the same one again is another button.
+    final back = left?.channelId == channel.id ? null : left;
+    // Otherwise the state still tells how an older call ended.
+    final isNews = !identical(calls.state.value, before);
+    if (isNews && _askOnceMore(serverId, channel, closed, left: back)) return;
     final (message, trouble) = problem;
     _sayOfCall(
       message,
-      failed: (
-        serverId: serverId,
-        channelId: channel.id,
-        wasIn: false,
-        trouble: trouble,
-        closed: closed,
-      ),
-      // Joining the same one again is another button.
-      left: left?.channelId == channel.id ? null : left,
+      // Trying again would not make room.
+      failed: message == _fullText(channel)
+          ? null
+          : (
+              serverId: serverId,
+              channelId: channel.id,
+              wasIn: false,
+              trouble: trouble,
+              closed: closed,
+            ),
+      left: back,
     );
+  }
+
+  /// Runs from asking to join a call. Null on the second try.
+  Stopwatch? _sinceAsking;
+  Timer? _secondTry;
+
+  static String _fullText(Channel channel) => '${channel.name} is full.';
+
+  /// Joins a channel with a limit once more after the server took this person out of it at
+  /// once. Two people can get the last place at the same moment, and only asking again tells
+  /// whether that was the reason. False if it was not that.
+  bool _askOnceMore(
+    String serverId,
+    Channel channel,
+    _Closed? closed, {
+    _LeftCall? left,
+  }) {
+    final sinceAsking = _sinceAsking;
+    if (!calls.state.value.wasTakenOut ||
+        channel.temporary?.maxPeople == null ||
+        sinceAsking == null ||
+        sinceAsking.elapsed > const Duration(seconds: 15)) {
+      return false;
+    }
+    _sinceAsking = null;
+    final attempt = _callAttempt;
+    final text =
+        'There may be no room left in ${channel.name}. Asking once more…';
+    _sayOfCall(text, left: left);
+    // A moderator can also have done it, and that news may be on its way.
+    _secondTry?.cancel();
+    _secondTry = Timer(const Duration(seconds: 1), () {
+      if (attempt != _callAttempt) return;
+      final now = _channel(_details[serverId], channel.id);
+      if (now != null && !now.isTakenOut && now.may('connect')) {
+        _closed = closed;
+        unawaited(_enter(serverId, now, left: left, isSecondTry: true));
+      } else if (callNotice == text) {
+        _sayOfCall(
+          'You were taken out of the call in ${channel.name}.',
+          left: left,
+        );
+      }
+    });
+    return true;
   }
 
   /// Answers with what went wrong, if anything did.
@@ -1645,6 +1720,11 @@ class Session extends ChangeNotifier {
     notifyListeners();
     try {
       grant = await api.joinCall(channel.id);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.conflict && channel.temporary != null) {
+        throw ApiException(ApiProblem.conflict, _fullText(channel));
+      }
+      rethrow;
     } finally {
       if (attempt == _callAttempt) {
         _askedChannelId = null;
@@ -1782,6 +1862,8 @@ class Session extends ChangeNotifier {
       if (_shareNotice case final notice?) _sayOfCall(notice);
     }
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
+    final serverId = _callServerId!;
+    final channel = callChannel;
     if (state.notice case final notice?) {
       callNotice = notice;
       failedCall = (
@@ -1794,6 +1876,7 @@ class Session extends ChangeNotifier {
     }
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
+    if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
   }
 
   MicrophoneProblem? _microphoneProblem;
@@ -1917,6 +2000,7 @@ class Session extends ChangeNotifier {
     calls.state.removeListener(_onCallState);
     _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();
+    _secondTry?.cancel();
     channelPeople.dispose();
     _talking.dispose();
     pictures.dispose();

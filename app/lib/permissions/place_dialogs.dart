@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../screens/channel_settings.dart';
+import '../screens/temporary_channel.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'confirm_change.dart';
@@ -132,6 +133,13 @@ class PlaceMenu extends StatelessWidget {
             onPressed: () => _rename(context),
             child: const Text('Rename'),
           )
+        else if (channel.temporary != null)
+          for (final (text, change) in temporaryChanges(
+            context,
+            session,
+            channel,
+          ))
+            MenuItemButton(onPressed: change, child: Text(text))
         else
           MenuItemButton(
             onPressed: () => showChannelSettings(
@@ -142,7 +150,9 @@ class PlaceMenu extends StatelessWidget {
             ),
             child: const Text('Channel settings'),
           ),
-        if (channel != null && session.server!.groups.isNotEmpty)
+        if (channel != null &&
+            channel.temporary == null &&
+            session.server!.groups.isNotEmpty)
           MenuItemButton(
             onPressed: () => moveToGroup(context, session, channel),
             child: const Text('Move to a group'),
