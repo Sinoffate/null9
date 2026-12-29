@@ -13,6 +13,7 @@ abstract interface class PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    bool? isRecordingAllowed,
     (Away?,)? away,
     int? maxViewers,
   });

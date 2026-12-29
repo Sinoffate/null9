@@ -199,7 +199,12 @@ void main() {
     await other.app.startWhisper('k');
     await _until('it is noticed', () => listener.state.isPriorityHeard);
     await _wait(1000);
-    expect(await listener.compare(other, leader, isWhisper: true), _volume(1));
+    // It would be near 0.01 if the whisper were quieter. The two are not the same track, so
+    // they differ a little.
+    expect(
+      await listener.compare(other, leader, isWhisper: true),
+      inInclusiveRange(0.5, 2),
+    );
     await other.app.stopWhisper();
 
     // A priority speaker who whispers does not make anyone quieter.

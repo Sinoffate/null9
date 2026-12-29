@@ -29,6 +29,21 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `patches/` | Our small changes to LiveKit's Rust kit and to `str0m-rust-crypto` |
 | `prepare_kit.py` | Gets both and WebRTC, checks their hashes, and applies the changes |
 
+## Look for new versions
+
+Dependabot can't read this folder, because `Cargo.toml` points at the patched copies in `kit/`,
+which are not in the repo. The "Share part" workflow still looks for known vulnerabilities every
+Monday and on every change here. Look for newer versions before each release:
+
+```sh
+python3 -I prepare_kit.py
+cargo update --dry-run --verbose
+```
+
+"Updating" lines are new versions that fit, and `cargo update` takes them. "Unchanged" lines with
+"available" need a change in `Cargo.toml`, or in a part that uses them. The two patched crates
+are not in the list. See their entries in [docs/dependencies.md](../../docs/dependencies.md).
+
 ## Build and test it
 
 You need Rust and a LiveKit server for the tests. On Linux you also need clang 21 or newer and

@@ -13,6 +13,9 @@ class FakeLibrary {
           keys[(about!['participantId'], about['keyIndex'])] =
               about['key'] as Uint8List;
         }
+        if (call.method == 'frameCryptorFactoryCreateFrameCryptor') {
+          names.add(about!['participantId'] as String);
+        }
         return switch (call.method) {
           'frameCryptorFactoryCreateKeyProvider' => {'keyProviderId': 'one'},
           'frameCryptorFactoryCreateFrameCryptor' => {
@@ -44,6 +47,9 @@ class FakeLibrary {
   }
 
   final keys = <(Object?, Object?), Uint8List>{};
+
+  /// Whose key each sender and receiver was given, in order.
+  final names = <String>[];
 
   /// The decryption that was made first reports, or a later one.
   Future<void> report(String state, {int from = 1}) async {

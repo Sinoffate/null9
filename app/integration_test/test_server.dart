@@ -142,6 +142,10 @@ class TestPerson implements KeyChannel {
     sync: true,
   );
   final _others = StreamController<Map<String, Object?>>.broadcast(sync: true);
+
+  /// This person's choices about whispers never change here.
+  @override
+  Stream<void> get whisperChanges => const Stream.empty();
   final _reconnections = StreamController<void>.broadcast(sync: true);
 
   /// Everything that is not about the keys of the call.

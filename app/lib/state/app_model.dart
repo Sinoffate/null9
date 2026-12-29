@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../recording/recording_files.dart';
+import '../soundboard/sound_files.dart';
+import '../sounds/sound_player.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -12,6 +15,7 @@ import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
+import '../whispers/saved_whisper.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
 import 'known_devices.dart';
@@ -32,6 +36,10 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.soundFiles = const SystemSoundFiles(),
+    this.soundPlayer,
+    this.recordingFiles = const SystemRecordingFiles(),
+    this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
     this.games,
@@ -60,6 +68,18 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// The sounds that this person can play into a call.
+  final SoundFiles soundFiles;
+
+  /// Null where Null9 can't play sounds to the person alone.
+  final SoundPlayer? soundPlayer;
+
+  /// Where this person's recordings go.
+  final RecordingFiles recordingFiles;
+
+  /// Says by ear that a call is recorded, and completes when the sound has ended.
+  final Future<bool> Function()? playRecordingSound;
 
   /// How long nobody has used this computer. Null on a system that never says so, where
   /// nobody is moved for being away.
@@ -210,6 +230,9 @@ class AppModel extends ChangeNotifier {
     if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      if (session case final session?) {
+        settings.saveWhispers(session.account.id, const []);
+      }
     }
     unawaited(
       _close(isByPerson: end == SessionEnd.deleted, switch (end) {

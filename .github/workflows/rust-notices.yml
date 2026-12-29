@@ -5,6 +5,8 @@ on:
   pull_request:
     paths: &paths
       - "call-keys/**"
+      - "app/packages/call_recorder/rust/**"
+      - "app/packages/soundboard/rust/**"
       - "app/packages/voice_cleaner/rust/**"
       - "app/share_part/**"
       - "app/licenses/**"

@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
+import 'package:soundboard/soundboard.dart';
 
 import 'loudness.dart';
 import 'share_sound.dart';
@@ -206,6 +207,46 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
       },
     );
   }
+
+  @override
+  final bool Function() isAllowed;
+}
+
+/// Carries the sounds that a person plays, and never a microphone.
+class GatedSound extends LocalAudioTrack with _Gated {
+  GatedSound(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    this.isAllowed, {
+    required this.hasBuiltInNoiseRemoval,
+  }) : super(
+         TrackSource.microphone,
+         stream,
+         track,
+         _options(hasBuiltInNoiseRemoval),
+       ) {
+    track.enabled = false;
+  }
+
+  /// WebRTC cleans no sound that comes from here. But the options of the newest track count
+  /// for all of them, so [builtInNoiseRemoval] has to be that of the microphone.
+  static Future<GatedSound> open(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+  }) async {
+    final stream = await LocalTrack.createStream(_options(builtInNoiseRemoval));
+    return GatedSound(
+      stream,
+      stream.getAudioTracks().first,
+      isAllowed,
+      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    );
+  }
+
+  static AudioCaptureOptions _options(bool builtInNoiseRemoval) =>
+      GatedMicrophone._options(builtInNoiseRemoval, SoundboardOutput.deviceId);
+
+  final bool hasBuiltInNoiseRemoval;
 
   @override
   final bool Function() isAllowed;

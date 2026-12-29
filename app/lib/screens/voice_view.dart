@@ -10,6 +10,8 @@ import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/code_checks.dart';
@@ -29,6 +31,7 @@ import 'join_call.dart';
 import 'microphone_note.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
+import '../soundboard/soundboard_scope.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
 import 'who_is_here.dart';
@@ -41,6 +44,7 @@ class VoiceView extends StatelessWidget {
     required this.channel,
     required this.volumes,
     required this.priority,
+    required this.recordings,
     this.isPhone = false,
   });
 
@@ -48,20 +52,22 @@ class VoiceView extends StatelessWidget {
   final Channel channel;
   final CallVolumes volumes;
   final PrioritySpeakers priority;
+  final Recordings recordings;
 
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: session.calls.state,
-    builder: (context, state, _) => session.callChannel?.id == channel.id
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session.calls.state, recordings]),
+    builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
             session: session,
-            state: state,
+            state: session.calls.state.value,
             channel: channel,
             volumes: volumes,
             priority: priority,
+            recordings: recordings,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -74,6 +80,12 @@ class _Join extends StatelessWidget {
 
   final Session session;
   final Channel channel;
+
+  List<String> get _recorders => [
+    for (final MapEntry(key: id, value: caller)
+        in session.callers(channel.id).entries)
+      if (caller.isRecording) session.nameOf(id),
+  ];
 
   /// Whether a message above says that the encryption of this call did not work.
   bool get _hasError =>
@@ -119,6 +131,13 @@ class _Join extends StatelessWidget {
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
                 ),
+                if (_recorders case final names when names.isNotEmpty)
+                  Note(
+                    icon: Icons.radio_button_checked,
+                    title:
+                        '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
+                    text: 'You join muted.',
+                  ),
                 FilledButton(
                   onPressed: isBusy
                       ? null
@@ -177,6 +196,7 @@ class _InCall extends StatelessWidget {
     required this.channel,
     required this.volumes,
     required this.priority,
+    required this.recordings,
     required this.isPhone,
   });
 
@@ -185,6 +205,7 @@ class _InCall extends StatelessWidget {
   final CallState state;
   final CallVolumes volumes;
   final PrioritySpeakers priority;
+  final Recordings recordings;
   final bool isPhone;
 
   /// Everyone whom the server lists, because nothing else is known yet.
@@ -244,6 +265,7 @@ class _InCall extends StatelessWidget {
     state: state,
     volumes: volumes,
     priority: priority,
+    recordings: recordings,
     checks: session.codeChecks,
     isTile: isTile,
   );
@@ -539,6 +561,7 @@ class _Person extends StatelessWidget {
     required this.state,
     required this.volumes,
     required this.priority,
+    required this.recordings,
     required this.checks,
     this.isTile = false,
   });
@@ -551,6 +574,7 @@ class _Person extends StatelessWidget {
   final CallState state;
   final CallVolumes volumes;
   final PrioritySpeakers priority;
+  final Recordings recordings;
   final CodeChecks checks;
 
   @override
@@ -596,6 +620,7 @@ class _Person extends StatelessWidget {
         person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
       else if (isClosed && !isBlocked)
         'Checking encryption',
+      if (recordings.isMissing(person.id)) 'Not recorded yet',
       if (state.heardByViewers.contains(person.id))
         person.isMe ? 'Viewers hear you' : 'Viewers hear their microphone',
       if (volume != 100) 'Volume $volume%',
@@ -659,6 +684,15 @@ class _Person extends StatelessWidget {
           ),
         ],
       ),
+      if (recordings.isRecording(person.userId))
+        Row(
+          mainAxisAlignment: along,
+          children: [
+            Flexible(
+              child: RecordingMark(colour: palette.danger, fontSize: 14),
+            ),
+          ],
+        ),
       if (isBlocked)
         Row(
           mainAxisAlignment: along,
@@ -682,6 +716,15 @@ class _Person extends StatelessWidget {
               : 'Listening',
           textAlign: align,
           style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+      if (person.isPlayingSound && person.volume > 0)
+        Row(
+          mainAxisAlignment: along,
+          children: [
+            Flexible(
+              child: SoundSign('Playing a sound', colour: palette.warning),
+            ),
+          ],
         ),
       if (isPriority)
         Row(

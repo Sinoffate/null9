@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_details.dart';
 import 'noise_removal.dart';
+import 'recording_agreement.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
 import 'streaming.dart';
@@ -83,6 +86,45 @@ abstract interface class CallService {
     Set<String> userIds, {
     required double others,
   });
+
+  /// Whether this device can play sounds into a call.
+  bool get canPlaySounds;
+
+  /// Plays a sound to everyone in the call, in place of the one that plays now. It needs
+  /// no microphone and changes nothing about it, so it also works while muted. [sound] is
+  /// one channel at `soundRate`, and [volume] goes from 0 to 1.
+  ///
+  /// Call this only when the person asked for it. Throws a [CallException] if it can't.
+  Future<void> playSound(Int16List sound, {double volume = 1});
+  Future<void> stopSound();
+
+  /// How much of the person's own sound the others have got, or null when none plays.
+  Duration? get soundPosition;
+
+  /// Sets how loud the sounds of others are, for this call and later ones. 1 is normal.
+  Future<void> setSoundboardVolume(double volume);
+
+  /// Whether this device can record a call.
+  bool get canRecord;
+
+  /// Records the call to a new file at [path], until [stopRecording] or the end of the
+  /// call. Everyone in the call gets a sign first, and nothing is recorded before
+  /// [recordingLead] has passed, so that they can hear a sound too.
+  ///
+  /// The file holds what this person can hear and what the others hear of them. It never
+  /// holds whispers, or anyone in [OwnRecording.missing]. Throws a [CallException] if it
+  /// can't start.
+  Future<void> startRecording(String path);
+
+  /// Closes the file, and then takes the sign away.
+  Future<void> stopRecording();
+
+  /// How much is in the file.
+  Duration get recordingLength;
+
+  /// Tells the one who records that this app shows the sign of [recordingId]. Until then
+  /// they leave this person out. Call it only while the app shows [CallState.recordings].
+  void confirmRecording(String recordingId);
 
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
@@ -167,6 +209,9 @@ abstract interface class CallService {
   /// Asks again about everyone whom the person left out.
   Future<void> askAboutWhispersAgain();
 
+  /// Sets how loud whispers to this person are, for this call and later ones. 1 is normal.
+  Future<void> setWhisperVolume(double volume);
+
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 
@@ -189,6 +234,9 @@ abstract interface class CallService {
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
 }
+
+/// How long after the sign a recording begins.
+const recordingLead = Duration(milliseconds: 1500);
 
 /// Something went wrong in a call. [message] is for the user.
 class CallException implements Exception {
@@ -264,6 +312,9 @@ class CallState {
     this.notice,
     this.whispers = const CallWhispers(),
     this.isPriorityHeard = false,
+    this.recordings = const [],
+    this.ownRecording,
+    this.lastRecording,
     this.trouble,
     this.wasTakenOut = false,
     this.shareNotice,
@@ -330,6 +381,16 @@ class CallState {
   /// Why the last share ended by itself, or lost its sound. Null once there is another one.
   final String? shareNotice;
 
+  /// Everyone who records the call on their own device. An honest app says so, and the Null9
+  /// server passes it on.
+  final List<RecordingSign> recordings;
+
+  /// While this device records.
+  final OwnRecording? ownRecording;
+
+  /// How the last recording of this device ended, until the next one or the next call.
+  final FinishedRecording? lastRecording;
+
   /// Whether the sound goes along with what this person shares.
   final bool isSharingSound;
 
@@ -345,6 +406,34 @@ class CallState {
 }
 
 @immutable
+class OwnRecording {
+  const OwnRecording({
+    required this.path,
+    required this.hasBegun,
+    required this.missing,
+  });
+
+  final String path;
+
+  /// False while the others are being told.
+  final bool hasBegun;
+
+  /// The ids of those whose app has not said that it shows the sign. They are left out.
+  final Set<String> missing;
+}
+
+@immutable
+class FinishedRecording {
+  const FinishedRecording({this.path, this.problem});
+
+  /// The file, which can be played. Null if it ended before there was one.
+  final String? path;
+
+  /// Why it ended, when the person did not end it.
+  final String? problem;
+}
+
+@immutable
 class CallPerson {
   const CallPerson({
     required this.id,
@@ -355,6 +444,7 @@ class CallPerson {
     this.isConnected = true,
     this.deviceKey,
     this.isTalking = false,
+    this.isPlayingSound = false,
     this.isSilent = false,
     this.volume = 1,
   });
@@ -370,6 +460,10 @@ class CallPerson {
   /// The media server works this out from loudness, without hearing anything. It is only
   /// shown for the person whose keys the sound uses.
   final bool isTalking;
+
+  /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
+  /// or the media server could leave that out.
+  final bool isPlayingSound;
 
   /// Whether their encryption can't be checked yet because nothing arrives from them, or
   /// this device's own microphone gives no sound. This never means that they are encrypted.

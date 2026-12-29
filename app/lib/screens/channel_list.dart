@@ -15,10 +15,15 @@ import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
+import '../soundboard/soundboard_scope.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../whispers/whisper_parts.dart';
+import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
 import 'caller_menu.dart';
 import 'channel_drag.dart';
@@ -72,6 +77,8 @@ class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
     required this.session,
+    required this.recordings,
+    this.whispers,
     required this.volumes,
     required this.onSelected,
     required this.onShown,
@@ -86,7 +93,11 @@ class ChannelList extends StatefulWidget {
   });
 
   final Session session;
+  final Recordings recordings;
   final CallVolumes volumes;
+
+  /// Null on a phone.
+  final Whispers? whispers;
 
   /// Called when a channel is clicked, which joins the call in a voice channel.
   final void Function(Channel channel) onSelected;
@@ -213,6 +224,8 @@ class _ChannelListState extends State<ChannelList> {
   ) {
     final session = widget.session;
     final isInCall = channel.id == session.callChannel?.id;
+    // A whisper can reach the other channels too.
+    final isInServerCall = session.serverId == session.callServerId;
     final state = session.calls.state.value;
     return _CallerRow(
       session: session,
@@ -227,9 +240,37 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
+      sound:
+          isInCall &&
+              state.people.any(
+                (person) =>
+                    person.userId == id &&
+                    person.isPlayingSound &&
+                    person.volume > 0,
+              )
+          ? (id == session.account.id
+                    ? SoundboardScope.of(context)?.playing?.name
+                    : null) ??
+                'Playing a sound'
+          : null,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       sign: _signOf(channel, id),
+      whisper: !isInServerCall
+          ? null
+          : widget.whispers?.isWhisperingToMe(id) ?? false
+          ? 'Whispering to you'
+          : widget.whispers?.hearsMe(id) ?? false
+          ? 'Hears you'
+          : null,
+      isRecording:
+          caller.isRecording || isInCall && widget.recordings.isRecording(id),
+      isMissing:
+          isInCall &&
+          state.people.any(
+            (person) =>
+                person.userId == id && widget.recordings.isMissing(person.id),
+          ),
     );
   }
 
@@ -450,30 +491,40 @@ class _ChannelListState extends State<ChannelList> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ChannelRow(
-                focusNode: _focusOf(Place.channel(channel.id)),
-                channel: channel,
-                people: session.callers(channel.id).length,
-                isSelected:
-                    widget.showSelection &&
-                    !widget.isInThreads &&
-                    !widget.isInStreams &&
-                    channel.id == session.channel?.id,
-                isInCall: channel.id == session.callChannel?.id,
-                isJoining: session.isJoining(channel),
-                joins: session.canJoin(channel),
-                moves: session.callChannel != null,
-                onTap: () => widget.onSelected(channel),
-                onShown: () => widget.onShown(channel),
-                onBeside: switch (widget.onBeside) {
-                  final onBeside? when channel.id != session.channel?.id =>
-                    () => onBeside(channel),
-                  _ => null,
-                },
-                actions: channelActions(channel, group),
-                deleter: channel.may('manage_channels')
-                    ? deleter(Place.channel(channel.id), channel.name)
-                    : null,
+              ListenableBuilder(
+                listenable: widget.recordings,
+                builder: (_, _) => _ChannelRow(
+                  focusNode: _focusOf(Place.channel(channel.id)),
+                  channel: channel,
+                  people: session.callers(channel.id).length,
+                  isRecorded:
+                      session
+                          .callers(channel.id)
+                          .values
+                          .any((caller) => caller.isRecording) ||
+                      channel.id == session.callChannel?.id &&
+                          widget.recordings.isRecorded,
+                  isSelected:
+                      widget.showSelection &&
+                      !widget.isInThreads &&
+                      !widget.isInStreams &&
+                      channel.id == session.channel?.id,
+                  isInCall: channel.id == session.callChannel?.id,
+                  isJoining: session.isJoining(channel),
+                  joins: session.canJoin(channel),
+                  moves: session.callChannel != null,
+                  onTap: () => widget.onSelected(channel),
+                  onShown: () => widget.onShown(channel),
+                  onBeside: switch (widget.onBeside) {
+                    final onBeside? when channel.id != session.channel?.id =>
+                      () => onBeside(channel),
+                    _ => null,
+                  },
+                  actions: channelActions(channel, group),
+                  deleter: channel.may('manage_channels')
+                      ? deleter(Place.channel(channel.id), channel.name)
+                      : null,
+                ),
               ),
               for (final (id, name, caller) in _callersOf(channel))
                 ListenableBuilder(
@@ -482,6 +533,8 @@ class _ChannelListState extends State<ChannelList> {
                   listenable: Listenable.merge([
                     session.codeChecks,
                     session.talking,
+                    widget.recordings,
+                    widget.whispers,
                   ]),
                   builder: (context, _) =>
                       _callerRow(context, channel, id, name, caller),
@@ -722,6 +775,7 @@ class _ChannelRow extends StatelessWidget {
     required this.people,
     required this.isSelected,
     required this.isInCall,
+    required this.isRecorded,
     required this.isJoining,
     required this.joins,
     required this.moves,
@@ -739,6 +793,10 @@ class _ChannelRow extends StatelessWidget {
   final int people;
   final bool isSelected;
   final bool isInCall;
+
+  /// Whether anyone in the call records it.
+  final bool isRecorded;
+
   final bool isJoining;
 
   /// Whether a click joins the call here, and whether that leaves another one.
@@ -781,6 +839,7 @@ class _ChannelRow extends StatelessWidget {
           ?temporary.placesText(people),
         ],
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
+        if (isRecorded) 'being recorded',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
       ].join(', '),
@@ -791,6 +850,8 @@ class _ChannelRow extends StatelessWidget {
           ? _Badge(channel.mentions)
           : isJoining && temporary != null
           ? status('Joining…')
+          : isRecorded
+          ? RecordingMark(colour: palette.listDanger)
           : null,
       tip: channel.kind == ChannelKind.text
           ? null
@@ -903,6 +964,10 @@ class _CallerRow extends StatelessWidget {
     required this.caller,
     required this.channel,
     this.isQuieter = false,
+    this.sound,
+    this.whisper,
+    this.isRecording = false,
+    this.isMissing = false,
     required this.isTalking,
     required this.closed,
     this.sign,
@@ -925,6 +990,16 @@ class _CallerRow extends StatelessWidget {
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
 
+  /// What to say while their soundboard plays.
+  final String? sound;
+
+  /// What a whisper between them and this person does now.
+  final String? whisper;
+  final bool isRecording;
+
+  /// Whether this device records the call, but not them yet.
+  final bool isMissing;
+
   /// Null outside this person's own call.
   final _CallerSign? sign;
 
@@ -946,7 +1021,23 @@ class _CallerRow extends StatelessWidget {
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
     // The most important one, because there is only room for one.
-    final _CallerMark? mark = caller.isPriority
+    final _CallerMark? mark = whisper != null
+        ? (icon: whisperIcon, words: whisper!, colour: palette.listAccent)
+        : isRecording
+        ? (icon: recordingIcon, words: 'Recording', colour: palette.listDanger)
+        : isMissing
+        ? (
+            icon: Icons.voice_over_off_outlined,
+            words: 'Not recorded yet',
+            colour: palette.listDanger,
+          )
+        : sound != null
+        ? (
+            icon: Icons.play_arrow_outlined,
+            words: sound!,
+            colour: palette.listAccent,
+          )
+        : caller.isPriority
         ? (
             icon: Icons.star_outline,
             words: 'Priority',
@@ -965,8 +1056,12 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        ?whisper,
+        if (isRecording) 'recording this call',
+        if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
+        if (sound != null) 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.isSharing) 'sharing a screen',

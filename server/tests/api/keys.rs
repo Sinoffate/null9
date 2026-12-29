@@ -15,6 +15,7 @@ pub mod clients;
 pub struct Phone {
     pub app: clients::App,
     pub live: Live,
+    pub identity: String,
     channel: String,
     pub group: Value,
     list: Vec<Vec<u8>>,
@@ -32,12 +33,24 @@ impl Phone {
     pub async fn new(person: &Client, channel: &str) -> Self {
         let sessions = person.get("/me/sessions").await.ok(200);
         let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
-        let app = clients::App::new(&format!("{}:{}", person.id, text(&current["id"])));
+        let identity = format!("{}:{}", person.id, text(&current["id"]));
+        let app = clients::App::new(&identity);
         let live = person.live(json!({})).await;
-        Self { app, live, channel: channel.into(), group: Value::Null, list: Vec::new() }
+        let (group, list) = (Value::Null, Vec::new());
+        Self { app, live, identity, channel: channel.into(), group, list }
     }
 
-    async fn say(&mut self, kind: &str, mut message: Value) {
+    /// The next message of one kind, whatever comes before it.
+    pub async fn wait_for(&mut self, kind: &str) -> Value {
+        loop {
+            let message = self.live.next().await;
+            if message["type"] == kind {
+                return message;
+            }
+        }
+    }
+
+    pub async fn say(&mut self, kind: &str, mut message: Value) {
         message["type"] = json!(kind);
         message["channel_id"] = json!(self.channel);
         if message["group_id"].is_null() {
@@ -55,7 +68,8 @@ impl Phone {
     async fn hear(&mut self) -> Value {
         loop {
             let message = self.live.next().await;
-            if message["type"] == "call_removed" || message["type"] == "call_let_in" {
+            let others = ["call_removed", "call_let_in", "call_recordings"];
+            if others.iter().any(|kind| message["type"] == *kind) {
                 continue;
             }
             if message["type"].as_str().is_none_or(|kind| kind.starts_with("call_")) {
@@ -117,7 +131,7 @@ impl Phone {
         self.say("call_ready", json!({ "epoch": self.app.epoch() })).await;
     }
 
-    async fn resume(&mut self) {
+    pub async fn resume(&mut self) {
         let tag = base64(self.app.tag());
         let body = json!({ "epoch": self.app.epoch(), "confirmation_tag": tag });
         self.say("call_resume", body).await;
@@ -199,7 +213,7 @@ async fn taking_someone_out_of_a_call_changes_the_keys_until_they_are_let_back_i
     ann.put(&removal, Value::Null).await.ok(204);
     let ended = bobs.hear_of("call_ended").await;
     assert_eq!(ended["reason"], "removed");
-    let still = json!({ "sharing_screen": false, "muted": false, "being_removed": true, "priority": false });
+    let still = json!({ "sharing_screen": false, "muted": false, "being_removed": true, "priority": false, "recording": false });
     let calls = json!({ (channel.as_str()): { (bob.id.as_str()): still } });
     watching.wait_for_presence(&id, &[&ann, &bob], calls).await;
     anns.commit().await;

@@ -92,6 +92,10 @@ abstract class CallGroup implements RustOpaqueInterface {
   /// Overwrite it after use.
   Uint8List shareKey({required String sender});
 
+  /// The key for the sounds that `sender` plays from a soundboard in this epoch. Overwrite
+  /// it after use.
+  Uint8List soundKey({required String sender});
+
   void stop();
 
   /// For the server, right after [`CallGroup::create`]. Empty otherwise.

@@ -96,6 +96,7 @@ class WhisperTo {
     required this.target,
     this.isReady = false,
     this.isOpen = false,
+    this.isPaused = false,
     this.listeners = const [],
     this.asking = const [],
     this.impostors = const [],
@@ -111,6 +112,10 @@ class WhisperTo {
 
   /// Whether they hear the person now.
   final bool isOpen;
+
+  /// Whether nobody hears it until someone was removed, or until the server has said who
+  /// left meanwhile.
+  final bool isPaused;
 
   /// Everyone who has its keys.
   final List<WhisperDevice> listeners;

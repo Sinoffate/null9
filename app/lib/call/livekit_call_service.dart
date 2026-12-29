@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:call_recorder/call_recorder.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
+import 'package:soundboard/soundboard.dart';
 
 import 'call_access.dart';
 import 'call_details.dart';
@@ -21,6 +24,7 @@ import 'key_agreement.dart';
 import 'kit_share.dart';
 import 'leavers.dart';
 import 'lost_tracks.dart';
+import 'media_keys.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
@@ -30,6 +34,8 @@ import 'people_in_call.dart';
 import 'received_shares.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
+import 'recorded_tracks.dart';
+import 'recording_agreement.dart';
 import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
@@ -37,6 +43,7 @@ import 'share_part.dart';
 import 'share_preview.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
+import 'sound_sender.dart';
 import 'stream_sender.dart';
 import 'stream_details.dart';
 import 'talking.dart';
@@ -133,6 +140,23 @@ class LiveKitCallService implements CallService {
   GatedMicrophone? _microphone;
   GatedScreen? _share;
   WhisperSound? _whispers;
+  SoundSender? _sounds;
+  bool _wasPlayingSound = false;
+
+  final _recorder = const CallRecorder();
+  late final _recorded = RecordedTracks(_recorder);
+
+  /// The file that this call is recorded to, from asking for it until it is closed.
+  String? _recordingPath;
+
+  /// Whether sound may get into it.
+  bool _isRecording = false;
+  FinishedRecording? _lastRecording;
+  Future<void> _finishing = Future.value();
+
+  /// How loud the sounds of others are.
+  double _soundboardVolume = 1;
+  double _whisperVolume = 1;
 
   /// The sound of what we share, if the person wants that sent too.
   ShareSoundSender? _shareSound;
@@ -281,6 +305,7 @@ class LiveKitCallService implements CallService {
     _askToShare = access.askToShare;
     _beginStream = access.beginStream;
     _isLooking = false;
+    _lastRecording = null;
     _played.clear();
     _priority.reset();
     _connection = CallPhase.joining;
@@ -322,6 +347,11 @@ class LiveKitCallService implements CallService {
           onWhispersChanged: () {
             if (_encryption == encryption) _onWhispersChanged();
           },
+          onRecordingEnded: (why) {
+            if (_encryption == encryption) {
+              unawaited(_finishRecording(_whyEnded(why)));
+            }
+          },
         );
         if (isCancelled()) return keys.close();
         _keys = keys;
@@ -331,6 +361,8 @@ class LiveKitCallService implements CallService {
           problem = _keyProblem(keys) ?? problem;
           throw CallException(problem);
         }
+        // Nobody may be recorded before they saw the sign.
+        if (keys.recordings.signs.isNotEmpty) _isMuted = true;
         _showJoining(null);
       }
 
@@ -410,6 +442,7 @@ class LiveKitCallService implements CallService {
       _applyNoiseRemoval();
       _applyBitrate();
       _lookAtMicrophone();
+      _lookAtRecording();
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
       if (_overdue.isWaiting) _refresh();
@@ -417,6 +450,17 @@ class LiveKitCallService implements CallService {
     _looks = Timer.periodic(
       const Duration(milliseconds: 150),
       (_) => _lookWhoIsTalking(),
+    );
+    _sounds = SoundSender(
+      room: room,
+      encryption: _encryption!,
+      connections: _connections!,
+      mayPublish: () => _maySpeak,
+      isSending: _isSending,
+      hasBuiltInNoiseRemoval: () => noiseRemoval.isBuiltIn,
+      onChanged: () {
+        if (_room == room) _refresh();
+      },
     );
     _refresh(CallPhase.inCall);
     if (_keys case final keys?) {
@@ -518,8 +562,11 @@ class LiveKitCallService implements CallService {
     for (final device in devices) {
       device?.mediaStreamTrack.enabled = false;
     }
+    final recording = _finishRecording();
     final whispers = _whispers?.close();
     _whispers = null;
+    final sounds = _sounds?.close();
+    _sounds = null;
     final shareSound = _shareSound?.close();
     _shareSound = null;
     _connections = null;
@@ -552,6 +599,8 @@ class LiveKitCallService implements CallService {
       await _briefly(device?.stop());
     }
     await _briefly(whispers);
+    await _briefly(sounds);
+    await _briefly(recording);
     await _briefly(shareSound);
     // It has a key of this call until then.
     await _briefly(separateShare?.ended);
@@ -607,6 +656,7 @@ class LiveKitCallService implements CallService {
     });
     on<LocalTrackUnpublishedEvent>((event) {
       _whispers?.lost(event.publication.track);
+      _sounds?.lost(event.publication.track);
       _onUnpublished(event.publication);
       _onTracksChanged(room);
     });
@@ -629,6 +679,7 @@ class LiveKitCallService implements CallService {
       // Whoever runs the call can mute someone too.
       if (event.publication.track == _microphone) _isMuted = true;
       _whispers?.lost(event.publication.track);
+      _sounds?.lost(event.publication.track);
       _shareSound?.lost(event.publication.track);
       _refresh();
     });
@@ -1011,6 +1062,7 @@ class LiveKitCallService implements CallService {
   /// Runs every few seconds too, because this device can turn out to be too slow for
   /// the strong one.
   Future<void> _applyNoiseRemoval() async {
+    await _sounds?.followNoiseRemoval();
     await _whispers?.forEachTrack((track) async {
       if (track.hasBuiltInNoiseRemoval == noiseRemoval.isBuiltIn) return;
       try {
@@ -1096,6 +1148,182 @@ class LiveKitCallService implements CallService {
     _measured = microphone;
     _stopLevel = microphone?.listenToLevel(_level.add);
   }
+
+  // Sounds
+
+  @override
+  bool get canPlaySounds => SoundboardOutput.isSupported;
+
+  @override
+  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+    final sounds = _sounds;
+    if (sounds == null) throw const CallException('You are not in a call.');
+    await sounds.play(sound, volume: volume);
+  }
+
+  @override
+  Future<void> stopSound() async {
+    _sounds?.stop();
+    _refresh();
+  }
+
+  @override
+  Duration? get soundPosition => _sounds?.position;
+
+  @override
+  Future<void> setSoundboardVolume(double volume) async {
+    _soundboardVolume = volume;
+    await _applyVolumes();
+  }
+
+  // Recording
+
+  @override
+  bool get canRecord => CallRecorder.isSupported;
+
+  @override
+  Duration get recordingLength =>
+      _isRecording ? _recorder.length : Duration.zero;
+
+  @override
+  void confirmRecording(String recordingId) =>
+      _keys?.recordings.confirm(recordingId);
+
+  @override
+  Future<void> startRecording(String path) async {
+    final keys = _keys;
+    if (keys == null || _room == null) {
+      throw const CallException('You are not in a call.');
+    }
+    // The sign of the last one is still there until its file is closed.
+    await _finishing;
+    if (_keys != keys || _recordingPath != null) return;
+    _recordingPath = path;
+    _lastRecording = null;
+    _refresh();
+    bool isOver() => _keys != keys || _recordingPath != path;
+    final why = await keys.recordings.start();
+    if (isOver()) return;
+    if (why != null) {
+      _recordingPath = null;
+      _refresh();
+      throw CallException(_whyEnded(why));
+    }
+    await Future<void>.delayed(recordingLead);
+    // The person or the server can have ended it meanwhile.
+    if (isOver()) return;
+    try {
+      _recorder.start(path);
+    } on RecorderException catch (error) {
+      _recordingPath = null;
+      keys.recordings.stop();
+      _refresh();
+      throw CallException(switch (error.problem) {
+        RecorderProblem.diskFull => 'The disk is full.',
+        RecorderProblem.alreadyThere => 'There is a file with that name.',
+        RecorderProblem.failed => 'Could not write to that folder.',
+      });
+    }
+    _isRecording = true;
+    _refresh();
+  }
+
+  @override
+  Future<void> stopRecording() => _finishRecording();
+
+  static String _whyEnded(RecordingEnd why) => switch (why) {
+    RecordingEnd.notAllowed =>
+      'The owner of this server asks people not to record calls.',
+    RecordingEnd.noServer =>
+      'The Null9 server can\'t be reached, so the others can\'t be told '
+          'about a recording.',
+    RecordingEnd.endedByServer =>
+      'The server ended it. Its owner may ask people not to record calls.',
+  };
+
+  /// Nothing gets into the file any more when this returns, and it is closed when the
+  /// future completes. The sign stays until then. [problem] is why, if the person did not
+  /// ask for it.
+  Future<void> _finishRecording([String? problem]) {
+    final done = _closeRecording(problem);
+    return _finishing = Future.wait([_finishing, done]);
+  }
+
+  Future<void> _closeRecording(String? problem) async {
+    final path = _recordingPath;
+    if (path == null) return;
+    final recordings = _keys?.recordings;
+    final wasRecording = _isRecording;
+    _recordingPath = null;
+    _isRecording = false;
+    _recorded.take(const {});
+    if (wasRecording) await _recorder.stop();
+    if (wasRecording || problem != null) {
+      _lastRecording = FinishedRecording(
+        path: wasRecording ? path : null,
+        problem: problem,
+      );
+    }
+    recordings?.stop();
+    _refresh();
+  }
+
+  /// Notices when nothing more can be written.
+  void _lookAtRecording() {
+    if (!_isRecording) return;
+    final problem = switch (_recorder.problem) {
+      null => null,
+      RecorderProblem.diskFull => 'The disk is full.',
+      _ => 'The file could not be written.',
+    };
+    if (problem != null) unawaited(_finishRecording(problem));
+  }
+
+  /// Lets into the file what this person hears, and what the others hear of them.
+  void _record() {
+    final room = _room;
+    final recordings = _keys?.recordings;
+    if (!_isRecording || room == null || recordings?.mine == null) return;
+    _recorded.take({
+      // These are switched off while nobody may hear them. Whoever is deafened is muted
+      // too, but can still play sounds, which they would not hear here.
+      for (final publication
+          in room.localParticipant?.audioTrackPublications ??
+              const <LocalTrackPublication<LocalAudioTrack>>[])
+        if (publication.track case final track?
+            when track == _microphone || track is GatedSound && !_isDeafened)
+          ?track.mediaStreamTrack.id: 1,
+      for (final person in room.remoteParticipants.values)
+        for (final publication in person.audioTrackPublications)
+          ?publication.track?.mediaStreamTrack.id: _recordedVolume(
+            person,
+            publication,
+            recordings!.seen,
+          ),
+    });
+  }
+
+  /// Whose sound it is, and whether it is a whisper, both depend on the keys that it was
+  /// decrypted with. So the media server has no say in who is recorded.
+  double _recordedVolume(
+    RemoteParticipant person,
+    TrackPublication publication,
+    Set<String> seen,
+  ) =>
+      _isDeafened ||
+          !_isOpen(publication) ||
+          !mayRecord(_encryption?.ownerOf(publication), seen: seen)
+      ? 0
+      : _volumeOf(person, publication, others: _priority.now);
+
+  /// Whether a track carries sounds. This goes by the keys that open it, so the media
+  /// server can't pass off a voice as that, or the other way round. Only a test call has one
+  /// key for both.
+  bool _isSoundboard(TrackPublication publication) =>
+      switch (_encryption?.ownerOf(publication)) {
+        final owner? when _keys != null => isSoundKey(owner),
+        _ => publication.name == SoundSender.trackName,
+      };
 
   @override
   Future<List<ShareSource>> shareSources() async {
@@ -1685,6 +1913,12 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> askAboutWhispersAgain() async => _keys?.whispers.askAgain();
 
+  @override
+  Future<void> setWhisperVolume(double volume) async {
+    _whisperVolume = volume;
+    await _applyVolumes();
+  }
+
   Future<GatedMicrophone> _openForWhisper(bool Function() isAllowed) async {
     final track = await openMicrophone(
       isAllowed,
@@ -1742,6 +1976,7 @@ class LiveKitCallService implements CallService {
             target: plan.target,
             isReady: _whispers?.isReady(plan.whisper) ?? false,
             isOpen: _whispers?.isOpen(plan.whisper) ?? false,
+            isPaused: plan.whisper?.isPaused ?? false,
             listeners: plan.whisper?.listeners ?? const [],
             asking: plan.asking,
             impostors: plan.impostors,
@@ -1852,6 +2087,7 @@ class LiveKitCallService implements CallService {
             (person) => person.audioTrackPublications.any((publication) {
               final owner = _ownerOf(person, publication);
               return _isPriority(owner) &&
+                  !_isSoundboard(publication) &&
                   _volumes[owner] != 0 &&
                   _isOpen(publication) &&
                   _talking.isTalking(publication.track?.mediaStreamTrack.id);
@@ -1881,9 +2117,9 @@ class LiveKitCallService implements CallService {
   }) {
     final speaker = _speakerOf(person, publication);
     final chosen = _volumes[speaker] ?? 1;
-    return _isWhisper(publication) || _isPriority(speaker)
-        ? chosen
-        : chosen * others;
+    if (_isSoundboard(publication)) return chosen * others * _soundboardVolume;
+    if (_isWhisper(publication)) return chosen * _whisperVolume;
+    return _isPriority(speaker) ? chosen : chosen * others;
   }
 
   /// This never opens a closed track. The library keeps those silent whatever
@@ -1905,6 +2141,7 @@ class LiveKitCallService implements CallService {
       }
     }
     _played.removeWhere((id, _) => !tracks.contains(id));
+    _record();
     await changes.wait;
   }
 
@@ -2034,7 +2271,9 @@ class LiveKitCallService implements CallService {
         // A whisper must not look like talking in the call, also not when it just ended.
         closed: [if (!_mayTalk) _microphone?.mediaStreamTrack.id],
       );
-      if (isChanged) _refresh();
+      final isPlaying = _sounds?.position != null;
+      if (isChanged || isPlaying != _wasPlayingSound) _refresh();
+      _wasPlayingSound = isPlaying;
       isHeard = _isPriorityHeard;
     } catch (_) {
       // The connection is being rebuilt. The next look tries again.
@@ -2182,6 +2421,8 @@ class LiveKitCallService implements CallService {
           (_whispers?.tracks.contains(track) ?? false)) {
         continue;
       }
+      // The soundboard opens its own track.
+      if (track is GatedSound) continue;
       final isWanted = switch (track) {
         // Never one that is on its way out, or that nothing here knows about.
         GatedMicrophone() => track == _microphone && _mayTalk,
@@ -2206,6 +2447,8 @@ class LiveKitCallService implements CallService {
       open();
     }
     _whispers?.open();
+    _sounds?.check();
+    _record();
     _shareSound?.check();
     final phase =
         _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)
@@ -2280,6 +2523,20 @@ class LiveKitCallService implements CallService {
       code: keys?.code,
       whispers: _describeWhispers(),
       isPriorityHeard: _priority.isOn,
+      recordings: keys?.recordings.signs ?? const [],
+      ownRecording: switch (_recordingPath) {
+        null => null,
+        final path => OwnRecording(
+          path: path,
+          hasBegun: _isRecording,
+          missing: {
+            for (final id in keys?.people ?? const <String>[])
+              if (id != _me && !(keys?.recordings.seen.contains(id) ?? false))
+                id,
+          },
+        ),
+      },
+      lastRecording: _lastRecording,
       notPrivate: switch (keys) {
         null => NotPrivate.typedKey,
         _ when keys.phase == KeyPhase.ready => null,
@@ -2321,7 +2578,9 @@ class LiveKitCallService implements CallService {
         person.audioTrackPublications
             .where(
               (publication) =>
-                  !_isWhisper(publication) && !_isShareSound(publication),
+                  !_isWhisper(publication) &&
+                  !_isSoundboard(publication) &&
+                  !_isShareSound(publication),
             )
             .firstOrNull
             ?.muted ??
@@ -2333,11 +2592,15 @@ class LiveKitCallService implements CallService {
           (
             owner: _ownerOf(person, publication),
             isAudio: publication.kind == TrackType.AUDIO,
+            isSoundboard: _isSoundboard(publication),
             isOpen: _isOpen(publication),
             // The library measures our own microphone before it is muted.
-            isTalking:
-                (publication.track != _microphone || _mayTalk) &&
-                _talking.isTalking(publication.track?.mediaStreamTrack.id),
+            isTalking: person is LocalParticipant && _isSoundboard(publication)
+                ? _sounds?.position != null
+                : (publication.track != _microphone || _mayTalk) &&
+                      _talking.isTalking(
+                        publication.track?.mediaStreamTrack.id,
+                      ),
             isSilent: _talking.isSilent(publication.track?.mediaStreamTrack.id),
           ),
     ],
@@ -2372,7 +2635,7 @@ class LiveKitCallService implements CallService {
   String _ownerOf(Participant person, TrackPublication publication) =>
       person is LocalParticipant
       ? _me
-      : _encryption?.ownerOf(publication) ?? person.identity;
+      : personOfKey(_encryption?.ownerOf(publication) ?? person.identity);
 
   /// Like [_ownerOf], and for a whisper whoever speaks.
   String _speakerOf(Participant person, TrackPublication publication) {

@@ -6,8 +6,8 @@ import '../state/session.dart';
 import 'parts.dart';
 import 'timeouts.dart' show minutesText;
 
-/// The server's name, how much people may send when they share a screen, and where those
-/// go who are away.
+/// The server's name, how much people may send when they share a screen, whether they may
+/// record calls, and where those go who are away.
 class ServerPage extends StatefulWidget {
   const ServerPage({super.key, required this.session});
 
@@ -28,6 +28,7 @@ class _ServerPageState extends State<ServerPage> {
   _Choice? _height;
   _Choice? _rate;
   _Choice? _speed;
+  bool? _mayRecord;
   bool? _movesAway;
   String? _awayChannelId;
   int? _awayMinutes;
@@ -55,6 +56,7 @@ class _ServerPageState extends State<ServerPage> {
     ScreenLimits? limits,
     int? viewers,
     (Away?,)? away,
+    bool? mayRecord,
   }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
@@ -67,6 +69,7 @@ class _ServerPageState extends State<ServerPage> {
         screenLimits: limits,
         away: away,
         maxViewers: viewers,
+        isRecordingAllowed: mayRecord,
       ),
     );
     if (!mounted) return;
@@ -74,6 +77,7 @@ class _ServerPageState extends State<ServerPage> {
       _isBusy = false;
       if (isDone) {
         _height = _rate = _speed = null;
+        _mayRecord = null;
         _movesAway = null;
         _awayChannelId = null;
         _awayMinutes = null;
@@ -95,6 +99,8 @@ class _ServerPageState extends State<ServerPage> {
     final isLimited = limits != saved;
     final viewers = _viewers ?? _server.maxViewers;
     final isOther = viewers != _server.maxViewers;
+    final mayRecord = _mayRecord ?? _server.isRecordingAllowed;
+    final isRecordingChanged = mayRecord != _server.isRecordingAllowed;
     final channels = [
       for (final channel in _server.channels)
         if (channel.kind == ChannelKind.voice && channel.temporary == null)
@@ -120,7 +126,11 @@ class _ServerPageState extends State<ServerPage> {
     final maySave =
         !_isBusy &&
         name.isNotEmpty &&
-        (isRenamed || isLimited || isOther || isAwayChanged);
+        (isRenamed ||
+            isLimited ||
+            isOther ||
+            isAwayChanged ||
+            isRecordingChanged);
     return Align(
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
@@ -177,6 +187,18 @@ class _ServerPageState extends State<ServerPage> {
                 'watch, and do not count.',
               ),
             ],
+            const SectionTitle('Recording'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ask people not to record calls'),
+              subtitle: const Text(
+                'Null9 then refuses to start a recording. Someone with a changed '
+                'app, or another program, can still record a call without anyone '
+                'seeing it.',
+              ),
+              value: !mayRecord,
+              onChanged: (ask) => setState(() => _mayRecord = !ask),
+            ),
             if (_server.knowsAway) ...[
               const SectionTitle('Away channel'),
               if (wasDeleted)
@@ -263,6 +285,7 @@ class _ServerPageState extends State<ServerPage> {
                       limits: isLimited ? limits : null,
                       away: isAwayChanged ? (away,) : null,
                       viewers: isOther ? viewers : null,
+                      mayRecord: isRecordingChanged ? mayRecord : null,
                     )
                   : null,
               child: const Text('Save'),

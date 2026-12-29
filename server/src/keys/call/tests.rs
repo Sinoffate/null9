@@ -231,7 +231,9 @@ impl Room {
                 (phone.ended, phone.stopped, phone.turn) = (Some(reason), true, None);
                 Ok(())
             }
-            Say::CallRefused { .. } => unreachable!("only the caller of `Call` says this"),
+            Say::CallRecordings { .. } | Say::CallRecordSeen { .. } | Say::CallRefused { .. } => {
+                unreachable!("only the caller of `Call` says this")
+            }
         };
         self.note(result);
     }

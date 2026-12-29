@@ -20,3 +20,11 @@ tar = "0.4.47"
 [profile.release]
 lto = "thin"
 strip = true
+# Most of tract only runs while the model loads, so small code costs nothing there. The crates
+# below do the sums for each piece of sound.
+opt-level = "s"
+
+[profile.release.package]
+tract-linalg.opt-level = 3
+realfft.opt-level = 3
+rustfft.opt-level = 3

@@ -19,10 +19,13 @@ import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
+import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
+import 'sounds/tones.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
 import 'state/saved_hotkeys.dart';
@@ -36,6 +39,7 @@ import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
+import 'whispers/saved_whisper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,7 +58,21 @@ Future<void> main() async {
   Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
-    nameOf: (action) => HotkeyAction.values.byName(action).title,
+    nameOf: (id) => switch (HotkeyUse.fromId(id)) {
+      final WhisperHotkey whisper => switch (settings.nameOfWhisper(
+        whisper.whisperId,
+      )) {
+        final name? => 'Whisper to $name',
+        null => whisper.title,
+      },
+      final SoundHotkey sound =>
+        loadSounds(settings)
+                .where((one) => one.id == sound.soundId)
+                .firstOrNull
+                ?.name ??
+            sound.title,
+      final use => use?.title ?? id,
+    },
   );
   final voice = VoiceInput(
     calls: LiveKitCallService(sharePart: SharePart.installed()),
@@ -85,6 +103,7 @@ Future<void> main() async {
       ]),
     );
   }
+  final soundPlayer = SoundPlayer.forThisSystem();
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -93,6 +112,17 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    soundPlayer: soundPlayer,
+    // Nobody can turn this one off, or make it quieter.
+    playRecordingSound: () => soundPlayer == null
+        ? playToEndOnPhone(recordingSound())
+        : soundPlayer
+              .start(
+                recordingSound(),
+                name: 'Recording',
+                speakerId: voice.settings.speakerId,
+              )
+              .done,
     idleTime: phone == null
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),

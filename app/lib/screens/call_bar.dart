@@ -5,6 +5,11 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../recording/record_dialog.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
+import '../soundboard/board_sound.dart';
+import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
@@ -17,6 +22,9 @@ import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import 'call_places.dart';
+import '../whispers/whisper_parts.dart';
+import '../whispers/whisper_windows.dart';
+import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
@@ -205,6 +213,32 @@ class CallActions {
     }
   }
 
+  /// Asks first, and then records the call on this device.
+  Future<void> Function()? recordWith(Recordings recordings) =>
+      _state.phase == CallPhase.inCall &&
+          _calls.canRecord &&
+          recordings.own == null &&
+          _session.mayRecordCall
+      ? () => _record(recordings)
+      : null;
+
+  Future<void> _record(Recordings recordings) async {
+    final channel = _session.callChannel;
+    if (channel == null ||
+        !await askToRecord(_context, recordings, channel.name)) {
+      return;
+    }
+    // They can have left the call, or joined another, before they pressed the button.
+    if (!_context.mounted || _session.callChannel?.id != channel.id) return;
+    await attemptCall(_context, recordings.start);
+  }
+
+  /// Plays one of this person's sounds, or stops it if it plays already.
+  Future<void> Function(BoardSound sound)? playOn(Soundboard board) =>
+      _state.phase == CallPhase.inCall && maySpeak
+      ? (sound) => attemptCall(_context, () => board.press(sound))
+      : null;
+
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
 }
 
@@ -214,9 +248,13 @@ class CallBar extends StatelessWidget {
     super.key,
     required this.session,
     required this.priority,
+    required this.recordings,
     required this.settings,
     required this.onOpen,
     required this.onWatch,
+    this.onSoundboard,
+    this.soundboardKey,
+    this.whispers,
     this.isPhone = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
@@ -224,10 +262,20 @@ class CallBar extends StatelessWidget {
 
   final Session session;
   final PrioritySpeakers priority;
+  final Recordings recordings;
   final Settings settings;
 
   /// Opens the voice channel.
   final VoidCallback onOpen;
+
+  /// Opens or closes the soundboard. Null where there is none.
+  final VoidCallback? onSoundboard;
+
+  /// The key that does the same.
+  final String? soundboardKey;
+
+  /// Null on a phone.
+  final Whispers? whispers;
 
   /// Shows what this person watches.
   final VoidCallback onWatch;
@@ -283,6 +331,8 @@ class CallBar extends StatelessWidget {
         calls.streaming.state,
         calls.viewerVoice.state,
         priority,
+        recordings,
+        whispers,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -363,13 +413,26 @@ class CallBar extends StatelessWidget {
           onTap: onOpen,
           child: child,
         );
-        final more = switch (actions.priority) {
-          null => null,
-          final toggle => _MoreButton(
-            isPriority: priority.isOn,
-            toggle: toggle,
-          ),
-        };
+        final togglePriority = actions.priority;
+        final openSoundboard = isIn ? onSoundboard : null;
+        final mayAskToRecord =
+            isIn && calls.canRecord && recordings.own == null;
+        final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
+        final more =
+            togglePriority == null &&
+                openSoundboard == null &&
+                !mayAskToRecord &&
+                !hasWhispers
+            ? null
+            : _MoreButton(
+                isPriority: priority.isOn,
+                togglePriority: togglePriority,
+                openSoundboard: openSoundboard,
+                soundboardKey: soundboardKey,
+                openWhispers: hasWhispers ? () => showWhoHears(context) : null,
+                offersRecording: mayAskToRecord,
+                record: actions.recordWith(recordings),
+              );
         final name = InkWell(
           onTap: onOpen,
           child: ConstrainedBox(
@@ -449,6 +512,8 @@ class CallBar extends StatelessWidget {
                 ),
               ),
             if (isIn) opens(HeardByViewers(session: session)),
+            if (whispers case final whispers? when isIn)
+              WhisperReady(whispers: whispers),
             ArrivalNews(checks: session.codeChecks),
             if (priority.isOn)
               PrioritySign(
@@ -459,6 +524,9 @@ class CallBar extends StatelessWidget {
             if (isPhone) ?more,
           ],
         );
+        final recorded = recordings.isShown
+            ? RecordingPanel(recordings: recordings)
+            : null;
         final watched = calls.watching.state.value.watched;
         final next = _nextShare(channel);
         // Only what is there, because each one takes room.
@@ -492,6 +560,7 @@ class CallBar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 10,
                       children: [
+                        ?recorded,
                         ...shares,
                         Row(
                           spacing: 8,
@@ -518,6 +587,10 @@ class CallBar extends StatelessWidget {
                           )
                         else
                           about,
+                        if (whispers case final whispers?
+                            when whispers.held != null)
+                          WhisperPanel(whispers: whispers, session: session),
+                        ?recorded,
                         ...shares,
                         Row(
                           spacing: 6,
@@ -538,10 +611,25 @@ class CallBar extends StatelessWidget {
 
 /// Everything else to do in a call. What this person can't use is left out.
 class _MoreButton extends StatelessWidget {
-  const _MoreButton({required this.isPriority, required this.toggle});
+  const _MoreButton({
+    required this.isPriority,
+    required this.togglePriority,
+    required this.openSoundboard,
+    required this.soundboardKey,
+    required this.openWhispers,
+    required this.offersRecording,
+    required this.record,
+  });
 
   final bool isPriority;
-  final VoidCallback toggle;
+  final VoidCallback? togglePriority;
+  final VoidCallback? openSoundboard;
+  final String? soundboardKey;
+  final VoidCallback? openWhispers;
+  final bool offersRecording;
+
+  /// Null where the server asks people not to.
+  final VoidCallback? record;
 
   @override
   Widget build(BuildContext context) {
@@ -550,15 +638,43 @@ class _MoreButton extends StatelessWidget {
       // Beside the button, so that it does not cover the one to leave.
       style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
-        Semantics(
-          toggled: isPriority,
-          child: MenuItemButton(
-            leadingIcon: const Icon(Icons.star_outline),
-            trailingIcon: Text(isPriority ? 'On' : 'Off'),
-            onPressed: toggle,
-            child: const Text('Priority speaker'),
+        if (openSoundboard case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.play_circle_outline),
+            trailingIcon: switch (soundboardKey) {
+              final key? => Text(key),
+              null => null,
+            },
+            onPressed: open,
+            child: const Text('Soundboard'),
           ),
-        ),
+        if (togglePriority case final toggle?)
+          Semantics(
+            toggled: isPriority,
+            child: MenuItemButton(
+              leadingIcon: const Icon(Icons.star_outline),
+              trailingIcon: Text(isPriority ? 'On' : 'Off'),
+              onPressed: toggle,
+              child: const Text('Priority speaker'),
+            ),
+          ),
+        if (openWhispers case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(whisperIcon),
+            onPressed: open,
+            child: const Text('Who hears your whispers'),
+          ),
+        if (offersRecording)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.radio_button_checked),
+            onPressed: record,
+            child: record != null
+                ? const Text('Record this call')
+                : const Text(
+                    'Recording is off.\n'
+                    'This server asks people not to record.',
+                  ),
+          ),
       ],
       builder: (context, menu, _) => FilledButton.icon(
         style: FilledButton.styleFrom(

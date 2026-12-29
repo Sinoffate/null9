@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dbus/dbus.dart';
 
+import 'held_keys.dart';
 import 'hold_trigger.dart';
 import 'hold_watcher.dart';
 import 'hotkey.dart';
@@ -22,13 +23,14 @@ const _session = 'org.freedesktop.portal.Session';
 /// The desktop asks the person first, and tells the app only about the shortcuts they
 /// agreed to.
 ///
-/// The talk key and the hotkeys share one request. KDE forgets every shortcut that an app's
+/// The talk key, the other keys to hold and the hotkeys share one request. KDE forgets every shortcut that an app's
 /// newest request leaves out, and asks the person again when it comes back.
 class PortalShortcuts {
   PortalShortcuts({
     required this.appId,
     required this.nameOf,
     this.silenceLimit,
+    this.trustsReleases = true,
     DBusClient Function()? connect,
   }) : _connect = connect ?? DBusClient.session;
 
@@ -38,14 +40,20 @@ class PortalShortcuts {
   /// The name of an action, which the desktop shows to the person.
   final String Function(String action) nameOf;
   final Duration? silenceLimit;
+
+  /// Whether a key was let go for certain when the desktop says so.
+  final bool trustsReleases;
   final DBusClient Function() _connect;
 
   late final HoldWatcher talk = _talk;
+  late final HeldKeysWatcher held = _held;
   late final HotkeyWatcher hotkeys = _presses;
   late final _talk = _PortalTalk(this);
+  late final _held = _PortalHeldKeys(this);
   late final _presses = _PortalHotkeys(this);
 
   HoldKey? _talkKey;
+  var _heldKeys = const <String, HoldKey>{};
   var _hotkeys = const <String, Hotkey>{};
   _Connection? _connection;
 
@@ -53,15 +61,22 @@ class PortalShortcuts {
   /// all of it at once.
   void choose({
     required HoldTrigger? talkKey,
+    required Map<String, HoldTrigger> held,
     required Map<String, Hotkey> hotkeys,
   }) {
     _talkKey = talkKey is HoldKey && _canUse(talkKey) ? talkKey : null;
+    _heldKeys = _usable(held);
     _hotkeys = {...hotkeys}
       ..removeWhere((_, hotkey) => !_canUse(hotkey.trigger));
   }
 
   static bool _canUse(HoldTrigger trigger) =>
       trigger is HoldKey && trigger.shortcutName != null;
+
+  static Map<String, HoldKey> _usable(Map<String, HoldTrigger> keys) => {
+    for (final MapEntry(key: action, value: key) in keys.entries)
+      if (key is HoldKey && _canUse(key)) action: key,
+  };
 
   /// Opens the desktop's own settings for these shortcuts. False if it can't, and then the
   /// person has to open the desktop's keyboard settings.
@@ -73,7 +88,7 @@ class PortalShortcuts {
     final turn = side.turn;
     var connection = _open(side);
     var answer = await connection.answer;
-    // The other side may have asked for something newer, which includes this.
+    // Another side may have asked for something newer, which includes this.
     while (answer is _Failed && answer.wasStopped && turn == side.turn) {
       final newer = _connection;
       if (newer == null || identical(newer, connection)) break;
@@ -86,6 +101,8 @@ class PortalShortcuts {
   _Connection _open(_Side side) {
     final wanted = [
       if (_talkKey case final key?) ..._Shortcut.forTalking(key),
+      for (final MapEntry(key: action, value: key) in _heldKeys.entries)
+        ..._Shortcut.forHolding(action, key, nameOf(action)),
       for (final MapEntry(key: action, value: hotkey) in _hotkeys.entries)
         _Shortcut.forAction(action, hotkey, nameOf(action)),
     ];
@@ -105,6 +122,7 @@ class PortalShortcuts {
       wanted,
       ShortcutSignals(_talk.state, silenceLimit: silenceLimit),
       HotkeyPresses(_presses.pressed),
+      _HeldSignals(this),
       isTalkWatched: () => _talk.isOn,
     );
     connection.answer = _bind(connection, old, askedBy);
@@ -149,31 +167,38 @@ class PortalShortcuts {
       _tellLost(except: askedBy);
       return answer;
     }
-    // The person refused what one side asked for. The other side keeps what it had.
+    // The person refused what one side asked for. The others keep what they had.
     final kept = [
       for (final shortcut in before)
-        if (shortcut.isForTalking ? _talk.isOn : _presses.isOn)
-          if (shortcut.isForTalking != identical(askedBy, _talk)) shortcut,
+        if (_sideOf(shortcut) case final side
+            when side.isOn && !identical(side, askedBy))
+          shortcut,
     ];
     if (kept.isNotEmpty) _replace(null, kept);
     return answer;
   }
 
+  _Side _sideOf(_Shortcut shortcut) => switch (shortcut.use) {
+    _Use.talk => _talk,
+    _Use.hold => _held,
+    _Use.press => _presses,
+  };
+
   void _tellLost({_Side? except}) {
-    for (final side in <_Side>[_talk, _presses]) {
+    for (final side in <_Side>[_talk, _held, _presses]) {
       if (side.isOn && !identical(side, except)) side.lostEvents.add(null);
     }
   }
 
   Future<void> _closeIfUnused() async {
-    if (_talk.isOn || _presses.isOn) return;
+    if (_talk.isOn || _held.isOn || _presses.isOn) return;
     final connection = _connection;
     _connection = null;
     await connection?.close();
   }
 }
 
-/// The talk key, or the hotkeys.
+/// The talk key, the other keys to hold, or the hotkeys.
 class _Side {
   _Side(this.portal);
 
@@ -218,6 +243,90 @@ class _PortalTalk extends _Side implements HoldWatcher {
     isOn = false;
     await portal._closeIfUnused();
     state.set(false);
+  }
+}
+
+class _PortalHeldKeys extends _Side implements HeldKeysWatcher {
+  _PortalHeldKeys(super.portal);
+
+  final keys = HeldKeys();
+
+  @override
+  Stream<(String, HeldSign)> get changes => keys.changes;
+
+  @override
+  Future<Map<String, StartResult>> start(Map<String, HoldTrigger> keys) async {
+    this.keys.loseAll();
+    final usable = portal._heldKeys = PortalShortcuts._usable(keys);
+    _Answer? answer;
+    if (usable.isEmpty) {
+      await stop();
+    } else {
+      turn++;
+      isOn = true;
+      answer = await portal._ask(this);
+    }
+    return {
+      for (final action in keys.keys)
+        action: switch (usable[action]) {
+          final key? => answer!.resultFor(_Shortcut.holdName(action, key, '')),
+          null => const CannotWatch(CannotWatchReason.triggerNotSupported),
+        },
+    };
+  }
+
+  @override
+  Future<void> stop() async {
+    turn++;
+    isOn = false;
+    keys.loseAll();
+    await portal._closeIfUnused();
+  }
+}
+
+/// Follows the desktop's signals about the keys to hold, other than the talk key.
+///
+/// [ShortcutSignals] says what the desktops do wrong. A wrong release closes the talk key a
+/// little early, but here it would open the normal microphone while the person whispers. So
+/// it only counts as one where the desktop is right about it.
+class _HeldSignals {
+  _HeldSignals(this._portal);
+
+  final PortalShortcuts _portal;
+  final _silences = <String, Timer>{};
+  var _isLocked = false;
+
+  HeldKeys get _keys => _portal._held.keys;
+  bool get trustsReleases => _portal.trustsReleases;
+
+  void activated(String action) {
+    if (_isLocked || !_portal._held.isOn) return;
+    _keys.down(action);
+    _silences.remove(action)?.cancel();
+    if (_portal.silenceLimit case final limit?) {
+      _silences[action] = Timer(limit, () => _keys.lose(action));
+    }
+  }
+
+  /// The release of [action]'s key, or of the talk key if that is null.
+  void deactivated(String? action) {
+    if (!trustsReleases) return loseAll();
+    if (action == null) return;
+    _silences.remove(action)?.cancel();
+    _keys.up(action);
+  }
+
+  void lockChanged({required bool locked}) {
+    _isLocked = locked;
+    if (locked) loseAll();
+  }
+
+  void loseAll() {
+    for (final timer in _silences.values) {
+      timer.cancel();
+    }
+    _silences.clear();
+    _keys.loseAll();
   }
 }
 
@@ -266,18 +375,27 @@ class _PortalHotkeys extends _Side implements HotkeyWatcher {
   }
 }
 
+enum _Use { talk, hold, press }
+
 /// One shortcut as the desktop sees it.
 ///
 /// Desktops remember a shortcut by its name and ignore a new key for it, so each key gets
 /// names of its own.
 class _Shortcut {
-  const _Shortcut(this.name, this.description, this.keys);
+  const _Shortcut(
+    this.use,
+    this.name,
+    this.description,
+    this.keys, {
+    this.action,
+  });
 
   factory _Shortcut.forAction(
     String action,
     Hotkey hotkey,
     String description,
   ) => _Shortcut(
+    _Use.press,
     actionName(action, hotkey),
     description,
     [
@@ -288,16 +406,48 @@ class _Shortcut {
     ].join('+'),
   );
 
-  /// Without the combinations, the talk key does nothing while Shift or Ctrl is held, as it
-  /// is when running or crouching in many games.
-  static List<_Shortcut> forTalking(HoldKey key) => [
+  static List<_Shortcut> forTalking(HoldKey key) => _withHeld(
+    key,
+    _Use.talk,
+    'Push to talk',
+    nameWith: (held) => talkName(key, held),
+  );
+
+  static List<_Shortcut> forHolding(
+    String action,
+    HoldKey key,
+    String description,
+  ) => _withHeld(
+    key,
+    _Use.hold,
+    description,
+    action: action,
+    nameWith: (held) => holdName(action, key, held),
+  );
+
+  /// Without the combinations, the key does nothing while Shift or Ctrl is held, as it is
+  /// when running or crouching in many games.
+  static List<_Shortcut> _withHeld(
+    HoldKey key,
+    _Use use,
+    String description, {
+    required String Function(String held) nameWith,
+    String? action,
+  }) => [
     for (final MapEntry(key: held, value: prefix) in _held.entries)
       _Shortcut(
-        talkName(key, held),
-        _heldNames[held]!,
+        use,
+        nameWith(held),
+        '$description${_whileHeld[held]}',
         '$prefix${key.shortcutName}',
+        action: action,
       ),
   ];
+
+  final _Use use;
+
+  /// What the app calls it, for [_Use.hold].
+  final String? action;
 
   final String name;
 
@@ -305,10 +455,11 @@ class _Shortcut {
   final String description;
   final String keys;
 
-  bool get isForTalking => name.startsWith('talk-');
-
   static String talkName(HoldKey key, String held) =>
       held.isEmpty ? 'talk-${key.id}' : 'talk-${key.id}-$held';
+
+  static String holdName(String action, HoldKey key, String held) =>
+      held.isEmpty ? 'hold-$action-${key.id}' : 'hold-$action-${key.id}-$held';
 
   static String actionName(String action, Hotkey hotkey) =>
       'do-$action-${hotkey.id}';
@@ -321,12 +472,12 @@ class _Shortcut {
     'ctrl-shift': 'CTRL+SHIFT+',
   };
 
-  static const _heldNames = {
-    '': 'Push to talk',
-    'shift': 'Push to talk while Shift is held',
-    'ctrl': 'Push to talk while Ctrl is held',
-    'alt': 'Push to talk while Alt is held',
-    'ctrl-shift': 'Push to talk while Ctrl and Shift are held',
+  static const _whileHeld = {
+    '': '',
+    'shift': ' while Shift is held',
+    'ctrl': ' while Ctrl is held',
+    'alt': ' while Alt is held',
+    'ctrl-shift': ' while Ctrl and Shift are held',
   };
 
   DBusValue toDBus() => DBusStruct([
@@ -383,7 +534,8 @@ class _Connection {
     this._client,
     this._wanted,
     this._signals,
-    this._presses, {
+    this._presses,
+    this._holds, {
     required this.isTalkWatched,
   }) {
     // Nobody may be waiting when it closes.
@@ -394,6 +546,7 @@ class _Connection {
   final List<_Shortcut> _wanted;
   final ShortcutSignals _signals;
   final HotkeyPresses _presses;
+  final _HeldSignals _holds;
   final bool Function() isTalkWatched;
 
   /// Completes once the desktop has answered, and the person if it asks them.
@@ -496,7 +649,7 @@ class _Connection {
   }
 
   Future<void> _listen() async {
-    void on(String interface, String name, void Function(DBusSignal) handle) =>
+    void on(String interface, String? name, void Function(DBusSignal) handle) =>
         _on(
           DBusSignalStream(
             _client,
@@ -514,22 +667,13 @@ class _Connection {
         results.asStringVariantDict(),
       ));
     });
-    on(_shortcuts, 'Activated', (signal) {
-      if (!_isOurs(signal)) return;
-      final name = signal.values[1].asString();
-      if (_isHotkey(name)) {
-        _presses.activated(name);
-      } else if (_isTalk(name) && isTalkWatched()) {
-        _signals.activated();
-      }
-    });
-    on(_shortcuts, 'Deactivated', (signal) {
-      if (!_isOurs(signal)) return;
-      final name = signal.values[1].asString();
-      if (_isHotkey(name)) {
-        _presses.deactivated(name);
-      } else {
-        _signals.deactivated();
+    // Together, because two streams can swap a press and its release.
+    on(_shortcuts, null, (signal) {
+      switch (signal.name) {
+        case 'Activated' when _isOurs(signal):
+          _activated(signal.values[1].asString());
+        case 'Deactivated' when _isOurs(signal):
+          _deactivated(signal.values[1].asString());
       }
     });
     on(_session, 'Closed', (signal) {
@@ -547,19 +691,39 @@ class _Connection {
     if (locked) _lockChanged(true);
   }
 
+  void _activated(String name) {
+    // The desktop can still remember a shortcut from before, which must not open the
+    // microphone.
+    final shortcut = _find(name);
+    switch (shortcut?.use) {
+      case _Use.press:
+        _presses.activated(name);
+      case _Use.hold:
+        _holds.activated(shortcut!.action!);
+      case _Use.talk when isTalkWatched():
+        _signals.activated();
+      case _:
+    }
+  }
+
+  void _deactivated(String name) {
+    final shortcut = _find(name);
+    if (shortcut?.use == _Use.press) return _presses.deactivated(name);
+    _holds.deactivated(shortcut?.action);
+    // Where releases are wrong, their names can be too.
+    if (shortcut?.use != _Use.hold || !_holds.trustsReleases) {
+      _signals.deactivated();
+    }
+  }
+
   void _lockChanged(bool locked) {
     _signals.lockChanged(locked: locked);
+    _holds.lockChanged(locked: locked);
     _presses.lockChanged(locked: locked);
   }
 
-  /// The desktop can still remember a shortcut from before, which must not open the
-  /// microphone.
-  bool _isTalk(String name) =>
-      _wanted.any((shortcut) => shortcut.isForTalking && shortcut.name == name);
-
-  bool _isHotkey(String name) => _wanted.any(
-    (shortcut) => !shortcut.isForTalking && shortcut.name == name,
-  );
+  _Shortcut? _find(String name) =>
+      _wanted.where((shortcut) => shortcut.name == name).firstOrNull;
 
   void _on<T>(Stream<T> stream, void Function(T) handle) {
     // An error here means that we could miss a release, so stop.
@@ -622,6 +786,7 @@ class _Connection {
     if (_closed.isCompleted) return;
     _closed.completeError(_Closed());
     _signals.release();
+    _holds.loseAll();
     _presses.stop();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel().catchError((_) {}));

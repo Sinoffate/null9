@@ -28,6 +28,14 @@ android {
         versionName = flutter.versionName
     }
 
+    packaging {
+        // Compresses the libraries in the APK, which makes it less than half as large. The app
+        // comes from GitHub, not from a store that would compress it on the way.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // Test builds only. Releases need a key of their own.

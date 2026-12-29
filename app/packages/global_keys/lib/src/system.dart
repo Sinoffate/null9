@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 
+import 'held_keys.dart';
 import 'hold_trigger.dart';
 import 'hold_watcher.dart';
 import 'hotkey.dart';
 import 'hotkey_watcher.dart';
 import 'idle_time.dart';
 import 'lock_aware_watcher.dart';
+import 'polling_held_keys.dart';
 import 'polling_hotkeys.dart';
 import 'polling_watcher.dart';
 import 'portal_shortcuts.dart';
@@ -59,11 +61,16 @@ enum KeySystem {
       case windows:
         return KeyWatchers(
           talk: PollingWatcher(WindowsReader.open),
+          held: PollingHeldKeys(WindowsReader.open),
           hotkeys: PollingHotkeys(WindowsReader.open),
         );
       case x11:
         return KeyWatchers(
           talk: LockAwareWatcher(PollingWatcher(X11Reader.open)),
+          held: PollingHeldKeys(
+            X11Reader.open,
+            lock: ScreenLock(DBusClient.session),
+          ),
           hotkeys: PollingHotkeys(
             X11Reader.open,
             lock: ScreenLock(DBusClient.session),
@@ -76,9 +83,11 @@ enum KeySystem {
           silenceLimit: losesReleases(Platform.environment)
               ? defaultSilenceLimit
               : null,
+          trustsReleases: reportsReleases(Platform.environment),
         );
         return KeyWatchers(
           talk: portal.talk,
+          held: portal.held,
           hotkeys: portal.hotkeys,
           onChosen: portal.choose,
         );
@@ -107,10 +116,19 @@ enum KeySystem {
   /// GNOME can lose the release of the key. See issue 74. KDE does not, and no other
   /// desktop has been tested, so they get the limit too.
   static bool losesReleases(Map<String, String> environment) =>
-      !(environment['XDG_CURRENT_DESKTOP'] ?? '')
+      !_isDesktop('KDE', environment);
+
+  /// Whether a release that the desktop reports is always one. KDE Plasma 6.6 also reports
+  /// one when another key goes up. See issue 74. No other desktop than GNOME has been
+  /// tested, so this trusts none of them.
+  static bool reportsReleases(Map<String, String> environment) =>
+      _isDesktop('GNOME', environment);
+
+  static bool _isDesktop(String name, Map<String, String> environment) =>
+      (environment['XDG_CURRENT_DESKTOP'] ?? '')
           .toUpperCase()
           .split(':')
-          .contains('KDE');
+          .contains(name);
 
   /// A shorter limit cuts off long sentences spoken while pressing other keys. A longer one
   /// leaves the microphone open for longer after the desktop loses a release.
@@ -119,15 +137,24 @@ enum KeySystem {
 
 /// Watches a person's keys on this system.
 class KeyWatchers {
-  const KeyWatchers({required this.talk, required this.hotkeys, this.onChosen});
+  const KeyWatchers({
+    required this.talk,
+    required this.held,
+    required this.hotkeys,
+    this.onChosen,
+  });
 
   final HoldWatcher talk;
+
+  /// The other keys that the person holds.
+  final HeldKeysWatcher held;
   final HotkeyWatcher hotkeys;
 
-  /// Says which keys the person uses, before either one starts and after every change.
+  /// Says which keys the person uses, before any of them starts and after every change.
   /// Wayland desktops want to hear about all of them at once. Null where nobody asks.
   final void Function({
     required HoldTrigger? talkKey,
+    required Map<String, HoldTrigger> held,
     required Map<String, Hotkey> hotkeys,
   })?
   onChosen;

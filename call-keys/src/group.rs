@@ -18,6 +18,7 @@ use crate::{
 
 const MEDIA_LABEL: &str = "null9 media v1";
 const SHARE_LABEL: &str = "null9 share v1";
+const SOUND_LABEL: &str = "null9 sound v1";
 const CODE_LABEL: &str = "null9 call code v1";
 const PERSON_LABEL: &str = "null9 person code v1";
 
@@ -255,6 +256,12 @@ impl Group {
     /// That is another connection, and two of them must never encrypt with one key.
     pub fn share_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.export_for(SHARE_LABEL, sender)
+    }
+
+    /// The key for the sounds that `sender` plays from a soundboard in this epoch. They go
+    /// out at the same time as the voice, and two tracks must never encrypt with one key.
+    pub fn sound_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.export_for(SOUND_LABEL, sender)
     }
 
     fn export_for(&self, label: &str, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {

@@ -26,6 +26,9 @@ String timeOf(BuildContext context, DateTime time) =>
 String repliesText(int count) => count == 1 ? '1 reply' : '$count replies';
 
 /// One message, with what can be done to it.
+///
+/// A timeline keeps it as long as nothing changes that the timeline knows about. So list
+/// whatever else this reads from [session] in `_aroundTiles` there.
 class MessageTile extends StatefulWidget {
   const MessageTile({
     super.key,

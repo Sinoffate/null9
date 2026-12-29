@@ -2,7 +2,8 @@
 
 **Status:** Proposals for release 0.4.0
 ([#217](https://github.com/Sinoffate/null9/issues/217)). The project owner has not seen
-them yet. Only [priority speaker](#priority-speaker) is built, and it is not released.
+them yet. Built, but not released: [whispers](#whispers),
+[priority speaker](#priority-speaker), [soundboard](#soundboard) and [recording](#recording).
 
 This says what each screen shows and what it needs. The rules from
 [main screens](main-screens.md) hold here too. How whispers stay private is decided in
@@ -114,6 +115,16 @@ overlay, and a short sound plays, because the person is looking at a game.
 - "Compare the whisper code" is there because both sides need it.
 - The app does not show whether the whisper reaches other channels too.
 
+### What is different in the app
+
+- The person's whispers belong to one server, so the settings show those for the server that
+  is open. Only whispers with a key take part in a call.
+- The app does not show what kind of device someone has, because it does not know.
+- A key for a whisper has no Ctrl, Shift or Alt, and works while they are down. A second
+  whisper key does nothing until the first is released.
+- "Let go of F9" becomes a button on desktops that can't say for sure when a key is
+  released, as [whisper keys](../whisper-keys.md#when-the-app-cant-see-the-key) explains.
+
 ## Priority speaker
 
 ![The More menu with priority speaker turned on, and Mako talking as one](desktop-priority-speaker.png)
@@ -184,14 +195,21 @@ overlay, and a short sound plays, because the person is looking at a game.
 | Volume for all soundboards | Kept on the device |
 | Why a file was refused | Length, size and format, checked on the device |
 
-- Pressing a playing sound again stops it. "Stop all sounds" stops the person's own.
+- One sound plays at a time, so that several can't add up to more than the loudness of a
+  voice. Another one takes its place.
+- Pressing a playing sound again stops it, and so does "Stop the sound". The pictures still
+  say "Stop all sounds".
 - The play button on the settings page plays to that person alone.
 - Without permission to speak, or while muted by a moderator, the sounds are disabled and
   the reason is above them. After muting themselves, people can still play sounds.
 - Names of sounds are not sent to others.
-- The media server could change the mark for a sound, so only the sign and the volume
+- The media server could change the mark for a sound, so only the signs and the volume
   depend on it.
-- 15 seconds for each sound is a proposal.
+- A sound can last 15 seconds, and its file can have 5 MB. WAV, OGG Vorbis and MP3 work.
+- Loud sounds are turned down to about the loudness of a voice when they are added.
+- Each sound can have a key that works during a call, and so can stopping a sound. The key
+  that opens the soundboard works while Null9 is in front.
+- The volume for all soundboards says that a changed app could get around it.
 - On Android, people hear soundboards and can turn them down, but can't play sounds.
 
 ## Temporary channels
@@ -278,6 +296,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Several people can record at once. The sign then names them all.
 - The sound can't be turned off. It plays for someone who is deafened too.
 - On Android, people see and hear the sign, but can't record.
+- FLAC files differ in size: 30 to 90 MB for each hour of speech. The window says about 60.
 
 ## New permissions
 

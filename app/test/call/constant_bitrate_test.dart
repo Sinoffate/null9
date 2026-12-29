@@ -110,6 +110,23 @@ void main() {
     final offer = 'v=0\r\n${part('0', 'voice')}${part('1', 'game')}';
     final ours = placesOfTracks(offer, {'game'}.contains);
 
+    test('are taken out for sounds, without making them stereo', () {
+      final answer = withOwnSettings(
+        'v=0\r\n'
+            '${part('0', 'x')}a=fmtp:111 usedtx=1\r\n'
+            '${part('1', 'x')}a=fmtp:111 usedtx=1\r\n'
+            '${part('2', 'x')}a=fmtp:111 usedtx=1\r\n',
+        '$offer${part('2', 'board')}',
+        stereo: {'game'},
+        steady: {'board'},
+      ).split('m=');
+      expect(answer[1], contains('usedtx=1'));
+      expect(answer[2], isNot(contains('usedtx')));
+      expect(answer[3], isNot(contains('usedtx')));
+      expect(answer[2], contains('stereo=1'));
+      expect(answer[1] + answer[3], isNot(contains('stereo')));
+    });
+
     String answerWith(String extra) => withoutPauses(
       withConstantBitrate(
         'v=0\r\n'

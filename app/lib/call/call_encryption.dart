@@ -34,6 +34,7 @@ class CallEncryption extends E2EEManager {
     final encryption = CallEncryption._(provider);
     encryption.keys = encryption._makeKeys(
       me,
+      sound: soundKeyOf(me),
       onFailed: () => encryption.onSendingFailed?.call(),
     );
     return encryption;
@@ -42,12 +43,14 @@ class CallEncryption extends E2EEManager {
   /// A place for keys under the name [me]. What is sent with them uses that name too.
   MediaKeys _makeKeys(
     String me, {
+    String? sound,
     required void Function() onFailed,
     void Function(int slot)? onUsing,
   }) {
     late final MediaKeys made;
     return made = MediaKeys(
       me: me,
+      sound: sound,
       write: (place, slot, key) async {
         final isSet = await keyProvider.keyProvider.setKey(
           participantId: place,
@@ -78,6 +81,21 @@ class CallEncryption extends E2EEManager {
     'watch-voice:',
     'whisper:',
   ];
+
+  /// Whether a track with this name has keys of its own.
+  static bool hasOwnKeys(String name) => _ownKeys.any(name.startsWith);
+
+  // The sounds from a soundboard go out at the same time as the voice, so they have a key of
+  // their own too. It comes and goes with the one for the voice.
+
+  /// What a track with the sounds from a soundboard is called.
+  static const soundTrack = 'sound';
+
+  final _sounds = <LocalTrack>{};
+
+  /// What is sent on [track] is encrypted with our key for sounds. Call this before
+  /// publishing it.
+  void useForSounds(LocalTrack track) => _sounds.add(track);
 
   final _sentWith = <LocalTrack, SentKeys>{};
   final _receivedWith =
@@ -113,7 +131,10 @@ class CallEncryption extends E2EEManager {
   void useFor(LocalTrack track, SentKeys keys) => _sentWith[track] = keys;
 
   /// Call this once [track] has stopped for good.
-  void forgetTrack(LocalTrack track) => _sentWith.remove(track);
+  void forgetTrack(LocalTrack track) {
+    _sentWith.remove(track);
+    _sounds.remove(track);
+  }
 
   /// Lets us open the track [name] when it is a [source] from [sender], who is an
   /// identity in the room.
@@ -158,12 +179,15 @@ class CallEncryption extends E2EEManager {
   ({String name, MediaKeys keys})? _keysFor(TrackSubscribedEvent event) {
     final sender = event.participant.identity;
     final name = event.publication.name;
-    if (!_ownKeys.any(name.startsWith)) {
+    if (!hasOwnKeys(name)) {
       final call = keys;
       // The key of the call is only for voices. A share always has keys of its own.
       return call == null || event.track is! RemoteAudioTrack
           ? null
-          : (name: sender, keys: call);
+          : (
+              name: name == soundTrack ? soundKeyOf(sender) : sender,
+              keys: call,
+            );
     }
     final own = _receivedWith[name];
     final isIt =
@@ -183,7 +207,12 @@ class CallEncryption extends E2EEManager {
   bool _hasRightKeys(Track track) =>
       track is! LocalTrack ||
       keys == null ||
-      _own[track]?.keys == (_sentWith[track]?.keys ?? _voiceKeys(track));
+      _own[track]?.keys == (_sentWith[track]?.keys ?? _voiceKeys(track)) &&
+          _own[track]?.place == _placeOf(_sentWith[track], track);
+
+  /// The name of the key that something we send must use.
+  String? _placeOf(SentKeys? own, LocalTrack? track) =>
+      own?.keys.me ?? (_sounds.contains(track) ? keys?.sound : keys?.me);
 
   /// The keys of the call, if [track] is a microphone. A share always has its own.
   MediaKeys? _voiceKeys(LocalTrack track) =>
@@ -237,8 +266,8 @@ class CallEncryption extends E2EEManager {
     null => false,
   };
 
-  /// The person whose keys a received track is decrypted with, or the name of the track
-  /// if it has keys of its own. The media server can
+  /// The person whose keys a received track is decrypted with, or [soundKeyOf] them, or
+  /// the name of the track if it has keys of its own. The media server can
   /// change its mind about who sends it, but that does not change this.
   String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
@@ -475,15 +504,20 @@ class CallEncryption extends E2EEManager {
       throw StateError('A picture never goes out with the key of the call.');
     }
     final keys = own?.keys ?? this.keys;
+    final place = _placeOf(
+      own,
+      _sounds.where((one) => one.mediaStreamTrack.id == track.id).firstOrNull,
+    );
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
         // With a test key, everyone uses the same one.
-        participantId: keys?.me ?? '',
+        participantId: place ?? '',
         sender: sender,
         algorithm: rtc.Algorithm.kAesGcm,
         keyProvider: keyProvider.keyProvider,
       ),
       keys: keys,
+      place: place,
       onFailed: own?._onFailed,
     );
     if (_senders[sender.senderId] case final old?) {
@@ -626,7 +660,7 @@ class SentKeys {
 /// The library's encryption on one sender or receiver. It reports only changes, so
 /// this remembers the last one.
 class _Cryptor {
-  _Cryptor(this._cryptor, {this.keys, this.onFailed}) {
+  _Cryptor(this._cryptor, {this.keys, this.place, this.onFailed}) {
     _cryptor.onFrameCryptorStateChanged = (_, state) {
       if (state == rtc.FrameCryptorState.FrameCryptorStateMissingKey &&
           !_dropped.isCompleted) {
@@ -666,6 +700,9 @@ class _Cryptor {
 
   /// Whose keys it uses. A receiver gets others when it carries something else.
   MediaKeys? keys;
+
+  /// The name of the key that a sender uses.
+  final String? place;
 
   /// What to do when it can't encrypt, if that does not end the call.
   final void Function()? onFailed;
