@@ -360,11 +360,14 @@ class Session extends ChangeNotifier {
   final Set<Timeline> inView = {};
 
   /// Whether [message] would show up in front of the person.
-  bool isOnScreen(Message message) => inView.any(
-    (timeline) =>
-        timeline.channelId == message.channelId &&
-        timeline.root?.id == message.threadRootId,
-  );
+  bool isOnScreen(Message message) => _shownFor(message).isNotEmpty;
+
+  List<Timeline> _shownFor(Message message) => [
+    for (final timeline in inView)
+      if (timeline.channelId == message.channelId &&
+          timeline.root?.id == message.threadRootId)
+        timeline,
+  ];
 
   final Map<String, List<FollowedThread>> _threads = {};
 
@@ -1169,6 +1172,8 @@ class Session extends ChangeNotifier {
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
+          // Before it counts as unread, so that nothing is drawn for that.
+          _shownFor(message).forEach(markRead);
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }

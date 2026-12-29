@@ -1,8 +1,10 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/message_tile.dart';
+import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
@@ -85,6 +87,57 @@ void main() {
     await event(tester, 'message_created', message: third);
     expect(tile, findsNWidgets(3));
     expect([of(message), of(second)], before);
+  });
+
+  testDesktop('a message that is read at once is drawn once', (tester) async {
+    await open(tester, 'Hello');
+    var changes = 0;
+    opened.session.addListener(() => changes++);
+    for (final by in ['vee', 'ann']) {
+      changes = 0;
+      final next = opened.api.post('netcode', 'Next', by: by);
+      await event(tester, 'message_created', message: next);
+      expect(changes, 1, reason: by);
+      expect(opened.session.channelHere('netcode')!.unread, 0);
+      expect(opened.api.log.last, 'read netcode ${next.seq}');
+    }
+  });
+
+  testDesktop('a message is only read once someone can see it', (tester) async {
+    for (var n = 0; n < 40; n++) {
+      opened.api.post('netcode', 'Old $n', by: 'vee');
+    }
+    await open(tester, 'Hello');
+    int unread() => opened.session.channelHere('netcode')!.unread;
+    Future<void> arrives() async {
+      final next = opened.api.post('netcode', 'Next', by: 'vee');
+      await event(tester, 'message_created', message: next);
+    }
+
+    Future<void> scroll(double by) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(find.byType(TimelineView)),
+          scrollDelta: Offset(0, by),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // They read what came before.
+    await scroll(-400);
+    await arrives();
+    expect(unread(), 1);
+    await scroll(900);
+    expect(unread(), 0);
+
+    // They use another program.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await arrives();
+    expect(unread(), 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(unread(), 0);
   });
 
   testDesktop('someone gets a role with a colour', (tester) async {
