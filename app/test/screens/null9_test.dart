@@ -3644,6 +3644,23 @@ void main() {
         expect(find.textContaining('only one security key'), findsOneWidget);
       });
 
+      testWidgets('never leaves the person waiting for a key that crashed', (
+        tester,
+      ) async {
+        await openPage(tester);
+        await press(tester, 'Add a security key');
+        await tester.enterText(field('Password'), 'long enough');
+        await tester.enterText(field('Name for this key'), 'Blue');
+        await pressAndWait(tester, 'Continue');
+        reader.crash();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('did not answer'), findsOneWidget);
+        await pressAndWait(tester, 'Try again');
+        expect(reader.isWaiting, isTrue);
+        await touch(tester);
+        expect(api.log.last, 'add the key Blue, others out: false');
+      });
+
       testWidgets('asks for the PIN until it is right', (tester) async {
         api.securityKeys.add(ownKey('k1', 'Blue'));
         await openPage(tester);
@@ -3804,6 +3821,22 @@ void main() {
         await tester.tap(button('Continue').last);
         await pumpSome(tester);
       }
+
+      testWidgets('never leaves the person waiting for a card that crashed', (
+        tester,
+      ) async {
+        await openPage(tester);
+        await press(tester, 'Add a smart card');
+        await tester.enterText(field('Password'), 'long enough');
+        await tester.enterText(field('Name for this card'), 'Work');
+        await pressAndWait(tester, 'Continue');
+        reader.crash();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('did not answer'), findsOneWidget);
+        await pressAndWait(tester, 'Try again');
+        expect(reader.isWaiting, isTrue);
+        await sign(tester);
+      });
 
       testWidgets('is turned on with a card', (tester) async {
         await openPage(tester);
