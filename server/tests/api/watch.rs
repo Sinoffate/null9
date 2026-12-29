@@ -351,7 +351,7 @@ async fn the_voice_of_a_sharer_ends_with_the_share(db: PgPool) {
     // It is no person in the call.
     let mut live = s.ann.live(json!({})).await;
     let person = json!({
-        "sharing_screen": true, "muted": false, "being_removed": false,
+        "sharing_screen": true, "muted": false, "being_removed": false, "priority": false,
         "watch_groups": [s.sharer.group],
     });
     let calls = json!({ (s.lounge.as_str()): { (s.ann.id.as_str()): person } });
