@@ -43,6 +43,8 @@ tokio-tungstenite = "0.29"
 
 [profile.release]
 lto = "thin"
+# Takes about a minute longer to build, and makes the program a quarter smaller.
+codegen-units = 1
 strip = true
 
 [lints.rust]
