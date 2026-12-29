@@ -11,6 +11,7 @@ import 'package:null9/call/streaming.dart';
 import 'package:null9/call/viewer_voice.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
+import 'package:null9/call/whispers.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
 class FakeWatching implements Watching {
@@ -305,6 +306,25 @@ class FakeCallService implements CallService {
     }
     _change(isMuted: muted);
   }
+
+  List<WhisperTarget> whisperTargets = const [];
+
+  @override
+  Future<void> setWhisperTargets(List<WhisperTarget> targets) async =>
+      whisperTargets = targets;
+  @override
+  Future<void> startWhisper(String keyId) async {}
+  @override
+  Future<void> stopWhisper() async {}
+  @override
+  Future<void> loseWhisperKey() async {}
+  @override
+  Future<void> answerWhisper(
+    WhisperDevice device, {
+    required bool mayListen,
+  }) async {}
+  @override
+  Future<void> askAboutWhispersAgain() async {}
 
   bool _wasMuted = false;
 

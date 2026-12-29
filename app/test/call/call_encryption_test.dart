@@ -359,6 +359,25 @@ void main() {
       expect(library.keys[('receiver', 3)], isNot(_key(7)));
     });
 
+    testReceiver('gives a whisper its own key, but only as a voice', (
+      tester,
+    ) async {
+      encryption
+          .receiveWith(
+            'whisper:g',
+            sender: 'ann',
+            source: TrackSource.microphone,
+          )
+          .load(3, {'whisper:g': _key(7)});
+      expect(encryption.isReceiving('whisper:g', sender: 'ann'), isTrue);
+      expect(encryption.isReceiving('whisper:g', sender: 'ben'), isFalse);
+      await start(tester, 'ben', name: 'whisper:g');
+      expect(library.keys[('receiver', 3)], isNull);
+      final whisper = await start(tester, 'ann', name: 'whisper:g');
+      expect(library.keys[('receiver', 3)], _key(7));
+      expect(encryption.ownerOf(whisper), 'whisper:g');
+    });
+
     testReceiver('gives a share part the key of its group', (tester) async {
       watchAnn(sender: 'ann:share');
       await start(tester, 'ann:share', isPicture: true, name: 'watch:g');

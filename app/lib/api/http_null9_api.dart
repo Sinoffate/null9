@@ -931,6 +931,12 @@ class HttpNull9Api implements Null9Api {
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
+  Future<WhisperGrant> whisperTo(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/whisper'),
+    WhisperGrant.fromJson,
+  );
+
+  @override
   Future<ShareGrant> shareInCall(String channelId, {bool withSound = false}) =>
       readAnswer(
         _ask(

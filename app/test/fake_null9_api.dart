@@ -1163,6 +1163,12 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<WhisperGrant> whisperTo(String channelId) async {
+    _check('whisper $channelId');
+    return WhisperGrant(url: grant.url, token: grant.token);
+  }
+
+  @override
   Future<ShareGrant> shareInCall(
     String channelId, {
     bool withSound = false,

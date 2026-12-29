@@ -252,6 +252,7 @@ class _ServerPageState extends State<ServerPage> {
                 'a screen, or may not join '
                 '${awayChannel?.name ?? 'that channel'}, stay where they are. So '
                 'does anyone whose device does not say how long nobody used it. '
+                'Playing with a game controller does not count as using it. '
                 'A phone needs its screen off and notifications turned on.',
               ),
             ],
