@@ -76,6 +76,7 @@ impl TestServer {
             },
             setup_code: Code::choose(SETUP_CODE),
             two_factor_key: two_factor.then_some([8; 32]),
+            update_dir: Some(files.join("update")),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();

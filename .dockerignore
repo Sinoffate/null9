@@ -1,9 +1,12 @@
-# Only what server/Dockerfile needs, so that nothing else ends up in an image.
+# Only what server/Dockerfile and deploy/updater/Dockerfile need, so that nothing else ends up in an image.
 *
 !app/CHANGELOG.md
+!app/release-keys/*.pub
 !call-keys/Cargo.toml
 !call-keys/src
 !server/Cargo.lock
 !server/Cargo.toml
 !server/migrations
 !server/src
+!deploy/updater/update.sh
+!deploy/updater/test-keys

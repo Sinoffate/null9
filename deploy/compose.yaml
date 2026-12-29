@@ -25,10 +25,14 @@ services:
       NULL9_SETUP_CODE_FILE: /run/secrets/setup-code
       NULL9_TWO_FACTOR_KEY_FILE: /run/secrets/two-factor-key
       NULL9_FILES_DIR: /files
+      NULL9_UPDATE_DIR: /update
     volumes:
       - database-socket:/run/postgresql
       # A folder made by setup.sh, because a volume would not belong to this user.
       - {type: bind, source: ./files, target: /files, bind: *existing}
+      # How it asks the helper of app-updates.sh for an update, and sees how that goes.
+      - {type: bind, source: ./update/request, target: /update/request, bind: *existing}
+      - {type: bind, source: ./update/status, target: /update/status, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}

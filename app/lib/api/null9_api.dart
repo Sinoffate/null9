@@ -72,6 +72,10 @@ abstract interface class Null9Api {
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
+  /// Asks for an update of the server, which ends all calls. [code] is only for people with
+  /// two-factor sign-in.
+  Future<void> updateServer(String password, String code);
+
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
   Future<void> deleteAccount(String password);

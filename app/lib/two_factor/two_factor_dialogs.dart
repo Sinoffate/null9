@@ -154,7 +154,7 @@ class _NewRecoveryCodesState extends State<NewRecoveryCodes> {
   @override
   Widget build(BuildContext context) {
     if (_codes case final codes?) return _RecoveryCodes(codes);
-    return _PasswordAndCode(
+    return PasswordAndCode(
       title: 'Make new recovery codes',
       text: 'The ones you have now stop working.',
       action: 'Make new codes',
@@ -172,7 +172,7 @@ class TurnOffTwoFactor extends StatelessWidget {
   final Session session;
 
   @override
-  Widget build(BuildContext context) => _PasswordAndCode(
+  Widget build(BuildContext context) => PasswordAndCode(
     title: 'Turn off two-factor sign-in',
     text:
         'Your password alone will be enough to sign in. Your recovery codes '
@@ -208,12 +208,15 @@ mixin _Asking<T extends StatefulWidget> on State<T> {
   }
 }
 
-class _PasswordAndCode extends StatefulWidget {
-  const _PasswordAndCode({
+/// Asks again who someone is, before something that a stolen session must not do.
+class PasswordAndCode extends StatefulWidget {
+  const PasswordAndCode({
+    super.key,
     required this.title,
     required this.text,
     required this.action,
     required this.onAction,
+    this.asksCode = true,
   });
 
   final String title;
@@ -221,11 +224,14 @@ class _PasswordAndCode extends StatefulWidget {
   final String action;
   final Future<void> Function(String password, String code) onAction;
 
+  /// False for someone without two-factor sign-in.
+  final bool asksCode;
+
   @override
-  State<_PasswordAndCode> createState() => _PasswordAndCodeState();
+  State<PasswordAndCode> createState() => _PasswordAndCodeState();
 }
 
-class _PasswordAndCodeState extends State<_PasswordAndCode> with _Asking {
+class _PasswordAndCodeState extends State<PasswordAndCode> with _Asking {
   final _password = TextEditingController();
   final _code = TextEditingController();
 
@@ -254,8 +260,10 @@ class _PasswordAndCodeState extends State<_PasswordAndCode> with _Asking {
         isSecret: true,
         autofocus: true,
         autofillHints: const [AutofillHints.password],
+        onSubmitted: widget.asksCode ? null : _act,
       ),
-      CodeField(controller: _code, isEnabled: !isBusy, onSubmitted: _act),
+      if (widget.asksCode)
+        CodeField(controller: _code, isEnabled: !isBusy, onSubmitted: _act),
     ],
   );
 }

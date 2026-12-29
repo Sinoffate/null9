@@ -333,6 +333,13 @@ class HttpNull9Api implements Null9Api {
   }
 
   @override
+  Future<void> updateServer(String password, String code) => _ask(
+    'POST',
+    '/version/update',
+    body: {'password': password, 'code': code},
+  );
+
+  @override
   Future<void> deleteAccount(String password) =>
       _ask('POST', '/me/delete', body: {'password': password});
 

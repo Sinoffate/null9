@@ -254,6 +254,18 @@ async fn with_both(
     Ok(tx)
 }
 
+/// Makes sure that the caller is who they were at sign-in, before something that a stolen
+/// session must not do. People without two-factor sign-in need no code.
+pub async fn confirm_person(app: &App, caller: Caller, password: String, code: &str) -> Result<()> {
+    let mut tx = with_password(app, caller, password).await?;
+    if is_on(&mut tx, caller.user_id).await? {
+        let typed = Typed::read(code).ok_or(Error::TwoFactorNeeded)?;
+        check(app, &mut tx, caller.user_id, typed).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Replaces the recovery codes, and returns the new ones. They cannot be shown again.
 async fn new_recovery_codes(db: &mut PgConnection, user_id: Uuid) -> Result<Json<RecoveryCodes>> {
     let codes: Vec<String> = (0..RECOVERY_CODES)

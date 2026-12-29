@@ -30,5 +30,8 @@ deploy/secrets/
 # A server's own settings, shared files and backups
 deploy/settings.env
 deploy/files/
+deploy/backups/
+deploy/update/
+deploy/updater/test-keys/
 *.backup
 null9-files.tar
