@@ -173,8 +173,8 @@ void main() {
     await _join(tester);
     await tester.tap(_button('Share screen'));
     await tester.pumpAndSettle();
-    await tester.enterText(_field('Frames per second'), '144');
-    await tester.enterText(_field('Picture height'), '1440');
+    await _pick(tester, 'Resolution', '2560 × 1440');
+    await _pick(tester, 'Frames per second', '144');
     await tester.ensureVisible(find.text('Notes'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Notes'));
@@ -183,14 +183,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.shared?.id, '7');
     expect(calls.sharedFrameRate, 144);
-    expect(calls.sharedHeight, 1440);
+    expect((calls.sharedWidth, calls.sharedHeight), (2560, 1440));
     expect(find.text('picture x'), findsOneWidget);
     await tester.tap(_button('Stop sharing'));
     await tester.pumpAndSettle();
     expect(find.text('picture x'), findsNothing);
   });
 
-  for (final field in ['Frames per second', 'Picture height']) {
+  for (final (list, field, name) in [
+    ('Frames per second', 'Your own frame rate', 'frames per second'),
+    ('Resolution', 'Picture height', 'picture height'),
+  ]) {
     testWidgets('does not share with an impossible value: $field', (
       tester,
     ) async {
@@ -198,6 +201,7 @@ void main() {
       await _join(tester);
       await tester.tap(_button('Share screen'));
       await tester.pumpAndSettle();
+      await _pick(tester, list, 'Other…');
       await tester.enterText(_field(field), '0');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Notes'));
@@ -208,9 +212,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls.shared, isNull);
       expect(
-        find.text(
-          'For ${field.toLowerCase()}, enter a whole number from 1 up.',
-        ),
+        find.text('For $name, enter a whole number from 1 up.'),
         findsOneWidget,
       );
     });
@@ -269,4 +271,20 @@ void main() {
     expect(find.textContaining('may ask twice'), findsOneWidget);
     expect(calls.shared, isNull);
   });
+}
+
+Future<void> _pick(WidgetTester tester, String list, String item) async {
+  final found = find.widgetWithText(DropdownButtonFormField<Object>, list);
+  await tester.ensureVisible(found);
+  await tester.pumpAndSettle();
+  await tester.tap(found);
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(
+    find.text(item),
+    100,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(item).last);
+  await tester.pumpAndSettle();
 }

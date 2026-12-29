@@ -79,6 +79,7 @@ Future<Message?> startStream(
         title: title.text.trim(),
         source: choice.source,
         frameRate: choice.frameRate,
+        width: choice.width,
         height: choice.height,
         maxKbps: choice.maxKbps,
         encoder: choice.encoder ?? const EncoderChoice(),

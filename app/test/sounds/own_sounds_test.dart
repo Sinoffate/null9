@@ -123,6 +123,11 @@ void main() {
       'volume': 'loud',
     });
     expect(fallback, const ToneChoice());
+    // The original replaced this one.
+    expect(
+      ToneChoice.fromJson(Tone.mute, {'style': 'soft', 'volume': 0.3}),
+      const ToneChoice(volume: 0.3),
+    );
     expect(
       ToneChoice.fromJson(Tone.mute, {'volume': 0}).volume,
       Tone.mute.minVolume,

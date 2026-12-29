@@ -26,6 +26,7 @@ pub enum Error {
     TwoFactorNeeded(serde_json::Value),
     TwoFactorWrong,
     SecurityKeyWrong,
+    CertificateWrong,
     /// Also used for things the caller may not know exist.
     NotFound,
     Conflict(&'static str),
@@ -71,6 +72,11 @@ impl IntoResponse for Error {
                 StatusCode::FORBIDDEN,
                 "security_key_wrong",
                 "That security key was not accepted. Try again.".into(),
+            ),
+            Error::CertificateWrong => (
+                StatusCode::FORBIDDEN,
+                "certificate_wrong",
+                "That certificate was not accepted. Try again.".into(),
             ),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),

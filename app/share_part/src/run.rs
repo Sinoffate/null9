@@ -151,8 +151,8 @@ impl Session {
                         return Some(Why::NotUnderstood);
                     }
                 }
-                (Command::Preview(is_on), Some(share)) if !share.is_stream() => {
-                    self.previews.turn(is_on);
+                (Command::Preview(size), Some(share)) if !share.is_stream() => {
+                    self.previews.turn(size);
                 }
                 (Command::Connect { address, token, track, sound }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.has_sound()) =>
@@ -231,9 +231,9 @@ impl Session {
             let show = Box::new(move |mut picture| {
                 let share = shown.share.get().expect("it is set before this thread starts");
                 if let Picture::Plain(picture) = &mut picture
-                    && shown.previews.is_due(Instant::now())
+                    && let Some(most) = shown.previews.is_due(Instant::now())
                 {
-                    shown.previews.give(Small::of(picture));
+                    shown.previews.give(Small::of(picture, most));
                 }
                 share.show(picture)
             });

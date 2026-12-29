@@ -1,0 +1,377 @@
+"""Updates a throwaway server with the helper of app-updates.sh, and checks what goes wrong too.
+
+  python3 -I deploy/test_updates.py
+
+It needs Docker, git and the ports that test.sh needs, and refuses to run where a server is
+set up. It signs its own versions with throwaway keys and serves them on this machine.
+"""
+
+import functools
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+DEPLOY = Path(__file__).resolve().parent
+ROOT = DEPLOY.parent
+sys.path.insert(0, str(ROOT / "release"))
+
+import sign  # noqa: E402
+
+PROJECT = "null9-test"
+UPDATER = "null9-updater-test"
+IMAGE = f"{PROJECT}-server:latest"
+GOOD = "0.3.0-test.7"
+BAD = "0.3.0-test.8"
+SITE = "http://127.0.0.1:18480/api/v1"
+PASSWORD = "only for this test"
+LEFT = ("secrets", "files", "update", "backups", ".env", "settings.env", "compose.override.yaml")
+KEYS = DEPLOY / "updater/test-keys"
+
+
+def run(*command, quiet=True, **options):
+    done = subprocess.run([str(part) for part in command], text=True, capture_output=quiet, **options)
+    if done.returncode:
+        sys.exit(f"FAIL: {' '.join(map(str, command))}\n{done.stdout or ''}{done.stderr or ''}")
+    return (done.stdout or "").strip()
+
+
+def compose(*command):
+    return run("docker", "compose", *command, cwd=DEPLOY)
+
+
+def check(what, is_right, seen=""):
+    if not is_right:
+        sys.exit(f"FAIL: {what}. {seen}")
+    print(f"ok: {what}", flush=True)
+
+
+class Server:
+    token = None
+
+    def ask(self, method, path, body=None):
+        request = urllib.request.Request(SITE + path, method=method, data=body and json.dumps(body).encode())
+        request.add_header("Content-Type", "application/json")
+        if self.token:
+            request.add_header("Authorization", f"Bearer {self.token}")
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return json.loads(answer.read() or "null")
+
+    def wait(self):
+        for _ in range(60):
+            try:
+                return self.ask("GET", "/about")
+            except (urllib.error.URLError, ConnectionError, TimeoutError):
+                time.sleep(1)
+        sys.exit("FAIL: the server does not answer")
+
+
+class Versions:
+    """Stands in for GitHub."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        (folder / "download").mkdir()
+        self.show()
+        handler = functools.partial(Quiet, directory=folder)
+        self.web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.web.serve_forever, daemon=True).start()
+        self.address = f"http://127.0.0.1:{self.web.server_port}"
+
+    def show(self, *tags):
+        releases = [{"tag_name": tag, "draft": False, "prerelease": "-" in tag} for tag in tags]
+        (self.folder / "releases").write_text(json.dumps(releases))
+
+    def add(self, tag, archive, key="test", signed_as=None):
+        folder = self.folder / "download" / tag
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        shutil.copy(archive, folder / "null9-server-linux-x64.tar.gz")
+        entry = {
+            "system": "server-linux-x64", "name": "null9-server-linux-x64.tar.gz",
+            "size": archive.stat().st_size, "sha256": sign.digest(archive),
+        }
+        text = json.dumps({"format": 1, "version": signed_as or tag, "files": [entry]})
+        (folder / sign.LIST).write_text(text)
+        minisign(folder, "-S", "-H", "-s", f"/secret/{key}.key", "-m", sign.LIST, "-x", sign.SIGNATURE)
+        return folder
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def minisign(folder, *arguments):
+    run("docker", "run", "--rm", "-v", f"{folder}:/work", "-v", f"{SECRET}:/secret", "-w", "/work",
+        "--entrypoint", "minisign", UPDATER, *arguments)
+
+
+def pack(work, name, image, change=None):
+    """The archive of a version, made from the one that server_package.sh built."""
+    folder = work / name
+    shutil.copytree(work / "null9-server", folder / "null9-server")
+    run("docker", "save", "-o", folder / "null9-server/image.tar", image)
+    (folder / "null9-server/made").write_text(str(int(time.time()) + 60))
+    if change:
+        change(folder / "null9-server/deploy")
+    archive = work / f"{name}.tar.gz"
+    run("tar", "-C", folder, "-czf", archive, "null9-server")
+    return archive
+
+
+def build(tag, text):
+    run("docker", "build", "-q", "-t", tag, "-", input=text)
+
+
+def status():
+    try:
+        return json.loads((DEPLOY / "update/status/status.json").read_text())
+    except FileNotFoundError:
+        return {"state": "", "detail": ""}
+
+
+def finished(since):
+    for _ in range(240):
+        shown = status()
+        if shown["state"] in ("done", "failed") and shown != since:
+            return f"{shown['state']} {shown['detail']} {shown['version']}".split()
+        time.sleep(0.5)
+    sys.exit(f"FAIL: the update does not end: {status()}")
+
+
+def press(server=None):
+    """In the app, or as the server would. It takes a password only a few times in a row."""
+    before = status()
+    # Times are in whole seconds, and two answers must differ.
+    time.sleep(1.1)
+    if server:
+        server.ask("POST", "/version/update", {"password": PASSWORD})
+    else:
+        (DEPLOY / "update/request/now").write_text("")
+    return before
+
+
+def update(server=None):
+    return finished(press(server))
+
+
+def refuse_to_replace():
+    if any((DEPLOY / name).exists() for name in LEFT):
+        sys.exit("Error: a server is already set up here. This test would replace it.")
+    if run("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=null9"):
+        sys.exit("Error: a Null9 server is running on this machine. Stop it first.")
+
+
+def as_root():
+    return ["docker", "run", "--rm", "-v", f"{DEPLOY}:/deploy", "--entrypoint", "/usr/bin/env", UPDATER]
+
+
+def clean_up(saved):
+    helper = {**os.environ, "NULL9_DIR": str(DEPLOY), "NULL9_CHANNEL": "test"}
+    for command, where in (
+        (["docker", "compose", "-p", UPDATER, "-f", "updater/compose.yaml", "down"], helper),
+        (["docker", "compose", "down", "--volumes"], os.environ),
+        (["docker", "image", "rm", "-f", IMAGE, f"{PROJECT}-server:before", UPDATER, f"null9-server:{GOOD}",
+          f"null9-server:{BAD}"], os.environ),
+    ):
+        subprocess.run(command, cwd=DEPLOY, env=where, capture_output=True, check=False)
+        if command[-1] == "--volumes":
+            # Some of it belongs to root, and this may run as someone else.
+            names = [f"/deploy/{name}" for name in (*LEFT, "updater/test-keys")]
+            subprocess.run([*as_root(), "rm", "-rf", *names], capture_output=True, check=False)
+    # Without the helper's image, nothing here was made by root.
+    for name in LEFT:
+        path = DEPLOY / name
+        shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+    for path, content in saved.items():
+        path.write_bytes(content)
+    (DEPLOY / "from-the-update").unlink(missing_ok=True)
+
+
+def main(work):
+    versions = Versions(work / "web")
+    changelog = ROOT / "app/CHANGELOG.md"
+    changelog.write_text(f"## {GOOD} - 2027-01-01\n\n- Test.\n\n" + changelog.read_text())
+    run("release/server_package.sh", GOOD, work / "real.tar.gz", cwd=ROOT, quiet=False)
+    run("tar", "-C", work, "-xzf", work / "real.tar.gz")
+    names = {file.name for file in (work / "null9-server/deploy").iterdir()}
+    check("a package leaves out the helper", "compose.yaml" in names and "app-updates.sh" not in names, names)
+
+    # As if built by hand from the same source, so without a version.
+    build(IMAGE, f'FROM null9-server:{GOOD}\nLABEL org.opencontainers.image.version=""\n')
+    run("./setup.sh", "--proxy-port", "18480", "localhost", cwd=DEPLOY)
+    compose("up", "-d", "--no-build", "--quiet-pull")
+    (DEPLOY / "compose.override.yaml").write_text("services: {server: {labels: {kept: yes-it-is}}}\n")
+
+    def keeps_override():
+        label = run("docker", "inspect", "--format", '{{index .Config.Labels "kept"}}', f"{PROJECT}-server-1")
+        check("the owner's compose.override.yaml still counts", label == "yes-it-is", label)
+
+    server = Server()
+    server.wait()
+    code = (DEPLOY / "secrets/setup-code").read_text().strip()
+    server.token = server.ask("POST", "/setup", {"code": code, "username": "ann", "password": PASSWORD})["token"]
+    server.ask("POST", "/servers", {"name": "Kept"})
+    check("a server without the helper says so", server.ask("GET", "/version")["update"] is None)
+
+    # The first build only makes the keys, and the second one holds them.
+    KEYS.mkdir()
+    (KEYS / "test.pub").write_text("none yet")
+    os.environ.update(
+        NULL9_UPDATER=UPDATER, NULL9_PROJECT=PROJECT, NULL9_TEST_SOURCE=versions.address, NULL9_TEST_PAUSE="0",
+        NULL9_TEST_KEYS="deploy/updater/test-keys",
+    )
+    run("docker", "build", "-t", UPDATER, "--build-arg", "KEYS=deploy/updater/test-keys",
+        "-f", "deploy/updater/Dockerfile", ".", cwd=ROOT, quiet=False)
+    for key in ("test", "main", "other"):
+        minisign(KEYS, "-G", "-W", "-f", "-p", f"{key}.pub", "-s", f"/secret/{key}.key")
+    (KEYS / "other.pub").unlink()
+    (DEPLOY / "update/request/now").write_text("")
+    run("./app-updates.sh", "on", "--test-versions", cwd=DEPLOY)
+    time.sleep(5)
+    check("a press from before the helper was on does nothing", status()["state"] == "idle", status())
+    shown = server.ask("GET", "/version")["update"]
+    check("the server sees the helper", (shown["channel"], shown["state"]) == ("test", "idle"), shown)
+
+    # Nothing in the folder that the server can write to is ever opened.
+    (DEPLOY / "settings.env").write_text("NULL9_YOUNGEST_AGE=18\n")
+    before = status()
+    (DEPLOY / "update/request/now").symlink_to(DEPLOY / "settings.env")
+    seen = finished(before)
+    check("a link is only taken away", seen == ["failed", "nothing-newer"] and
+          (DEPLOY / "settings.env").read_text() == "NULL9_YOUNGEST_AGE=18\n", seen)
+
+    def refused(what, why, tag=GOOD):
+        versions.show(tag)
+        seen = update()
+        check(what, seen == ["failed", *why.split()], seen)
+
+    old = pack(work, "old", f"null9-server:{GOOD}")
+    (work / "old/null9-server/made").write_text("1700000000")
+    run("tar", "-C", work / "old", "-czf", old, "null9-server")
+    versions.add(GOOD, old)
+    refused("a server built by hand is never taken back to older source", f"nothing-newer {GOOD}")
+
+    def change(deploy):
+        # The new setup.sh runs as root, so it says what it could reach.
+        setup = (deploy / "setup.sh").read_text()
+        extra = (
+            "[ ! -e /var/run/docker.sock ] || echo socket >> from-the-update\n"
+            "for file in /update.sh /keys/test.pub; do\n"
+            "    if (echo x >> $file) 2> /dev/null; then echo $file >> from-the-update; fi\n"
+            "done\necho ran >> from-the-update\n"
+        )
+        (deploy / "setup.sh").write_text(setup + extra)
+        (deploy / "app-updates.sh").write_text("changed\n")
+        (deploy / "settings.env").write_text("changed\n")
+
+    good = pack(work, "good", f"null9-server:{GOOD}", change)
+    versions.add(GOOD, good, key="other")
+    refused("a version signed with another key is refused", "not-trusted")
+    versions.add(GOOD, good, signed_as="0.3.0-test.6")
+    refused("an old list can't pass for a new version", "not-trusted")
+    versions.add("0.4.0", good)
+    refused("the test key counts for no stable version", "not-trusted", "0.4.0")
+    folder = versions.add(GOOD, good)
+    with (folder / "null9-server-linux-x64.tar.gz").open("r+b") as file:
+        file.seek(1000)
+        file.write(b"changed")
+    refused("a changed file is refused", f"not-trusted {GOOD}")
+    folder = versions.add(GOOD, good)
+    (folder / sign.SIGNATURE).unlink()
+    refused("a version without a signature is refused", "not-trusted")
+    check("the server ran all the while", server.ask("GET", "/servers")[0]["name"] == "Kept")
+
+    kept = (DEPLOY / "app-updates.sh").read_bytes()
+    keys = (DEPLOY / "secrets/two-factor-key").read_text()
+    versions.add(GOOD, good)
+    versions.show("0.3.0-test.6", GOOD, "not-a-version", "0.3.0-test.99999999")
+    seen = update(server)
+    check("a signed version is installed", seen == ["done", GOOD], seen)
+    server.wait()
+    check("nobody has to sign in again, and all is there", server.ask("GET", "/servers")[0]["name"] == "Kept")
+    check("the server knows its version", server.ask("GET", "/version")["version"] == GOOD)
+    keeps_override()
+    said = (DEPLOY / "from-the-update").read_text()
+    check("the new setup.sh reaches neither Docker nor the helper", said == "ran\n", said)
+    check("the owner's settings, keys and helper stay", (DEPLOY / "app-updates.sh").read_bytes() == kept and
+          (DEPLOY / "secrets/two-factor-key").read_text() == keys and
+          (DEPLOY / "settings.env").read_text() == "NULL9_YOUNGEST_AGE=18\n")
+    folder, *saved = run(*as_root(), "find", "/deploy/backups", "-exec", "stat", "-c", "%a %s", "{}", ";").splitlines()
+    check("there is a private backup", folder.startswith("700 ") and len(saved) == 1 and
+          int(saved[0].split()[1]) > 1000, [folder, *saved])
+    refused("the same version is not installed twice", "nothing-newer")
+
+    # It ruins the database and never starts.
+    postgres = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
+    build(f"null9-server:{BAD}", f"FROM {postgres}\nLABEL org.opencontainers.image.version={BAD}\n"
+          'ENTRYPOINT ["psql", "-h", "/run/postgresql", "-U", "null9", "-c", "DROP TABLE servers CASCADE"]\n')
+    files = {name: (DEPLOY / name).read_bytes() for name in ("compose.yaml", "setup.sh", ".env")}
+    bad = pack(work, "bad", f"null9-server:{BAD}",
+               lambda deploy: (deploy / "Caddyfile").write_text("not a Caddyfile {"))
+    versions.add(BAD, bad)
+    versions.show(BAD, GOOD)
+
+    def is_back(what, seen, why):
+        check(what, seen == ["failed", why, BAD], seen)
+        server.wait()
+        check("the database, files and version are back", server.ask("GET", "/servers")[0]["name"] == "Kept" and
+              server.ask("GET", "/version")["version"] == GOOD and "stranger" in (DEPLOY / "Caddyfile").read_text() and
+              files == {name: (DEPLOY / name).read_bytes() for name in files})
+        keeps_override()
+
+    is_back("a version that does not start is undone", update(server), "did-not-start")
+    # As when the machine stops: while it starts the new version, and while it goes back.
+    for moment, press_in in (("starting", server), ("going-back", None)):
+        press(press_in)
+        for _ in range(600):
+            if status()["detail"] == moment:
+                break
+            time.sleep(0.1)
+        container = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
+        run("docker", "kill", container)
+        during = status()
+        run("docker", "start", container)
+        is_back(f"an update that was cut short is undone ({moment})", finished(during), "interrupted")
+
+    run("./app-updates.sh", "off", cwd=DEPLOY)
+    check("it can be turned off", server.ask("GET", "/version")["update"] is None)
+    logs = subprocess.run(["docker", "compose", "logs"], cwd=DEPLOY, capture_output=True, text=True, check=True)
+    check("no password in the logs", PASSWORD not in logs.stdout + logs.stderr)
+
+
+if __name__ == "__main__":
+    os.environ["COMPOSE_PROJECT_NAME"] = PROJECT
+    refuse_to_replace()
+    # An update changes these.
+    kept_files = {
+        path: path.read_bytes()
+        for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
+            "Caddyfile", "clear-files.sh", "compose.yaml", "database-setup.sh", "livekit.yaml", "restore.sh",
+            "setup.sh")))
+    }
+    with tempfile.TemporaryDirectory() as temporary:
+        SECRET = Path(temporary) / "secret"
+        SECRET.mkdir()
+        (Path(temporary) / "web").mkdir()
+        try:
+            main(Path(temporary))
+        except SystemExit:
+            for project in (UPDATER, PROJECT):
+                names = run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}")
+                for name in names.split():
+                    subprocess.run(["docker", "logs", "--tail", "60", name], check=False)
+            raise
+        finally:
+            clean_up(kept_files)
+    print("All good.")

@@ -59,6 +59,16 @@ class ServerAddress {
     return _isPlain || isNumber ? null : _base.host;
   }
 
+  /// The same name, as a smart card signs it. See `CardOrder`.
+  String? get cardName {
+    final name = keyName?.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+    final isRight =
+        name != null &&
+        name.length <= 253 &&
+        RegExp(r'^[a-z0-9._-]+$').hasMatch(name);
+    return isRight ? name : null;
+  }
+
   /// As a browser would call the server.
   String get origin => _base.origin;
 

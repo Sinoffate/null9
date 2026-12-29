@@ -172,8 +172,9 @@ A device that would get one of the four warnings is let in only after this quest
   sees the preview in the preview.
 - It can stand in a window of its own, for example on a second screen.
 - **It shows what is captured, not what viewers get.** So it works before anyone watches, needs
-  no connection, and does not show a poor one. It is smaller than the share, has about ten
-  pictures a second, and has no sound.
+  no connection, and does not show a poor one. It has up to 30 pictures a second and no sound.
+- It has as many pixels as the place where it is shown, up to 1920 by 1080, so that it is sharp
+  in the panel and in a large window, and costs no more than it has to.
 - It takes no pictures in the panel while the app is minimized.
 - There is none for a stream from OBS, which shows its own. Nor is there one under Wayland
   without the [share part](../../app/share_part/README.md), because the desktop would ask once

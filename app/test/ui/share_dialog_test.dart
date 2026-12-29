@@ -48,6 +48,7 @@ void main() {
     EncoderChoice? startsWithEncoder,
     bool? maySpeak,
     bool offersStream = false,
+    ShareLimits limits = const ShareLimits(),
   }) async {
     hold = Completer<void>();
     tester.view.physicalSize = const Size(1200, 1200);
@@ -63,6 +64,7 @@ void main() {
               context: context,
               builder: (_) => ShareDialog(
                 calls: calls,
+                limits: limits,
                 startsWithSound: startsWithSound,
                 startsWithEncoder: startsWithEncoder,
                 maySpeak: maySpeak,
@@ -80,8 +82,18 @@ void main() {
   }
 
   Finder field(String label) => find.widgetWithText(TextField, label);
-  String textOf(WidgetTester tester, String label) =>
-      tester.widget<TextField>(field(label)).controller!.text;
+  Finder list(String label) =>
+      find.widgetWithText(DropdownButtonFormField<Object>, label);
+
+  Future<void> pick(WidgetTester tester, Finder list, String item) async {
+    await tester.ensureVisible(list);
+    await tester.tap(list);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(item).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(item).last);
+    await tester.pumpAndSettle();
+  }
 
   Future<void> share(WidgetTester tester) async {
     await tester.tap(find.text('Notes'));
@@ -95,8 +107,8 @@ void main() {
   ) async {
     await open(tester, sendTest: send);
     expect(find.textContaining('Checking your upload speed'), findsOneWidget);
-    expect(textOf(tester, 'Frames per second'), '30');
-    expect(textOf(tester, 'Picture height'), '1080');
+    expect(find.text('Recommended (30)'), findsOneWidget);
+    expect(find.text('Recommended (1080 lines)'), findsOneWidget);
     await share(tester);
     expect(
       (choice?.source.id, choice?.frameRate, choice?.height),
@@ -124,27 +136,83 @@ void main() {
     expect(find.textContaining('could not be checked'), findsOneWidget);
   });
 
-  testWidgets('keeps what the person typed, until they want the advice', (
+  testWidgets('keeps what the person picked, until they want the advice', (
     tester,
   ) async {
     await open(tester, sendTest: send);
     expect(find.text('Use recommended'), findsNothing);
-    await tester.enterText(field('Frames per second'), '144');
+    await pick(tester, list('Frames per second'), '144');
+    await pick(tester, list('Resolution'), '2560 × 1440');
     hold.complete();
     await tester.pumpAndSettle();
     expect(find.textContaining('could not be checked'), findsOneWidget);
     await tester.tap(find.text('Sharp text, for code and documents'));
     await tester.pumpAndSettle();
-    expect(textOf(tester, 'Frames per second'), '144');
+    expect(find.text('144'), findsOneWidget);
+    expect(find.text('2560 × 1440'), findsOneWidget);
 
     await tester.tap(find.text('Use recommended'));
     await tester.pumpAndSettle();
-    expect(textOf(tester, 'Frames per second'), isNot('144'));
+    expect(find.text('144'), findsNothing);
+    expect(find.text('2560 × 1440'), findsNothing);
+    expect(find.text('Use recommended'), findsNothing);
 
-    await tester.enterText(field('Frames per second'), '144');
+    await pick(tester, list('Frames per second'), '144');
     await share(tester);
     expect(choice?.frameRate, 144);
     expect(choice?.maxKbps, isNull);
+  });
+
+  testWidgets('offers normal and ultrawide sizes', (tester) async {
+    await open(tester);
+    await pick(tester, list('Resolution'), '3440 × 1440');
+    await share(tester);
+    expect((choice?.width, choice?.height), (3440, 1440));
+
+    await open(tester);
+    await pick(tester, list('Resolution'), '1920 × 1080');
+    await share(tester);
+    expect((choice?.width, choice?.height), (1920, 1080));
+
+    await open(tester);
+    await pick(tester, list('Resolution'), 'Full size');
+    await share(tester);
+    expect((choice?.width, choice?.height), (null, null));
+  });
+
+  testWidgets('takes any other size and frame rate', (tester) async {
+    await open(tester);
+    await pick(tester, list('Resolution'), 'Other…');
+    await tester.enterText(field('Picture height'), '1234');
+    await pick(tester, list('Frames per second'), 'Other…');
+    await tester.enterText(field('Your own frame rate'), '75');
+    await share(tester);
+    expect(
+      (choice?.width, choice?.height, choice?.frameRate),
+      (null, 1234, 75),
+    );
+  });
+
+  testWidgets('shows what the server does not allow, but not to pick', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      limits: const ShareLimits(maxHeight: 1080, maxFrameRate: 60),
+    );
+    const reason = 'more than this server allows';
+    await pick(tester, list('Resolution'), '2560 × 1440, $reason');
+    // The list stays open.
+    await tester.tap(find.text('2560 × 1080').last);
+    await tester.pumpAndSettle();
+    await pick(tester, list('Frames per second'), '120, $reason');
+    await tester.tap(find.text('60').last);
+    await tester.pumpAndSettle();
+    await share(tester);
+    expect(
+      (choice?.width, choice?.height, choice?.frameRate),
+      (2560, 1080, 60),
+    );
   });
 
   testWidgets('checks again only when asked', (tester) async {
@@ -177,8 +245,8 @@ void main() {
     );
     expect(find.textContaining('at least 2.0 Mbps'), findsOneWidget);
     expect(find.textContaining('room to spare'), findsOneWidget);
-    expect(textOf(tester, 'Picture height'), '360');
-    expect(textOf(tester, 'Frames per second'), '30');
+    expect(find.text('Recommended (360 lines)'), findsOneWidget);
+    expect(find.text('Recommended (30)'), findsOneWidget);
     await share(tester);
     expect(choice?.maxKbps, 1400);
   });
@@ -269,14 +337,6 @@ void main() {
     final encoders = find.byType(DropdownButtonFormField<ShareEncoder>);
     final presets = find.byType(DropdownButtonFormField<int>);
 
-    Future<void> pick(WidgetTester tester, Finder list, String item) async {
-      await tester.ensureVisible(list);
-      await tester.tap(list);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(item).last);
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('of the graphics card is used unless they choose', (
       tester,
     ) async {
@@ -287,7 +347,7 @@ void main() {
         find.text('P5, the best picture (same as P6 and P7)'),
         findsOneWidget,
       );
-      expect(textOf(tester, 'Frames per second'), '60');
+      expect(find.text('Recommended (60)'), findsOneWidget);
       await share(tester);
       expect(choice?.encoder, const EncoderChoice());
     });
@@ -306,10 +366,10 @@ void main() {
       await open(tester, startsWithEncoder: const EncoderChoice());
       await pick(tester, encoders, 'AMD or Intel graphics');
       expect(presets, findsNothing);
-      expect(textOf(tester, 'Frames per second'), '60');
+      expect(find.text('Recommended (60)'), findsOneWidget);
       await pick(tester, encoders, 'Processor');
       expect(presets, findsNothing);
-      expect(textOf(tester, 'Frames per second'), '30');
+      expect(find.text('Recommended (30)'), findsOneWidget);
       await share(tester);
       expect(choice?.encoder?.encoder, ShareEncoder.processor);
     });
@@ -340,16 +400,16 @@ void main() {
       calls.encoders = [ShareEncoder.nvenc];
       await open(tester);
       expect(encoders, findsNothing);
-      expect(textOf(tester, 'Frames per second'), '30');
+      expect(find.text('Recommended (30)'), findsOneWidget);
     });
   });
 
   testWidgets('leaves everything to OBS for a stream', (tester) async {
     await open(tester, startsWithSound: true, offersStream: true);
-    expect(field('Picture height'), findsOneWidget);
+    expect(list('Resolution'), findsOneWidget);
     await tester.tap(find.text('Stream from OBS'));
     await tester.pumpAndSettle();
-    expect(field('Picture height'), findsNothing);
+    expect(list('Resolution'), findsNothing);
     expect(find.text('Share sound too'), findsNothing);
     expect(find.textContaining('Recommended'), findsNothing);
     await tester.tap(find.text('Continue'));

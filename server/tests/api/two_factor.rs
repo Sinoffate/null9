@@ -81,6 +81,7 @@ async fn signing_in_takes_a_code_only_once_it_is_confirmed(db: PgPool) {
         json!({
             "is_available": true, "is_on": is_on, "has_app": is_on, "recovery_codes_left": codes,
             "are_security_keys_available": true, "security_keys": [],
+            "are_certificates_available": true, "certificates": [],
         })
     };
     let off = expected(false, 0);

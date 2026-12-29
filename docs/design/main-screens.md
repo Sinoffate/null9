@@ -79,8 +79,8 @@ be a text channel, or a voice channel with its call and shared screens.
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
 Someone who turned on the second step is asked for a code after a right password. The same
-field takes a recovery code. Someone with a [security key](#security-keys) can use that
-instead.
+field takes a recovery code. Someone with a [security key](#security-keys) or a
+[smart card](#smart-cards) can use that instead.
 
 ![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
 
@@ -248,6 +248,18 @@ as the sounds for muting.
   person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
+
+### How the built-in sounds sound
+
+**Asked for by the project owner, 2026-12-29:** sounds of a higher quality for each event.
+
+- **Four styles** play the same melodies: "Original", a gentle electric piano that the owner
+  picked by ear as the default, "Mallet", "Bells" and "Retro".
+- **Muting and deafening fall, the opposites rise,** in every style. Each note is damped when
+  the next begins, so that the direction stays clear.
+- **They are worked out in the app** (`app/lib/sounds/tones.dart`), so there are no recordings
+  and no licences. Each ends in silence within a second, and those of one style are about
+  equally loud.
 
 ### Join sounds that people choose
 
@@ -510,8 +522,14 @@ targets.
 - The server accepts an upload test only from someone signed in, with a limit on its size
   and on how often it runs.
 - The call comes first: the upload test is short, and stops if the sound suffers.
+- Resolution and frames per second are lists. Both begin with "Recommended", which follows
+  the check. Sizes are listed for 16:9 and 21:9, and "Other…" takes any height or frame rate.
+- A picture fits into the size that someone picked and keeps its shape. An ultrawide screen
+  shared at 1920 × 1080 goes out with 1920 columns and fewer lines, without black bars. A
+  picture is never made larger. When a window changes its shape during a share that the share
+  part sends, only the height is sure to stay within the picked size.
 - A choice that the computer, connection or server cannot manage is still listed, with
-  the reason beside it.
+  the reason beside it. For now that is only what the server does not allow.
 - Without hardware encoding, the app says so and suggests a lower setting.
 - "Sharp text" and "Smooth motion" decide what gives way first when the connection gets
   worse: frame rate or detail.
@@ -552,6 +570,19 @@ not behind a menu.
 - Where the device can't use keys, a code still works, and the page says what is missing.
 
 ![Android sign-in waiting for a security key](android-security-key-sign-in.png)
+
+### Smart cards
+
+![Window with two certificates of a smart card to choose from](desktop-smart-card-choose.png)
+
+- Certificates on smart cards are in the same list, with an icon of their own, and follow the
+  same rules as security keys. Someone can have both, and then chooses which one to use.
+- **Adding one** takes the password, a name for the card and its PIN. If the card has several
+  certificates, the person chooses one by the name on it and who gave it out.
+- **Every use takes the PIN.** Windows asks for it in its own window. Android asks before the
+  YubiKey is held against the phone, so that it takes only one try.
+- **What went wrong** is said in words: no card, another card, a wrong PIN with how many tries
+  are left, or a card that is locked.
 
 ## Look settings
 
