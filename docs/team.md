@@ -45,6 +45,9 @@ few lower-case words joined by hyphens, such as `0.2.0-call-server`.
 | `0.6.0` | Step 6: tools for development work |
 | `1.0.0` | Step 7: the public release |
 
+Version 0.3.0 only had test versions. [What it held comes out with
+0.4.0](plans/step-4-gaming-voice.md#from-030-to-040), so new work for step 3 uses `0.4.0` too.
+
 Use the current step's release for docs and repo upkeep. A fix to a finished
 release raises the last number, such as `0.2.1-mute-button`. Branches opened before
 this rule keep their names, and Dependabot names its own.
