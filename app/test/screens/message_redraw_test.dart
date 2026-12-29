@@ -131,12 +131,23 @@ void main() {
     await scroll(900);
     expect(unread(), 0);
 
-    // They use another program.
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await arrives();
-    expect(unread(), 1);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
+    // They use another program, or the window is minimized or in the tray.
+    const states = [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+    for (final (n, state) in states.indexed) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await arrives();
+      // Nothing is drawn while the window is hidden.
+      expect(unread(), n + 1, reason: state.name);
+    }
+    for (final state in [...states.reversed, AppLifecycleState.resumed]) {
+      if (state == AppLifecycleState.paused) continue;
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pumpAndSettle();
+    }
     expect(unread(), 0);
   });
 
