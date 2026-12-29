@@ -17,6 +17,7 @@ import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../soundboard/soundboard_scope.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
@@ -25,8 +26,6 @@ import 'arrange_channels.dart';
 import 'caller_menu.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
-import 'priority_parts.dart';
-import '../soundboard/soundboard_scope.dart';
 import 'closed_sign.dart';
 import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
@@ -894,6 +893,9 @@ class _NameFieldState extends State<_NameField> {
   );
 }
 
+/// What someone does or is right now, at the end of their row.
+typedef _CallerMark = ({IconData icon, String words, Color colour});
+
 typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
 
 /// Someone in the call in a voice channel.
@@ -959,6 +961,34 @@ class _CallerRow extends StatelessWidget {
   /// [onOpen] opens their menu for people who can't point at anything.
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
+    // The most important one, because there is only room for one.
+    final _CallerMark? mark = isRecording
+        ? (icon: recordingIcon, words: 'Recording', colour: palette.listDanger)
+        : isMissing
+        ? (
+            icon: Icons.voice_over_off_outlined,
+            words: 'Not recorded yet',
+            colour: palette.listDanger,
+          )
+        : sound != null
+        ? (
+            icon: Icons.play_arrow_outlined,
+            words: sound!,
+            colour: palette.listAccent,
+          )
+        : caller.isPriority
+        ? (
+            icon: Icons.star_outline,
+            words: 'Priority',
+            colour: palette.listAccent,
+          )
+        : isQuieter
+        ? (
+            icon: Icons.volume_down_outlined,
+            words: 'Quieter',
+            colour: palette.listMuted,
+          )
+        : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
     final about = Semantics(
       container: true,
@@ -989,87 +1019,111 @@ class _CallerRow extends StatelessWidget {
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
-        child: Row(
-          spacing: 5,
-          children: [
-            // The ring takes its room all the time, so that nothing moves.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  width: 2,
-                  color: isTalking ? palette.listAccent : Colors.transparent,
-                ),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(3),
-                child: PersonPicture(id: id, name: name, size: 22),
-              ),
-            ),
-            Expanded(
-              child: Row(
-                spacing: 6,
-                children: [
-                  Flexible(
-                    child: Text(
-                      isLeaving ? '$name, not yet removed' : name,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: colour ?? palette.listMuted,
-                      ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Beside a button, words would leave nothing of the name.
+            final isTight = box.maxWidth < 185;
+            return Row(
+              spacing: 5,
+              children: [
+                // The ring takes its room all the time, so that nothing moves.
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      width: 2,
+                      color: isTalking
+                          ? palette.listAccent
+                          : Colors.transparent,
                     ),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  if (sign case (:final trust, :final isBlocked, :final words)?)
-                    if (trust == null && !isBlocked)
-                      // It gives way to what stands at the end of the row.
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: PersonPicture(id: id, name: name, size: 22),
+                  ),
+                ),
+                // The name keeps some room beside a long mark.
+                Expanded(
+                  flex: 2,
+                  child: Row(
+                    spacing: 6,
+                    children: [
                       Flexible(
                         child: Text(
-                          words,
+                          isLeaving ? '$name, not yet removed' : name,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
-                            color: palette.listMuted,
+                            fontSize: 15,
+                            color: colour ?? palette.listMuted,
                           ),
                         ),
-                      )
-                    else
-                      Tooltip(
-                        message: words,
-                        child: isBlocked || trust == null
-                            ? Icon(
-                                Icons.warning_amber_rounded,
-                                size: 16,
-                                color: palette.listDanger,
-                              )
-                            : TrustIcon(trust, place: SignPlace.list, size: 16),
                       ),
-                ],
-              ),
-            ),
-            if (isRecording)
-              RecordingMark(colour: palette.listDanger)
-            else if (isMissing)
-              Text(
-                'Not recorded yet',
-                style: TextStyle(fontSize: 13, color: palette.listDanger),
-              )
-            else if (sound case final sound?)
-              SoundSign(sound, colour: palette.listAccent, fontSize: 13)
-            else if (caller.isPriority)
-              PrioritySign('Priority', colour: palette.listAccent, fontSize: 13)
-            else if (isQuieter)
-              Text(
-                'Quieter',
-                style: TextStyle(fontSize: 13, color: palette.listMuted),
-              ),
-            ...closedSigns(
-              closed,
-              isMutedByModerator: caller.isMuted,
-              colour: palette.listMuted,
-              moderatorColour: palette.listDanger,
-            ),
-          ],
+                      if (sign
+                          case (:final trust, :final isBlocked, :final words)?)
+                        if (trust == null && !isBlocked)
+                          // It gives way to what stands at the end of the row.
+                          Flexible(
+                            child: Text(
+                              words,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: palette.listMuted,
+                              ),
+                            ),
+                          )
+                        else
+                          Tooltip(
+                            message: words,
+                            child: isBlocked || trust == null
+                                ? Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: palette.listDanger,
+                                  )
+                                : TrustIcon(
+                                    trust,
+                                    place: SignPlace.list,
+                                    size: 16,
+                                  ),
+                          ),
+                    ],
+                  ),
+                ),
+                if (mark case (:final icon, :final words, :final colour)?)
+                  if (isTight)
+                    Tooltip(
+                      message: words,
+                      excludeFromSemantics: true,
+                      child: Icon(icon, size: 16, color: colour),
+                    )
+                  else
+                    Expanded(
+                      flex: 3,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        spacing: 4,
+                        children: [
+                          Icon(icon, size: 15, color: colour),
+                          Flexible(
+                            child: Text(
+                              words,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, color: colour),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ...closedSigns(
+                  closed,
+                  isMutedByModerator: caller.isMuted,
+                  colour: palette.listMuted,
+                  moderatorColour: palette.listDanger,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

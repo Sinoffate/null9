@@ -2322,6 +2322,34 @@ void main() {
       );
     });
 
+    _testDesktop('leaves room for the name beside a shared screen', (
+      tester,
+    ) async {
+      await _useRealFont(tester);
+      await join(tester);
+      live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': const <String>[],
+        'calls': {
+          'workshop': {
+            benId: {
+              'priority': true,
+              'self_muted': true,
+              'sharing_screen': true,
+              'watch_groups': ['ben:1'],
+            },
+          },
+        },
+      });
+      talk(isHeard: false);
+      await tester.pumpAndSettle();
+      Finder inList(Finder what) =>
+          find.descendant(of: find.byType(ChannelList), matching: what);
+      expect(tester.getSize(inList(find.text('Ben'))).width, greaterThan(20));
+      expect(inList(find.byIcon(Icons.star_outline)), findsOneWidget);
+    });
+
     _testDesktop('is explained once, with the way to change it', (
       tester,
     ) async {
