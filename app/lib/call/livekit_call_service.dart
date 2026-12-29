@@ -20,6 +20,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
 import 'key_agreement.dart';
+import 'kit_share.dart';
 import 'leavers.dart';
 import 'lost_tracks.dart';
 import 'media_keys.dart';
@@ -195,9 +196,10 @@ class LiveKitCallService implements CallService {
   int? _voiceKbps;
   bool _isSettingBitrate = false;
   int _shareFrameRate = 30;
+  int? _shareWidth;
   int? _shareHeight;
   int? _shareKbps;
-  int? _shareSourceHeight;
+  PictureSize? _shareSource;
   num _shareSettledAt = 0;
   ShareEncoding? _shareEncoding;
   ShareLimits _shareLimits = const ShareLimits();
@@ -1234,6 +1236,7 @@ class LiveKitCallService implements CallService {
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
+    int? width,
     int? height,
     int? maxKbps,
     bool withSound = false,
@@ -1245,9 +1248,10 @@ class LiveKitCallService implements CallService {
       throw const CallException('You are streaming already. Stop that first.');
     }
     _shareFrameRate = frameRate;
+    _shareWidth = width;
     _shareHeight = height;
     _shareKbps = maxKbps;
-    _shareSourceHeight = null;
+    _shareSource = null;
     _shareSettledAt = 0;
     _shareNotice = null;
     PartSource? onCard;
@@ -1587,18 +1591,22 @@ class LiveKitCallService implements CallService {
     }
   }
 
+  /// The most lines that the person wants of a picture of this size.
+  int? _shareLines(PictureSize? source) =>
+      linesWithin(width: _shareWidth, height: _shareHeight, source: source);
+
   /// What a separate share would use if the voice needed nothing.
   ShareEncoding _wantedFor(SeparateShare share) => _shareLimits.apply(
     frameRate: _shareFrameRate,
     sourceHeight: share.height,
-    height: _shareHeight,
+    height: _shareLines(share.size),
     mostKbps: _shareKbps,
   );
 
   PartLimits _partLimits(SeparateShare share) {
     if (share.isStream) return _streamLimits;
     final all = _wantedFor(share);
-    final heights = [?_shareHeight, ?_shareLimits.maxHeight];
+    final heights = [?_shareLines(share.size), ?_shareLimits.maxHeight];
     return PartLimits.within(
       frameRate: all.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
@@ -1642,17 +1650,20 @@ class LiveKitCallService implements CallService {
     final sender = share?.sender;
     if (share == null || sender == null) return;
     final sent = await _report(share, 'outbound-rtp');
-    final sentHeight = sent?['frameHeight'] as num?;
+    final sentSize = sentSizeIn(sent);
     final frames = sent?['framesEncoded'] as num? ?? 0;
     // Just after a change, the report is still about frames from before it.
-    if (sentHeight != null && frames >= _shareSettledAt) {
-      _shareSourceHeight = (sentHeight * (_shareEncoding?.shrinkBy ?? 1))
-          .round();
+    if (sentSize != null && frames >= _shareSettledAt) {
+      _shareSource = captured(
+        sentSize,
+        _shareEncoding?.shrinkBy ?? 1,
+        _shareSource,
+      );
     }
     final wanted = _shareLimits.apply(
       frameRate: _shareFrameRate,
-      sourceHeight: _shareSourceHeight,
-      height: _shareHeight,
+      sourceHeight: _shareSource?.height,
+      height: _shareLines(_shareSource),
       mostKbps: _shareKbps,
     );
     if (wanted == _shareEncoding) return;

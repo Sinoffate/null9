@@ -96,8 +96,10 @@ class ShareAdvice {
   static const _rates = [60, 30, 15];
 
   /// What the encoder of a graphics card is expected to manage: 1080 lines at 60 frames per
-  /// second. NVENC does more, but the computers of the viewers decode on the processor.
-  static const pixelsOnCard = 1920 * 1080 * 60;
+  /// second, also of the widest ultrawide screens in the list, which are 2.4 times as wide
+  /// as they are high. NVENC does more, but the computers of the viewers may decode on the
+  /// processor.
+  static const pixelsOnCard = 1080 * 1080 * 12 ~/ 5 * 60;
   static const _heights = [2160, 1440, 1080, 720, 540, 360];
   static const _fewestKbps = 150;
 

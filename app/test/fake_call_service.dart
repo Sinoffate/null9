@@ -83,6 +83,7 @@ class FakeStreaming implements Streaming {
     ShareSource source, {
     required StreamServer server,
     required int frameRate,
+    int? width,
     int? height,
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
@@ -191,6 +192,7 @@ class FakeCallService implements CallService {
   AudioDevice? speaker;
   ShareSource? shared;
   int? sharedFrameRate;
+  int? sharedWidth;
   int? sharedHeight;
   int? sharedKbps;
   bool? isSharedWithSound;
@@ -456,6 +458,7 @@ class FakeCallService implements CallService {
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
+    int? width,
     int? height,
     int? maxKbps,
     bool withSound = false,
@@ -464,6 +467,7 @@ class FakeCallService implements CallService {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
+    sharedWidth = width;
     sharedHeight = height;
     sharedKbps = maxKbps;
     isSharedWithSound = withSound;

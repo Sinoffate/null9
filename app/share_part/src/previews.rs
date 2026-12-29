@@ -1,19 +1,25 @@
 //! Small pictures of what is shared, so that the person who shares can see it too. They go to
 //! the app through its pipe, and nowhere else.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 
-/// The largest small picture. card.h has the same, and share_part.dart takes no more.
-pub const LONGEST: (u32, u32) = (960, 540);
+use crate::protocol::PreviewSize;
 
-/// Ten in a second are enough to see what goes out, and leave the computer to the share.
-const EVERY: Duration = Duration::from_millis(100);
+/// The largest that the app may ask for. small_picture.h has the same, and share_part.dart
+/// takes no more.
+pub const LONGEST: (u32, u32) = (1920, 1080);
+
+/// 30 in a second look smooth, and cost less than what goes out at 60.
+const EVERY: Duration = Duration::from_nanos(1_000_000_000 / 30);
+
+/// How much too early one may be. Pictures are captured at times of their own, and waiting for
+/// the next one would often leave a gap twice as long.
+const SLACK: Duration = Duration::from_millis(5);
 
 /// A picture with four bytes for each pixel: red, green, blue, and one that is always 255.
 pub struct Small {
@@ -23,8 +29,8 @@ pub struct Small {
 }
 
 impl Small {
-    pub fn of(picture: &mut I420Buffer) -> Self {
-        let (width, height) = fit(picture.width(), picture.height());
+    pub fn of(picture: &mut I420Buffer, most: PreviewSize) -> Self {
+        let (width, height) = fit((picture.width(), picture.height()), most);
         let scaled = picture.scale(width as i32, height as i32);
         let (y, u, v) = scaled.data();
         let (stride_y, stride_u, stride_v) = scaled.strides();
@@ -47,18 +53,23 @@ impl Small {
 }
 
 /// The size of the small picture of one with this size. It keeps the shape.
-fn fit(width: u32, height: u32) -> (u32, u32) {
+fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
     let (width, height) = (f64::from(width), f64::from(height));
-    let scale = (f64::from(LONGEST.0) / width).min(f64::from(LONGEST.1) / height).min(1.0);
+    let scale = (f64::from(most.width) / width).min(f64::from(most.height) / height).min(1.0);
     let of = |length: f64| ((length * scale).round() as u32).max(1);
     (of(width), of(height))
+}
+
+#[derive(Default)]
+struct Wanted {
+    size: Option<PreviewSize>,
+    next: Option<Instant>,
 }
 
 /// Decides when the app gets a small picture. Whoever captures never waits for the app: a
 /// picture is left out while the one before it is still on its way.
 pub struct Previews {
-    is_on: AtomicBool,
-    last: Mutex<Option<Instant>>,
+    wanted: Mutex<Wanted>,
     to_app: SyncSender<Small>,
 }
 
@@ -67,28 +78,34 @@ impl Previews {
     /// long as [`Previews::is_on`].
     pub fn new() -> (Self, Receiver<Small>) {
         let (to_app, pictures) = sync_channel(1);
-        (Self { is_on: AtomicBool::new(false), last: Mutex::new(None), to_app }, pictures)
+        (Self { wanted: Mutex::default(), to_app }, pictures)
     }
 
-    pub fn turn(&self, is_on: bool) {
-        self.is_on.store(is_on, Relaxed);
+    fn wanted(&self) -> MutexGuard<'_, Wanted> {
+        self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives pictures of at most this size from now on, or none.
+    pub fn turn(&self, size: Option<PreviewSize>) {
+        self.wanted().size = size;
     }
 
     pub fn is_on(&self) -> bool {
-        self.is_on.load(Relaxed)
+        self.wanted().size.is_some()
     }
 
-    /// Whether to make one now. If so, the next is not due before some time has passed.
-    pub fn is_due(&self, now: Instant) -> bool {
-        if !self.is_on() {
-            return false;
+    /// How large one may be, if it is time to make one. Then the next is not due before some
+    /// time has passed.
+    pub fn is_due(&self, now: Instant) -> Option<PreviewSize> {
+        let mut wanted = self.wanted();
+        let size = wanted.size?;
+        let next = wanted.next.unwrap_or(now);
+        if now + SLACK < next {
+            return None;
         }
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        if last.is_some_and(|last| now.saturating_duration_since(last) < EVERY) {
-            return false;
-        }
-        *last = Some(now);
-        true
+        // After a pause, go on from now instead of catching up.
+        wanted.next = Some((next + EVERY).max(now + EVERY - SLACK));
+        Some(size)
     }
 
     pub fn give(&self, small: Small) {
@@ -100,13 +117,16 @@ impl Previews {
 mod tests {
     use super::*;
 
+    const HD: PreviewSize = PreviewSize { width: 1920, height: 1080 };
+    const PANEL: PreviewSize = PreviewSize { width: 480, height: 270 };
+
     #[test]
     fn keeps_the_shape_and_never_grows() {
-        assert_eq!(fit(3840, 2160), (960, 540));
-        assert_eq!(fit(640, 360), (640, 360));
-        assert_eq!(fit(1080, 1920), (304, 540));
-        assert_eq!(fit(5120, 1440), (960, 270));
-        assert_eq!(fit(10000, 1), (960, 1));
+        assert_eq!(fit((3840, 2160), HD), (1920, 1080));
+        assert_eq!(fit((640, 360), HD), (640, 360));
+        assert_eq!(fit((1080, 1920), PANEL), (152, 270));
+        assert_eq!(fit((3440, 1440), HD), (1920, 804));
+        assert_eq!(fit((10000, 1), PANEL), (480, 1));
     }
 
     #[test]
@@ -117,26 +137,47 @@ mod tests {
         y.fill(82);
         u.fill(90);
         v.fill(240);
-        let small = Small::of(&mut picture);
-        assert_eq!((small.width, small.height), (960, 540));
-        assert_eq!(small.pixels.len(), 960 * 540 * 4);
+        let small = Small::of(&mut picture, PANEL);
+        assert_eq!((small.width, small.height), (480, 270));
+        assert_eq!(small.pixels.len(), 480 * 270 * 4);
         for pixel in small.pixels.chunks(4) {
             assert!(pixel[0] > 250 && pixel[1] < 5 && pixel[2] < 5 && pixel[3] == 255);
         }
     }
 
+    /// How many are due in two seconds of captures at this rate.
+    fn due_at(rate: u32) -> usize {
+        let start = Instant::now();
+        let (previews, _pictures) = Previews::new();
+        previews.turn(Some(HD));
+        // Each capture is a little early or late.
+        let late = |i: u32| Duration::from_millis(u64::from(i * 7 % 3));
+        let captures = (0..2 * rate).map(|i| start + Duration::from_secs(1) * i / rate + late(i));
+        captures.filter(|now| previews.is_due(*now).is_some()).count()
+    }
+
     #[test]
-    fn is_due_only_while_on_and_not_all_the_time() {
+    fn is_smooth_whatever_the_rate_of_the_share() {
+        for rate in [30, 60, 144] {
+            assert!((57..=62).contains(&due_at(rate)), "{} at {rate}", due_at(rate));
+        }
+        assert_eq!(due_at(15), 30);
+    }
+
+    #[test]
+    fn is_due_only_while_on_and_catches_up_with_nothing() {
         let start = Instant::now();
         let after = |ms| start + Duration::from_millis(ms);
         let (previews, _pictures) = Previews::new();
-        assert!(!previews.is_due(start));
-        previews.turn(true);
-        assert!(previews.is_due(start));
-        assert!(!previews.is_due(after(99)));
-        assert!(previews.is_due(after(100)));
-        previews.turn(false);
-        assert!(!previews.is_due(after(300)));
+        assert_eq!(previews.is_due(start), None);
+        previews.turn(Some(HD));
+        assert_eq!(previews.is_due(start), Some(HD));
+        assert_eq!(previews.is_due(after(20)), None);
+        previews.turn(Some(PANEL));
+        assert_eq!(previews.is_due(after(1000)), Some(PANEL));
+        assert_eq!(previews.is_due(after(1010)), None);
+        previews.turn(None);
+        assert_eq!(previews.is_due(after(2000)), None);
     }
 
     #[test]

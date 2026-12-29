@@ -124,7 +124,8 @@ abstract interface class CallService {
   /// where a share can't use them.
   Future<List<ShareEncoder>> shareEncoders();
 
-  /// Shares at most [height] lines, or the full size if that is null. Sends at most
+  /// Shares at most [height] lines, or the full size if that is null. With [width] too, the
+  /// picture gets small enough to fit into both, and keeps its shape. Sends at most
   /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
   /// share, this completes once the person has chosen.
   ///
@@ -137,6 +138,7 @@ abstract interface class CallService {
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
+    int? width,
     int? height,
     int? maxKbps,
     bool withSound = false,

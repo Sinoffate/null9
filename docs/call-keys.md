@@ -340,11 +340,11 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | A key for a slot, and with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
-| App | Not for OBS: show a preview, or stop that |
+| App | Not for OBS: show a preview of at most this size, or stop that |
 | Share part | Did what the message with this number asked |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
-| Share part | A preview picture: its size, of at most 960 by 540, and then its pixels. About ten a second, and fewer if the app is slow |
+| Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |
 | Share part | The sound does not go along, and why, such as no right to speak |
 | Share part | Connected. Encrypted and sending. The connection broke |
 | Share part | Ended, and why, such as nothing chosen, or not encrypted |

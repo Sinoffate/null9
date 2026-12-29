@@ -1,11 +1,7 @@
 //! Security keys, such as a YubiKey, as the second step at sign-in (FIDO2). `webauthn-rs`
 //! checks what a key signed. The way it is used is in `docs/decisions/0013`.
 
-use std::{
-    collections::HashMap,
-    sync::{Mutex, MutexGuard},
-    time::{Duration, Instant},
-};
+use std::time::Instant;
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -21,35 +17,17 @@ use webauthn_rs::prelude::{
 use crate::{
     App,
     auth::Caller,
+    challenges::{Challenges, Purpose, START_AGAIN},
     error::{Error, Result, is_duplicate},
     extract::{Json, Path},
-    text,
     two_factor::{self, Change},
 };
 
 type State = axum::extract::State<App>;
 
 const MOST_FOR_ONE_ACCOUNT: i64 = 10;
-/// How long someone has to touch their key.
-const TIME_TO_ANSWER: Duration = Duration::from_secs(5 * 60);
-/// For one account. Asking for more drops the oldest.
-const MOST_WAITING: usize = 20;
-
 const NOT_SET_UP: Error =
     Error::Unavailable("This server is not set up for security keys. Ask the person who runs it.");
-const START_AGAIN: Error =
-    Error::Conflict("That took too long, or something changed. Start again.");
-
-/// What a challenge was given out for. An answer counts for nothing else.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Purpose {
-    SignIn,
-    /// A change to the second step, from this session.
-    Change(Uuid),
-    /// Adding a key, from this session.
-    Add(Uuid),
-}
-
 enum Task {
     Use(Box<SecurityKeyAuthentication>),
     Add {
@@ -59,51 +37,10 @@ enum Task {
     },
 }
 
-struct Waiting {
-    user_id: Uuid,
-    purpose: Purpose,
-    since: Instant,
-    task: Task,
-}
-
-/// The challenges that wait for an answer. Only in memory, so they end with a restart.
-#[derive(Default)]
-struct Challenges(Mutex<HashMap<Uuid, Waiting>>);
-
-impl Challenges {
-    fn lock(&self) -> MutexGuard<'_, HashMap<Uuid, Waiting>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn add(&self, user_id: Uuid, purpose: Purpose, now: Instant, task: Task) -> Uuid {
-        let mut all = self.lock();
-        all.retain(|_, waiting| now.duration_since(waiting.since) < TIME_TO_ANSWER);
-        let theirs = || all.iter().filter(|(_, waiting)| waiting.user_id == user_id);
-        if theirs().count() >= MOST_WAITING {
-            let oldest = theirs().min_by_key(|(_, waiting)| waiting.since).map(|(id, _)| *id);
-            oldest.and_then(|id| all.remove(&id));
-        }
-        let id = Uuid::new_v4();
-        all.insert(id, Waiting { user_id, purpose, since: now, task });
-        id
-    }
-
-    /// Uses the challenge up, whether or not the answer turns out to be right.
-    fn take(&self, id: Uuid, user_id: Uuid, purpose: Purpose, now: Instant) -> Option<Task> {
-        let mut all = self.lock();
-        let waiting = all.get(&id)?;
-        if waiting.user_id != user_id || waiting.purpose != purpose {
-            return None;
-        }
-        let waiting = all.remove(&id)?;
-        (now.duration_since(waiting.since) < TIME_TO_ANSWER).then_some(waiting.task)
-    }
-}
-
 pub struct SecurityKeys {
     /// `None` on a server that does not know its own domain name.
     checker: Option<Webauthn>,
-    challenges: Challenges,
+    challenges: Challenges<Task>,
 }
 
 impl SecurityKeys {
@@ -117,10 +54,15 @@ impl SecurityKeys {
     }
 }
 
-fn checker(domain: &str) -> Option<Webauthn> {
-    let origin = Url::parse(&format!("https://{domain}")).ok()?;
+/// The server's name as apps call it: in lower case and ASCII, without a port.
+pub fn host(domain: &str) -> Option<String> {
     // An IP address has no domain, and FIDO2 does not allow one.
-    let name = origin.domain()?.to_owned();
+    Url::parse(&format!("https://{domain}")).ok()?.domain().map(str::to_owned)
+}
+
+fn checker(domain: &str) -> Option<Webauthn> {
+    let name = host(domain)?;
+    let origin = Url::parse(&format!("https://{name}")).ok()?;
     // The app writes the origin, so that check stops nobody. What counts is that the key
     // itself signs the hash of `name`.
     let builder = WebauthnBuilder::new(&name, &origin).ok()?;
@@ -222,7 +164,7 @@ pub async fn start(
     Json(body): Json<Change>,
 ) -> Result<Json<Challenge<CreationChallengeResponse>>> {
     let checker = app.security_keys.checker.as_ref().ok_or(NOT_SET_UP)?;
-    let (mut tx, was_on) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, was_on) = two_factor::with_change_proof(&app, caller, body).await?;
     let (username, display_name): (String, String) =
         sqlx::query_as("SELECT username, display_name FROM users WHERE id = $1")
             .bind(caller.user_id)
@@ -265,10 +207,7 @@ pub async fn confirm(
     Json(body): Json<Confirm>,
 ) -> Result<Json<two_factor::RecoveryCodes>> {
     let checker = app.security_keys.checker.as_ref().ok_or(NOT_SET_UP)?;
-    let name = text::line("The name", &body.name, 60)?;
-    if name.is_empty() {
-        return Err(Error::Invalid("Give the key a name.".into()));
-    }
+    let name = two_factor::name_of_kind(&body.name)?;
     let purpose = Purpose::Add(caller.session_id);
     let challenges = &app.security_keys.challenges;
     let task = challenges.take(body.answer.challenge_id, caller.user_id, purpose, Instant::now());
@@ -278,12 +217,7 @@ pub async fn confirm(
         .map_err(|_| Error::SecurityKeyWrong)?;
 
     let mut tx = app.db.begin().await?;
-    two_factor::hold(&mut tx, caller.user_id).await?;
-    let is_on = two_factor::is_on(&mut tx, caller.user_id).await?;
-    // Turned on since, perhaps to keep out whoever started this with only the password.
-    if is_on && !was_on {
-        return Err(START_AGAIN);
-    }
+    let is_on = two_factor::hold_to_add(&mut tx, caller.user_id, was_on).await?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM security_keys WHERE user_id = $1")
         .bind(caller.user_id)
         .fetch_one(&mut *tx)
@@ -317,7 +251,7 @@ pub async fn remove(
     Path(id): Path<Uuid>,
     Json(body): Json<Change>,
 ) -> Result<StatusCode> {
-    let (mut tx, _) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, _) = two_factor::with_change_proof(&app, caller, body).await?;
     let removed = sqlx::query("DELETE FROM security_keys WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(caller.user_id)
@@ -343,37 +277,5 @@ mod tests {
         for wrong in [None, Some("192.0.2.1"), Some("not a name"), Some("")] {
             assert!(!SecurityKeys::new(wrong).are_available(), "{wrong:?}");
         }
-    }
-
-    #[test]
-    fn a_challenge_ends_after_five_minutes_and_only_so_many_wait() {
-        let checker = checker("voice.example.org").unwrap();
-        let task = || {
-            let (_, state) = checker
-                .start_securitykey_registration(Uuid::nil(), "ann", "Ann", None, None, None)
-                .unwrap();
-            Task::Add { state: Box::new(state), was_on: false }
-        };
-        let (ann, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let all = Challenges::default();
-        let start = Instant::now();
-        let at = |seconds| start + Duration::from_secs(seconds);
-        let take = |id, user, now| all.take(id, user, Purpose::SignIn, now).is_some();
-
-        let id = all.add(ann, Purpose::SignIn, start, task());
-        assert!(!take(id, bob, at(1)));
-        assert!(all.take(id, ann, Purpose::Change(bob), at(1)).is_none());
-        assert!(take(id, ann, at(299)) && !take(id, ann, at(299)));
-        let id = all.add(ann, Purpose::SignIn, start, task());
-        assert!(!take(id, ann, at(300)));
-
-        let theirs = all.add(bob, Purpose::SignIn, start, task());
-        let ids: Vec<Uuid> =
-            (0..21).map(|n| all.add(ann, Purpose::SignIn, at(n), task())).collect();
-        assert!(!take(ids[0], ann, at(30)) && take(ids[1], ann, at(30)));
-        assert!(take(theirs, bob, at(30)));
-        // Old ones do not pile up.
-        all.add(bob, Purpose::SignIn, at(1_000), task());
-        assert_eq!(all.lock().len(), 1);
     }
 }

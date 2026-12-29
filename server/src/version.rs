@@ -10,6 +10,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result},
     extract::Json,
+    updates,
 };
 
 /// The app and the server share their versions, and a release is refused if this file does
@@ -27,21 +28,33 @@ pub struct Version {
 }
 
 impl Version {
-    /// Reads the newest entry, such as `## 0.3.0 - 2027-01-31`.
+    /// Reads the newest entry, such as `## 0.3.0 - 2027-01-31`. Test versions have a name
+    /// such as `0.3.0-test.57`.
     fn read(notes: &'static str) -> Option<Self> {
         let heading = notes.lines().find_map(|line| line.strip_prefix("## "))?;
         let (version, label) = heading.split_once(" - ").unwrap_or((heading, ""));
-        let is_version = version.split('.').count() == 3
-            && version.split('.').all(|part| part.parse::<u16>().is_ok());
+        let (numbers, test) = version.split_once("-test.").unwrap_or((version, "0"));
+        let is_version = numbers.split('.').count() == 3
+            && numbers.split('.').chain([test]).all(|part| part.parse::<u32>().is_ok());
         let released = !label.to_lowercase().contains("not released");
         is_version.then_some(Self { version, released })
     }
 }
 
-pub async fn show(
-    app: axum::extract::State<App>,
-    caller: Caller,
-) -> Result<Json<&'static Version>> {
+#[derive(Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    version: &'static Version,
+    /// Null where this server can't be updated from the app.
+    update: Option<updates::Status>,
+}
+
+pub async fn show(app: axum::extract::State<App>, caller: Caller) -> Result<Json<Shown>> {
+    require_admin(&app, caller).await?;
+    Ok(Json(Shown { version: &VERSION, update: updates::status(&app).await }))
+}
+
+pub async fn require_admin(app: &App, caller: Caller) -> Result<()> {
     let is_admin: bool = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1")
         .bind(caller.user_id)
         .fetch_one(&app.db)
@@ -49,7 +62,7 @@ pub async fn show(
     if !is_admin {
         return Err(Error::Forbidden("Only the people who run this server can see its version."));
     }
-    Ok(Json(&VERSION))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -62,6 +75,8 @@ mod tests {
         let older = "# Patch notes\n\n## 0.3.1 - 2027-02-01\n\n### New\n\n## 0.3.0 - 2027-01-31\n";
         assert_eq!(read(older), Some(("0.3.1", true)));
         assert_eq!(read("## 0.4.0 - Not released yet\n"), Some(("0.4.0", false)));
+        assert_eq!(read("## 0.3.0-test.57 - 2026-12-29\n"), Some(("0.3.0-test.57", true)));
+        assert_eq!(read("## 0.3.0-test.x - 2026-12-29\n"), None);
         assert_eq!(read("## Soon\n"), None);
         assert_eq!(read("# Patch notes\n"), None);
     }

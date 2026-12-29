@@ -171,21 +171,30 @@ void main() {
     test('only while someone looks', () {
       run((time) {
         List<Object?> asked() => program.commands;
+        Map<String, Object?> sized(int width, int height) => {
+          'preview': {'width': width, 'height': height},
+        };
+        part.resizePreviews(480, 270);
+        time.flushMicrotasks();
+        expect(asked(), isEmpty);
         final first = part.previews.listen((_) {});
         final second = part.previews.listen((_) {});
         time.flushMicrotasks();
-        expect(asked(), [
-          {'preview': true},
-        ]);
+        expect(asked(), [sized(480, 270)]);
         first.cancel();
         time.flushMicrotasks();
         expect(asked(), hasLength(1));
+        part
+          ..resizePreviews(480, 270)
+          ..resizePreviews(3840, 2160);
+        time.flushMicrotasks();
+        expect(asked(), [sized(480, 270), sized(1920, 1080)]);
         second.cancel();
         time.flushMicrotasks();
-        expect(asked().last, {'preview': false});
+        expect(asked().last, {'preview': null});
         part.previews.listen((_) {});
         time.flushMicrotasks();
-        expect(asked().last, {'preview': true});
+        expect(asked().last, sized(1920, 1080));
       });
     });
 
@@ -220,7 +229,7 @@ void main() {
     });
 
     test('ends a program that sends one of a wrong size', () {
-      for (final (width, height) in [(0, 1), (1, -1), (961, 1), (1, 541)]) {
+      for (final (width, height) in [(0, 1), (1, -1), (1921, 1), (1, 1081)]) {
         run((time) {
           program.say({'is': 'preview', 'width': width, 'height': height});
           time.flushMicrotasks();

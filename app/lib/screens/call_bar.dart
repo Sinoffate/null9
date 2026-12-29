@@ -123,6 +123,7 @@ Future<void> pickShare(
     () => session.calls.startShare(
       choice.source,
       frameRate: choice.frameRate,
+      width: choice.width,
       height: choice.height,
       maxKbps: choice.maxKbps,
       withSound: choice.withSound ?? false,
