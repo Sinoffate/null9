@@ -1,6 +1,6 @@
 //! Works out what one person may do in one server.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -37,20 +37,38 @@ pub struct Access {
 /// A role that someone has: its id, position and permissions.
 type Held = (Uuid, i32, Permissions);
 
+/// Someone whose permissions are being worked out.
+struct Person {
+    user_id: Uuid,
+    is_owner: bool,
+    roles: Vec<Held>,
+}
+
 impl Access {
     /// Fails with `NotFound` for someone who is not a member.
     pub async fn load(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<Self> {
         Self::find(db, server_id, user_id).await?.ok_or(Error::NotFound)
     }
 
+    /// `None` for someone who is not a member.
     pub async fn find(
         db: &mut PgConnection,
         server_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<Self>> {
-        type Found = (bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>);
-        let found: Option<Found> = sqlx::query_as(
-            "SELECT s.owner_id = m.user_id, t.until,
+        Ok(Self::find_all(db, server_id, &[user_id]).await?.remove(&user_id))
+    }
+
+    /// The same for many people at once, by their id. Whoever is not a member is left out, so
+    /// someone who is missing may do nothing.
+    pub async fn find_all(
+        db: &mut PgConnection,
+        server_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Self>> {
+        type Found = (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>);
+        let found: Vec<Found> = sqlx::query_as(
+            "SELECT m.user_id, s.owner_id = m.user_id, t.until,
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
                        AND l.user_id = m.user_id AND l.kind = 'muted'),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
@@ -58,33 +76,44 @@ impl Access {
              FROM servers s JOIN members m ON m.server_id = s.id
              LEFT JOIN timeouts t ON t.server_id = s.id AND t.user_id = m.user_id
                  AND t.until > clock_timestamp()
-             WHERE s.id = $1 AND m.user_id = $2",
+             WHERE s.id = $1 AND m.user_id = ANY($2)",
         )
         .bind(server_id)
-        .bind(user_id)
-        .fetch_optional(&mut *db)
-        .await?;
-        let Some((is_owner, until, muted_in, removed_from)) = found else { return Ok(None) };
-
-        let roles: Vec<Held> = sqlx::query_as(
-            "SELECT r.id, r.position, r.permissions FROM roles r
-             WHERE r.server_id = $1 AND (r.position = 0 OR EXISTS (
-                 SELECT FROM member_roles mr WHERE mr.role_id = r.id AND mr.user_id = $2))",
-        )
-        .bind(server_id)
-        .bind(user_id)
+        .bind(user_ids)
         .fetch_all(&mut *db)
         .await?;
-        let mut access = Self::build(db, server_id, user_id, is_owner, roles).await?;
-        if !is_owner && until.is_some() {
-            access.timed_out_until = until;
-            access.server = access.server & Permissions::TIMED_OUT;
+        if found.is_empty() {
+            return Ok(HashMap::new());
         }
-        if !is_owner {
-            access.muted_in = muted_in;
-            access.removed_from = removed_from;
-        }
-        Ok(Some(access))
+
+        let roles: Vec<(Uuid, i32, Permissions, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT r.id, r.position, r.permissions,
+                 ARRAY(SELECT mr.user_id FROM member_roles mr WHERE mr.server_id = r.server_id
+                       AND mr.role_id = r.id AND mr.user_id = ANY($2))
+             FROM roles r WHERE r.server_id = $1",
+        )
+        .bind(server_id)
+        .bind(user_ids)
+        .fetch_all(&mut *db)
+        .await?;
+        let people = found.iter().map(|&(user_id, is_owner, ..)| {
+            let held = roles.iter().filter(|r| r.1 == 0 || r.3.contains(&user_id));
+            Person { user_id, is_owner, roles: held.map(|r| (r.0, r.1, r.2)).collect() }
+        });
+        let built = Self::build(db, server_id, people.collect()).await?;
+        let all = built.into_iter().zip(found).map(|(mut access, found)| {
+            let (user_id, is_owner, until, muted_in, removed_from) = found;
+            if !is_owner {
+                if until.is_some() {
+                    access.timed_out_until = until;
+                    access.server = access.server & Permissions::TIMED_OUT;
+                }
+                access.muted_in = muted_in;
+                access.removed_from = removed_from;
+            }
+            (user_id, access)
+        });
+        Ok(all.collect())
     }
 
     /// What a member would have with only this role, and the one everybody has.
@@ -98,48 +127,60 @@ impl Access {
         .fetch_all(&mut *db)
         .await?;
         // Nobody has the nil id, so no exceptions apply.
-        Self::build(db, server_id, Uuid::nil(), false, roles).await
+        let person = Person { user_id: Uuid::nil(), is_owner: false, roles };
+        Self::build(db, server_id, vec![person]).await?.pop().ok_or(Error::NotFound)
     }
 
+    /// In the same order as `people`.
     async fn build(
         db: &mut PgConnection,
         server_id: Uuid,
-        user_id: Uuid,
-        is_owner: bool,
-        roles: Vec<Held>,
-    ) -> Result<Self> {
+        people: Vec<Person>,
+    ) -> Result<Vec<Self>> {
+        let mut all: Vec<Self> =
+            people.into_iter().map(|person| Self::without_overrides(server_id, person)).collect();
+        // Overrides change nothing for the others.
+        let mut limited: Vec<&mut Self> =
+            all.iter_mut().filter(|access| access.from_roles != Permissions::ALL).collect();
+        if limited.is_empty() {
+            return Ok(all);
+        }
+        let user_ids: Vec<Uuid> = limited.iter().map(|access| access.user_id).collect();
+        let role_ids: HashSet<Uuid> =
+            limited.iter().flat_map(|access| access.roles.iter().map(|r| r.0)).collect();
+        // Those of each group and channel, and again those of the group for every
+        // channel that follows it.
+        type Row = (Uuid, Option<Uuid>, Option<Uuid>, Permissions, Permissions);
+        let rows: Vec<Row> = sqlx::query_as(
+            "WITH mine AS (
+                     SELECT channel_id, group_id, role_id, user_id, allow, deny FROM overrides
+                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = ANY($3)))
+                 SELECT coalesce(channel_id, group_id), role_id, user_id, allow, deny FROM mine
+                 UNION ALL
+                 SELECT c.id, o.role_id, o.user_id, o.allow, o.deny
+                 FROM mine o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
+        )
+        .bind(server_id)
+        .bind(role_ids.into_iter().collect::<Vec<_>>())
+        .bind(user_ids)
+        .fetch_all(&mut *db)
+        .await?;
+        for access in &mut limited {
+            for &(place, role_id, user_id, allow, deny) in &rows {
+                if let Some(layer) = access.layer_of(role_id, user_id) {
+                    access.overrides.entry(place).or_default().add(layer, allow, deny);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    fn without_overrides(server_id: Uuid, person: Person) -> Self {
+        let Person { user_id, is_owner, roles } = person;
         let server = everywhere(is_owner, roles.iter().fold(Permissions::NONE, |all, r| all | r.2));
         let highest_role =
             if is_owner { i32::MAX } else { roles.iter().map(|r| r.1).max().unwrap_or(0) };
-        let mut overrides = HashMap::<Uuid, Layers>::new();
-        if server != Permissions::ALL {
-            let role_ids: Vec<Uuid> = roles.iter().map(|r| r.0).collect();
-            // Those of each group and channel, and again those of the group for every
-            // channel that follows it.
-            let rows: Vec<(Uuid, Option<Uuid>, Permissions, Permissions)> = sqlx::query_as(
-                "WITH mine AS (
-                     SELECT channel_id, group_id, role_id, allow, deny FROM overrides
-                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = $3))
-                 SELECT coalesce(channel_id, group_id), role_id, allow, deny FROM mine
-                 UNION ALL
-                 SELECT c.id, o.role_id, o.allow, o.deny
-                 FROM mine o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
-            )
-            .bind(server_id)
-            .bind(&role_ids)
-            .bind(user_id)
-            .fetch_all(&mut *db)
-            .await?;
-            for (place, role_id, allow, deny) in rows {
-                let layer = match role_id {
-                    None => Layer::Person,
-                    Some(id) if roles.iter().any(|r| r.0 == id && r.1 == 0) => Layer::Everyone,
-                    Some(_) => Layer::Roles,
-                };
-                overrides.entry(place).or_default().add(layer, allow, deny);
-            }
-        }
-        Ok(Self {
+        Self {
             server_id,
             user_id,
             is_owner,
@@ -149,9 +190,19 @@ impl Access {
             muted_in: Vec::new(),
             removed_from: Vec::new(),
             from_roles: server,
-            overrides,
+            overrides: HashMap::new(),
             roles,
-        })
+        }
+    }
+
+    /// Where an override for this role or person counts for this one. `None` if it is about
+    /// someone else.
+    fn layer_of(&self, role_id: Option<Uuid>, user_id: Option<Uuid>) -> Option<Layer> {
+        let Some(role_id) = role_id else {
+            return (user_id == Some(self.user_id)).then_some(Layer::Person);
+        };
+        let held = self.roles.iter().find(|r| r.0 == role_id)?;
+        Some(if held.1 == 0 { Layer::Everyone } else { Layer::Roles })
     }
 
     /// What they may do in one channel of this server.
@@ -369,4 +420,178 @@ pub async fn for_channel(db: &mut PgConnection, channel: Uuid, user_id: Uuid) ->
     let access = Access::load(db, server_id, user_id).await?;
     access.require_in(channel, Permissions::VIEW_CHANNEL)?;
     Ok(access)
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::{AssertSqlSafe, PgPool, query, raw_sql};
+
+    use super::*;
+
+    const SERVER: Uuid = Uuid::from_u128(1);
+    const EVERYONE: Uuid = Uuid::from_u128(10);
+    const HOST: Uuid = Uuid::from_u128(11);
+    const ADMIN: Uuid = Uuid::from_u128(12);
+    /// Only hosts and the guest see the group, and `INSIDE`, which follows it.
+    const GROUP: Uuid = Uuid::from_u128(20);
+    const INSIDE: Uuid = Uuid::from_u128(21);
+    const OPEN: Uuid = Uuid::from_u128(22);
+    const OWNER: Uuid = Uuid::from_u128(30);
+    const AN_ADMIN: Uuid = Uuid::from_u128(31);
+    const A_HOST: Uuid = Uuid::from_u128(32);
+    const GUEST: Uuid = Uuid::from_u128(33);
+    const PLAIN: Uuid = Uuid::from_u128(34);
+    const SHUT_OUT: Uuid = Uuid::from_u128(35);
+    const TIMED_OUT: Uuid = Uuid::from_u128(36);
+    const MUTED: Uuid = Uuid::from_u128(37);
+    const REMOVED: Uuid = Uuid::from_u128(38);
+    const STRANGER: Uuid = Uuid::from_u128(39);
+    const PEOPLE: [Uuid; 10] =
+        [OWNER, AN_ADMIN, A_HOST, GUEST, PLAIN, SHUT_OUT, TIMED_OUT, MUTED, REMOVED, STRANGER];
+
+    const VIEW: Permissions = Permissions::VIEW_CHANNEL;
+
+    fn usual() -> Permissions {
+        VIEW | Permissions::CONNECT | Permissions::SPEAK | Permissions::WHISPER
+    }
+
+    async fn run(db: &PgPool, sql: String) {
+        raw_sql(AssertSqlSafe(sql)).execute(db).await.unwrap();
+    }
+
+    async fn exception(
+        db: &PgPool,
+        (channel, group): (Option<Uuid>, Option<Uuid>),
+        (role, user): (Option<Uuid>, Option<Uuid>),
+        (allow, deny): (Permissions, Permissions),
+    ) {
+        query("INSERT INTO overrides VALUES ($1, $2, $3, $4, $5, $6, $7)")
+            .bind(SERVER)
+            .bind(channel)
+            .bind(group)
+            .bind(role)
+            .bind(user)
+            .bind(allow)
+            .bind(deny)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+
+    async fn set_up(db: &PgPool) {
+        for id in PEOPLE {
+            run(db, format!("INSERT INTO users VALUES ('{id}', '{id}', '', '')")).await;
+        }
+        run(db, format!("INSERT INTO servers VALUES ('{SERVER}', '', '{OWNER}')")).await;
+        for id in PEOPLE.into_iter().filter(|id| *id != STRANGER) {
+            run(
+                db,
+                format!(
+                    "INSERT INTO members (server_id, user_id, joined_seq)
+                         VALUES ('{SERVER}', '{id}', 0)"
+                ),
+            )
+            .await;
+        }
+        let roles =
+            [(EVERYONE, usual()), (HOST, Permissions::NONE), (ADMIN, Permissions::ADMINISTRATOR)];
+        for (position, (id, permissions)) in (0i32..).zip(roles) {
+            query(
+                "INSERT INTO roles (id, server_id, name, position, permissions)
+                     VALUES ($1, $2, '', $3, $4)",
+            )
+            .bind(id)
+            .bind(SERVER)
+            .bind(position)
+            .bind(permissions)
+            .execute(db)
+            .await
+            .unwrap();
+        }
+        run(
+            db,
+            format!(
+                "INSERT INTO member_roles (server_id, user_id, role_id) VALUES
+                     ('{SERVER}', '{AN_ADMIN}', '{ADMIN}'), ('{SERVER}', '{A_HOST}', '{HOST}');
+                 INSERT INTO channel_groups (id, server_id, name, position)
+                     VALUES ('{GROUP}', '{SERVER}', '', 0);
+                 INSERT INTO channels
+                     (id, server_id, name, topic, position, kind, group_id, follows_group) VALUES
+                     ('{INSIDE}', '{SERVER}', '', '', 0, 'voice', '{GROUP}', true),
+                     ('{OPEN}', '{SERVER}', '', '', 1, 'voice', NULL, false);
+                 INSERT INTO timeouts (server_id, user_id, reason, until) VALUES
+                     ('{SERVER}', '{TIMED_OUT}', '', now() + interval '1 hour'),
+                     ('{SERVER}', '{PLAIN}', '', now() - interval '1 hour');
+                 INSERT INTO call_limits (server_id, channel_id, user_id, kind) VALUES
+                     ('{SERVER}', '{OPEN}', '{MUTED}', 'muted'),
+                     ('{SERVER}', '{OPEN}', '{REMOVED}', 'removed')"
+            ),
+        )
+        .await;
+        let group = (None, Some(GROUP));
+        let (allow, deny) = ((VIEW, Permissions::NONE), (Permissions::NONE, VIEW));
+        exception(db, group, (Some(EVERYONE), None), deny).await;
+        exception(db, group, (Some(HOST), None), allow).await;
+        exception(db, group, (None, Some(GUEST)), allow).await;
+        exception(db, (Some(OPEN), None), (None, Some(SHUT_OUT)), deny).await;
+    }
+
+    #[sqlx::test]
+    async fn people_looked_up_together_keep_their_own_permissions(db: PgPool) {
+        set_up(&db).await;
+        let mut db = db.acquire().await.unwrap();
+        let all = Access::find_all(&mut db, SERVER, &PEOPLE).await.unwrap();
+
+        let (none, everything) = (Permissions::NONE, Permissions::ALL);
+        let silent = !(Permissions::SPEAK | Permissions::WHISPER);
+        // What each may do in the open channel, and in the one inside the group.
+        let expected = [
+            (OWNER, everything, everything),
+            (AN_ADMIN, everything, everything),
+            (A_HOST, usual(), usual()),
+            (GUEST, usual(), usual()),
+            (PLAIN, usual(), none),
+            (SHUT_OUT, none, none),
+            (TIMED_OUT, VIEW, none),
+            (MUTED, usual() & silent, none),
+            (REMOVED, usual() & !Permissions::CONNECT, none),
+        ];
+        assert_eq!(all.len(), expected.len(), "a stranger is left out");
+        for (person, open, inside) in expected {
+            let access = &all[&person];
+            assert_eq!(access.user_id, person);
+            assert_eq!(access.is_owner, person == OWNER);
+            assert_eq!(access.channel(OPEN), open, "{person} in the open channel");
+            assert_eq!(access.channel(INSIDE), inside, "{person} inside the group");
+            assert_eq!(access.can_view(GROUP), inside.contains(VIEW), "{person} and the group");
+        }
+        assert_eq!(all[&A_HOST].highest_role, 1);
+        assert_eq!(all[&PLAIN].highest_role, 0);
+        assert!(all[&A_HOST].has_role(HOST) && !all[&GUEST].has_role(HOST));
+
+        assert!(Access::find(&mut db, SERVER, STRANGER).await.unwrap().is_none());
+        assert!(Access::find_all(&mut db, SERVER, &[]).await.unwrap().is_empty());
+        assert!(Access::find_all(&mut db, OPEN, &PEOPLE).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn taking_a_right_away_counts_for_that_person_at_once(db: PgPool) {
+        set_up(&db).await;
+        let look = async || {
+            let mut db = db.acquire().await.unwrap();
+            let pair = [A_HOST, GUEST];
+            let all = Access::find_all(&mut db, SERVER, &pair).await.unwrap();
+            pair.map(|id| all.get(&id).is_some_and(|access| access.can_view(INSIDE)))
+        };
+        assert_eq!(look().await, [true, true]);
+        run(&db, format!("DELETE FROM overrides WHERE user_id = '{GUEST}'")).await;
+        assert_eq!(look().await, [true, false]);
+        run(&db, format!("DELETE FROM member_roles WHERE user_id = '{A_HOST}'")).await;
+        assert_eq!(look().await, [false, false]);
+        run(&db, format!("INSERT INTO member_roles VALUES ('{SERVER}', '{GUEST}', '{HOST}')"))
+            .await;
+        assert_eq!(look().await, [false, true]);
+        run(&db, format!("DELETE FROM members WHERE user_id = '{GUEST}'")).await;
+        assert_eq!(look().await, [false, false]);
+    }
 }
