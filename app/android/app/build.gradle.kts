@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "io.github.sinoffate.null9"
-    compileSdk = flutter.compileSdkVersion
+    // YubiKit needs 37, and Flutter's own is still 36. This changes nothing about which
+    // phones the app runs on.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
