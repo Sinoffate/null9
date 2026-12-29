@@ -140,7 +140,7 @@ void main() {
       await show(tester, [_mako]);
       expect(said('Mako started recording this call.'), findsOneWidget);
       // On the channel, and beside the name in both lists.
-      expect(find.byType(RecordingMark), findsNWidgets(3));
+      expect(find.text('Recording'), findsNWidgets(3));
       expect(
         find.bySemanticsLabel(RegExp('Mako, in Staff room, recording')),
         findsOneWidget,
@@ -184,7 +184,7 @@ void main() {
       await it.open(tester);
       tell(recording: {'mako'});
       await tester.pumpAndSettle();
-      expect(find.byType(RecordingMark), findsNWidgets(2));
+      expect(find.text('Recording'), findsNWidgets(2));
       expect(
         find.bySemanticsLabel(RegExp('Staff room, voice .*being recorded')),
         findsOneWidget,

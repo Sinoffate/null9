@@ -8,7 +8,7 @@ import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'recordings.dart';
 
-const _icon = Icons.radio_button_checked;
+const recordingIcon = Icons.radio_button_checked;
 
 /// `Ana`, `Ana and Ben`, or `Ana, Ben and Cleo`.
 String namesInWords(List<String> names) => names.length < 2
@@ -40,7 +40,7 @@ class RecordingMark extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     spacing: 6,
     children: [
-      Icon(_icon, size: fontSize + 2, color: colour),
+      Icon(recordingIcon, size: fontSize + 2, color: colour),
       Flexible(
         child: Text(
           'Recording',
@@ -102,7 +102,7 @@ class _Box extends StatelessWidget {
         child: Row(
           spacing: 10,
           children: [
-            Icon(_icon, size: 20, color: palette.onLeave),
+            Icon(recordingIcon, size: 20, color: palette.onLeave),
             Expanded(child: child),
           ],
         ),
@@ -224,7 +224,7 @@ class RecordingNotes extends StatelessWidget {
     final isMuted = calls.state.value.isMuted;
     final mute = onMute();
     return Note(
-      icon: _icon,
+      icon: recordingIcon,
       isBelow: MediaQuery.sizeOf(context).width < 760,
       title: isMuted
           ? '$who ${_are(names)} recording this call.'
