@@ -160,7 +160,8 @@ These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the J
 - The server's own name is in `NULL9_DOMAIN`. Keys stop working when it changes, and don't work
   through another name or an IP address. People then need another second step or a recovery code.
 - A challenge is for one account and one purpose. It ends with the first answer, after
-  5 minutes, or when the server restarts. For a change, it is also for one session.
+  5 minutes, or when the server restarts. For a change or an update of the server, it is also
+  for one session.
 - `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
   has 1 to 60 characters.
 - Wrong answers do not count towards the limit for codes, because nobody can guess one. The

@@ -17,6 +17,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result},
     extract::Json,
+    security_keys::Purpose,
     two_factor::{self, Change},
     version,
 };
@@ -76,7 +77,8 @@ pub async fn start(app: State, caller: Caller, Json(body): Json<Change>) -> Resu
     if status.state == Progress::Working {
         return Err(Error::Conflict("An update is already on its way."));
     }
-    let (tx, _) = two_factor::with_proof(&app, caller, body).await?;
+    let purpose = Purpose::Update(caller.session_id);
+    let (tx, _) = two_factor::with_proof(&app, caller, body, purpose).await?;
     tx.commit().await?;
     ask(folder).await?;
     tracing::info!("an update was asked for in the app");

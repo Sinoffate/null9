@@ -29,10 +29,10 @@ async fn only_people_who_run_the_installation_see_its_version(db: PgPool) {
 }
 
 /// Stands in for the helper of `deploy/app-updates.sh`.
-struct Helper(PathBuf);
+pub struct Helper(PathBuf);
 
 impl Helper {
-    fn start(server: &TestServer) -> Self {
+    pub fn start(server: &TestServer) -> Self {
         let folder = server.files.join("update");
         fs::create_dir_all(folder.join("request")).unwrap();
         fs::create_dir_all(folder.join("status")).unwrap();
@@ -54,7 +54,7 @@ impl Helper {
     }
 
     /// Takes the request away, as the helper does.
-    fn was_asked(&self) -> bool {
+    pub fn was_asked(&self) -> bool {
         let request = self.0.join("request/now");
         let asked = fs::read(&request).ok();
         if let Some(content) = &asked {

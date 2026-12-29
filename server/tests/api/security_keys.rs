@@ -12,6 +12,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64};
 use crate::{
     common::{Client, DOMAIN, PASSWORD, Reply, TestServer, text},
     two_factor::{start as start_app, turn_on},
+    version::Helper,
 };
 
 /// Does what a security key and the app do together. Each field can be made wrong.
@@ -373,4 +374,25 @@ async fn whoever_runs_the_server_can_remove_them(db: PgPool) {
     add_first(&server.admin("ann").await, &FakeKey::new(1)).await;
     assert!(two_factor::turn_off_for(&db, "ann").await.unwrap());
     sign_in(&server, "ann", Value::Null).await.ok(200);
+}
+
+#[sqlx::test]
+async fn an_answer_for_an_update_changes_nothing_else(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let helper = Helper::start(&server);
+    let mut key = FakeKey::new(1);
+    add_first(&ann, &key).await;
+    let (update, codes) = ("/version/update", "/me/two-factor/recovery-codes");
+    let only_password = || json!({ "password": PASSWORD });
+    for (asked_for, used_for) in [(update, codes), (codes, update)] {
+        let asked = second_step(ann.post(asked_for, only_password()).await)["security_key"].take();
+        let body = json!({ "password": PASSWORD, "security_key": key.sign(&asked) });
+        is_refused(ann.post(used_for, body).await);
+    }
+    assert!(!helper.was_asked());
+    let asked = second_step(ann.post(update, only_password()).await)["security_key"].take();
+    let body = json!({ "password": PASSWORD, "security_key": key.sign(&asked) });
+    ann.post(update, body).await.ok(204);
+    assert!(helper.was_asked());
 }
