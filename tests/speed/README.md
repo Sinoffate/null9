@@ -11,7 +11,7 @@ You need x86-64 Linux with at least four processor cores, Docker, Python 3.12 or
 For the app you also need these, by their names on Ubuntu:
 
 ```sh
-sudo apt-get install dbus gnome-keyring imagemagick libsecret-tools openbox pulseaudio \
+sudo apt-get install dbus ffmpeg gnome-keyring imagemagick libsecret-tools openbox pulseaudio \
   pulseaudio-utils xdotool xvfb
 ```
 
@@ -37,7 +37,7 @@ docker rm null9-taken
 
 ## Run
 
-Close other heavy programs first. Each run takes one to two minutes.
+Close other heavy programs first. Each run takes one to three minutes.
 
 ```sh
 cd tests/speed
@@ -68,7 +68,10 @@ Processor use is a share of one core. It counts database statements, because Pos
 transactions up to ten seconds late.
 
 `app.py` starts the app on a screen without a monitor, already signed in to such a server. A second
-copy of the app is the other person in the call. `--noise off` turns noise removal off, and
+copy of the app is the other person in the call, and later shares a screen that always moves.
+How many pictures arrive depends on that copy too, which encodes them on the two cores that the
+server and the tests also use. So divide the processor use by the pictures before you compare.
+`--noise off` turns noise removal off, and
 `--pictures` keeps pictures of the screen, to see that the app did what it should.
 
 ## What the numbers leave out
@@ -78,6 +81,6 @@ copy of the app is the other person in the call. `--noise off` turns noise remov
 - **The media server, in `server.py`.** A stand-in says who is in the call. The
   [load test](../media/README.md#load-test) measures LiveKit.
 - **Agreeing on call keys, in `server.py`.** `app.py` does that for its call of two.
-- **Speech.** Nobody talks in the calls, and no screen is shared.
+- **Speech.** Nobody talks in the calls.
 - **Dropped frames, and the app in the tray.**
 - **A computer's first start.** The files of the app are in memory already.

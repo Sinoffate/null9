@@ -28,11 +28,17 @@ LIVEKIT = (
 )
 LIVEKIT_PORT = 7895
 DISPLAY = ":87"
+# Of the other person, so that a shared screen does not show itself.
+OTHER_DISPLAY = ":88"
 APP_ID = "io.github.sinoffate.null9"
 SIZE = (1280, 720)
 # The first voice channel in the list, in dots from the corner of the app's picture.
 VOICE_CHANNEL = (74, 163)
 MUTE = (40, 683)
+SHARE = (162, 683)
+FIRST_SCREEN = (488, 119)
+START_SHARE = (804, 653)
+WATCH = (132, 628)
 MESSAGES = (650, 300)
 
 
@@ -78,16 +84,27 @@ class Screen:
         self.x.XDestroyImage(found)
         return data
 
+    def count_pictures(self, until):
+        """How many different pictures the app shows in a second."""
+        began, last, count = time.perf_counter(), self.picture(), 0
+        while (now := time.perf_counter()) < until:
+            picture = self.picture()
+            count += picture != last
+            last = picture
+            time.sleep(0.004)
+        return round(count / (now - began), 1)
 
-def run(*command, **options):
+
+def run(*command, display=DISPLAY, **options):
     return subprocess.run(
         command, check=True, capture_output=True, text=True,
-        env={**os.environ, "DISPLAY": DISPLAY}, **options,
+        env={**os.environ, "DISPLAY": display}, **options,
     ).stdout
 
 
 class App:
-    def __init__(self, folder, program, person, me, cores, pulse, noise):
+    def __init__(self, folder, program, person, me, cores, pulse, noise, display):
+        self.display = display
         self.folder, self.program, self.cores, self.pulse = folder, program, cores, pulse
         self.runs = 0
         settings = folder / "data" / APP_ID
@@ -118,7 +135,7 @@ class App:
                 ],
                 stdout=log, stderr=log,
                 env={
-                    **os.environ, "DISPLAY": DISPLAY, "SPEED_CORES": self.cores,
+                    **os.environ, "DISPLAY": self.display, "SPEED_CORES": self.cores,
                     "PULSE_SERVER": self.pulse,
                 },
             )
@@ -147,7 +164,7 @@ class App:
                 self.pid = pid
                 windows = await asyncio.to_thread(
                     run, "xdotool", "search", "--all", "--onlyvisible", "--sync",
-                    "--pid", str(pid), "--name", "Null9", timeout=20,
+                    "--pid", str(pid), "--name", "Null9", timeout=20, display=self.display,
                 )
                 self.window = windows.split()[-1]
                 return
@@ -156,7 +173,10 @@ class App:
 
     def click(self, place, button=1, times=1):
         run("xdotool", "mousemove", "--window", self.window, *map(str, place),
-            "click", "--repeat", str(times), "--delay", "30", str(button))
+            "click", "--repeat", str(times), "--delay", "30", str(button), display=self.display)
+
+    def raise_window(self):
+        run("xdotool", "windowactivate", "--sync", self.window, display=self.display)
 
     async def stop(self):
         with contextlib.suppress(ProcessLookupError):
@@ -249,9 +269,11 @@ async def programs(folder):
     try:
         archive = downloads.fetch(*LIVEKIT)
         run("tar", "-xzf", str(archive), "-C", str(folder), "livekit-server")
-        start("Xvfb", DISPLAY, "-screen", "0", "1920x1080x24")
+        for display in (DISPLAY, OTHER_DISPLAY):
+            start("Xvfb", display, "-screen", "0", "1920x1080x24")
         await asyncio.sleep(1)
-        start("openbox")
+        for display in (DISPLAY, OTHER_DISPLAY):
+            start("openbox", DISPLAY=display)
         pulse = f"unix:{folder}/sound"
         start(
             "pulseaudio", "-n", "--exit-idle-time=-1", "--daemonize=no",
@@ -297,11 +319,14 @@ async def measure(options):
                     person.streams = None
                 program = str(Path(options.app).resolve())
                 apps = []
-                for number, cores in enumerate((options.cores, options.other_cores)):
+                places = ((options.cores, DISPLAY), (options.other_cores, OTHER_DISPLAY))
+                for number, (cores, display) in enumerate(places):
                     own = folder / f"app{number}"
                     own.mkdir()
                     me = await people[number].ask("GET", "/me")
-                    apps.append(App(own, program, people[number], me, cores, pulse, options.noise))
+                    apps.append(App(
+                        own, program, people[number], me, cores, pulse, options.noise, display
+                    ))
                 await scenes(options, result, apps, people, text, voice)
             finally:
                 server.stop()
@@ -312,7 +337,7 @@ async def measure(options):
 async def join(app, live, voice, people):
     """Clicks on the voice channel until the server says that so many are in its call."""
     for _ in range(5):
-        run("xdotool", "windowactivate", "--sync", app.window)
+        app.raise_window()
         await asyncio.sleep(0.5)
         app.click(VOICE_CHANNEL)
         for _ in range(16):
@@ -367,14 +392,13 @@ async def scenes(options, result, apps, people, text, voice):
         await asyncio.sleep(3)
         for number, one in enumerate((other, app), 1):
             await join(one, lives[0], voice, number)
-        run("xdotool", "windowminimize", other.window)
         await asyncio.sleep(2)
         if options.pictures:
             run("import", "-window", "root", f"{options.pictures}/call.png")
         found["quiet call of two"] = await app.watch(seconds)
         run("xdotool", "windowminimize", app.window)
         found["quiet call of two, minimized"] = await app.watch(seconds)
-        run("xdotool", "windowactivate", "--sync", app.window)
+        app.raise_window()
         await asyncio.sleep(0.5)
         app.click(MUTE)
         await asyncio.sleep(1.5)
@@ -382,6 +406,37 @@ async def scenes(options, result, apps, people, text, voice):
             run("import", "-window", "root", f"{options.pictures}/muted.png")
         run("xdotool", "windowminimize", app.window)
         found["muted in a call of two, minimized"] = await app.watch(seconds)
+        app.raise_window()
+
+        other.click(SHARE)
+        await asyncio.sleep(2)
+        other.click(FIRST_SCREEN)
+        await asyncio.sleep(0.5)
+        other.click(START_SHARE)
+        await asyncio.sleep(3)
+        # Every picture of it differs from the one before.
+        film = subprocess.Popen(
+            ["ffplay", "-loglevel", "quiet", "-noborder", "-an", "-f", "lavfi", "-i",
+             "testsrc2=size=1920x1080:rate=30"],
+            env={**os.environ, "DISPLAY": OTHER_DISPLAY},
+        )
+        try:
+            app.click(WATCH)
+            await asyncio.sleep(4)
+
+            async def looking(until):
+                shown.append(await asyncio.to_thread(screen.count_pictures, until))
+
+            shown = []
+            found["watching a shared screen"] = await app.watch(seconds, looking)
+            found["watching a shared screen"]["pictures_a_second"] = shown[0]
+            if options.pictures:
+                run("import", "-window", "root", f"{options.pictures}/watching.png")
+            if shown[0] < 2:
+                raise RuntimeError("The shared screen does not move")
+        finally:
+            film.kill()
+            film.wait()
         for live in lives:
             await live.close()
     finally:
