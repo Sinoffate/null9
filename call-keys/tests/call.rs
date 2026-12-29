@@ -311,6 +311,9 @@ fn keys_come_from_the_agreed_labels() {
     assert_eq!(members[0].media_key(me).unwrap().to_vec(), key);
     let key = export("null9 share v1", &me.to_string(), 32);
     assert_eq!(members[0].share_key(me).unwrap().to_vec(), key);
+    let key = export("null9 sound v1", &me.to_string(), 32);
+    assert_eq!(members[0].sound_key(me).unwrap().to_vec(), key);
+    assert_ne!(members[0].media_key(me).unwrap().to_vec(), key);
 
     let code = export("null9 call code v1", "", 30);
     let first = code[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));

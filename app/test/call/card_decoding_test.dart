@@ -59,6 +59,7 @@ void main() {
             body: SettingsList(
               onSelected: (_) {},
               hasHotkeys: false,
+              hasSoundboard: false,
               hasGames: false,
               hasCardDecoding: has,
               hasTray: false,

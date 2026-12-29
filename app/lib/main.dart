@@ -19,6 +19,7 @@ import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
+import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
 import 'sounds/sound_player.dart';
@@ -54,7 +55,15 @@ Future<void> main() async {
   Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
-    nameOf: (action) => HotkeyAction.values.byName(action).title,
+    nameOf: (id) => switch (SoundHotkey.fromId(id)) {
+      final sound? =>
+        loadSounds(settings)
+                .where((one) => one.id == sound.soundId)
+                .firstOrNull
+                ?.name ??
+            sound.title,
+      null => HotkeyAction.values.byName(id).title,
+    },
   );
   final voice = VoiceInput(
     calls: LiveKitCallService(sharePart: SharePart.installed()),
@@ -93,6 +102,7 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    soundPlayer: SoundPlayer.forThisSystem(),
     idleTime: phone == null
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),

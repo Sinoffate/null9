@@ -338,22 +338,48 @@ replace_code([[
         "audio_input", RTCAudioSource::SourceType::kMicrophone, audio_options);
 ]] [[
     static auto& sources = *new std::map<int, scoped_refptr<RTCAudioSource>>();
+    const bool is_soundboard = sourceId == "null9-soundboard";
     const bool is_share_sound = sourceId == "null9-share-sound";
     const int options = (audio_options.echo_cancellation ? 1 : 0) |
                         (audio_options.auto_gain_control ? 2 : 0) |
                         (audio_options.noise_suppression ? 4 : 0) |
                         (audio_options.highpass_filter ? 8 : 0) |
-                        (is_share_sound ? 32 : 0);
+                        (is_soundboard ? 16 : 0) | (is_share_sound ? 32 : 0);
     scoped_refptr<RTCAudioSource>& source = sources[options];
     if (source.get() == nullptr) {
       source = base_->factory_->CreateAudioSource(
-          is_share_sound ? "null9_share_sound" : "audio_input",
-          is_share_sound ? RTCAudioSource::SourceType::kCustom
-                         : RTCAudioSource::SourceType::kMicrophone,
+          is_soundboard    ? "null9_soundboard"
+          : is_share_sound ? "null9_share_sound"
+                           : "audio_input",
+          is_soundboard || is_share_sound
+              ? RTCAudioSource::SourceType::kCustom
+              : RTCAudioSource::SourceType::kMicrophone,
           audio_options);
     }
+    if (is_soundboard)
+      soundboard = source.get();
     if (is_share_sound)
       share_sound_source = source.get();
+]])
+
+# The soundboard. Asking for a microphone with the name "null9-soundboard" gives a track
+# that carries only what packages/soundboard hands over here. While it is sent, WebRTC keeps
+# the microphone's device open, as in any call, but nothing from it gets into this track.
+replace_code([[
+void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
+]] [[
+// Never freed, like every source here.
+static std::atomic<RTCAudioSource*> soundboard{nullptr};
+
+// Takes 10 ms of one channel at 48 kHz, on any thread.
+NULL9_EXPORT void null9_soundboard_capture(const int16_t* sound,
+                                           size_t length) {
+  RTCAudioSource* source = soundboard.load();
+  if (source != nullptr)
+    source->CaptureFrame(sound, 16, 48000, 1, length);
+}
+
+void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 ]])
 if(WIN32)
   replace_code([[

@@ -15,6 +15,7 @@ import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
+import '../soundboard/soundboard_scope.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
@@ -227,6 +228,19 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
+      sound:
+          isInCall &&
+              state.people.any(
+                (person) =>
+                    person.userId == id &&
+                    person.isPlayingSound &&
+                    person.volume > 0,
+              )
+          ? (id == session.account.id
+                    ? SoundboardScope.of(context)?.playing?.name
+                    : null) ??
+                'Playing a sound'
+          : null,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       sign: _signOf(channel, id),
@@ -903,6 +917,7 @@ class _CallerRow extends StatelessWidget {
     required this.caller,
     required this.channel,
     this.isQuieter = false,
+    this.sound,
     required this.isTalking,
     required this.closed,
     this.sign,
@@ -925,6 +940,9 @@ class _CallerRow extends StatelessWidget {
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
 
+  /// What to say while their soundboard plays.
+  final String? sound;
+
   /// Null outside this person's own call.
   final _CallerSign? sign;
 
@@ -946,7 +964,13 @@ class _CallerRow extends StatelessWidget {
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
     // The most important one, because there is only room for one.
-    final _CallerMark? mark = caller.isPriority
+    final _CallerMark? mark = sound != null
+        ? (
+            icon: Icons.play_arrow_outlined,
+            words: sound!,
+            colour: palette.listAccent,
+          )
+        : caller.isPriority
         ? (
             icon: Icons.star_outline,
             words: 'Priority',
@@ -967,6 +991,7 @@ class _CallerRow extends StatelessWidget {
         'in ${channel.name}',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
+        if (sound != null) 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.isSharing) 'sharing a screen',

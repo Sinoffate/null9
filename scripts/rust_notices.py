@@ -27,6 +27,7 @@ PHONES = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-andr
 LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
+    "app/packages/soundboard/rust": COMPUTERS,
     "app/share_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
@@ -94,6 +95,7 @@ WHOLE_LICENCE = re.compile(
     r"|TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
     r"|Redistribution and use in source and binary forms"
     r"|Permission is granted to anyone to use this software"
+    r"|Mozilla Public License Version 2\.0"
     r"|Permission to use, copy, modify, and/or distribute this software"
 )
 # What Flutter puts between two notices.

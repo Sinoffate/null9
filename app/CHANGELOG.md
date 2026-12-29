@@ -131,6 +131,11 @@ The first version of the app, for testing calls between a few people.
 - Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
   quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
   get for you is in Null9 settings, under Voice and sound. This needs the newest server.
+- Play short sounds into a call from your own soundboard, on Windows and Linux. Add WAV, OGG or
+  MP3 files of up to 15 seconds in Null9 settings, under Soundboard, and give each a key if you
+  like. You see who plays a sound, and can turn soundboards down or off without losing voices.
+  Everyone in the call needs this version. An older one plays no sounds, and warns of a problem
+  with that person's sound, although their voice is fine.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows

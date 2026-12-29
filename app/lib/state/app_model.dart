@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../soundboard/sound_files.dart';
+import '../sounds/sound_player.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -32,6 +34,8 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.soundFiles = const SystemSoundFiles(),
+    this.soundPlayer,
     this.idleTime,
     this.askStillThere,
     this.games,
@@ -60,6 +64,12 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// The sounds that this person can play into a call.
+  final SoundFiles soundFiles;
+
+  /// Null where Null9 can't play sounds to the person alone.
+  final SoundPlayer? soundPlayer;
 
   /// How long nobody has used this computer. Null on a system that never says so, where
   /// nobody is moved for being away.

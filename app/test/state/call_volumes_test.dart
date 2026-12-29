@@ -65,4 +65,14 @@ void main() {
     settings.setChoice('volume.ben', 900);
     expect(volumes.of('ben'), CallVolumes.loudest);
   });
+
+  test('soundboards can be turned down or off, now and in later calls', () {
+    expect(settings.soundboardVolume, 1);
+    settings.soundboardVolume = 0;
+    expect(calls.soundboardVolume, 0);
+    volumes.dispose();
+    calls = FakeCallService();
+    volumes = CallVolumes(calls, settings);
+    expect(calls.soundboardVolume, 0);
+  });
 }

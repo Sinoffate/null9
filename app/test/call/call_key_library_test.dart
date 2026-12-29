@@ -207,6 +207,9 @@ void main() {
       final shareKey = group.shareKey(sender: _me);
       expect(shareKey, hasLength(32));
       expect(shareKey, isNot(key));
+      final soundKey = group.soundKey(sender: _me);
+      expect(soundKey, hasLength(32));
+      expect([key, shareKey], isNot(contains(soundKey)));
 
       final sent = group.commit();
       expect(sent.welcome, isNull);
@@ -217,6 +220,7 @@ void main() {
       expect(group.epoch(), 1);
       expect(group.mediaKey(sender: _me), isNot(key));
       expect(group.shareKey(sender: _me), isNot(shareKey));
+      expect(group.soundKey(sender: _me), isNot(soundKey));
     });
 
     test('starts a whisper, which has other keys than a call', () {
@@ -288,6 +292,7 @@ void main() {
       // It stopped, so it has no keys any more.
       expect(() => group.mediaKey(sender: _me), throwsA(CallKeyError.unusable));
       expect(() => group.shareKey(sender: _me), throwsA(CallKeyError.unusable));
+      expect(() => group.soundKey(sender: _me), throwsA(CallKeyError.unusable));
       expect(
         () => create().setProposals(epoch: -1, proposals: []),
         throwsA(CallKeyError.unusable),

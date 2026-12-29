@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -83,6 +85,23 @@ abstract interface class CallService {
     Set<String> userIds, {
     required double others,
   });
+
+  /// Whether this device can play sounds into a call.
+  bool get canPlaySounds;
+
+  /// Plays a sound to everyone in the call, in place of the one that plays now. It needs
+  /// no microphone and changes nothing about it, so it also works while muted. [sound] is
+  /// one channel at `soundRate`, and [volume] goes from 0 to 1.
+  ///
+  /// Call this only when the person asked for it. Throws a [CallException] if it can't.
+  Future<void> playSound(Int16List sound, {double volume = 1});
+  Future<void> stopSound();
+
+  /// How much of the person's own sound the others have got, or null when none plays.
+  Duration? get soundPosition;
+
+  /// Sets how loud the sounds of others are, for this call and later ones. 1 is normal.
+  Future<void> setSoundboardVolume(double volume);
 
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
@@ -355,6 +374,7 @@ class CallPerson {
     this.isConnected = true,
     this.deviceKey,
     this.isTalking = false,
+    this.isPlayingSound = false,
     this.isSilent = false,
     this.volume = 1,
   });
@@ -370,6 +390,10 @@ class CallPerson {
   /// The media server works this out from loudness, without hearing anything. It is only
   /// shown for the person whose keys the sound uses.
   final bool isTalking;
+
+  /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
+  /// or the media server could leave that out.
+  final bool isPlayingSound;
 
   /// Whether their encryption can't be checked yet because nothing arrives from them, or
   /// this device's own microphone gives no sound. This never means that they are encrypted.

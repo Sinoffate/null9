@@ -29,6 +29,7 @@ import 'join_call.dart';
 import 'microphone_note.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
+import '../soundboard/soundboard_scope.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
 import 'who_is_here.dart';
@@ -682,6 +683,15 @@ class _Person extends StatelessWidget {
               : 'Listening',
           textAlign: align,
           style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+      if (person.isPlayingSound && person.volume > 0)
+        Row(
+          mainAxisAlignment: along,
+          children: [
+            Flexible(
+              child: SoundSign('Playing a sound', colour: palette.warning),
+            ),
+          ],
         ),
       if (isPriority)
         Row(
