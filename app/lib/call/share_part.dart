@@ -62,6 +62,9 @@ enum ShareReport {
   /// The connection broke, and nothing is sent. It needs a new token.
   lost,
 
+  /// OBS is set to another service than WHIP.
+  wrongService,
+
   /// OBS has another password.
   wrongPassword,
 
@@ -452,6 +455,8 @@ class SharePart implements KeyHolder {
         _reports.add(ShareReport.encrypted);
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
+      case {'is': 'problem', 'what': 'service'}:
+        _reports.add(ShareReport.wrongService);
       case {'is': 'problem', 'what': 'password'}:
         _reports.add(ShareReport.wrongPassword);
       case {'is': 'problem', 'what': 'settings'}:

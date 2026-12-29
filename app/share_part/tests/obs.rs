@@ -751,6 +751,19 @@ fn says_when_obs_has_no_password() {
 }
 
 #[test]
+fn says_when_obs_has_another_service() {
+    let (mut app, port) = wait_for_obs(limits(60, 1080, 8000));
+    // How OBS begins with the service "Custom...", whatever the address says.
+    let mut hello = [0; 1537];
+    hello[0] = 3;
+    let mut door = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    door.write_all(&hello).unwrap();
+    app.expect(json!({ "is": "problem", "what": "service" }));
+    let _obs = Obs::stream(port, NORMAL);
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+}
+
+#[test]
 fn takes_nothing_with_another_certificate() {
     let (mut app, port) = wait_for_obs(limits(60, 1080, 8000));
     let how = How { is_foreign: true, ..NORMAL };
