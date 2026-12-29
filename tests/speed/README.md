@@ -73,7 +73,8 @@ copy of the app is the other person in the call, and later shares a screen that 
 How many pictures arrive depends on that copy too, which encodes them on the two cores that the
 server and the tests also use. So divide the processor use by the pictures before you compare.
 The microphone hears a quiet room, noise at about -60 dB, because noise removal has less to do when
-it hears exact silence. `--noise off` turns noise removal off, and `--pictures` keeps pictures of
+it hears exact silence. At the end the app starts again with the Northern lights theme, which draws
+a picture behind the messages. `--noise off` turns noise removal off, and `--pictures` keeps pictures of
 the screen, to see that the app did what it should.
 
 To compare memory, use `own_memory_mb`. `memory_mb` also counts the files of the program that are in
