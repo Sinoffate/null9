@@ -283,6 +283,7 @@ async fn there_can_only_be_so_many(db: PgPool) {
              SELECT gen_random_uuid(), server_id, id, 'x', '', 0, 'voice', true
              FROM channel_groups, generate_series(12, 50) RETURNING id)
          INSERT INTO temporary_channels (channel_id) SELECT id FROM made";
+    s.server.allow_changes_without_event("channels").await;
     sqlx::query(more).execute(&s.server.db).await.unwrap();
     s.try_make(&s.ann, json!({})).await.ok(409);
     // Other channels do not count.

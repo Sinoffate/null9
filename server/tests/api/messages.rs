@@ -187,6 +187,7 @@ async fn nothing_is_saved_once_the_author_is_removed(db: PgPool) {
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     let old = text(&bob.say(&channel, "before").await["id"]);
+    server.allow_changes_without_event("members").await;
 
     // Hold the server's lock, as a kick does, while Bob's requests pile up behind it.
     let mut kick = server.db.begin().await.unwrap();
