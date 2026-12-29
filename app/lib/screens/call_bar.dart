@@ -433,6 +433,7 @@ class CallBar extends StatelessWidget {
                 offersRecording: mayAskToRecord,
                 record: actions.recordWith(recordings),
               );
+        final isShort = isIn && !isPhone;
         final name = InkWell(
           onTap: onOpen,
           child: ConstrainedBox(
@@ -443,6 +444,8 @@ class CallBar extends StatelessWidget {
               heightFactor: 1,
               child: Text(
                 title,
+                maxLines: isShort ? 1 : null,
+                overflow: isShort ? TextOverflow.ellipsis : null,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
@@ -452,25 +455,28 @@ class CallBar extends StatelessWidget {
             ),
           ),
         );
+        // Beside the title it would leave no room for the words.
+        final isMoreBelow = isPhone || hasLargeText(context);
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (isPhone || !isIn)
-              name
-            else
+            if (isShort)
               Row(
+                spacing: 6,
                 children: [
-                  Expanded(child: name),
-                  CallDetailsButton(
-                    connection: calls.connection,
-                    colour: palette.listText,
-                    warning: palette.listAccent,
-                    isSmall: true,
+                  Expanded(
+                    child: Tooltip(
+                      message: title,
+                      excludeFromSemantics: true,
+                      child: name,
+                    ),
                   ),
-                  ?more,
+                  if (!isMoreBelow) ?more,
                 ],
-              ),
+              )
+            else
+              name,
             Wrap(
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -479,6 +485,13 @@ class CallBar extends StatelessWidget {
                   state: state,
                   onTap: () => showWhoIsHere(context),
                 ),
+                if (isShort)
+                  CallDetailsButton(
+                    connection: calls.connection,
+                    colour: palette.listText,
+                    warning: palette.listAccent,
+                    isSmall: true,
+                  ),
                 WhoSign(checks: session.codeChecks),
               ],
             ),
@@ -520,8 +533,7 @@ class CallBar extends StatelessWidget {
                 'You are a priority speaker',
                 colour: palette.listAccent,
               ),
-            // Beside the title it would leave no room for the words.
-            if (isPhone) ?more,
+            if (isMoreBelow) ?more,
           ],
         );
         final recorded = recordings.isShown

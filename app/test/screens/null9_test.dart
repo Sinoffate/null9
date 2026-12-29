@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
@@ -1857,6 +1857,71 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    group('The name of the call', () {
+      const long = 'The big room for everyone who plays tonight';
+
+      Future<void> show(
+        WidgetTester tester, {
+        required Duration ping,
+        String channel = 'Workshop',
+      }) async {
+        await _useRealFont(tester);
+        api.serverList = [
+          api.serverList.first.withChannels([
+            Channel(
+              id: 'workshop',
+              name: channel,
+              kind: ChannelKind.voice,
+              permissions: FakeNull9Api.everything,
+            ),
+          ]),
+        ];
+        await open(tester);
+        await tapOn(tester, find.text(channel));
+        showBen();
+        calls.connection.value = CallDetails(ping: ping);
+        await tester.pumpAndSettle();
+        expect(find.text('More'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+
+      RenderParagraph title(WidgetTester tester, String channel) =>
+          tester.renderObject(find.text('In $channel'));
+
+      double lines(RenderParagraph text) =>
+          text.size.height /
+          text.getFullHeightForCaret(const TextPosition(offset: 0));
+
+      for (final ping in const [Duration.zero, Duration(milliseconds: 12345)]) {
+        _testDesktop('is whole beside a ping of $ping', (tester) async {
+          await show(tester, ping: ping);
+          final name = title(tester, 'Workshop');
+          expect(lines(name), closeTo(1, 0.1));
+          expect(name.didExceedMaxLines, isFalse);
+        });
+      }
+
+      _testDesktop('is shortened when it is long, and a tip has all of it', (
+        tester,
+      ) async {
+        await show(tester, ping: Duration.zero, channel: long);
+        final name = title(tester, long);
+        expect(lines(name), closeTo(1, 0.1));
+        expect(name.didExceedMaxLines, isTrue);
+        expect(name.size.width, greaterThan(100));
+        expect(tip('In $long'), findsOneWidget);
+      });
+
+      _testDesktop('keeps its room with large text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await show(tester, ping: Duration.zero);
+        final name = title(tester, 'Workshop');
+        expect(lines(name), closeTo(1, 0.1));
+        expect(name.didExceedMaxLines, isFalse);
+      });
+    });
 
     _testDesktop('change how loud one person is', (tester) async {
       await open(tester);
