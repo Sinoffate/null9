@@ -4,6 +4,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "stream_windows.h"
+#include "window_memory.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -38,6 +39,7 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_default_size(window, 1280, 720);
+  window_memory_start(window);
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and
@@ -115,9 +117,9 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
+  // Only the app's own window is in this list, and not if it is already closed.
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (windows != nullptr) window_memory_stop(GTK_WINDOW(windows->data));
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
