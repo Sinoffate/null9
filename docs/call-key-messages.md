@@ -493,7 +493,7 @@ Every message has `channel_id`.
 
 | From the server | Other fields | Meaning |
 | --- | --- | --- |
-| `call_recordings` | `recordings`: a list of `recording_id`, `user_id`, `session_id` | Everyone who records now. It replaces the list from before. A device that joins gets it before any keys, unless nobody records |
+| `call_recordings` | `recordings`: a list of `recording_id`, `user_id`, `session_id` | Everyone who records now. It replaces the list from before. A device that joins gets it before any keys, unless nobody records. It gets it again if a recording ended before the device was in the call |
 | `call_record_seen` | `recording_id`, `seen`: a list of devices | Only for the device that records: whose app shows the sign. It answers each `call_record`, and comes after each change |
 
 - Only a device in the call can start one. Otherwise `call_refused` says `not_in_call`, or

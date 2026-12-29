@@ -150,8 +150,13 @@ impl Calls {
     }
 
     /// Tells a device that joins, before it gets any keys. An app that was closed has to show
-    /// the sign again.
-    pub(super) fn show_recordings(&self, line: &Line, channel_id: Uuid, is_joining: bool) {
+    /// the sign again. Gives what it was told, for `correct_recordings`.
+    pub(super) fn show_recordings(
+        &self,
+        line: &Line,
+        channel_id: Uuid,
+        is_joining: bool,
+    ) -> Vec<Uuid> {
         let mut all = self.recordings.all();
         if is_joining {
             for one in all.iter_mut().filter(|one| one.channel_id == channel_id) {
@@ -160,10 +165,20 @@ impl Calls {
                 }
             }
             if all.iter().all(|one| one.channel_id != channel_id) {
-                return;
+                return Vec::new();
             }
         }
         self.tell(&mut all, channel_id, line.id);
+        all.iter().filter(|one| one.channel_id == channel_id).map(|one| one.id).collect()
+    }
+
+    /// Tells a device again if one of these ended before it was in the call, because only
+    /// those in the call hear of that.
+    pub(super) fn correct_recordings(&self, line: &Line, channel_id: Uuid, shown: &[Uuid]) {
+        let mut all = self.recordings.all();
+        if shown.iter().any(|id| all.iter().all(|one| one.id != *id)) {
+            self.tell(&mut all, channel_id, line.id);
+        }
     }
 
     fn end_recordings(&self, is_over: impl Fn(&Recording) -> bool) {
