@@ -3128,10 +3128,10 @@ void main() {
       if (size == _phone) await tapOn(tester, find.text('Account'));
     }
 
-    /// It is at the end of the page.
-    Future<void> tapDelete(WidgetTester tester) async {
+    /// The page makes only what is near the screen.
+    Future<void> scrollTo(WidgetTester tester, Finder finder) async {
       await tester.scrollUntilVisible(
-        button('Delete account'),
+        finder,
         200,
         scrollable: find
             .descendant(
@@ -3141,8 +3141,13 @@ void main() {
             .first,
       );
       // It can be there and still be below the edge of the screen.
-      await tester.ensureVisible(button('Delete account'));
+      await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
+    }
+
+    /// It is at the end of the page.
+    Future<void> tapDelete(WidgetTester tester) async {
+      await scrollTo(tester, button('Delete account'));
       await tapOn(tester, button('Delete account'));
     }
 
@@ -3162,6 +3167,7 @@ void main() {
     _testDesktop('shows who runs the server', (tester) async {
       await openAccount(tester);
       expect(find.text('ann on voice.example.org'), findsOneWidget);
+      await scrollTo(tester, find.text('Run by: Ann'));
       expect(find.text('Run by: Ann'), findsOneWidget);
       expect(
         message('You must be at least 16 to use this server.'),
@@ -3173,6 +3179,7 @@ void main() {
     _testDesktop('follows a server that was updated', (tester) async {
       api.host = HostInfo.nothing;
       await openAccount(tester);
+      await scrollTo(tester, find.text('About this server'));
       expect(find.text('Run by: Ann'), findsNothing);
       api.host = const HostInfo(name: 'Ann');
       live.drop();
@@ -3186,10 +3193,9 @@ void main() {
       await open(tester);
       api.failure = ApiException.offline;
       await tapOn(tester, find.byTooltip('Null9 settings'));
+      await scrollTo(tester, button('Try again'));
       expect(find.text('Could not reach the server'), findsOneWidget);
       api.failure = null;
-      await tester.ensureVisible(button('Try again'));
-      await tester.pumpAndSettle();
       await tapOn(tester, button('Try again'));
       expect(find.text('Run by: Ann'), findsOneWidget);
     });
@@ -3224,7 +3230,7 @@ void main() {
       await tapOn(tester, button('Delete my account'));
       expect(find.text(perhapsDeleted), findsOneWidget);
       await tapOn(tester, button('Cancel'));
-      expect(find.text('About this server'), findsOneWidget);
+      expect(find.text('Your profile'), findsOneWidget);
     });
 
     _testDesktop('waits until their servers are gone', (tester) async {
@@ -3301,7 +3307,7 @@ void main() {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
       await openSettings(tester);
-      expect(find.text('About this server'), findsOneWidget);
+      expect(find.text('Your profile'), findsOneWidget);
       await tapOn(tester, button('Mute'));
       expect(calls.state.value.isMuted, isTrue);
       await tapOn(tester, find.text('Updates'));

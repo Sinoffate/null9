@@ -62,6 +62,7 @@ void main() {
     server.listen((request) async {
       final Object? body;
       if (request.uri.path.endsWith('/me/picture') ||
+          request.uri.path.endsWith('/me/join-sound') ||
           request.uri.path.endsWith('/themes')) {
         body = await request.expand((part) => part).toList();
       } else {
@@ -935,6 +936,26 @@ void main() {
       };
       expect(await api.readPicture('p1'), [1, 2, 3]);
       expect(requests.last.$2, '/api/v1/pictures/p1');
+    });
+
+    test('takes a join sound as it is, and gives it back', () async {
+      answer = (request, _) => reply(request, 200, {...me, 'join_sound': 'j1'});
+      final account = await api.setJoinSound(Uint8List.fromList([1, 2]));
+      expect((account.joinSound, account.hasJoinSounds), ('j1', true));
+      expect(requests.single.$1, 'PUT');
+      expect(requests.single.$3, [1, 2]);
+      await api.removeJoinSound();
+      expect(requests.last.$1, 'DELETE');
+
+      var size = 960000;
+      answer = (request, _) async {
+        request.response.add(Uint8List(size));
+        await request.response.close();
+      };
+      expect(await api.readJoinSound('j1'), hasLength(size));
+      expect(requests.last.$2, '/api/v1/join-sounds/j1');
+      size++;
+      await expectLater(api.readJoinSound('j1'), throwsA(isA<ApiException>()));
     });
 
     test('is empty of what an older server does not know', () async {

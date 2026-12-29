@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../call/call_service.dart';
 import '../voice_input/voice_input.dart';
 import 'comings_and_goings.dart';
+import 'join_sounds.dart';
 import 'tone_choice.dart';
 import 'tone_player.dart';
 import 'tones.dart';
@@ -10,13 +12,18 @@ import 'tones.dart';
 /// Tells people by ear that they were muted, unmuted, deafened or undeafened, and that they
 /// or someone else joined, or someone left, because they can't see the call behind a game.
 class CallSounds {
-  CallSounds({required this.voice, required this.player}) {
+  CallSounds({required this.voice, required this.player, this.joinSounds}) {
     voice.calls.state.addListener(_onCall);
     _heard = voice.calls.state.value;
   }
 
   final VoiceInput voice;
-  final TonePlayer player;
+
+  /// Null on a phone, which has only the [joinSounds].
+  final TonePlayer? player;
+
+  /// The sounds that people chose for others to hear.
+  final JoinSounds? joinSounds;
 
   /// Deafening also mutes, and unmuting can undeafen first. This is long enough for the
   /// call to get through all of it, so that one press makes one sound.
@@ -28,6 +35,7 @@ class CallSounds {
   late final _others = ComingsAndGoings(
     onCome: () => _announce(Tone.arrive),
     onGo: () => _announce(Tone.depart),
+    playsOwn: _playJoinSound,
   );
 
   static bool _isInCall(CallState state) => switch (state.phase) {
@@ -37,6 +45,7 @@ class CallSounds {
 
   void _onCall() {
     final state = voice.calls.state.value;
+    joinSounds?.stop(state.isDeafened ? null : state.gone);
     _listenForJoining(state);
     if (!_isInCall(state) || !_isInCall(_heard)) {
       _settling?.cancel();
@@ -54,12 +63,31 @@ class CallSounds {
   void _listenForJoining(CallState state) {
     if (!_isInCall(state)) {
       _others.stop();
+      joinSounds?.stop();
     } else if (!_isInCall(_heard)) {
       _others.start(state);
-      unawaited(_play(const [Tone.join]));
+      final me = state.people.where((person) => person.isMe).firstOrNull;
+      if (me == null || !_playJoinSound(me.id)) {
+        unawaited(_play(const [Tone.join]));
+      }
     } else if (state.phase == CallPhase.inCall) {
       _others.update(state);
     }
+  }
+
+  /// Answers whether that person has a sound of their own that plays now.
+  bool _playJoinSound(String personId) {
+    final state = voice.calls.state.value;
+    if (state.isDeafened) return false;
+    final person = state.people.firstWhere((person) => person.id == personId);
+    return joinSounds?.play(
+          personId,
+          // Whoever they turned down or off in the call is so here too.
+          volume: voice.settings.joinSounds * min(person.volume, 1),
+          speakerId: voice.settings.speakerId,
+          onFailed: () => _announce(person.isMe ? Tone.join : Tone.arrive),
+        ) ??
+        false;
   }
 
   void _announce(Tone tone) {
@@ -83,6 +111,8 @@ class CallSounds {
   }
 
   Future<void> _play(List<Tone> tones) async {
+    final player = this.player;
+    if (player == null) return;
     for (final tone in tones) {
       final settings = voice.settings;
       await player.play(
@@ -96,6 +126,7 @@ class CallSounds {
   void dispose() {
     _settling?.cancel();
     _others.stop();
+    joinSounds?.stop();
     voice.calls.state.removeListener(_onCall);
   }
 }

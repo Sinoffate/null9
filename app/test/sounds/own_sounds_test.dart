@@ -18,6 +18,13 @@ class _Heard implements SoundPlayer {
   @override
   Future<void> play(Int16List samples, {String? speakerId}) async =>
       played.add(samples);
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => throw UnimplementedError();
 }
 
 void main() {

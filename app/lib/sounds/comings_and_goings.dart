@@ -7,10 +7,14 @@ import '../call/call_service.dart';
 /// Whoever loses the connection for a moment and comes back did neither, and several
 /// people at once count as one.
 class ComingsAndGoings {
-  ComingsAndGoings({required this.onCome, required this.onGo});
+  ComingsAndGoings({required this.onCome, required this.onGo, this.playsOwn});
 
   final void Function() onCome;
   final void Function() onGo;
+
+  /// Plays the sound that a person brings along, and answers false if there is none to
+  /// play. Asked about everyone who comes, also during a [pause].
+  final bool Function(String personId)? playsOwn;
 
   /// How long someone whose connection was lost can be away before they have left. The
   /// media server takes a while to notice, and their app then needs a moment to come back.
@@ -25,10 +29,17 @@ class ComingsAndGoings {
   Timer? _comePause;
   Timer? _goPause;
 
+  /// Whether the list of who is there may still be filling up.
+  bool _isStarting = false;
+
   /// Begins a call with everyone who is there already.
   void start(CallState state) {
     stop();
-    _comePause = Timer(pause, () => _comePause = null);
+    _isStarting = true;
+    _comePause = Timer(pause, () {
+      _comePause = null;
+      _isStarting = false;
+    });
     update(state);
   }
 
@@ -47,15 +58,20 @@ class ComingsAndGoings {
         _known[id] ??= Timer(grace, () => _forget(id));
       }
     }
-    var isNew = false;
+    final newcomers = <String>[];
     for (final id in here) {
-      if (!_known.containsKey(id)) isNew = true;
+      if (!_known.containsKey(id)) newcomers.add(id);
       _known[id]?.cancel();
       _known[id] = null;
     }
-    if (!isNew || _comePause != null) return;
+    if (newcomers.isEmpty || _isStarting) return;
+    var hasSound = false;
+    for (final id in newcomers) {
+      if (playsOwn?.call(id) ?? false) hasSound = true;
+    }
+    if (_comePause != null) return;
     _comePause = Timer(pause, () => _comePause = null);
-    onCome();
+    if (!hasSound) onCome();
   }
 
   void _forget(String id) {
@@ -73,5 +89,6 @@ class ComingsAndGoings {
     _comePause?.cancel();
     _goPause?.cancel();
     _comePause = _goPause = null;
+    _isStarting = false;
   }
 }

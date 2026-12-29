@@ -57,7 +57,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, and `released`. Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
@@ -117,6 +117,9 @@ TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
 | `GET /pictures/{picture}` | | The picture |
 | `PUT /me/picture` | The picture itself, not JSON | The account |
 | `DELETE /me/picture` | | The account |
+| `GET /join-sounds/{sound}` | | The [join sound](#join-sounds) |
+| `PUT /me/join-sound` | The samples themselves, not JSON | The account |
+| `DELETE /me/join-sound` | | The account |
 
 Only the person and people who share a server with them get a profile or a picture. For
 everyone else, neither exists.
@@ -132,7 +135,7 @@ everyone else, neither exists.
 - It never decodes a picture. An app must check one in the same way before it does, because
   a server may not have. If the check fails, or the picture turns out to be damaged, it
   shows the person's first letter.
-- A new name, text or picture counts towards one limit: 10 at once, then one a minute.
+- A new name, text, picture or join sound counts towards one limit: 10 at once, then one a minute.
 - A picture proves nothing about who someone is, because anyone can copy one. Apps leave
   them out where people check each other's devices, and show the username in a profile.
 
@@ -143,13 +146,33 @@ everyone else, neither exists.
 | Parts, in this order | `IHDR`, one or more `IDAT`, `IEND` | `IHDR`, `acTL`, and for each frame `fcTL` and its `IDAT` (first frame) or `fdAT`, then `IEND` |
 | Frames | | 2 to 100, each for at least 40 ms. The first covers the whole picture |
 
+### Join sounds
+
+A sound of up to 10 seconds that everyone in a voice channel hears when the person joins, and
+they do too. Each app in the call loads it and plays it for itself, so it is not part of the
+call. Like a picture, the server can read it.
+
+- It is one channel of signed 16-bit samples, the low byte first, 48,000 a second, with
+  nothing around them. So it has an even number of bytes, from 2 to 960,000. Send
+  `Content-Length`. The app makes that from the file that someone picks.
+- `join_sound` in the account and in the list of members is an id, or `null` without one. A
+  new sound has a new id, and the old id stops working. `member_updated` announces a change.
+- Only the person and people who share a server with them can load it.
+- An app must check the size itself, and hold back a sound that is too loud, because neither
+  is certain.
+- **Turning one off:** `PUT /servers/{server}/members/{user}/join-sound/off` turns off someone's
+  sound on one server, also one that they choose later, and `DELETE` allows it again. It takes
+  `mute_members` for the whole server and ranking above them. `join_sound` in the list of
+  members is `null` meanwhile. `join_sound_off` there is `true` only for the person and for
+  people with `mute_members`. Leaving the server ends it.
+
 ### Deleting an account
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
 `is_admin`. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, profile, picture, password hash, two-factor sign-in, sessions, memberships and invites go before
+- The username, display name, profile, picture, join sound, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
@@ -175,6 +198,7 @@ everyone else, neither exists.
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
+| `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `mute_members` |
 | `GET /servers/{server}/bans` | | `ban_members` |
 | `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
 | `DELETE /servers/{server}/bans/{user}` | | `ban_members` |
@@ -272,6 +296,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `action` | `details` |
 | --- | --- |
 | `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `join_sound_turned_off`, `join_sound_allowed` | |
 | `member_banned` | `reason` |
 | `timeout_given` | `minutes`, `reason` |
 | `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
@@ -905,7 +930,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name, picture or `about`. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, picture, join sound or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is

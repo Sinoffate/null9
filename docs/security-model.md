@@ -66,6 +66,22 @@ everyone. That is why there is only one narrow kind.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
 
+## Join sounds
+
+People hear each other's join sounds without asking for them.
+
+- The app reads the WAV file that someone picks for themselves, and sends only its samples.
+  Titles and anything else in the file stay behind.
+- What the server keeps and hands out is bare samples, with no format around them. Any bytes
+  of a valid length are a sound, so there is nothing to decode that could be harmful. The
+  server and the app both check the length.
+- A sound that is too loud is made quieter by the app that plays it, which does not trust the
+  one that sent it. Each person can turn all of them down or off, and a moderator can turn off
+  someone's on their server.
+- They are not part of a call. The server can read them, like a profile picture, and the app
+  never sends anything it hears in a call that way.
+- A join sound is no proof of who joined.
+
 ## Shared themes
 
 People use themes from others, in a chat or from a server's list. A theme must not be able to

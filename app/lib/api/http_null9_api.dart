@@ -9,6 +9,7 @@ import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
+import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
@@ -50,7 +51,7 @@ class HttpNull9Api implements Null9Api {
   /// The app asks this of servers that the person has not joined.
   static const _largestAbout = 16 * 1024;
 
-  /// A little more than the server allows for sending a picture or a theme.
+  /// A little more than the server allows for sending a picture, a sound or a theme.
   static const _longestSend = Duration(seconds: 40);
 
   Future<Object?> _ask(
@@ -722,6 +723,18 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<Uint8List> readPicture(String pictureId) =>
       _readAll('/pictures/$pictureId', maxPictureBytes);
+
+  @override
+  Future<Account> setJoinSound(Uint8List sound) =>
+      readAnswer(_send('PUT', '/me/join-sound', sound), Account.fromJson);
+
+  @override
+  Future<Account> removeJoinSound() =>
+      readAnswer(_ask('DELETE', '/me/join-sound'), Account.fromJson);
+
+  @override
+  Future<Uint8List> readJoinSound(String soundId) =>
+      _readAll('/join-sounds/$soundId', maxJoinSoundBytes);
 
   Future<Uint8List> _readAll(String path, int limit) async {
     final bytes = BytesBuilder(copy: false);

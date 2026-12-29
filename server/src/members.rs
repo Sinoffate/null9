@@ -27,6 +27,10 @@ pub struct Member {
     username: String,
     display_name: String,
     picture: Option<Uuid>,
+    /// None too while a moderator has turned it off.
+    join_sound: Option<Uuid>,
+    /// Only told to the person and to those who could change it.
+    join_sound_off: bool,
     #[serde(with = "time::serde::rfc3339")]
     joined_at: OffsetDateTime,
     role_ids: Vec<Uuid>,
@@ -61,19 +65,24 @@ pub async fn list(
     Query(page): Query<Page>,
 ) -> Result<Json<Vec<Member>>> {
     let mut db = app.db.acquire().await?;
-    Access::load(&mut db, server_id, caller.user_id).await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let members = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
+             CASE WHEN NOT m.join_sound_off THEN s.id END AS join_sound,
+             m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
          LEFT JOIN pictures p ON p.user_id = m.user_id
+         LEFT JOIN join_sounds s ON s.user_id = m.user_id
          WHERE m.server_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2)
          ORDER BY m.user_id LIMIT $3",
     )
     .bind(server_id)
     .bind(page.after)
     .bind(PAGE)
+    .bind(access.require(Permissions::MUTE_MEMBERS).is_ok())
+    .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
     Ok(Json(members))

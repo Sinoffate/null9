@@ -12,7 +12,7 @@ void main() {
       final tone = Tone.mute.samples(ToneStyle.original);
       final took = Stopwatch()..start();
       try {
-        playOnWindows(tone, toneRate, speaker);
+        playOnWindows(tone, toneRate, speaker, () => false);
         expect(took.elapsedMilliseconds, greaterThan(100));
       } on StateError catch (error) {
         expect(error.message, 'no sound');
