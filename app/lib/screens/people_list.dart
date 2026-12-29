@@ -43,6 +43,7 @@ class _PeopleListState extends State<PeopleList> {
 
   /// The rows on screen, each with all that it was built from. Flutter skips a widget that
   /// is the same object as before, and most changes in the app touch nobody's row.
+  /// Whatever a row shows must be in there, or come from something that the row listens to.
   final Map<String, (Object, _Person)> _rows = {};
 
   _Person _row(Member member, {required bool isDim}) {
