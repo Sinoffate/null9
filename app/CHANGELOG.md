@@ -50,6 +50,9 @@ The first version of the app, for testing calls between a few people.
 - Make a temporary voice channel, for example for one match, and choose how many people fit
   in it. It goes away 5 minutes after the last person leaves. Only the owner and
   administrators can make them until you give a role that permission in a group.
+- Move people who have been away for a while to a voice channel of your choice, muted. Turn it
+  on in the server's settings, under "Away channel". Each person's own app notices it and asks
+  first, and tells the server nothing but that they moved. Whoever shares a screen stays.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
@@ -131,6 +134,8 @@ The first version of the app, for testing calls between a few people.
 - Play short sounds into a call from your own soundboard, on Windows and Linux. Add WAV, OGG or
   MP3 files of up to 15 seconds in Null9 settings, under Soundboard, and give each a key if you
   like. You see who plays a sound, and can turn soundboards down or off without losing voices.
+  Everyone in the call needs this version. An older one plays no sounds, and warns of a problem
+  with that person's sound, although their voice is fine.
 - Record a call to a file on your own computer, on Windows and Linux, under "More" in the call.
   Everyone sees who records, and hears a sound when it starts. Someone's voice is only in the
   file once their app shows that. A server can ask people not to record.

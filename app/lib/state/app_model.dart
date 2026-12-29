@@ -39,6 +39,8 @@ class AppModel extends ChangeNotifier {
     this.soundPlayer,
     this.recordingFiles = const SystemRecordingFiles(),
     this.playRecordingSound,
+    this.idleTime,
+    this.askStillThere,
     this.games,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
@@ -77,6 +79,13 @@ class AppModel extends ChangeNotifier {
 
   /// Says by ear that a call is recorded, and completes when the sound has ended.
   final Future<bool> Function()? playRecordingSound;
+
+  /// How long nobody has used this computer. Null on a system that never says so, where
+  /// nobody is moved for being away.
+  final Future<Duration?> Function()? idleTime;
+
+  /// Plays the sound that goes with the question.
+  final void Function()? askStillThere;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;

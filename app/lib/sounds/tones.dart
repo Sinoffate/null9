@@ -23,7 +23,10 @@ enum Tone {
   arrive('Someone joins', [784, 587, 784], minVolume: 0),
 
   /// The same upside down.
-  depart('Someone leaves', [587, 784, 587], minVolume: 0);
+  depart('Someone leaves', [587, 784, 587], minVolume: 0),
+
+  /// Asks whether someone is still there. It knocks twice first, unlike all others.
+  stillThere('Still there?', [523, 523, 659]);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 

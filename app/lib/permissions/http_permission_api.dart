@@ -27,6 +27,7 @@ class HttpPermissionApi implements PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    (Away?,)? away,
     int? maxViewers,
   }) => _ask(
     'PATCH',
@@ -35,6 +36,7 @@ class HttpPermissionApi implements PermissionApi {
       'name': ?name,
       'screen_limits': ?screenLimits?.toJson(),
       'recording_allowed': ?isRecordingAllowed,
+      if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
     },
   );

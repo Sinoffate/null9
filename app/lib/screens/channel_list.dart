@@ -801,6 +801,8 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    Widget status(String text) =>
+        Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
     return ListButton(
       leading: ChannelIcon(
         kind: channel.kind,
@@ -808,7 +810,11 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
-      sign: temporary == null ? null : TemporarySign(temporary, people: people),
+      sign: temporary != null
+          ? TemporarySign(temporary, people: people)
+          : isJoining || isInCall
+          ? status(isJoining ? 'Joining…' : "You're here")
+          : null,
       label: [
         if (temporary == null)
           '${channel.name}, $kind channel'
@@ -826,13 +832,10 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? _Badge(channel.mentions)
-          : isRecorded && !isJoining
+          : isJoining && temporary != null
+          ? status('Joining…')
+          : isRecorded
           ? RecordingMark(colour: palette.listDanger)
-          : isJoining || isInCall && temporary == null
-          ? Text(
-              isJoining ? 'Joining…' : "You're here",
-              style: TextStyle(fontSize: 13, color: palette.listMuted),
-            )
           : null,
       tip: channel.kind == ChannelKind.text
           ? null
