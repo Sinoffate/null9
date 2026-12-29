@@ -43,6 +43,16 @@ MESSAGES = (650, 300)
 # Where the messages are on the screen, when the window is where the window manager puts it.
 WINDOW = (5, 29)
 AREA = (WINDOW[0] + 272, WINDOW[1] + 130, 756, 480)
+# A ready-made theme that draws a picture behind the messages, as the app writes it.
+NORTHERN_LIGHTS = {
+    "null9_theme": 2,
+    "name": "Northern lights",
+    "colors": {
+        "list": "#0D2633", "background": "#08151D", "text": "#E6F5F3", "accent": "#B79CFF",
+    },
+    "layout": {"side": "left", "spacing": "compact", "corners": "round", "text_size": "medium"},
+    "backdrop": {"scene": "aurora", "color": "#2FE6A0"},
+}
 # How loud the noise in the microphone is.
 ROOM = 0.005
 
@@ -125,9 +135,9 @@ class App:
         self.display = display
         self.folder, self.program, self.cores, self.pulse = folder, program, cores, pulse
         self.runs = 0
-        settings = folder / "data" / APP_ID
-        settings.mkdir(parents=True)
-        (settings / "settings.json").write_text(
+        self.settings = folder / "data" / APP_ID / "settings.json"
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(
             json.dumps({"choices": {
                 "updates.checkAtStart": False, "voice": json.dumps({"noise": noise}),
             }}),
@@ -139,6 +149,12 @@ class App:
             "token": person.token, "account": account,
         })
         (folder / "secrets.json").write_text(json.dumps({"session": session}), encoding="utf-8")
+
+    def use_theme(self, theme):
+        """Only while the app is not running."""
+        settings = json.loads(self.settings.read_text(encoding="utf-8"))
+        settings["look"] = theme
+        self.settings.write_text(json.dumps(settings), encoding="utf-8")
 
     async def prepare(self):
         """Starts everything around the app, which waits for `go`."""
@@ -481,6 +497,15 @@ async def scenes(options, result, apps, people, text, voice):
                 run("import", "-window", "root", f"{options.pictures}/watching.png")
             if shown[0] < 2:
                 raise RuntimeError("The shared screen does not move")
+
+        for one in apps:
+            await one.stop()
+        app.use_theme(NORTHERN_LIGHTS)
+        await time_start(app, screen)
+        await asyncio.sleep(3)
+        found["5 messages a second, theme with a scene"] = await app.watch(seconds, chatting)
+        if options.pictures:
+            run("import", "-window", "root", f"{options.pictures}/theme.png")
         for live in lives:
             await live.close()
     finally:
