@@ -225,6 +225,20 @@ jobs:
           NUMBER: ${{ inputs.test_number }}
           NOTES: ${{ inputs.test_notes }}
         run: python3 -I release/test_builds.py stamp "$NUMBER"
+      # Gradle gives up at the first answer that a download server gets wrong, such as "too
+      # many requests". It keeps what it has, so trying again only gets the rest.
+      - name: Get Gradle's plugins
+        if: matrix.name == 'Android'
+        working-directory: app
+        run: |
+          flutter build apk --release --config-only
+          cd android
+          for pause in 30 90 180 0; do
+            ! ./gradlew --quiet help || exit 0
+            [ "$pause" = 0 ] || echo "::warning::Gradle failed. Trying again in $pause seconds."
+            sleep "$pause"
+          done
+          exit 1
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}

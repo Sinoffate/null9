@@ -89,6 +89,35 @@ class _StreamDialogState extends State<StreamDialog> {
     if (mounted) setState(() => _copied = what);
   }
 
+  /// One thing to do in OBS, and where.
+  Widget _step(int number, String title, List<Widget> children) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 8,
+    children: [
+      Semantics(
+        header: true,
+        child: Text(
+          '$number. $title',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+      ),
+      ...children,
+    ],
+  );
+
+  /// Something to choose in OBS, rather than to copy.
+  Widget _choice(String name, String value) => Text.rich(
+    TextSpan(
+      text: '$name: ',
+      children: [
+        TextSpan(
+          text: value,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ],
+    ),
+  );
+
   Widget _setting(String name, String? value, {bool isSecret = false}) => Row(
     spacing: 8,
     children: [
@@ -140,7 +169,7 @@ class _StreamDialogState extends State<StreamDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
+          spacing: 16,
           children: [
             Semantics(
               container: true,
@@ -150,9 +179,14 @@ class _StreamDialogState extends State<StreamDialog> {
                 spacing: 8,
                 children: [
                   if (password == null || _isWaiting) ...[
-                    const Text(
-                      'Press Start Streaming in OBS. This window closes once '
-                      'your stream begins.',
+                    Text(
+                      [
+                        'Waiting for OBS. This window closes once your stream '
+                            'begins.',
+                        if (password?.isKept ?? false)
+                          'OBS keeps what you set up, so next time you only '
+                              'need step 3.',
+                      ].join(' '),
                     ),
                     const LinearProgressIndicator(
                       semanticsLabel: 'Waiting for OBS',
@@ -168,32 +202,35 @@ class _StreamDialogState extends State<StreamDialog> {
                 ],
               ),
             ),
-            const Text(
-              'The first time, enter this in OBS under Settings, Stream. '
-              'Choose WHIP as the service.',
-            ),
-            _setting('Server', CallService.streamAddress),
-            _setting('Bearer Token', password?.text, isSecret: true),
-            Text(
-              password != null && !password.isKept
-                  ? 'Null9 cannot use the key store of your system, so OBS '
-                        'needs a new token each time.'
-                  : 'Keep the token to yourself. Whoever has it could stream '
-                        'as you from this computer.',
-            ),
-            Text(
-              [
-                'Under Settings, Output, set Output Mode to Advanced, choose an '
-                    'H.264 encoder, and set Keyframe Interval to 1 s.',
-                if (kbps != null)
-                  'A bitrate of up to $kbps Kbps suits your connection.',
-                ?widget.limitsInWords,
-              ].join(' '),
-            ),
-            const Text(
-              'Do not add the sound of Null9 to your scene. Everyone in the '
-              'call would hear themselves.',
-            ),
+            _step(1, 'In OBS, open Settings, Stream', [
+              _choice('Service', 'WHIP'),
+              const Text('Choose it first. "Custom..." does not work.'),
+              _setting('Server', CallService.streamAddress),
+              _setting('Bearer Token', password?.text, isSecret: true),
+              Text(
+                password != null && !password.isKept
+                    ? 'Null9 cannot use the key store of your system, so OBS '
+                          'needs a new token each time.'
+                    : 'Keep the token to yourself. Whoever has it could stream '
+                          'as you from this computer.',
+              ),
+            ]),
+            _step(2, 'Open Settings, Output', [
+              _choice('Output Mode', 'Advanced'),
+              _choice('Video Encoder', 'one with H.264'),
+              _choice('Keyframe Interval', '1 s'),
+              const Text(
+                'Without that interval, viewers wait long for the picture.',
+              ),
+              if (kbps != null) _choice('Bitrate', 'up to $kbps Kbps'),
+              if (widget.limitsInWords case final limits?) Text(limits),
+            ]),
+            _step(3, 'Press Start Streaming in OBS', [
+              const Text(
+                'Do not add the sound of Null9 to your scene. Everyone in the '
+                'call would hear themselves.',
+              ),
+            ]),
           ],
         ),
       ),
