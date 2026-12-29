@@ -59,7 +59,8 @@ wording:
 | `POST /sign-out` | | `204` |
 | `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
-| `GET /version` | | `version`, such as `0.3.0`, and `released`. Needs `is_admin` |
+| `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
+| `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
@@ -78,6 +79,29 @@ wording:
   that belong to someone else.
 - `released` is false for a build from before the release of `version`, such as a test
   build. A server from before `GET /version` answers `404`.
+
+### Updating the server
+
+`update` in `GET /version` is `null` unless the host turned on updates from the app and the
+helper that installs them runs. Older servers leave it out.
+
+| Part | Meaning |
+| --- | --- |
+| `channel` | `stable` or `test`: which versions the helper installs |
+| `state` | `idle`, `working`, `done` or `failed` |
+| `detail` | One word for the step or the reason. Show a general sentence for one you don't know |
+| `version` | The version it is about, or empty |
+| `at` | When it said this, in seconds since 1970 |
+
+- While `working`, `detail` is `looking`, `downloading`, `stopping`, `backing-up`,
+  `installing`, `starting` or `going-back`.
+- After `failed`, it is `machine`, `failed`, `download`, `nothing-newer`, `not-trusted`,
+  `database`, `space`, `database-version`, `did-not-start`, `interrupted`, `stuck`,
+  `too-soon` or `proxy`.
+- `POST /version/update` answers a wrong password or proof like the changes to
+  [two-factor sign-in](#two-factor-sign-in), and `409` if updates are off or one is on its way.
+- `204` only means that the helper was asked. Read `GET /version` every few seconds to follow
+  it, and expect the server to be away for some minutes.
 
 ### Two-factor sign-in
 
@@ -136,7 +160,8 @@ These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the J
 - The server's own name is in `NULL9_DOMAIN`. Keys stop working when it changes, and don't work
   through another name or an IP address. People then need another second step or a recovery code.
 - A challenge is for one account and one purpose. It ends with the first answer, after
-  5 minutes, or when the server restarts. For a change, it is also for one session.
+  5 minutes, or when the server restarts. For a change or an update of the server, it is also
+  for one session.
 - `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
   has 1 to 60 characters.
 - Wrong answers do not count towards the limit for codes, because nobody can guess one. The
@@ -1164,6 +1189,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
+| `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |

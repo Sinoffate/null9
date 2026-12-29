@@ -175,6 +175,9 @@ The first version of the app, for testing calls between a few people.
 
 - See which version your server runs, whether a newer one is out and what changed in it,
   under Updates in the server's settings. Only accounts that can create servers see this.
+- Update the server from there with one button, once you turned that on. It backs up the
+  database first, and goes back by itself if the new version does not start. "Update from
+  the app" in the guide for running your own server says how.
 
 ### Known problems
 

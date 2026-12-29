@@ -140,7 +140,8 @@ their server.
 
 People who run a server can see its version in the server's settings, and press "Check for
 updates" there. That is the same request, from their app, and says nothing about the server.
-The server itself never asks. It tells its version only to accounts that can create servers,
+The server's machine contacts GitHub only if its host turned on
+[updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
 When someone presses Update, the app also downloads the new version from GitHub, which
@@ -150,6 +151,24 @@ shows GitHub which version and system that is. The app installs it only if one o
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
 never gets one unless the person turns that on.
+
+## Updating a server from the app
+
+A host can let the people who run the server update it with a button in the app. It is off by
+default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how it works.
+
+- Only a separate helper on the machine can install anything. **It is as powerful as root
+  there.** The Null9 server can only leave an empty file that means "update now", so someone
+  who takes over the server can't choose a version or an address, or give a command.
+- The helper installs only a version that is newer and that our keys signed. It checks that
+  before it opens the download. An update can't change the helper or its keys.
+- The button asks for the password again, and for the second step of people with two-factor
+  sign-in. So a stolen session is not enough to end everyone's calls.
+- After the press, the server's machine contacts GitHub, which sees its internet address.
+- **Whoever has our signing key could take over the machine** once someone presses the button.
+  The key for stable versions is offline. The one for test versions is at GitHub, so breaking
+  into our GitHub account would be enough there. A host has to choose test versions on the
+  machine, and is told this.
 
 ## Choosing what to share
 
