@@ -118,7 +118,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev \
-            libsecret-1-dev desktop-file-utils xdotool xvfb
+            libsecret-1-dev desktop-file-utils opensc softhsm2 xdotool xvfb
       - name: Install Flutter
         run: |
           git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
@@ -179,10 +179,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
-      - name: Test the sounds, games, security keys and the look for a microphone on Windows
+      - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds test/activity test/security_keys test/call/windows_microphone_test.dart
+        run: flutter test test/sounds test/activity test/security_keys test/certificates test/call/windows_microphone_test.dart
       # It encrypts the calls, and flutter_webrtc would download another one without checking it.
       # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.

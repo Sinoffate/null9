@@ -5,9 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../screens/parts.dart';
-import '../security_keys/key_reader.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'device_proof.dart';
 import 'models.dart';
 import 'two_factor_dialogs.dart';
 
@@ -64,25 +64,39 @@ class _TwoFactorSectionState extends State<TwoFactorSection> {
   }
 
   List<Widget> _show(TwoFactorStatus status) {
-    final keys = status.keys;
+    final owned = [
+      for (final key in status.keys) (ProofDevice.key, key),
+      for (final card in status.cards) (ProofDevice.card, card),
+    ];
     // A server from before an update still answers for the keys that people have.
-    if (!status.isOn && !status.isAvailable && !status.canAddKeys) {
+    if (!status.isOn &&
+        !status.isAvailable &&
+        !status.canAddKeys &&
+        !status.canAddCards) {
       return const [
         Text('This server is not set up for it. Ask the person who runs it.'),
       ];
     }
     final session = widget.session;
-    final canRead = KeyReader.here != null;
+    final kinds = {for (final (device, _) in owned) 'a ${device.label}'};
+    final toAdd = [
+      if (status.canAddKeys && status.keys.length < _most) ProofDevice.key,
+      if (status.canAddCards && status.cards.length < _most) ProofDevice.card,
+    ];
     return [
       Text(switch (status) {
-        TwoFactorStatus(isOn: true, hasApp: true) when keys.isNotEmpty =>
-          'On. Signing in takes your password, and a security key or a code '
-              'from your authenticator app.',
+        TwoFactorStatus(isOn: true, hasApp: true) when owned.isNotEmpty =>
+          'On. Signing in takes your password, and ${kinds.join(' or ')} or a '
+              'code from your authenticator app.',
         TwoFactorStatus(isOn: true, hasApp: true) =>
           'On. Signing in takes your password and a code from your '
               'authenticator app.',
         TwoFactorStatus(isOn: true) =>
-          'On. Signing in takes your password and a security key.',
+          'On. Signing in takes your password and ${kinds.join(' or ')}.',
+        TwoFactorStatus(canAddKeys: true, canAddCards: true) =>
+          'Off. If you turn it on, signing in also takes a code from an '
+              'authenticator app, the touch of a security key such as a YubiKey, '
+              'or a smart card. Then your password alone is not enough.',
         TwoFactorStatus(canAddKeys: true) =>
           'Off. If you turn it on, signing in also takes a code from an '
               'authenticator app or the touch of a security key, such as a '
@@ -92,62 +106,72 @@ class _TwoFactorSectionState extends State<TwoFactorSection> {
               'authenticator app, so your password alone is not enough. Any '
               'authenticator app works.',
       }),
-      for (final key in keys)
-        _KeyRow(
-          securityKey: key,
+      for (final (device, one) in owned)
+        _DeviceRow(
+          device: device,
+          one: one,
           onRemove: () => _open(
-            RemoveSecurityKey(
+            RemoveDevice(
               session: session,
               status: status,
-              securityKey: key,
+              device: device,
+              one: one,
             ),
           ),
         ),
-      if (keys.length == 1)
+      if (owned case [(final device, _)])
         Note(
           text: status.hasApp
-              ? 'Someone can trick a code out of you, but not a key. If you add '
-                    'a second key, you can remove the authenticator app and '
-                    'still have a spare.'
-              : 'You have only one key. Add a second one and keep it somewhere '
-                    'safe, or you need a recovery code if you lose this one.',
+              ? 'Someone can trick a code out of you, but not a ${device.label}. '
+                    'If you add a second one, you can remove the authenticator '
+                    'app and still have a spare.'
+              : 'You have only one ${device.label}. Add a second one and keep it '
+                    'somewhere safe, or you need a recovery code if you lose '
+                    'this one.',
         )
-      else if (keys.length > 1 && status.hasApp)
-        const Note(
+      else if (owned.length > 1 && status.hasApp)
+        Note(
           text:
-              'Someone can trick a code out of you, but not a key. You have a '
-              'spare key, so you can remove the authenticator app.',
+              'Someone can trick a code out of you, but not '
+              '${kinds.join(' or ')}. You have a spare, so you can remove the '
+              'authenticator app.',
         ),
       if (status.isOn) _recoveryCodes(status.recoveryCodesLeft),
-      if (status.canAddKeys && !canRead)
-        Text(
+      if (status.canAddKeys && !ProofDevice.key.worksHere)
+        _hint(
           Platform.isLinux
               ? 'To use a security key on this computer, install libfido2 and '
                     'start Null9 again.'
               : "This version of Windows is too old for security keys.",
-          style: TextStyle(color: context.palette.muted),
+        ),
+      if (status.canAddCards && !ProofDevice.card.worksHere)
+        _hint(
+          'To use a smart card on this computer, install OpenSC and start Null9 '
+          'again.',
         ),
       Wrap(
         spacing: 10,
         runSpacing: 10,
         children: [
-          if (status.canAddKeys && canRead && keys.length < _mostKeys)
-            OutlinedButton(
-              onPressed: () =>
-                  _open(AddSecurityKey(session: session, status: status)),
-              child: const Text('Add a security key'),
-            ),
+          for (final device in toAdd)
+            if (device.worksHere)
+              OutlinedButton(
+                onPressed: () => _open(
+                  AddDevice(session: session, status: status, device: device),
+                ),
+                child: Text('Add a ${device.label}'),
+              ),
           if (status.isAvailable && !status.hasApp)
             OutlinedButton(
               onPressed: () =>
                   _open(TurnOnTwoFactor(session: session, status: status)),
               child: Text(
-                status.isOn || status.canAddKeys
+                status.isOn || toAdd.isNotEmpty
                     ? 'Add an authenticator app'
                     : 'Turn on two-factor sign-in',
               ),
             ),
-          if (status.hasApp && keys.isNotEmpty)
+          if (status.hasApp && owned.isNotEmpty)
             OutlinedButton(
               onPressed: () => _open(
                 RemoveAuthenticatorApp(session: session, status: status),
@@ -171,8 +195,11 @@ class _TwoFactorSectionState extends State<TwoFactorSection> {
     ];
   }
 
-  /// The server takes no more.
-  static const _mostKeys = 10;
+  /// The server takes no more of each kind.
+  static const _most = 10;
+
+  Widget _hint(String text) =>
+      Text(text, style: TextStyle(color: context.palette.muted));
 
   Widget _recoveryCodes(int left) => left > 2
       ? Text('You have $left recovery codes left.')
@@ -220,27 +247,32 @@ class _TwoFactorSectionState extends State<TwoFactorSection> {
   );
 }
 
-class _KeyRow extends StatelessWidget {
-  const _KeyRow({required this.securityKey, required this.onRemove});
+class _DeviceRow extends StatelessWidget {
+  const _DeviceRow({
+    required this.device,
+    required this.one,
+    required this.onRemove,
+  });
 
-  final SecurityKey securityKey;
+  final ProofDevice device;
+  final SecurityKey one;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     String day(DateTime time) => dayInWords(time.toLocal(), withYear: true);
-    final used = securityKey.usedAt;
+    final used = one.usedAt;
     return Row(
       spacing: 12,
       children: [
-        const Icon(Icons.key_outlined),
+        Icon(device.icon),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(securityKey.name),
+              Text(one.name),
               Text(
-                'Added ${day(securityKey.addedAt)}. '
+                'Added ${day(one.addedAt)}. '
                 '${used == null ? 'Not used yet.' : 'Last used ${day(used)}.'}',
                 style: TextStyle(fontSize: 14, color: context.palette.muted),
               ),
@@ -249,7 +281,7 @@ class _KeyRow extends StatelessWidget {
         ),
         IconButton(
           icon: const Icon(Icons.delete_outline),
-          tooltip: 'Remove ${securityKey.name}',
+          tooltip: 'Remove ${one.name}',
           onPressed: onRemove,
         ),
       ],

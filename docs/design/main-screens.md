@@ -79,8 +79,8 @@ be a text channel, or a voice channel with its call and shared screens.
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
 Someone who turned on the second step is asked for a code after a right password. The same
-field takes a recovery code. Someone with a [security key](#security-keys) can use that
-instead.
+field takes a recovery code. Someone with a [security key](#security-keys) or a
+[smart card](#smart-cards) can use that instead.
 
 ![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
 
@@ -564,6 +564,19 @@ not behind a menu.
 - Where the device can't use keys, a code still works, and the page says what is missing.
 
 ![Android sign-in waiting for a security key](android-security-key-sign-in.png)
+
+### Smart cards
+
+![Window with two certificates of a smart card to choose from](desktop-smart-card-choose.png)
+
+- Certificates on smart cards are in the same list, with an icon of their own, and follow the
+  same rules as security keys. Someone can have both, and then chooses which one to use.
+- **Adding one** takes the password, a name for the card and its PIN. If the card has several
+  certificates, the person chooses one by the name on it and who gave it out.
+- **Every use takes the PIN.** Windows asks for it in its own window. Android asks before the
+  YubiKey is held against the phone, so that it takes only one try.
+- **What went wrong** is said in words: no card, another card, a wrong PIN with how many tries
+  are left, or a card that is locked.
 
 ## Look settings
 
