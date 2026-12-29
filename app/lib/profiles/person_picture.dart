@@ -86,7 +86,14 @@ class _PersonPictureState extends State<PersonPicture> {
         child: ClipRRect(
           borderRadius: Avatar.cornersOf(size),
           child: Image(
-            image: ProfileImage(session.pictures, picture, isMoving: isMoving),
+            image: ProfileImage(
+              session.pictures,
+              picture,
+              isMoving: isMoving,
+              side: ProfileImage.sideFor(
+                size * MediaQuery.devicePixelRatioOf(context),
+              ),
+            ),
             width: size,
             height: size,
             fit: BoxFit.cover,
