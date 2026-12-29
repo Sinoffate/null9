@@ -45,12 +45,23 @@ Two places need care:
   permission or change takes the next free number when it merges, never one kept in
   advance.
 
-## Keeping 0.3.0 steady
+## From 0.3.0 to 0.4.0
 
-Version 0.3.0 is released from `main`, and people are still testing it. Until its tag
-exists, only work that nobody notices in the app merges for 0.4.0: designs, libraries, and
-server parts that change nothing until they are used. Anything that people can see waits
-as an open pull request.
+The project owner chose on 2026-12-29 to go on with 0.4.0 test versions once the features in
+progress were done. So 0.3.0 has only had test versions and is never released, and its patch
+notes are part of 0.4.0. Work that people can see, which waited for the 0.3.0 tag until then,
+merges like any other.
+
+Pull requests that build on each other merge in this order. The two groups can go side by
+side:
+
+1. Whispers ([#219](https://github.com/Sinoffate/null9/issues/219)), then priority speaker
+   ([#221](https://github.com/Sinoffate/null9/issues/221)), the soundboard
+   ([#223](https://github.com/Sinoffate/null9/issues/223)), recording
+   ([#226](https://github.com/Sinoffate/null9/issues/226)) and choosing whisper targets
+   ([#220](https://github.com/Sinoffate/null9/issues/220)).
+2. Temporary channels ([#224](https://github.com/Sinoffate/null9/issues/224)), then the away
+   channel ([#225](https://github.com/Sinoffate/null9/issues/225)).
 
 ## Out of scope
 

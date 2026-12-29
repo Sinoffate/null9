@@ -259,8 +259,8 @@ upload. Not measured on Windows, Android or over the internet.
   whispers.
 - **Others in a room the whisper is sent to** can see with a changed app that the track
   exists, when it is used and how loud it is, because LiveKit tells everyone in a room who
-  is making sound. Our app leaves whisper tracks out of its sign for who is talking. They
-  get neither the sound nor the list of listeners from it.
+  is making sound. Our app leaves whisper tracks out of its sign for who is talking, and
+  never tells the Null9 server that a whispering person talks in the channel. They get neither the sound nor the list of listeners from it.
 - **Being chosen as a target.** The extra connection is ready before the first whisper.
   With a changed app, everyone in the target channel can see from LiveKit's list that the
   speaker is connected to it, and so may whisper to someone there. LiveKit can hide a

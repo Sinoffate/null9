@@ -170,6 +170,33 @@ void main() {
     });
   });
 
+  test('what a closed microphone hears never counts, also not later', () {
+    var seconds = 0.0;
+    bool listen({required bool isClosed, double level = 0.2}) {
+      seconds += 0.15;
+      talking.hear(
+        [
+          StatsReport('m', 'media-source', 0, {
+            'kind': 'audio',
+            'trackIdentifier': 'mine',
+            'audioLevel': level,
+            'totalSamplesDuration': seconds,
+          }),
+        ],
+        volumeOf: (_) => 1,
+        closed: [if (isClosed) 'mine'],
+      );
+      return talking.isTalking('mine');
+    }
+
+    expect(listen(isClosed: false), isTrue);
+    // At once, without the wait for a pause between words.
+    expect(listen(isClosed: true), isFalse);
+    expect(listen(isClosed: true), isFalse);
+    expect(listen(isClosed: false, level: 0), isFalse);
+    expect(listen(isClosed: false), isTrue);
+  });
+
   test('forgets tracks that are gone', () {
     look();
     look();
