@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -175,6 +176,99 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
     await show(tester, pictured, highContrast: true);
     expect(find.byType(Image), findsNothing);
+  });
+
+  testWidgets('is drawn once, and again for another size or theme', (
+    tester,
+  ) async {
+    Future<void> wait() async {
+      await tester.pump(StillScene.patience);
+      // The picture is made outside of the time of the test.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+    }
+
+    Finder pictureOf(Size size) => find.byWidgetPredicate(
+      (widget) =>
+          widget is RawImage &&
+          widget.image?.width == size.width &&
+          widget.image?.height == size.height,
+    );
+
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = const Size(1000, 800);
+    await show(tester, _look(Scene.city));
+    // It is there at once, and does not wait for the picture.
+    expect(painted, findsOneWidget);
+    await wait();
+    expect(painted, findsNothing);
+    expect(pictureOf(const Size(1000, 800)), findsOneWidget);
+
+    tester.view.physicalSize = const Size(900, 800);
+    await tester.pump();
+    expect(painted, findsOneWidget);
+    await wait();
+    expect(painted, findsNothing);
+    expect(pictureOf(const Size(900, 800)), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, _look(Scene.city));
+    await wait();
+    expect(painted, findsNothing);
+    await show(tester, _look(Scene.waves));
+    expect(painted, findsOneWidget);
+    // Someone who goes through the themes quickly has only the last one drawn.
+    await tester.pump(StillScene.patience ~/ 2);
+    await show(tester, _look(Scene.stars));
+    await wait();
+    expect(painted, findsNothing);
+  });
+
+  testWidgets('looks the same drawn once', (tester) async {
+    tester.view.devicePixelRatio = 1.25;
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = const Size(803, 601);
+    for (final scene in Scene.values) {
+      if (scene == Scene.none) continue;
+      final palette = Palette.of(_look(scene));
+      Future<Uint8List> dots() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey('all')),
+        );
+        final image = await boundary.toImage(pixelRatio: 1.25);
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!.buffer.asUint8List();
+      }
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('all'),
+          child: ColoredBox(
+            color: palette.main,
+            child: BackdropArt(palette, key: ValueKey(scene)),
+          ),
+        ),
+      );
+      expect(painted, findsOneWidget);
+      final shapes = (await tester.runAsync(dots))!;
+      await tester.pump(StillScene.patience);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      expect(painted, findsNothing);
+      final picture = (await tester.runAsync(dots))!;
+      expect(picture.length, shapes.length);
+      var worst = 0;
+      for (var n = 0; n < shapes.length; n++) {
+        worst = max(worst, (picture[n] - shapes[n]).abs());
+      }
+      expect(worst, lessThanOrEqualTo(2), reason: scene.name);
+    }
   });
 
   testWidgets('keeps what someone is typing when the theme changes', (
