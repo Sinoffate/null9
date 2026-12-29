@@ -27,7 +27,7 @@ wording:
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
-| 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
+| 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -55,7 +55,7 @@ wording:
 | --- | --- | --- |
 | `POST /setup` | `code`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
-| `POST /sign-in` | `username`, `password`, `device_name`?, [`code` or `security_key`](#two-factor-sign-in)? | `account` and `token` |
+| `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
 | `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
@@ -83,27 +83,31 @@ wording:
 
 A person can add a second step to signing in: a code from any authenticator app that follows
 TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), [security keys](#security-keys), or
-both. Then any one of them will do.
+[certificates on smart cards](#certificates). Any one of those that they added will do.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /me/two-factor` | | `is_available`, `is_on`, `has_app`, `recovery_codes_left`, `are_security_keys_available`, `security_keys` |
+| `GET /me/two-factor` | | `is_available`, `is_on`, `has_app`, `recovery_codes_left`, `are_security_keys_available`, `security_keys`, `are_certificates_available`, `certificates` |
 | `POST /me/two-factor` | `password`, proof | `key`, in base32 |
 | `POST /me/two-factor/confirm` | `code`, `sign_out_others`? (`false`) | `recovery_codes`. Turns it on |
 | `POST /me/two-factor/recovery-codes` | `password`, proof | `recovery_codes`. The earlier ones stop working |
 | `POST /me/two-factor/off` | `password`, proof | `204`. Removes every kind of second step |
-| `POST /me/two-factor/app/remove` | `password`, proof | `204`. Leaves security keys on |
+| `POST /me/two-factor/app/remove` | `password`, proof | `204`. Leaves the other kinds on |
 | `POST /me/two-factor/security-keys` | `password`, proof | `challenge_id` and `publicKey` |
 | `POST /me/two-factor/security-keys/confirm` | `challenge_id`, `credential`, `name`, `sign_out_others`? (`false`) | `recovery_codes`. Adds the key |
 | `POST /me/two-factor/security-keys/{key}/remove` | `password`, proof | `204` |
+| `POST /me/two-factor/certificates` | `password`, proof | What a [card has to sign](#certificates) |
+| `POST /me/two-factor/certificates/confirm` | `challenge_id`, `public_key`, `signature`, `name`, `sign_out_others`? (`false`) | `recovery_codes`. Adds the certificate |
+| `POST /me/two-factor/certificates/{certificate}/remove` | `password`, proof | `204` |
 
-- **Proof** is a `code` or a `security_key`, for an account that has a second step already.
+- **Proof** is a `code`, a `security_key` or a `certificate`, for an account that has a second step already.
 - **Signing in:** the right password without proof answers `403` with `two_factor_needed`.
-  The `error` then has `second_step`: `has_app`, and `security_key`, which is `null` or what a
-  [security key](#security-keys) has to sign. Send all of it again with the proof. A wrong or
-  used code answers `two_factor_wrong`, and a wrong key `security_key_wrong`. A wrong password
-  answers `401` as always, so nobody learns from it that there is a second step. The changes
-  above ask in the same way.
+  The `error` then has `second_step`: `has_app`, and `security_key` and `certificate`, which are
+  `null` or what a [security key](#security-keys) or a [card](#certificates) has to sign. Send
+  all of it again with the proof. A wrong or used code answers `two_factor_wrong`, a wrong key
+  `security_key_wrong`, and a wrong certificate `certificate_wrong`. A wrong password answers
+  `401` as always, so nobody learns from it that there is a second step. The changes above ask in
+  the same way.
 - `is_on` says whether there is any kind of second step, and `has_app` whether there is an
   authenticator app. Removing the last kind also removes the recovery codes.
 - `recovery_codes` is empty when a kind is added to an account that has another. The codes it
@@ -121,7 +125,8 @@ both. Then any one of them will do.
 - `is_available` is `false` without `NULL9_TWO_FACTOR_KEY`. Then turning it on answers `503`,
   and so do codes from an app that was added before. Recovery codes still work.
 - A server from before this answers `404`. One from before security keys leaves out `has_app`,
-  `are_security_keys_available`, `security_keys` and `second_step`.
+  `are_security_keys_available`, `security_keys` and `second_step`. One from before certificates
+  leaves out those.
 
 #### Security keys
 
@@ -143,6 +148,47 @@ These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the J
   limits for each address and session still hold.
 - `are_security_keys_available` is `false` without `NULL9_DOMAIN`. Then adding one or using one
   answers `503`, and `second_step` does not ask for one.
+
+#### Certificates
+
+These are on a smart card, or on the PIV side of a YubiKey. Only the public key counts. Who issued
+the certificate, when it ends and whether it was revoked make no difference. The app sends only
+that key, because the rest often has the person's real name. All bytes below are in base64url
+without padding.
+
+- What a card has to sign comes as `challenge_id`, `host`, `account_id`, `challenge` and `keys`: the
+  account's certificates, each with an `id` and its `public_key_hash`, which is the SHA-256 of the
+  public key. When adding one, these are the ones that the account has already.
+- `certificate`, as a proof, has the `challenge_id`, the `certificate_id` and the `signature`.
+- `public_key` is a DER `SubjectPublicKeyInfo`. It decides the one kind of signature that counts:
+
+  | Key | Signature |
+  | --- | --- |
+  | ECDSA with P-256 | With SHA-256. `r` and `s`, 32 bytes each |
+  | ECDSA with P-384 | With SHA-384. `r` and `s`, 48 bytes each |
+  | RSA with 2048 to 4096 bits | PSS, with SHA-256 also for MGF1, and a salt of 32 bytes |
+
+  Every other kind of key answers `400`. ECDSA signatures in DER are refused.
+- The card signs these parts, in this order, with nothing between them. Numbers are big-endian.
+
+  | Part | Bytes | Content |
+  | --- | --- | --- |
+  | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate |
+  | Host length | 2 | Length of the next part |
+  | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
+  | Account | 16 | `account_id` |
+  | Key | 32 | SHA-256 of the public key |
+  | Challenge | 32 | `challenge` |
+
+- **The app must use the host that it is connected to,** over HTTPS with a valid certificate, and
+  stop if `host` differs. That is the same rule as for security keys, for the same reason.
+- An example: to sign in at `voice.example.org`, with account
+  `00000000-0000-0000-0000-000000000001`, the text `key` in place of the public key, and a challenge
+  of the bytes 0 to 31, the message has 127 bytes. Its SHA-256 is
+  `c1f85605dd2b4132114bd17444dd08b1a7703d9e9c270b578a331382cc2f0ce8`.
+- Challenges, `certificates`, the limits, the names and `are_certificates_available` work as they do
+  for security keys. There is no counter.
 
 ### Profiles
 

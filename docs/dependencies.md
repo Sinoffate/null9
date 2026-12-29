@@ -61,7 +61,8 @@ would warn us.
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
-| webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. `p256` (MIT or Apache 2.0), which it uses too, plays the key in our tests |
+| webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. |
+| p256, p384, rsa | 0.14.0, 0.14.0, 0.10.0 | MIT or Apache 2.0 | None found | Check the signatures of certificates at sign-in, on the server. By the RustCrypto project. `webauthn-rs` already uses all three |
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |

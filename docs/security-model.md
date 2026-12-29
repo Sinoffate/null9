@@ -11,6 +11,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
+| Public keys of certificates, for [two-factor sign-in](#certificates-on-smart-cards) | As they are. They can only check a signature | Yes |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
@@ -34,8 +35,8 @@ and does nothing once there is an account. Tries are limited for each address.
 
 ## Two-factor sign-in
 
-People can turn on a second step for their own account: a code from an authenticator app, or a
-[security key](#security-keys).
+People can turn on a second step for their own account: a code from an authenticator app, a
+[security key](#security-keys), or a [certificate on a smart card](#certificates-on-smart-cards).
 Then a stolen password is not enough to sign in.
 [Decision 0010](decisions/0010-second-step-at-sign-in.md) says how the keys are kept.
 
@@ -71,6 +72,25 @@ A security key, such as a YubiKey, signs a random challenge when someone touches
 - A counter that goes back is refused, because it can mean that a key was copied. Some keys do
   not count, and then nothing can be said about that.
 - Adding or removing a key takes the password, and a second step if there is one already.
+
+### Certificates on smart cards
+
+The key of a certificate on a smart card, or on the PIV side of a YubiKey, signs a message for each
+sign-in. [Decision 0014](decisions/0014-certificates-at-sign-in.md) has the choices behind this.
+
+- **Fake servers:** the message has the server's name, and the app fills that in as it does for
+  security keys. It also has the account, the public key and what the signature is for. The server
+  makes the message again from what it knows itself.
+- **Other uses of the same card,** such as signing mail or signing in to a computer: the message
+  starts with a label of Null9's, so a signature from one can't be used for the other.
+- **Copies:** a signature has no counter. The challenge in it works once, for at most 5 minutes.
+- **Only the public key counts, for that one account.** The server does not check who issued the
+  certificate, when it ends, or whether it was revoked. Someone who loses a card has to remove its
+  certificate here themselves.
+- **The server can't tell that a key is on a card.** The app offers only those that say so. Someone
+  who changes their app could add a key from a file, but only to their own account.
+- The server keeps the public key, a name and two dates. It never gets the certificate, which often
+  has the person's real name.
 
 ## Profile pictures
 

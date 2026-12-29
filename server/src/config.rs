@@ -15,7 +15,7 @@ pub struct Config {
     pub setup_code: Option<Code>,
     /// Encrypts the keys of people's authenticator apps in the database.
     pub two_factor_key: Option<[u8; 32]>,
-    /// Where apps find this server. People's security keys are bound to it.
+    /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
 }
 

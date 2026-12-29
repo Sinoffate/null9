@@ -1,6 +1,6 @@
 //! The optional second step at sign-in: a code from any authenticator app (TOTP, RFC 6238),
-//! a security key (see `security_keys.rs`), or one of the recovery codes for when those are
-//! gone.
+//! a security key (see `security_keys.rs`), a certificate on a smart card (see
+//! `certificates.rs`), or one of the recovery codes for when those are gone.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,10 +19,12 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
+    certificates,
+    challenges::{Purpose, START_AGAIN},
     error::{Error, Result},
     events,
     extract::Json,
-    security_keys::{self, Answer, Purpose},
+    security_keys, text,
 };
 
 type State = axum::extract::State<App>;
@@ -41,6 +43,9 @@ pub struct Status {
     /// False on a server that does not know its own domain name.
     are_security_keys_available: bool,
     security_keys: Vec<security_keys::Key>,
+    /// The same goes for these.
+    are_certificates_available: bool,
+    certificates: Vec<certificates::Certificate>,
     recovery_codes_left: i64,
 }
 
@@ -58,13 +63,21 @@ pub struct Confirm {
     sign_out_others: bool,
 }
 
-/// What a change to the second step takes. Without the last two, an account that has a
+/// The second step in a request, in one of these ways. Without any, an account that has a
 /// second step is asked for it.
+#[derive(Deserialize)]
+pub struct Proof {
+    code: Option<String>,
+    security_key: Option<security_keys::Answer>,
+    certificate: Option<certificates::Answer>,
+}
+
+/// What a change to the second step takes.
 #[derive(Deserialize)]
 pub struct Change {
     password: String,
-    code: Option<String>,
-    security_key: Option<Answer>,
+    #[serde(flatten)]
+    proof: Proof,
 }
 
 /// Empty if the account already had some, from another kind of second step.
@@ -97,15 +110,18 @@ impl Typed {
 /// The second step as someone gave it.
 pub enum Step {
     Typed(Typed),
-    Key(Box<Answer>),
+    Key(Box<security_keys::Answer>),
+    Certificate(certificates::Answer),
 }
 
 impl Step {
     /// `None` if there was nothing.
-    pub fn read(code: Option<&str>, security_key: Option<Answer>) -> Option<Self> {
+    pub fn read(proof: Proof) -> Option<Self> {
+        let Proof { code, security_key, certificate } = proof;
         security_key
             .map(|key| Self::Key(Box::new(key)))
-            .or_else(|| code.and_then(Typed::read).map(Self::Typed))
+            .or_else(|| certificate.map(Self::Certificate))
+            .or_else(|| code.as_deref().and_then(Typed::read).map(Self::Typed))
     }
 }
 
@@ -183,12 +199,13 @@ async fn has_app(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
 /// Whether the account has any kind of second step.
 pub async fn is_on(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
     let query = "SELECT EXISTS (SELECT FROM two_factor WHERE user_id = $1 AND is_on)
-         OR EXISTS (SELECT FROM security_keys WHERE user_id = $1)";
+         OR EXISTS (SELECT FROM security_keys WHERE user_id = $1)
+         OR EXISTS (SELECT FROM certificates WHERE user_id = $1)";
     Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
 }
 
 /// What to answer when the second step is missing: which kinds there are, and what a
-/// security key has to sign. Only for someone who gave the right password.
+/// security key or a smart card has to sign. Only for someone who gave the right password.
 pub async fn needed(
     app: &App,
     db: &mut PgConnection,
@@ -197,11 +214,15 @@ pub async fn needed(
 ) -> Result<Error> {
     let has_app = has_app(db, user_id).await?;
     let security_key = security_keys::ask(app, db, user_id, purpose).await?;
-    Ok(Error::TwoFactorNeeded(json!({ "has_app": has_app, "security_key": security_key })))
+    let certificate = certificates::ask(app, db, user_id, purpose).await?;
+    Ok(Error::TwoFactorNeeded(json!({
+        "has_app": has_app, "security_key": security_key, "certificate": certificate,
+    })))
 }
 
 /// Checks the second step and uses it up, which holds once `db` commits. Fails with
-/// `TwoFactorWrong` or `SecurityKeyWrong` if it is not right, or was used before.
+/// `TwoFactorWrong`, `SecurityKeyWrong` or `CertificateWrong` if it is not right, or was used
+/// before.
 pub async fn check(
     app: &App,
     db: &mut PgConnection,
@@ -215,6 +236,10 @@ pub async fn check(
         Step::Key(answer) => {
             let is_right = security_keys::check(app, db, user_id, purpose, *answer).await?;
             return if is_right { Ok(()) } else { Err(Error::SecurityKeyWrong) };
+        }
+        Step::Certificate(answer) => {
+            let is_right = certificates::check(app, db, user_id, purpose, answer).await?;
+            return if is_right { Ok(()) } else { Err(Error::CertificateWrong) };
         }
     };
     let is_right = match &typed {
@@ -275,6 +300,21 @@ pub async fn hold(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
     exists.map(|_| ()).ok_or(Error::Unauthorized("This account was deleted."))
 }
 
+/// The same, to finish adding a key. Returns whether the account has a second step. `was_on`
+/// says whether it had one, and so whether it was given, when this was started.
+pub async fn hold_to_add(db: &mut PgConnection, user_id: Uuid, was_on: bool) -> Result<bool> {
+    hold(db, user_id).await?;
+    let is_on = is_on(db, user_id).await?;
+    // Turned on since, perhaps to keep out whoever started this with only the password.
+    if is_on && !was_on { Err(START_AGAIN) } else { Ok(is_on) }
+}
+
+/// What someone calls a key of theirs.
+pub fn name_of_kind(name: &str) -> Result<String> {
+    let name = text::line("The name", name, 60)?;
+    if name.is_empty() { Err(Error::Invalid("Give it a name.".into())) } else { Ok(name) }
+}
+
 /// Starts a change that needs the caller's password. The account can't change until it is
 /// done.
 async fn with_password(
@@ -318,7 +358,7 @@ pub async fn with_proof(
         return Ok((tx, false));
     }
     let purpose = Purpose::Change(caller.session_id);
-    let Some(step) = Step::read(body.code.as_deref(), body.security_key) else {
+    let Some(step) = Step::read(body.proof) else {
         // The password was right, and they will send it again.
         app.limits.password_change_unfinished(caller.user_id);
         return Err(needed(app, &mut tx, caller.user_id, purpose).await?);
@@ -403,6 +443,7 @@ pub async fn show(app: State, caller: Caller) -> Result<Json<Status>> {
     let mut db = app.db.acquire().await?;
     let has_app = has_app(&mut db, caller.user_id).await?;
     let security_keys = security_keys::list(&mut db, caller.user_id).await?;
+    let certificates = certificates::list(&mut db, caller.user_id).await?;
     let recovery_codes_left =
         sqlx::query_scalar("SELECT count(*) FROM recovery_codes WHERE user_id = $1")
             .bind(caller.user_id)
@@ -410,10 +451,12 @@ pub async fn show(app: State, caller: Caller) -> Result<Json<Status>> {
             .await?;
     Ok(Json(Status {
         is_available: app.config.two_factor_key.is_some(),
-        is_on: has_app || !security_keys.is_empty(),
+        is_on: has_app || !security_keys.is_empty() || !certificates.is_empty(),
         has_app,
         are_security_keys_available: app.security_keys.are_available(),
         security_keys,
+        are_certificates_available: app.certificates.are_available(),
+        certificates,
         recovery_codes_left,
     }))
 }
@@ -511,6 +554,7 @@ pub async fn remove_all(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
     for query in [
         "DELETE FROM two_factor WHERE user_id = $1",
         "DELETE FROM security_keys WHERE user_id = $1",
+        "DELETE FROM certificates WHERE user_id = $1",
         "DELETE FROM recovery_codes WHERE user_id = $1",
     ] {
         sqlx::query(query).bind(user_id).execute(&mut *db).await?;
