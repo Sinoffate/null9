@@ -194,10 +194,10 @@ class FakeNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
-    String? code,
+    Proof? proof,
   }) async {
     _check('sign in $username');
-    if (twoFactorOn) _checkCode(code);
+    _checkProof(proof);
     return SignedIn(account, 'token-of-$username');
   }
 
@@ -210,32 +210,86 @@ class FakeNull9Api implements Null9Api {
   ];
   int recoveryCodesLeft = 8;
 
+  /// Whether the server knows security keys, and those of the account.
+  bool knowsKeys = false;
+  final List<SecurityKey> securityKeys = [];
+
+  /// The name that the server says its keys are for.
+  String keyName = 'voice.example.org';
+  int _challenges = 0;
+
+  /// What a key is asked for now. Every answer to it is right.
+  String get challengeId => 'challenge-$_challenges';
+
   /// Thrown for the requests about the second step only.
   ApiException? twoFactorFailure;
 
-  void _checkCode(String? code) {
+  bool get _hasSecondStep => twoFactorOn || securityKeys.isNotEmpty;
+
+  void _checkCode(String code) {
     if (twoFactorFailure case final failure?) throw failure;
-    if (code == null) {
-      throw const ApiException(ApiProblem.codeNeeded, 'Update Null9.');
-    }
     if (code != rightCode) {
       throw const ApiException(ApiProblem.codeWrong, 'Wrong code.');
     }
   }
+
+  void _checkProof(Proof? proof) {
+    if (!_hasSecondStep) return;
+    if (twoFactorFailure case final failure?) throw failure;
+    switch (proof) {
+      case CodeProof(:final code):
+        _checkCode(code);
+      case KeyProof(:final challengeId):
+        final isRight = challengeId == this.challengeId;
+        _challenges++;
+        if (!isRight) throw const ApiException(ApiProblem.keyWrong, 'Wrong.');
+      case null:
+        _challenges++;
+        throw ApiException(
+          ApiProblem.codeNeeded,
+          'Update Null9.',
+          secondStep: knowsKeys
+              ? SecondStep(
+                  hasApp: twoFactorOn,
+                  key: securityKeys.isEmpty
+                      ? null
+                      : KeyChallenge(challengeId, {
+                          'rpId': keyName,
+                          'challenge': 'AAECAwQFBgcICQoLDA0ODw',
+                          'allowCredentials': [
+                            {'type': 'public-key', 'id': 'AQID'},
+                          ],
+                        }),
+                )
+              : null,
+        );
+    }
+  }
+
+  /// Empty if there was a second step already.
+  List<String> _codesFor({required bool isFirst}) =>
+      isFirst ? recoveryCodeList : const [];
 
   @override
   Future<TwoFactorStatus> twoFactor() async {
     if (twoFactorFailure case final failure?) throw failure;
     return TwoFactorStatus(
       isAvailable: true,
-      isOn: twoFactorOn,
-      recoveryCodesLeft: twoFactorOn ? recoveryCodesLeft : 0,
+      isOn: _hasSecondStep,
+      recoveryCodesLeft: _hasSecondStep ? recoveryCodesLeft : 0,
+      hasApp: twoFactorOn,
+      canAddKeys: knowsKeys,
+      keys: [...securityKeys],
     );
   }
 
   @override
-  Future<AuthenticatorKey> startTwoFactor(String password) async {
+  Future<AuthenticatorKey> startTwoFactor(
+    String password, {
+    Proof? proof,
+  }) async {
     _check('start two-factor with $password');
+    _checkProof(proof);
     return AuthenticatorKey('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
   }
 
@@ -246,23 +300,79 @@ class FakeNull9Api implements Null9Api {
   }) async {
     _check('confirm two-factor with $code, others out: $signOutOthers');
     _checkCode(code);
+    final codes = _codesFor(isFirst: !_hasSecondStep);
     twoFactorOn = true;
-    return recoveryCodeList;
+    return codes;
   }
 
   @override
-  Future<List<String>> newRecoveryCodes(String password, String code) async {
-    _check('new recovery codes with $password and $code');
-    _checkCode(code);
+  Future<List<String>> newRecoveryCodes(String password, {Proof? proof}) async {
+    _check('new recovery codes with $password');
+    _checkProof(proof);
     recoveryCodesLeft = 8;
     return recoveryCodeList;
   }
 
   @override
-  Future<void> turnOffTwoFactor(String password, String code) async {
-    _check('turn off two-factor with $password and $code');
-    _checkCode(code);
+  Future<void> turnOffTwoFactor(String password, {Proof? proof}) async {
+    _check('turn off two-factor with $password');
+    _checkProof(proof);
     twoFactorOn = false;
+    securityKeys.clear();
+  }
+
+  @override
+  Future<void> removeAuthenticatorApp(String password, {Proof? proof}) async {
+    _check('remove the app with $password');
+    _checkProof(proof);
+    twoFactorOn = false;
+  }
+
+  @override
+  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof}) async {
+    _check('start a key with $password');
+    _checkProof(proof);
+    _challenges++;
+    return KeyChallenge(challengeId, {
+      'rp': {'id': keyName, 'name': 'Null9'},
+      'user': {'id': 'AQID', 'name': 'ann', 'displayName': 'Ann'},
+      'challenge': 'AAECAwQFBgcICQoLDA0ODw',
+      'pubKeyCredParams': [
+        {'type': 'public-key', 'alg': -7},
+      ],
+    });
+  }
+
+  @override
+  Future<List<String>> confirmSecurityKey(
+    KeyProof answer, {
+    required String name,
+    required bool signOutOthers,
+  }) async {
+    _check('add the key $name, others out: $signOutOthers');
+    if (answer.challengeId != challengeId) {
+      throw const ApiException(ApiProblem.keyWrong, 'Wrong.');
+    }
+    final codes = _codesFor(isFirst: !_hasSecondStep);
+    securityKeys.add(
+      SecurityKey(
+        id: 'k${securityKeys.length}',
+        name: name,
+        addedAt: DateTime(2026, 12, 29),
+      ),
+    );
+    return codes;
+  }
+
+  @override
+  Future<void> removeSecurityKey(
+    String keyId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('remove the key $keyId with $password');
+    _checkProof(proof);
+    securityKeys.removeWhere((key) => key.id == keyId);
   }
 
   @override
