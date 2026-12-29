@@ -1,0 +1,41 @@
+# Temporary, never for main: times the noise remover on Windows, built for speed as before
+# pull request 433 and built small as since then.
+name: Temporary noise remover speed
+on:
+  push:
+    branches: [claude/project-thread-a55o8s]
+permissions:
+  contents: read
+jobs:
+  time:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/packages/voice_cleaner/rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - name: Build both
+        run: |
+          sed -i 's/crate-type = .*/crate-type = ["rlib"]/' Cargo.toml
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --release --example speed --target-dir fast
+          cargo build --release --example speed --target-dir small
+          ls -l fast/release/examples small/release/examples
+      - name: Time them in turns
+        run: |
+          for turn in 1 2 3 4 5 6; do
+            echo "fast  $(fast/release/examples/speed fast.raw)"
+            echo "small $(small/release/examples/speed small.raw)"
+          done
+          cmp fast.raw small.raw && echo "The sound is the same to the last bit" || true
