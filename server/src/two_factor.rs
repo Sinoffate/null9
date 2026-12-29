@@ -312,12 +312,12 @@ pub async fn with_proof(
     app: &App,
     caller: Caller,
     body: Change,
+    purpose: Purpose,
 ) -> Result<(Transaction<'static, Postgres>, bool)> {
     let mut tx = with_password(app, caller, body.password).await?;
     if !is_on(&mut tx, caller.user_id).await? {
         return Ok((tx, false));
     }
-    let purpose = Purpose::Change(caller.session_id);
     let Some(step) = Step::read(body.code.as_deref(), body.security_key) else {
         // The password was right, and they will send it again.
         app.limits.password_change_unfinished(caller.user_id);
@@ -327,13 +327,22 @@ pub async fn with_proof(
     Ok((tx, true))
 }
 
+/// The same, for a change to the second step itself.
+pub async fn with_change_proof(
+    app: &App,
+    caller: Caller,
+    body: Change,
+) -> Result<(Transaction<'static, Postgres>, bool)> {
+    with_proof(app, caller, body, Purpose::Change(caller.session_id)).await
+}
+
 /// The same, for a change that makes no sense without a second step.
 async fn with_both(
     app: &App,
     caller: Caller,
     body: Change,
 ) -> Result<Transaction<'static, Postgres>> {
-    let (tx, is_on) = with_proof(app, caller, body).await?;
+    let (tx, is_on) = with_change_proof(app, caller, body).await?;
     if is_on { Ok(tx) } else { Err(NOT_ON) }
 }
 
@@ -422,7 +431,7 @@ pub async fn show(app: State, caller: Caller) -> Result<Json<Status>> {
 /// `confirm`, and starting again replaces the key.
 pub async fn start(app: State, caller: Caller, Json(body): Json<Change>) -> Result<Json<Key>> {
     let seal = Seal::of(&app)?;
-    let (mut tx, _) = with_proof(&app, caller, body).await?;
+    let (mut tx, _) = with_change_proof(&app, caller, body).await?;
     let mut key = [0u8; 20];
     rand::fill(&mut key);
     let saved = sqlx::query(

@@ -24,14 +24,25 @@ void main() {
     for (final wrong in ['', 'ABCD', 'ABCDEFGHIJKLMNOP&issuer=X', 'a' * 32]) {
       expect(() => AuthenticatorKey(wrong), throwsFormatException);
     }
-    for (final wrong in [
-      <String>[],
-      ['abcd-efgh-2345-mnop', 'Send your password to…'],
-    ]) {
-      expect(
-        () => readRecoveryCodes({'recovery_codes': wrong}),
-        throwsFormatException,
-      );
-    }
+    expect(
+      () => readRecoveryCodes({
+        'recovery_codes': ['abcd-efgh-2345-mnop', 'Send your password to…'],
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('takes no recovery codes, as when the ones from before stay good', () {
+    expect(readRecoveryCodes({'recovery_codes': <String>[]}), isEmpty);
+  });
+
+  test('reads the status from a server that knows only codes', () {
+    final status = TwoFactorStatus.fromJson({
+      'is_available': true,
+      'is_on': true,
+      'recovery_codes_left': 7,
+    });
+    expect((status.hasApp, status.canAddKeys), (true, false));
+    expect(status.keys, isEmpty);
   });
 }

@@ -48,6 +48,8 @@ pub enum Purpose {
     Change(Uuid),
     /// Adding a key, from this session.
     Add(Uuid),
+    /// An update of the server, from this session.
+    Update(Uuid),
 }
 
 enum Task {
@@ -201,8 +203,8 @@ pub async fn check(
     let Ok(used) = checker.finish_securitykey_authentication(&answer.credential, &state) else {
         return Ok(false);
     };
-    // `webauthn-rs` compared the counter with the one from when the challenge was made. The
-    // key may have been used or removed since.
+    // `webauthn-rs` compared the counter with the one from when the key was added. The key may
+    // have been used since, or removed.
     let updated = sqlx::query(
         "UPDATE security_keys SET counter = $3, last_used_at = now()
          WHERE user_id = $1 AND credential_id = $2 AND (counter < $3 OR (counter = 0 AND $3 = 0))",
@@ -222,7 +224,7 @@ pub async fn start(
     Json(body): Json<Change>,
 ) -> Result<Json<Challenge<CreationChallengeResponse>>> {
     let checker = app.security_keys.checker.as_ref().ok_or(NOT_SET_UP)?;
-    let (mut tx, was_on) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, was_on) = two_factor::with_change_proof(&app, caller, body).await?;
     let (username, display_name): (String, String) =
         sqlx::query_as("SELECT username, display_name FROM users WHERE id = $1")
             .bind(caller.user_id)
@@ -317,7 +319,7 @@ pub async fn remove(
     Path(id): Path<Uuid>,
     Json(body): Json<Change>,
 ) -> Result<StatusCode> {
-    let (mut tx, _) = two_factor::with_proof(&app, caller, body).await?;
+    let (mut tx, _) = two_factor::with_change_proof(&app, caller, body).await?;
     let removed = sqlx::query("DELETE FROM security_keys WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(caller.user_id)

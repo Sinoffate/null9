@@ -13,7 +13,8 @@ builds a day.
 
 ## Decision
 
-GitHub signs and publishes a test version after every change to the app on `main`. The app
+GitHub signs and publishes a test version after every change to the app on `main`, and since
+[decision 0012](0012-server-updates-from-the-app.md) also after every change to the server. The app
 installs it like any update, after the person presses **Update**. People choose between
 stable and test versions on the Updates page.
 

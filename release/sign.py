@@ -23,6 +23,8 @@ FILES = {
     "windows-x64": "null9-windows-x64.exe",
     "linux-x64": "null9-linux-x64.tar.gz",
     "android": ANDROID,
+    # deploy/updater/update.sh installs it. Apps pass over it.
+    "server-linux-x64": "null9-server-linux-x64.tar.gz",
 }
 LIST = "null9-update.json"
 SIGNATURE = f"{LIST}.minisig"
@@ -114,7 +116,7 @@ def check_draft(tag):
     names = {asset["name"] for asset in release["assets"]}
     if names != set(FILES.values()):
         raise Refused(
-            f"The draft holds {printable(', '.join(sorted(names))) or 'no files'} instead of the three "
+            f"The draft holds {printable(', '.join(sorted(names))) or 'no files'} instead of the four "
             "files that GitHub built. Delete the draft and run the release workflow again."
         )
 
