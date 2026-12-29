@@ -29,11 +29,13 @@ import 'package:null9/screens/typing_sign.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/stream_details/call_details_button.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/security_keys/key_reader.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_gate.dart';
@@ -41,6 +43,7 @@ import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
+import '../fake_key_reader.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
@@ -2998,6 +3001,13 @@ void main() {
     });
   });
 
+  /// For screens where something always moves.
+  Future<void> pumpSome(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   group('two-factor sign-in', () {
     late List<String> copied;
 
@@ -3016,6 +3026,18 @@ void main() {
       await open(tester, size: size);
       await tapOn(tester, find.byTooltip('Null9 settings'));
       if (size == _phone) await tapOn(tester, find.text('Account'));
+      // The page makes only what is near the screen.
+      await tester.scrollUntilVisible(
+        find.text('Two-factor sign-in (2FA)'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
     }
 
     Future<void> press(WidgetTester tester, String label) async {
@@ -3194,6 +3216,197 @@ void main() {
       api.twoFactorFailure = const ApiException(ApiProblem.tooFast, 'Wait.');
       await press(tester, 'Sign in');
       expect(find.textContaining('use a recovery code'), findsOneWidget);
+    });
+
+    group('with security keys', () {
+      late FakeKeyReader reader;
+
+      setUp(() {
+        final before = KeyReader.here;
+        KeyReader.here = reader = FakeKeyReader();
+        addTearDown(() => KeyReader.here = before);
+        api.knowsKeys = true;
+      });
+
+      SecurityKey ownKey(String id, String name) =>
+          SecurityKey(id: id, name: name, addedAt: DateTime(2026, 12, 29));
+
+      /// The dialog moves for as long as it waits, so nothing settles.
+      Future<void> pressAndWait(WidgetTester tester, String label) async {
+        await tester.ensureVisible(button(label));
+        await tester.tap(button(label));
+        await pumpSome(tester);
+      }
+
+      Future<void> touch(WidgetTester tester) async {
+        reader.touch();
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('is turned on with a key', (tester) async {
+        await openPage(tester);
+        await press(tester, 'Add a security key');
+        await tester.enterText(field('Password'), 'long enough');
+        await tester.enterText(field('Name for this key'), ' Blue ');
+        await pressAndWait(tester, 'Continue');
+        expect(find.textContaining('key that you want to add'), findsOneWidget);
+        expect(reader.asked.single.$1.rpId, 'voice.example.org');
+        await touch(tester);
+        expect(api.log.last, 'add the key Blue, others out: false');
+        expect(
+          find.text(FakeNull9Api.recoveryCodeList.join('\n')),
+          findsOneWidget,
+        );
+        await press(tester, 'I saved them');
+        expect(find.text('Blue'), findsOneWidget);
+        expect(find.textContaining('You have only one key'), findsOneWidget);
+      });
+
+      testWidgets('asks for the PIN until it is right', (tester) async {
+        api.securityKeys.add(ownKey('k1', 'Blue'));
+        await openPage(tester);
+        await press(tester, 'New recovery codes');
+        await tester.enterText(field('Password'), 'long enough');
+        await pressAndWait(tester, 'Make new codes');
+        reader.fail(KeyProblem.pinNeeded);
+        await tester.pumpAndSettle();
+        final pin = field('PIN of the security key');
+        await tester.enterText(pin, '1111');
+        // Two dialogs are open, so the last one is meant.
+        await tester.tap(button('Continue').last);
+        await pumpSome(tester);
+        reader.fail(KeyProblem.pinWrong, triesLeft: 7);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('After 7 more'), findsOneWidget);
+        await tester.enterText(pin, '2222');
+        await tester.tap(button('Continue').last);
+        await pumpSome(tester);
+        await touch(tester);
+        expect(reader.asked.map((one) => one.$2), [null, '1111', '2222']);
+        expect(
+          find.text(FakeNull9Api.recoveryCodeList.join('\n')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('takes a code instead of the key', (tester) async {
+        api
+          ..twoFactorOn = true
+          ..securityKeys.add(ownKey('k1', 'Blue'));
+        await openPage(tester);
+        await tapOn(tester, find.byTooltip('Remove Blue'));
+        await tester.enterText(field('Password'), 'long enough');
+        await tester.enterText(
+          field('Code from your authenticator app'),
+          FakeNull9Api.rightCode,
+        );
+        await press(tester, 'Remove');
+        expect(reader.asked, isEmpty);
+        expect(api.securityKeys, isEmpty);
+        expect(button('Add a security key'), findsOneWidget);
+      });
+
+      testWidgets('leaves the keys when the app is removed', (tester) async {
+        api
+          ..twoFactorOn = true
+          ..securityKeys.addAll([ownKey('k1', 'Blue'), ownKey('k2', 'Red')]);
+        await openPage(tester);
+        expect(find.textContaining('You have a spare key'), findsOneWidget);
+        await press(tester, 'Remove the authenticator app');
+        await tester.enterText(field('Password'), 'long enough');
+        await pressAndWait(tester, 'Remove');
+        await touch(tester);
+        expect(api.twoFactorOn, isFalse);
+        expect(find.text('Red'), findsOneWidget);
+        expect(button('Add an authenticator app'), findsOneWidget);
+      });
+
+      testWidgets('adds an app without new recovery codes', (tester) async {
+        api.securityKeys.add(ownKey('k1', 'Blue'));
+        await openPage(tester);
+        await press(tester, 'Add an authenticator app');
+        await tester.enterText(field('Password'), 'long enough');
+        await pressAndWait(tester, 'Continue');
+        await touch(tester);
+        await tester.enterText(
+          field('The 6 digits that the app shows now'),
+          FakeNull9Api.rightCode,
+        );
+        await press(tester, 'Add');
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(api.twoFactorOn, isTrue);
+      });
+
+      testWidgets('does not touch the key for another server', (tester) async {
+        api
+          ..securityKeys.add(ownKey('k1', 'Blue'))
+          ..keyName = 'other.example.org';
+        await openPage(tester);
+        await press(tester, 'Turn off two-factor sign-in');
+        await tester.enterText(field('Password'), 'long enough');
+        await press(tester, 'Turn off');
+        expect(reader.asked, isEmpty);
+        expect(find.textContaining('another address'), findsOneWidget);
+        expect(api.securityKeys, isNotEmpty);
+      });
+
+      Future<void> enterPassword(WidgetTester tester) async {
+        await open(tester, isSignedIn: false);
+        await tester.enterText(field('Server address'), 'voice.example.org');
+        await tester.enterText(field('Username'), 'Ann');
+        await tester.enterText(field('Password'), 'long enough');
+        await pressAndWait(tester, 'Join server');
+      }
+
+      testWidgets('signs in with a key', (tester) async {
+        api.securityKeys.add(ownKey('k1', 'Blue'));
+        await enterPassword(tester);
+        // It is the only second step, so there is nothing to choose.
+        expect(reader.isWaiting, isTrue);
+        await touch(tester);
+        expect(find.text('nullHybrid'), findsOneWidget);
+        expect(store.saved, isNotNull);
+      });
+
+      testWidgets('asks for a key again after it was cancelled', (
+        tester,
+      ) async {
+        api.securityKeys.add(ownKey('k1', 'Blue'));
+        await enterPassword(tester);
+        await pressAndWait(tester, 'Cancel');
+        expect(find.byType(Problem), findsNothing);
+        expect(field('Recovery code'), findsOneWidget);
+        await pressAndWait(tester, 'Use my security key');
+        await touch(tester);
+        expect(store.saved, isNotNull);
+      });
+
+      testWidgets('lets the person choose between key and app', (tester) async {
+        api
+          ..twoFactorOn = true
+          ..securityKeys.add(ownKey('k1', 'Blue'));
+        await enterPassword(tester);
+        await tester.pumpAndSettle();
+        expect(reader.asked, isEmpty);
+        await tester.enterText(
+          field('Code from your authenticator app'),
+          FakeNull9Api.rightCode,
+        );
+        await press(tester, 'Sign in');
+        expect(store.saved, isNotNull);
+      });
+
+      testWidgets('takes a code on a device without keys', (tester) async {
+        KeyReader.here = null;
+        api.securityKeys.add(ownKey('k1', 'Blue'));
+        await enterPassword(tester);
+        await tester.pumpAndSettle();
+        expect(find.textContaining("can't use security keys"), findsOneWidget);
+        expect(button('Use my security key'), findsNothing);
+        await tester.enterText(field('Recovery code'), FakeNull9Api.rightCode);
+        await press(tester, 'Sign in');
+        expect(store.saved, isNotNull);
+      });
     });
   });
 

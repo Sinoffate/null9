@@ -51,6 +51,17 @@ class ServerAddress {
   Uri _socket(String path) =>
       api(path).replace(scheme: _isPlain ? 'ws' : 'wss');
 
+  /// The name that security keys are bound to: that of the server whose certificate was
+  /// checked. Null where that is not sure, and for an IP address, which can't have keys.
+  String? get keyName {
+    final isNumber =
+        _base.host.contains(':') || RegExp(r'^[0-9.]+$').hasMatch(_base.host);
+    return _isPlain || isNumber ? null : _base.host;
+  }
+
+  /// As a browser would call the server.
+  String get origin => _base.origin;
+
   bool get _isPlain => _base.scheme == 'http';
 
   @override

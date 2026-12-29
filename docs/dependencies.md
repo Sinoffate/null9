@@ -47,11 +47,16 @@ would warn us.
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
+| libfido2 | The system's own, `libfido2.so.1` | BSD 2-Clause | Not in a database we could reach | Talks to security keys under Linux. By Yubico, for keys of any maker. Not shipped: it is loaded only where it is installed. OpenSSH brings it to Ubuntu |
+| YubiKit for Android | 3.4.0 | Apache 2.0 | Not in a database we could reach | Talks to security keys on Android, over USB and NFC. By Yubico, released this month. Only its `android`, `core` and `fido` parts. Brings in `slf4j-api` 2.0.20 (MIT) and `jspecify` 1.0.1 (Apache 2.0). Every Android build checks the hashes of YubiKit. Android's own way would have Google fetch a file from each host's server |
 | Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
 | Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
 | minisign-verify | 0.3.2 | MIT | None found | Checks who signed an update, in the app. By the author of minisign, and brings in nothing else |
-| crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update |
+| crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update, and makes the hash that a security key signs under Linux |
 | minisign | 0.11 or newer | ISC | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. [Signs releases](releasing.md) |
+| minisign, in the update helper | 0.12 | ISC | Not in a database we could reach | Checks who signed an update of the server. Its own ready-made program, with a fixed hash. Only for hosts who turn on [updates from the app](self-hosting.md#update-from-the-app) |
+| jq, in the update helper | 1.8.1 | MIT | Not in a database we could reach | Reads the list of versions there, and the signed list after its signature was checked. Its own ready-made program, with a fixed hash |
+| Docker's command-line image, for the update helper | 29, by hash | Apache 2.0 | Not in a database we could reach | What the helper is built on. It gives orders to the Docker that is already on the machine |
 | apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
@@ -59,7 +64,8 @@ would warn us.
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
-| webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. `p256` (MIT or Apache 2.0), which it uses too, plays the key in our tests |
+| webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. |
+| p256, p384, rsa | 0.14.0, 0.14.0, 0.10.0 | MIT or Apache 2.0 | None found | Check the signatures of certificates at sign-in, on the server. By the RustCrypto project. `webauthn-rs` already uses all three |
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |

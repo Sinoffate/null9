@@ -69,8 +69,8 @@ impl<C: Card + Send + 'static> Taker<C> {
             *wanted = Wanted { key_frame: now.key_frame || wanted.key_frame, ..now };
         };
         if self.encoding.encode(picture, asked, &mut give) {
-            if self.previews.is_due(Instant::now()) {
-                self.previews.give(Small::of(&mut picture.to_i420()));
+            if let Some(most) = self.previews.is_due(Instant::now()) {
+                self.previews.give(Small::of(&mut picture.to_i420(), most));
             }
         } else {
             // The caller makes the small ones of these.
@@ -141,18 +141,20 @@ impl super::Source for super::Desktop {
 mod tests {
     use super::encoding::tests::{MadeUp, WANTED, with};
     use super::*;
+    use crate::protocol::PreviewSize;
 
     #[test]
     fn makes_the_small_pictures_only_while_the_card_encodes() {
         // Red. The desktop gives blue first.
         let data = [0, 0, 255, 255].repeat(320 * 180);
         let picture = Captured { data: &data, stride: 320 * 4, size: (320, 180) };
-        for (works, is_on, count) in
-            [(&[Encoder::Nvenc][..], true, 1), (&[Encoder::Nvenc], false, 0), (&[], true, 0)]
+        let most = Some(PreviewSize { width: 160, height: 1080 });
+        for (works, size, count) in
+            [(&[Encoder::Nvenc][..], most, 1), (&[Encoder::Nvenc], None, 0), (&[], most, 0)]
         {
             with(works);
             let (previews, pictures) = Previews::new();
-            previews.turn(is_on);
+            previews.turn(size);
             let mut taker = Taker::<MadeUp> {
                 show: Box::new(|_| WANTED),
                 previews,
@@ -163,7 +165,7 @@ mod tests {
             let small: Vec<_> = pictures.try_iter().collect();
             assert_eq!(small.len(), count);
             for small in small {
-                assert_eq!((small.width, small.height), (320, 180));
+                assert_eq!((small.width, small.height), (160, 90));
                 assert!(small.pixels[0] > 250 && small.pixels[1] < 5 && small.pixels[2] < 5);
             }
         }

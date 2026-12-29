@@ -163,7 +163,11 @@ class SeparateShare {
   /// stream, which OBS shows itself.
   Widget? get preview => _isStream || _height == null || _isStopping
       ? null
-      : PartPreview(key: ObjectKey(this), pictures: _part.previews);
+      : PartPreview(
+          key: ObjectKey(this),
+          pictures: _part.previews,
+          onSize: _part.resizePreviews,
+        );
 
   /// Leaves out all pictures of a stream, or goes on.
   void hold({required bool isHeld}) {

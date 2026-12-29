@@ -10,6 +10,9 @@ The first version of the app, for testing calls between a few people.
 - Turn on two-factor sign-in (2FA) in Null9 settings, under Account, with any authenticator
   app. Signing in then takes a code as well as your password. Save the recovery codes, in
   case you lose the app.
+- Or use a security key, such as a YubiKey, on Windows, Linux and Android. Add it in the same
+  place. Then signing in takes your password and a touch of the key. Add a second key as a
+  spare. The person who runs the server has to update it first.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
@@ -81,6 +84,8 @@ The first version of the app, for testing calls between a few people.
   you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
+- The sounds for muting, joining and leaving are played like instruments: a gentle electric
+  piano, or in the settings a wooden mallet, bells or an old game console.
 - See who is muted or deafened, by the icons beside their name in a voice channel, also from
   outside the call. A red microphone means that a moderator muted them.
 - Hear when you join a call, and when someone else joins or leaves it, on Windows and Linux.
@@ -153,7 +158,8 @@ The first version of the app, for testing calls between a few people.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
-  share. You can open it in a window of its own. Only you see it.
+  share. Only you see it. It is sharp and smooth, with up to 30 pictures a second, also in a
+  window of its own.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.
@@ -173,6 +179,9 @@ The first version of the app, for testing calls between a few people.
 
 - See which version your server runs, whether a newer one is out and what changed in it,
   under Updates in the server's settings. Only accounts that can create servers see this.
+- Update the server from there with one button, once you turned that on. It backs up the
+  database first, and goes back by itself if the new version does not start. "Update from
+  the app" in the guide for running your own server says how.
 
 ### Known problems
 

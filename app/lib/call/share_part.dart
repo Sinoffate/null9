@@ -226,13 +226,29 @@ class SharePart implements KeyHolder {
 
   Stream<ShareReport> get reports => _reports.stream;
 
-  /// Small pictures of what it captures, about ten a second. It makes them only while someone
+  /// Small pictures of what it captures, at most 30 a second. It makes them only while someone
   /// listens. Not for [receive].
   Stream<PreviewPicture> get previews => _previews.stream;
   late final _previews = StreamController<PreviewPicture>.broadcast(
-    onListen: () => _say({'preview': true}),
-    onCancel: () => _say({'preview': false}),
+    onListen: _askForPreviews,
+    onCancel: () => _say({'preview': null}),
   );
+  var _previewSize = (width: 640, height: 360);
+
+  /// Makes the [previews] at most this large. They keep the shape of what it captures.
+  void resizePreviews(int width, int height) {
+    final size = (
+      width: width.clamp(1, PreviewPicture.mostWidth),
+      height: height.clamp(1, PreviewPicture.mostHeight),
+    );
+    if (size == _previewSize) return;
+    _previewSize = size;
+    if (_previews.hasListener) _askForPreviews();
+  }
+
+  void _askForPreviews() => _say({
+    'preview': {'width': _previewSize.width, 'height': _previewSize.height},
+  });
 
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
