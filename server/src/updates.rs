@@ -17,7 +17,8 @@ use crate::{
     auth::Caller,
     error::{Error, Result},
     extract::Json,
-    two_factor, version,
+    two_factor::{self, Change},
+    version,
 };
 
 type State = axum::extract::State<App>;
@@ -64,16 +65,9 @@ pub async fn status(app: &App) -> Option<Status> {
     serde_json::from_slice(&fs::read(folder.join("status.json")).await.ok()?).ok()
 }
 
-#[derive(Deserialize)]
-pub struct Confirm {
-    password: String,
-    #[serde(default)]
-    code: String,
-}
-
-/// Asks for an update. It ends every call, so it takes the password again, and a code from
-/// people with two-factor sign-in.
-pub async fn start(app: State, caller: Caller, Json(body): Json<Confirm>) -> Result<StatusCode> {
+/// Asks for an update. It ends every call, so it takes the password again, and the second step
+/// of an account that has one.
+pub async fn start(app: State, caller: Caller, Json(body): Json<Change>) -> Result<StatusCode> {
     version::require_admin(&app, caller).await?;
     let folder = app.config.update_dir.as_deref();
     let (Some(folder), Some(status)) = (folder, status(&app).await) else {
@@ -82,7 +76,8 @@ pub async fn start(app: State, caller: Caller, Json(body): Json<Confirm>) -> Res
     if status.state == Progress::Working {
         return Err(Error::Conflict("An update is already on its way."));
     }
-    two_factor::confirm_person(&app, caller, body.password, &body.code).await?;
+    let (tx, _) = two_factor::with_proof(&app, caller, body).await?;
+    tx.commit().await?;
     ask(folder).await?;
     tracing::info!("an update was asked for in the app");
     Ok(StatusCode::NO_CONTENT)

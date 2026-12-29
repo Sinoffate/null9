@@ -17,6 +17,8 @@ pub struct Config {
     pub two_factor_key: Option<[u8; 32]>,
     /// The folder that the helper for updates shares with this server.
     pub update_dir: Option<PathBuf>,
+    /// Where apps find this server. People's security keys are bound to it.
+    pub domain: Option<String>,
 }
 
 #[derive(Clone)]
@@ -94,6 +96,7 @@ impl Config {
         let about = About::read(setting)?;
         let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
+        let domain = setting("NULL9_DOMAIN")?;
         Ok(Self {
             listen,
             trusted_proxies,
@@ -103,6 +106,7 @@ impl Config {
             setup_code,
             two_factor_key,
             update_dir,
+            domain,
         })
     }
 }

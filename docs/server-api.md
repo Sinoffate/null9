@@ -27,7 +27,7 @@ wording:
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
-| 403 | `two_factor_needed`, `two_factor_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
+| 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -55,12 +55,12 @@ wording:
 | --- | --- | --- |
 | `POST /setup` | `code`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
-| `POST /sign-in` | `username`, `password`, `device_name`?, [`code`](#two-factor-sign-in)? | `account` and `token` |
+| `POST /sign-in` | `username`, `password`, `device_name`?, [`code` or `security_key`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
 | `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
-| `POST /version/update` | `password`, `code`? | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
+| `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
@@ -98,7 +98,7 @@ helper that installs them runs. Older servers leave it out.
 - After `failed`, it is `machine`, `failed`, `download`, `nothing-newer`, `not-trusted`,
   `database`, `space`, `database-version`, `did-not-start`, `interrupted`, `stuck`,
   `too-soon` or `proxy`.
-- `POST /version/update` answers a wrong password or code like the requests for
+- `POST /version/update` answers a wrong password or proof like the changes to
   [two-factor sign-in](#two-factor-sign-in), and `409` if updates are off or one is on its way.
 - `204` only means that the helper was asked. Read `GET /version` every few seconds to follow
   it, and expect the server to be away for some minutes.
@@ -106,19 +106,32 @@ helper that installs them runs. Older servers leave it out.
 ### Two-factor sign-in
 
 A person can add a second step to signing in: a code from any authenticator app that follows
-TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
+TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), [security keys](#security-keys), or
+both. Then any one of them will do.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /me/two-factor` | | `is_available`, `is_on`, `recovery_codes_left` |
-| `POST /me/two-factor` | `password` | `key`, in base32 |
+| `GET /me/two-factor` | | `is_available`, `is_on`, `has_app`, `recovery_codes_left`, `are_security_keys_available`, `security_keys` |
+| `POST /me/two-factor` | `password`, proof | `key`, in base32 |
 | `POST /me/two-factor/confirm` | `code`, `sign_out_others`? (`false`) | `recovery_codes`. Turns it on |
-| `POST /me/two-factor/recovery-codes` | `password`, `code` | `recovery_codes`. The earlier ones stop working |
-| `POST /me/two-factor/off` | `password`, `code` | `204` |
+| `POST /me/two-factor/recovery-codes` | `password`, proof | `recovery_codes`. The earlier ones stop working |
+| `POST /me/two-factor/off` | `password`, proof | `204`. Removes every kind of second step |
+| `POST /me/two-factor/app/remove` | `password`, proof | `204`. Leaves security keys on |
+| `POST /me/two-factor/security-keys` | `password`, proof | `challenge_id` and `publicKey` |
+| `POST /me/two-factor/security-keys/confirm` | `challenge_id`, `credential`, `name`, `sign_out_others`? (`false`) | `recovery_codes`. Adds the key |
+| `POST /me/two-factor/security-keys/{key}/remove` | `password`, proof | `204` |
 
-- **Signing in:** the right password without a `code` answers `403` with `two_factor_needed`.
-  Send all of it again with the code. A wrong or used one answers `two_factor_wrong`. A wrong
-  password answers `401` as always, so nobody learns from it that there is a second step.
+- **Proof** is a `code` or a `security_key`, for an account that has a second step already.
+- **Signing in:** the right password without proof answers `403` with `two_factor_needed`.
+  The `error` then has `second_step`: `has_app`, and `security_key`, which is `null` or what a
+  [security key](#security-keys) has to sign. Send all of it again with the proof. A wrong or
+  used code answers `two_factor_wrong`, and a wrong key `security_key_wrong`. A wrong password
+  answers `401` as always, so nobody learns from it that there is a second step. The changes
+  above ask in the same way.
+- `is_on` says whether there is any kind of second step, and `has_app` whether there is an
+  authenticator app. Removing the last kind also removes the recovery codes.
+- `recovery_codes` is empty when a kind is added to an account that has another. The codes it
+  has stay good.
 - **Turning it on:** the app shows the key as a QR code of
   `otpauth://totp/Null9:<username>%40<address>?secret=<key>&issuer=Null9&algorithm=SHA1&digits=6&period=30`
   and as text. Nothing changes until `confirm` gets a code. Starting again replaces the key.
@@ -131,7 +144,29 @@ TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
   only with the other sign-ins from an address.
 - `is_available` is `false` without `NULL9_TWO_FACTOR_KEY`. Then turning it on answers `503`,
   and so do codes from an app that was added before. Recovery codes still work.
-- A server from before this answers `404`.
+- A server from before this answers `404`. One from before security keys leaves out `has_app`,
+  `are_security_keys_available`, `security_keys` and `second_step`.
+
+#### Security keys
+
+These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the JSON form of
+[WebAuthn](https://www.w3.org/TR/webauthn-3/), with bytes in base64url. `security_key` has the
+`challenge_id` and the `credential`.
+
+- **The app must use the host that it is connected to as the RP ID,** over HTTPS with a valid
+  certificate. It must never take the one in `publicKey`, and stops if the two differ. In a
+  browser, the browser sees to that. Here only the app can, or a harmful server could pass on
+  what another server asks and sign in there.
+- The server's own name is in `NULL9_DOMAIN`. Keys stop working when it changes, and don't work
+  through another name or an IP address. People then need another second step or a recovery code.
+- A challenge is for one account and one purpose. It ends with the first answer, after
+  5 minutes, or when the server restarts. For a change, it is also for one session.
+- `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
+  has 1 to 60 characters.
+- Wrong answers do not count towards the limit for codes, because nobody can guess one. The
+  limits for each address and session still hold.
+- `are_security_keys_available` is `false` without `NULL9_DOMAIN`. Then adding one or using one
+  answers `503`, and `second_step` does not ask for one.
 
 ### Profiles
 
@@ -1156,6 +1191,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
+| `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
@@ -1186,7 +1222,7 @@ null9-server healthcheck
 ```
 
 `reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
-both their authenticator app and their recovery codes.
+their authenticator app or security keys, and their recovery codes.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a

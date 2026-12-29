@@ -149,6 +149,11 @@ impl Limits {
         self.password.take(user)
     }
 
+    /// For a right password that has to be sent again with the second step.
+    pub fn password_change_unfinished(&self, user: Uuid) {
+        self.password.give_back(&user);
+    }
+
     /// Counts from every address together, because someone who has the password can try from
     /// many.
     pub fn two_factor(&self, user: Uuid) -> Result<()> {

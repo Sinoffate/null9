@@ -21,6 +21,7 @@ mod presence;
 mod previews;
 mod profiles;
 mod reactions;
+mod security_keys;
 mod setup;
 mod shares;
 mod sound;

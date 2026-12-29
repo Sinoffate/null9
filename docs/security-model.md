@@ -10,6 +10,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted | No |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
+| Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
@@ -33,7 +34,8 @@ and does nothing once there is an account. Tries are limited for each address.
 
 ## Two-factor sign-in
 
-People can turn on a second step for their own account: a code from an authenticator app.
+People can turn on a second step for their own account: a code from an authenticator app, or a
+[security key](#security-keys).
 Then a stolen password is not enough to sign in.
 [Decision 0010](decisions/0010-second-step-at-sign-in.md) says how the keys are kept.
 
@@ -50,6 +52,25 @@ Then a stolen password is not enough to sign in.
 - The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
   logged. After setup, nobody can see the key or the recovery codes again.
 - Someone who controls the server can turn it off for anyone.
+
+### Security keys
+
+A security key, such as a YubiKey, signs a random challenge when someone touches it.
+[Decision 0013](decisions/0013-security-keys-at-sign-in.md) has the choices behind this.
+
+- **Fake servers:** the key signs the name of the server that it is for, so an answer is good
+  nowhere else. In a browser, the browser fills in that name. In Null9 the app does, from the
+  address that it is connected to over HTTPS, and never from what a server says. A code from an
+  authenticator app has no such protection: someone can be tricked into typing it elsewhere.
+- **The weakest kind counts.** Someone with both a key and an authenticator app can still be
+  tricked out of a code. They can remove the app and keep only keys.
+- The server keeps the public key, a counter, a name and two dates for each. None of them is
+  secret. It does not ask which make or model a key is.
+- A challenge is given out only after the right password, for one account and one purpose. It
+  works once, for at most 5 minutes.
+- A counter that goes back is refused, because it can mean that a key was copied. Some keys do
+  not count, and then nothing can be said about that.
+- Adding or removing a key takes the password, and a second step if there is one already.
 
 ## Profile pictures
 
@@ -141,8 +162,8 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   who takes over the server can't choose a version or an address, or give a command.
 - The helper installs only a version that is newer and that our keys signed. It checks that
   before it opens the download. An update can't change the helper or its keys.
-- The button asks for the password again, and for a code from people with two-factor sign-in.
-  So a stolen session is not enough to end everyone's calls.
+- The button asks for the password again, and for the second step of people with two-factor
+  sign-in. So a stolen session is not enough to end everyone's calls.
 - After the press, the server's machine contacts GitHub, which sees its internet address.
 - **Whoever has our signing key could take over the machine** once someone presses the button.
   The key for stable versions is offline. The one for test versions is at GitHub, so breaking
