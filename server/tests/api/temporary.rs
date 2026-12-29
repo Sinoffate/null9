@@ -225,7 +225,11 @@ async fn a_full_one_lets_nobody_else_in(db: PgPool) {
     let mut live = s.bob.live(json!({})).await;
     live.next_of("ready").await;
     set(json!([bobs, phone]));
-    let present = |sharing: bool| json!({ "sharing_screen": sharing, "muted": false, "being_removed": false });
+    let present = |sharing: bool| {
+        json!({
+            "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false,
+        })
+    };
     let calls = json!({
         (channel.as_str()): { (s.bob.id.as_str()): present(false) },
         (lounge.as_str()): { (s.cat.id.as_str()): present(false) },

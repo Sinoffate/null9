@@ -458,6 +458,7 @@ class Caller {
     this.isDeafened = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
+    this.isPriority = false,
     this.watchGroups = const [],
   });
 
@@ -467,6 +468,8 @@ class Caller {
       isDeafened = json['deafened'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
       isSharing = json['sharing_screen'] as bool? ?? false,
+      // An older server has none.
+      isPriority = json['priority'] as bool? ?? false,
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
@@ -487,6 +490,9 @@ class Caller {
   /// Whether any of their devices is sharing a screen.
   final bool isSharing;
 
+  /// Whether they turned on "priority speaker", and may.
+  final bool isPriority;
+
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
@@ -498,6 +504,7 @@ class Caller {
       other.isDeafened == isDeafened &&
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
+      other.isPriority == isPriority &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -507,13 +514,14 @@ class Caller {
     isDeafened,
     isBeingRemoved,
     isSharing,
+    isPriority,
     Object.hashAll(watchGroups),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$watchGroups)';
+      '$isPriority, $watchGroups)';
 }
 
 @immutable

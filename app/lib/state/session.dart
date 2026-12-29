@@ -966,6 +966,10 @@ class Session extends ChangeNotifier {
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
 
+  /// Who the server says is in the call that this device is in.
+  Map<String, Caller> get callersInCall =>
+      _calls[_callServerId]?[_callChannelId] ?? const {};
+
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
 
@@ -1445,6 +1449,8 @@ class Session extends ChangeNotifier {
       server?.timedOutUntil == null &&
       _callChannelId != channel.id &&
       !isJoining(channel);
+
+  String? get callServerId => _callServerId;
 
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);

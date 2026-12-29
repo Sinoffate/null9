@@ -13,6 +13,7 @@ import '../profiles/person_picture.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/code_checks.dart';
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
@@ -27,6 +28,7 @@ import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
 import 'parts.dart';
+import 'priority_parts.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
 import 'who_is_here.dart';
@@ -38,12 +40,14 @@ class VoiceView extends StatelessWidget {
     required this.session,
     required this.channel,
     required this.volumes,
+    required this.priority,
     this.isPhone = false,
   });
 
   final Session session;
   final Channel channel;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
 
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
@@ -57,6 +61,7 @@ class VoiceView extends StatelessWidget {
             state: state,
             channel: channel,
             volumes: volumes,
+            priority: priority,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -171,6 +176,7 @@ class _InCall extends StatelessWidget {
     required this.state,
     required this.channel,
     required this.volumes,
+    required this.priority,
     required this.isPhone,
   });
 
@@ -178,6 +184,7 @@ class _InCall extends StatelessWidget {
   final Channel channel;
   final CallState state;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
   final bool isPhone;
 
   /// Everyone whom the server lists, because nothing else is known yet.
@@ -236,6 +243,7 @@ class _InCall extends StatelessWidget {
     person: person,
     state: state,
     volumes: volumes,
+    priority: priority,
     checks: session.codeChecks,
     isTile: isTile,
   );
@@ -530,6 +538,7 @@ class _Person extends StatelessWidget {
     required this.person,
     required this.state,
     required this.volumes,
+    required this.priority,
     required this.checks,
     this.isTile = false,
   });
@@ -541,6 +550,7 @@ class _Person extends StatelessWidget {
   final CallPerson person;
   final CallState state;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
   final CodeChecks checks;
 
   @override
@@ -548,6 +558,7 @@ class _Person extends StatelessWidget {
     final palette = context.palette;
     final isTalking = person.isTalking && !person.isMuted;
     final volume = (person.volume * 100).round();
+    final isPriority = priority.isOne(person.userId);
     final caller = session.callers(channel.id)[person.userId];
     final isMutedByModerator = caller?.isMuted ?? false;
     // This is about one device, and its microphone is what the app sees by itself.
@@ -588,6 +599,14 @@ class _Person extends StatelessWidget {
       if (state.heardByViewers.contains(person.id))
         person.isMe ? 'Viewers hear you' : 'Viewers hear their microphone',
       if (volume != 100) 'Volume $volume%',
+      if (state.isPriorityHeard &&
+          !person.isMe &&
+          !isPriority &&
+          !person.isMuted)
+        switch (priority.names) {
+          [final name] => 'Quieter while $name talks',
+          _ => 'Quieter while a priority speaker talks',
+        },
     ].join('. ');
     final along = isTile ? MainAxisAlignment.center : MainAxisAlignment.start;
     final align = isTile ? TextAlign.center : TextAlign.start;
@@ -663,6 +682,15 @@ class _Person extends StatelessWidget {
               : 'Listening',
           textAlign: align,
           style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+      if (isPriority)
+        Row(
+          mainAxisAlignment: along,
+          children: [
+            Flexible(
+              child: PrioritySign('Priority speaker', colour: palette.warning),
+            ),
+          ],
         ),
     ];
     final before = [

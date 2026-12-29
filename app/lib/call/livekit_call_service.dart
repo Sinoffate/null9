@@ -29,6 +29,7 @@ import 'own_share.dart';
 import 'people_in_call.dart';
 import 'received_shares.dart';
 import 'retry.dart';
+import 'priority_volume.dart';
 import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
@@ -170,6 +171,16 @@ class LiveKitCallService implements CallService {
   bool _wasDropped = false;
   final _overdue = Overdue();
   final _volumes = <String, double>{};
+
+  /// The volume that each track is played at, by the media library's name for it. One that
+  /// is not in here is at 1.
+  final _played = <String, double>{};
+
+  /// By user id.
+  Set<String> _prioritySpeakers = const {};
+  final _priority = PriorityVolume();
+  Timer? _priorityMoves;
+
   VoiceSound _sound = const VoiceSound();
 
   /// What the microphone's track sends at most, or null while that is not certain.
@@ -270,6 +281,8 @@ class LiveKitCallService implements CallService {
     _askToShare = access.askToShare;
     _beginStream = access.beginStream;
     _isLooking = false;
+    _played.clear();
+    _priority.reset();
     _connection = CallPhase.joining;
     _overdue.clear();
     // Leaving can happen during any wait below. Then stop, and close whatever
@@ -513,6 +526,8 @@ class LiveKitCallService implements CallService {
     encryption?.stopAttaching();
     _checks?.cancel();
     _looks?.cancel();
+    _priorityMoves?.cancel();
+    _priorityMoves = null;
     _room = null;
     _callChannelId = null;
     _forgetConnection();
@@ -705,7 +720,7 @@ class LiveKitCallService implements CallService {
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
     _onTracksChanged(room);
-    await _applyVolume(event.participant);
+    await _applyVolumes();
   }
 
   // Sending
@@ -1810,23 +1825,99 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> setVolume(CallPerson person, double volume) async {
     _volumes[person.id] = volume;
-    for (final other
-        in _room?.remoteParticipants.values.toList() ??
-            const <RemoteParticipant>[]) {
-      await _applyVolume(other);
-    }
+    await _applyVolumes();
     _refresh();
+  }
+
+  @override
+  Future<void> setPrioritySpeakers(
+    Set<String> userIds, {
+    required double others,
+  }) async {
+    _prioritySpeakers = userIds;
+    _priority.others = others;
+    await _applyVolumes();
+    _movePriority();
+    _refresh();
+  }
+
+  bool _isPriority(String id) =>
+      _prioritySpeakers.contains(id.split(':').first);
+
+  /// Whether a priority speaker's voice is played now. It is measured in the sound that
+  /// their keys decrypted, so the media server can't pretend it.
+  bool get _isPriorityHeard =>
+      !_isDeafened &&
+      (_room?.remoteParticipants.values.any(
+            (person) => person.audioTrackPublications.any((publication) {
+              final owner = _ownerOf(person, publication);
+              return _isPriority(owner) &&
+                  _volumes[owner] != 0 &&
+                  _isOpen(publication) &&
+                  _talking.isTalking(publication.track?.mediaStreamTrack.id);
+            }),
+          ) ??
+          false);
+
+  /// Brings the others to where they have to be in small steps, or it would click.
+  void _movePriority() {
+    if (_room == null || !_priority.isMoving || _priorityMoves != null) return;
+    _priorityMoves = Timer.periodic(PriorityVolume.stepTime, (timer) {
+      _priority.step();
+      if (!_priority.isMoving) {
+        timer.cancel();
+        _priorityMoves = null;
+      }
+      unawaited(_applyVolumes());
+    });
+  }
+
+  /// How loud a track has to be. [others] is what the priority speakers leave of the
+  /// others. Whispers have nothing to do with them.
+  double _volumeOf(
+    RemoteParticipant person,
+    TrackPublication publication, {
+    required double others,
+  }) {
+    final speaker = _speakerOf(person, publication);
+    final chosen = _volumes[speaker] ?? 1;
+    return _isWhisper(publication) || _isPriority(speaker)
+        ? chosen
+        : chosen * others;
   }
 
   /// This never opens a closed track. The library keeps those silent whatever
   /// their volume.
-  Future<void> _applyVolume(RemoteParticipant person) async {
-    for (final publication in person.audioTrackPublications.toList()) {
-      final volume = _volumes[_speakerOf(person, publication)];
-      final track = publication.track;
-      if (volume != null && track != null) {
-        await rtc.Helper.setVolume(volume, track.mediaStreamTrack);
+  Future<void> _applyVolumes() async {
+    final changes = <Future<void>>[];
+    final tracks = <String>{};
+    for (final person
+        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[]) {
+      for (final publication in person.audioTrackPublications) {
+        final track = publication.track?.mediaStreamTrack;
+        final id = track?.id;
+        if (track == null || id == null) continue;
+        tracks.add(id);
+        final volume = _volumeOf(person, publication, others: _priority.now);
+        if (volume == (_played[id] ?? 1)) continue;
+        _played[id] = volume;
+        changes.add(_play(track, id, volume));
       }
+    }
+    _played.removeWhere((id, _) => !tracks.contains(id));
+    await changes.wait;
+  }
+
+  Future<void> _play(
+    rtc.MediaStreamTrack track,
+    String id,
+    double volume,
+  ) async {
+    try {
+      await rtc.Helper.setVolume(volume, track);
+    } catch (_) {
+      // The track is gone, or it is too new. The next look tries again.
+      if (_played[id] == volume) _played.remove(id);
     }
   }
 
@@ -1918,8 +2009,11 @@ class LiveKitCallService implements CallService {
 
   Future<void> _lookWhoIsTalking() async {
     final room = _room;
-    if (room == null || _isLooking) return;
+    if (room == null) return;
+    // Without news, the others come back after a moment.
+    if (_isLooking) return _followPriority(isHeard: false);
     _isLooking = true;
+    var isHeard = false;
     try {
       final reports = await reportsOf(room);
       if (_room != room) return;
@@ -1930,7 +2024,8 @@ class LiveKitCallService implements CallService {
             if (!_isShareSound(publication))
               publication.track?.mediaStreamTrack.id: _isDeafened
                   ? 0.0
-                  : _volumes[_speakerOf(person, publication)] ?? 1.0,
+                  // The level that the library reports is a moment old.
+                  : _volumeOf(person, publication, others: _priority.recent),
       };
       final isChanged = _talking.hear(
         reports,
@@ -1940,11 +2035,22 @@ class LiveKitCallService implements CallService {
         closed: [if (!_mayTalk) _microphone?.mediaStreamTrack.id],
       );
       if (isChanged) _refresh();
+      isHeard = _isPriorityHeard;
     } catch (_) {
       // The connection is being rebuilt. The next look tries again.
     } finally {
       _isLooking = false;
     }
+    if (_room == room) _followPriority(isHeard: isHeard);
+  }
+
+  void _followPriority({required bool isHeard}) {
+    final wasOn = _priority.isOn;
+    _priority.look(isHeard: isHeard);
+    if (_priority.isOn != wasOn) _refresh();
+    _movePriority();
+    // Also for a track whose keys have only just said whose it is.
+    unawaited(_applyVolumes());
   }
 
   void _measure(Room room, List<rtc.StatsReport> reports) {
@@ -2173,6 +2279,7 @@ class LiveKitCallService implements CallService {
       isForMusic: _sound.isForMusic,
       code: keys?.code,
       whispers: _describeWhispers(),
+      isPriorityHeard: _priority.isOn,
       notPrivate: switch (keys) {
         null => NotPrivate.typedKey,
         _ when keys.phase == KeyPhase.ready => null,

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -11,6 +12,7 @@ class CallPlaces extends InheritedWidget {
   const CallPlaces({
     super.key,
     required this.session,
+    required this.priority,
     required this.settings,
     required this.openCall,
     required this.openVerified,
@@ -21,6 +23,7 @@ class CallPlaces extends InheritedWidget {
   });
 
   final Session session;
+  final PrioritySpeakers priority;
   final Settings settings;
 
   /// Shows the channel of the call.
@@ -63,6 +66,7 @@ Future<void> showCallWindow(
     context: navigator.context,
     builder: (_) => CallPlaces(
       session: places.session,
+      priority: places.priority,
       settings: places.settings,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
@@ -160,6 +164,7 @@ class CallWindow extends StatelessWidget {
                 listenable: places.session,
                 builder: (_, _) => CallBar(
                   session: places.session,
+                  priority: places.priority,
                   settings: places.settings,
                   onOpen: places.openCall,
                   onWatch: places.openWatched,

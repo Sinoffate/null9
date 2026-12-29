@@ -5,9 +5,11 @@ import '../call/call_service.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../sounds/tone_player.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/voice_input.dart';
+import 'priority_parts.dart';
 
 /// Gives the settings pages below it the microphone choices and the hotkeys.
 class VoiceScope extends InheritedNotifier<VoiceInput> {
@@ -29,7 +31,9 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
 }
 
 class SoundPage extends StatefulWidget {
-  const SoundPage({super.key});
+  const SoundPage({super.key, required this.settings});
+
+  final Settings settings;
 
   @override
   State<SoundPage> createState() => _SoundPageState();
@@ -73,16 +77,23 @@ class _SoundPageState extends State<SoundPage> {
     final voice = VoiceScope.of(context);
     return SingleChildScrollView(
       padding: context.palette.page(top: 12),
-      child: SoundSettings(
-        settings: voice.settings,
-        onChanged: voice.change,
-        microphones: voice.calls.microphones,
-        speakers: voice.calls.speakers,
-        test: voice.test,
-        callLevel: _level,
-        isForMusic: _isForMusic,
-        sounds: TonePlayer.forThisSystem(),
-        usesButton: voice.usesButton,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 28,
+        children: [
+          SoundSettings(
+            settings: voice.settings,
+            onChanged: voice.change,
+            microphones: voice.calls.microphones,
+            speakers: voice.calls.speakers,
+            test: voice.test,
+            callLevel: _level,
+            isForMusic: _isForMusic,
+            sounds: TonePlayer.forThisSystem(),
+            usesButton: voice.usesButton,
+          ),
+          PrioritySettings(settings: widget.settings),
+        ],
       ),
     );
   }

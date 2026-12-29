@@ -681,6 +681,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
         app.keys.send(line, channel_id, say);
     }
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
+    app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {

@@ -70,6 +70,13 @@ const allPermissions = [
     detail: 'They go away 5 minutes after the last person leaves',
   ),
   PermissionInfo._(
+    'priority_speaker',
+    _calls,
+    _Reach.voice,
+    'Be a priority speaker',
+    detail: 'While they talk, the others are quieter',
+  ),
+  PermissionInfo._(
     'mute_members',
     _calls,
     _Reach.voice,

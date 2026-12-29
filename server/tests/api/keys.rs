@@ -16,7 +16,7 @@ pub struct Phone {
     pub app: clients::App,
     pub live: Live,
     channel: String,
-    group: Value,
+    pub group: Value,
     list: Vec<Vec<u8>>,
 }
 
@@ -199,7 +199,7 @@ async fn taking_someone_out_of_a_call_changes_the_keys_until_they_are_let_back_i
     ann.put(&removal, Value::Null).await.ok(204);
     let ended = bobs.hear_of("call_ended").await;
     assert_eq!(ended["reason"], "removed");
-    let still = json!({ "sharing_screen": false, "muted": false, "being_removed": true });
+    let still = json!({ "sharing_screen": false, "muted": false, "being_removed": true, "priority": false });
     let calls = json!({ (channel.as_str()): { (bob.id.as_str()): still } });
     watching.wait_for_presence(&id, &[&ann, &bob], calls).await;
     anns.commit().await;

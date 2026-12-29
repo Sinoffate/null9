@@ -76,6 +76,14 @@ abstract interface class CallService {
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
 
+  /// Sets who the priority speakers are, by user id, for this call and later ones. While
+  /// this device hears one of them talk, it plays everyone else at [others] times their
+  /// volume. 1 changes nothing. Whispers are left alone, and so is what [setVolume] set.
+  Future<void> setPrioritySpeakers(
+    Set<String> userIds, {
+    required double others,
+  });
+
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
 
@@ -255,6 +263,7 @@ class CallState {
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
     this.whispers = const CallWhispers(),
+    this.isPriorityHeard = false,
     this.trouble,
     this.wasTakenOut = false,
     this.shareNotice,
@@ -308,6 +317,9 @@ class CallState {
   final String? notice;
 
   final CallWhispers whispers;
+
+  /// Whether a priority speaker talks, so that everyone else is quieter on this device.
+  final bool isPriorityHeard;
 
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;

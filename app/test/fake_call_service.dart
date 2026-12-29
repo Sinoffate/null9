@@ -374,6 +374,18 @@ class FakeCallService implements CallService {
     );
   }
 
+  Set<String> prioritySpeakers = const {};
+  double othersDuringPriority = 1;
+
+  @override
+  Future<void> setPrioritySpeakers(
+    Set<String> userIds, {
+    required double others,
+  }) async {
+    prioritySpeakers = userIds;
+    othersDuringPriority = others;
+  }
+
   @override
   Future<void> setSound(VoiceSound sound) async {
     this.sound = sound;

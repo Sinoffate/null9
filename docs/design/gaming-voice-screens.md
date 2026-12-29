@@ -2,7 +2,7 @@
 
 **Status:** Proposals for release 0.4.0
 ([#217](https://github.com/Sinoffate/null9/issues/217)). The project owner has not seen
-them yet, and nothing here is built.
+them yet. Only [priority speaker](#priority-speaker) is built, and it is not released.
 
 This says what each screen shows and what it needs. The rules from
 [main screens](main-screens.md) hold here too. How whispers stay private is decided in
@@ -133,6 +133,12 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Two leaders talking at once are both at full volume.
 - It turns itself off when the person leaves the call, so that nobody forgets it.
 - A whisper is not made quieter by a priority speaker, and does not make others quieter.
+- The others come back about a second after the leader stops, so that they do not get louder
+  between two sentences.
+- A leader's own app does not make anyone quieter because the leader talks. They have to hear
+  the answers.
+- Whoever has turned a leader's volume down to nothing hears the others as always.
+- On a phone, "More" is below the title, because there is no room beside it.
 
 ## Overlay
 

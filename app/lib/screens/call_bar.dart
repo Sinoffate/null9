@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
@@ -18,6 +19,7 @@ import '../voice_input/voice_settings.dart';
 import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
+import 'priority_parts.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'streaming_panel.dart';
@@ -144,11 +146,12 @@ String? limitsInWords(ScreenLimits limits, {bool isStream = false}) {
 /// What a person can do to their call right now, by a button or by a hotkey. Null is what
 /// they can't do.
 class CallActions {
-  CallActions(this._context, this._session, this._settings);
+  CallActions(this._context, this._session, this._settings, this._priority);
 
   final BuildContext _context;
   final Session _session;
   final Settings _settings;
+  final PrioritySpeakers _priority;
 
   CallService get _calls => _session.calls;
   CallState get _state => _calls.state.value;
@@ -189,6 +192,19 @@ class CallActions {
       ? () => pickShare(_context, _session, _settings)
       : null;
 
+  /// Turns "priority speaker" on or off. Leaving the call turns it off too.
+  Future<void> Function()? get priority =>
+      _hasSound && (_priority.isAllowed || _priority.isOn)
+      ? _togglePriority
+      : null;
+
+  Future<void> _togglePriority() async {
+    final messenger = ScaffoldMessenger.of(_context);
+    if (await _priority.toggle() case final problem?) {
+      messenger.showSnackBar(SnackBar(content: Text(problem)));
+    }
+  }
+
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
 }
 
@@ -197,6 +213,7 @@ class CallBar extends StatelessWidget {
   const CallBar({
     super.key,
     required this.session,
+    required this.priority,
     required this.settings,
     required this.onOpen,
     required this.onWatch,
@@ -206,6 +223,7 @@ class CallBar extends StatelessWidget {
   });
 
   final Session session;
+  final PrioritySpeakers priority;
   final Settings settings;
 
   /// Opens the voice channel.
@@ -264,11 +282,12 @@ class CallBar extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        priority,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
-        final actions = CallActions(context, session, settings);
+        final actions = CallActions(context, session, settings, priority);
         final maySpeak = actions.maySpeak;
         final isJoining =
             state.phase == CallPhase.joining || state.phase == CallPhase.idle;
@@ -344,6 +363,13 @@ class CallBar extends StatelessWidget {
           onTap: onOpen,
           child: child,
         );
+        final more = switch (actions.priority) {
+          null => null,
+          final toggle => _MoreButton(
+            isPriority: priority.isOn,
+            toggle: toggle,
+          ),
+        };
         final name = InkWell(
           onTap: onOpen,
           child: ConstrainedBox(
@@ -379,6 +405,7 @@ class CallBar extends StatelessWidget {
                     warning: palette.listAccent,
                     isSmall: true,
                   ),
+                  ?more,
                 ],
               ),
             Wrap(
@@ -423,6 +450,13 @@ class CallBar extends StatelessWidget {
               ),
             if (isIn) opens(HeardByViewers(session: session)),
             ArrivalNews(checks: session.codeChecks),
+            if (priority.isOn)
+              PrioritySign(
+                'You are a priority speaker',
+                colour: palette.listAccent,
+              ),
+            // Beside the title it would leave no room for the words.
+            if (isPhone) ?more,
           ],
         );
         final watched = calls.watching.state.value.watched;
@@ -473,7 +507,17 @@ class CallBar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 12,
                       children: [
-                        about,
+                        if (isPhone)
+                          // The channel above needs some of the screen too.
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight:
+                                  MediaQuery.sizeOf(context).height * 0.22,
+                            ),
+                            child: SingleChildScrollView(child: about),
+                          )
+                        else
+                          about,
                         ...shares,
                         Row(
                           spacing: 6,
@@ -488,6 +532,44 @@ class CallBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Everything else to do in a call. What this person can't use is left out.
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({required this.isPriority, required this.toggle});
+
+  final bool isPriority;
+  final VoidCallback toggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MenuAnchor(
+      // Beside the button, so that it does not cover the one to leave.
+      style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
+      menuChildren: [
+        Semantics(
+          toggled: isPriority,
+          child: MenuItemButton(
+            leadingIcon: const Icon(Icons.star_outline),
+            trailingIcon: Text(isPriority ? 'On' : 'Off'),
+            onPressed: toggle,
+            child: const Text('Priority speaker'),
+          ),
+        ),
+      ],
+      builder: (context, menu, _) => FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.selection,
+          foregroundColor: palette.listText,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.more_horiz, size: 18),
+        label: const Text('More', semanticsLabel: 'More for this call'),
+      ),
     );
   }
 }

@@ -1163,6 +1163,10 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
+      _check('priority $channelId $on');
+
+  @override
   Future<WhisperGrant> whisperTo(String channelId) async {
     _check('whisper $channelId');
     return WhisperGrant(url: grant.url, token: grant.token);

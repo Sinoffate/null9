@@ -17,6 +17,7 @@ import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
@@ -36,6 +37,7 @@ import 'join_call.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'people_sidebar.dart';
+import 'priority_parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
 import 'settings_view.dart';
@@ -102,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<HotkeyAction>? _fromHotkeys;
   late final CallVolumes _volumes;
+  late final PrioritySpeakers _priority;
   late final Beside _beside;
 
   /// Whether the window to pick a share is open.
@@ -121,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
+    _priority = PrioritySpeakers(_session, widget.settings);
     _beside = Beside(_session, widget.settings);
   }
 
@@ -132,6 +136,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     _volumes.dispose();
+    _priority.dispose();
     _beside.dispose();
     super.dispose();
   }
@@ -161,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyAction action) {
-    final call = CallActions(context, _session, widget.settings);
+    final call = CallActions(context, _session, widget.settings, _priority);
     switch (action) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -178,6 +183,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else if (call.share case final share?) {
           unawaited(_pick(share));
         }
+      case HotkeyAction.priority:
+        unawaited(call.priority?.call());
       case HotkeyAction.nextChannel:
         _openNeighbour(1);
       case HotkeyAction.previousChannel:
@@ -377,15 +384,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _showUpdate() {
     widget.updates.dismiss();
-    setState(() {
-      _pane = _Pane.settings;
-      _settingsPage = updatesPage;
-    });
+    _showSettings(updatesPage);
   }
 
-  void _openVerified() => setState(() {
+  void _openVerified() => _showSettings(verifiedPage);
+
+  void _showSettings(SettingsPage page) => setState(() {
     _pane = _Pane.settings;
-    _settingsPage = verifiedPage;
+    _settingsPage = page;
   });
 
   /// The channel whose people are listed. Null for everyone on the server.
@@ -501,6 +507,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
             BlockedNotes(session: _session),
             TrustNote(checks: _session.codeChecks),
+            PriorityNote(
+              priority: _priority,
+              onSettings: () => _showSettings(soundPage),
+            ),
             if (widget.updates.hasNews)
               Padding(
                 padding: context.palette.notice,
@@ -639,6 +649,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   session: session,
                   channel: channel,
                   volumes: _volumes,
+                  priority: _priority,
                   isPhone: isPhone,
                 )
               : TimelineView(
@@ -876,6 +887,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(child: Backdrop(child: page)),
           CallBar(
             session: _session,
+            priority: _priority,
             settings: widget.settings,
             onOpen: _openCall,
             onWatch: _openWatched,
@@ -966,6 +978,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             CallBar(
               session: _session,
               settings: widget.settings,
+              priority: _priority,
               onOpen: _openCall,
               onWatch: _openWatched,
             ),
@@ -1066,6 +1079,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           open: _openServer,
           child: CallPlaces(
             session: _session,
+            priority: _priority,
             settings: widget.settings,
             openCall: _openCall,
             openVerified: _openVerified,

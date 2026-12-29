@@ -203,6 +203,36 @@ class _ChannelListState extends State<ChannelList> {
     );
   }
 
+  /// Someone in the call in [channel], as far as this device knows.
+  Widget _callerRow(
+    BuildContext context,
+    Channel channel,
+    String id,
+    String name,
+    Caller caller,
+  ) {
+    final session = widget.session;
+    final isInCall = channel.id == session.callChannel?.id;
+    final state = session.calls.state.value;
+    return _CallerRow(
+      session: session,
+      volumes: widget.volumes,
+      id: id,
+      name: name,
+      colour: context.palette.roleOnList(session.colourRoleOf(id)?.color),
+      caller: caller,
+      channel: channel,
+      isQuieter:
+          isInCall &&
+          id != session.account.id &&
+          state.isPriorityHeard &&
+          !caller.isPriority,
+      isTalking: session.isTalkingIn(channel.id, id),
+      closed: session.closedIn(channel.id, id),
+      sign: _signOf(channel, id),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -453,18 +483,8 @@ class _ChannelListState extends State<ChannelList> {
                     session.codeChecks,
                     session.talking,
                   ]),
-                  builder: (_, _) => _CallerRow(
-                    session: session,
-                    volumes: widget.volumes,
-                    id: id,
-                    name: name,
-                    colour: palette.roleOnList(session.colourRoleOf(id)?.color),
-                    caller: caller,
-                    channel: channel,
-                    isTalking: session.isTalkingIn(channel.id, id),
-                    closed: session.closedIn(channel.id, id),
-                    sign: _signOf(channel, id),
-                  ),
+                  builder: (context, _) =>
+                      _callerRow(context, channel, id, name, caller),
                 ),
             ],
           ),
@@ -864,6 +884,9 @@ class _NameFieldState extends State<_NameField> {
   );
 }
 
+/// What someone does or is right now, at the end of their row.
+typedef _CallerMark = ({IconData icon, String words, Color colour});
+
 typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
 
 /// Someone in the call in a voice channel.
@@ -876,6 +899,7 @@ class _CallerRow extends StatelessWidget {
     required this.colour,
     required this.caller,
     required this.channel,
+    this.isQuieter = false,
     required this.isTalking,
     required this.closed,
     this.sign,
@@ -894,6 +918,9 @@ class _CallerRow extends StatelessWidget {
 
   /// By themselves.
   final Closed closed;
+
+  /// While a priority speaker talks, on this device.
+  final bool isQuieter;
 
   /// Null outside this person's own call.
   final _CallerSign? sign;
@@ -915,12 +942,28 @@ class _CallerRow extends StatelessWidget {
   /// [onOpen] opens their menu for people who can't point at anything.
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
+    // The most important one, because there is only room for one.
+    final _CallerMark? mark = caller.isPriority
+        ? (
+            icon: Icons.star_outline,
+            words: 'Priority',
+            colour: palette.listAccent,
+          )
+        : isQuieter
+        ? (
+            icon: Icons.volume_down_outlined,
+            words: 'Quieter',
+            colour: palette.listMuted,
+          )
+        : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
     final about = Semantics(
       container: true,
       label: [
         name,
         'in ${channel.name}',
+        if (caller.isPriority) 'priority speaker',
+        if (isQuieter) 'quieter for now',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.isSharing) 'sharing a screen',
@@ -940,70 +983,111 @@ class _CallerRow extends StatelessWidget {
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
-        child: Row(
-          spacing: 5,
-          children: [
-            // The ring takes its room all the time, so that nothing moves.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  width: 2,
-                  color: isTalking ? palette.listAccent : Colors.transparent,
-                ),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(3),
-                child: PersonPicture(id: id, name: name, size: 22),
-              ),
-            ),
-            Expanded(
-              child: Row(
-                spacing: 6,
-                children: [
-                  Flexible(
-                    child: Text(
-                      isLeaving ? '$name, not yet removed' : name,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: colour ?? palette.listMuted,
-                      ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Beside a button, words would leave nothing of the name.
+            final isTight = box.maxWidth < 185;
+            return Row(
+              spacing: 5,
+              children: [
+                // The ring takes its room all the time, so that nothing moves.
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      width: 2,
+                      color: isTalking
+                          ? palette.listAccent
+                          : Colors.transparent,
                     ),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  if (sign case (:final trust, :final isBlocked, :final words)?)
-                    if (trust == null && !isBlocked)
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: PersonPicture(id: id, name: name, size: 22),
+                  ),
+                ),
+                // The name keeps some room beside a long mark.
+                Expanded(
+                  flex: 2,
+                  child: Row(
+                    spacing: 6,
+                    children: [
                       Flexible(
                         child: Text(
-                          words,
+                          isLeaving ? '$name, not yet removed' : name,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
-                            color: palette.listMuted,
+                            fontSize: 15,
+                            color: colour ?? palette.listMuted,
                           ),
                         ),
-                      )
-                    else
-                      Tooltip(
-                        message: words,
-                        child: isBlocked || trust == null
-                            ? Icon(
-                                Icons.warning_amber_rounded,
-                                size: 16,
-                                color: palette.listDanger,
-                              )
-                            : TrustIcon(trust, place: SignPlace.list, size: 16),
                       ),
-                ],
-              ),
-            ),
-            ...closedSigns(
-              closed,
-              isMutedByModerator: caller.isMuted,
-              colour: palette.listMuted,
-              moderatorColour: palette.listDanger,
-            ),
-          ],
+                      if (sign
+                          case (:final trust, :final isBlocked, :final words)?)
+                        if (trust == null && !isBlocked)
+                          // It gives way to what stands at the end of the row.
+                          Flexible(
+                            child: Text(
+                              words,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: palette.listMuted,
+                              ),
+                            ),
+                          )
+                        else
+                          Tooltip(
+                            message: words,
+                            child: isBlocked || trust == null
+                                ? Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: palette.listDanger,
+                                  )
+                                : TrustIcon(
+                                    trust,
+                                    place: SignPlace.list,
+                                    size: 16,
+                                  ),
+                          ),
+                    ],
+                  ),
+                ),
+                if (mark case (:final icon, :final words, :final colour)?)
+                  if (isTight)
+                    Tooltip(
+                      message: words,
+                      excludeFromSemantics: true,
+                      child: Icon(icon, size: 16, color: colour),
+                    )
+                  else
+                    Expanded(
+                      flex: 3,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        spacing: 4,
+                        children: [
+                          Icon(icon, size: 15, color: colour),
+                          Flexible(
+                            child: Text(
+                              words,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, color: colour),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ...closedSigns(
+                  closed,
+                  isMutedByModerator: caller.isMuted,
+                  colour: palette.listMuted,
+                  moderatorColour: palette.listDanger,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
