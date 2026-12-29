@@ -40,6 +40,11 @@ FIRST_SCREEN = (488, 119)
 START_SHARE = (804, 653)
 WATCH = (132, 628)
 MESSAGES = (650, 300)
+# Where the messages are on the screen, when the window is where the window manager puts it.
+WINDOW = (5, 29)
+AREA = (WINDOW[0] + 272, WINDOW[1] + 130, 756, 480)
+# How loud the noise in the microphone is.
+ROOM = 0.005
 
 
 class Screen:
@@ -73,12 +78,25 @@ class Screen:
             ctypes.c_uint, ctypes.c_ulong, ctypes.c_int,
         ]
         x.XDestroyImage.argtypes = [ctypes.POINTER(self.Image)]
+        x.XTranslateCoordinates.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+        ]
         self.display = x.XOpenDisplay(DISPLAY.encode())
         self.root = x.XDefaultRootWindow(self.display)
 
+    def place(self, window):
+        """Where the corner of a window is. xdotool counts the frame around it twice."""
+        x, y, child = ctypes.c_int(), ctypes.c_int(), ctypes.c_ulong()
+        self.x.XTranslateCoordinates(
+            self.display, window, self.root, 0, 0,
+            ctypes.byref(x), ctypes.byref(y), ctypes.byref(child),
+        )
+        return x.value, y.value
+
     def picture(self):
         """Where the messages are. The box below them blinks, and people come and go beside them."""
-        found = self.x.XGetImage(self.display, self.root, 590, 310, 760, 480, 0xFFFFFF, 2)
+        found = self.x.XGetImage(self.display, self.root, *AREA, 0xFFFFFF, 2)
         image = found.contents
         data = ctypes.string_at(image.data, image.bytes_per_line * image.height)
         self.x.XDestroyImage(found)
@@ -249,7 +267,24 @@ async def time_start(app, screen):
             raise RuntimeError("The app shows nothing")
         await asyncio.sleep(0.005)
     await app.running()
+    if (place := screen.place(int(app.window))) != WINDOW:
+        raise RuntimeError(f"The window is at {place}, so the wrong part of the screen was timed")
     return first - app.began, changed - app.began
+
+
+@contextlib.contextmanager
+def playing(source, display, title):
+    """A window that shows a test film."""
+    film = subprocess.Popen(
+        ["ffplay", "-loglevel", "quiet", "-noborder", "-an", "-window_title", title,
+         "-f", "lavfi", "-i", source],
+        env={**os.environ, "DISPLAY": display},
+    )
+    try:
+        yield
+    finally:
+        film.kill()
+        film.wait()
 
 
 @contextlib.asynccontextmanager
@@ -273,7 +308,8 @@ async def programs(folder):
             start("Xvfb", display, "-screen", "0", "1920x1080x24")
         await asyncio.sleep(1)
         for display in (DISPLAY, OTHER_DISPLAY):
-            start("openbox", DISPLAY=display)
+            # Unlike some others, it tells the app when its window loses the focus.
+            start("xfwm4", "--compositor=off", DISPLAY=display)
         pulse = f"unix:{folder}/sound"
         start(
             "pulseaudio", "-n", "--exit-idle-time=-1", "--daemonize=no",
@@ -291,6 +327,12 @@ async def programs(folder):
         await asyncio.sleep(1.5)
         run("pactl", "-s", pulse, "set-default-sink", "speakers")
         run("pactl", "-s", pulse, "set-default-source", "microphone")
+        # A quiet room, at about -60 dB. Noise removal has less to do when it hears exact silence.
+        run("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+            f"anoisesrc=color=pink:seed=9:sample_rate=48000:amplitude={ROOM}:duration=600",
+            "-ac", "1", "-f", "s16le", str(folder / "room"))
+        start("pacat", "-s", pulse, "--device=voice", "--rate=48000", "--channels=1",
+              "--format=s16le", str(folder / "room"))
         yield pulse
     finally:
         for process in reversed(started):
@@ -366,7 +408,16 @@ async def scenes(options, result, apps, people, text, voice):
         run("import", "-window", "root", f"{options.pictures}/home.png")
     found = result["scenes"] = {}
     try:
+        # Until the start is over, and the cursor rests in versions where it does.
+        await asyncio.sleep(16)
         found["open, nothing happens"] = await app.watch(seconds)
+        with playing("color=black:size=320x240:rate=1", DISPLAY, "Other window"):
+            other_window = run(
+                "xdotool", "search", "--onlyvisible", "--sync", "--name", "Other window"
+            ).split()[-1]
+            run("xdotool", "windowmove", other_window, "0", "0")
+            run("xdotool", "windowactivate", "--sync", other_window)
+            found["open, another window has the focus"] = await app.watch(seconds)
         run("xdotool", "windowminimize", app.window)
         found["minimized"] = await app.watch(seconds)
         run("xdotool", "windowactivate", app.window)
@@ -392,7 +443,8 @@ async def scenes(options, result, apps, people, text, voice):
         await asyncio.sleep(3)
         for number, one in enumerate((other, app), 1):
             await join(one, lives[0], voice, number)
-        await asyncio.sleep(2)
+        # Noise removal needs a while to get used to the room.
+        await asyncio.sleep(25)
         if options.pictures:
             run("import", "-window", "root", f"{options.pictures}/call.png")
         found["quiet call of two"] = await app.watch(seconds)
@@ -415,12 +467,7 @@ async def scenes(options, result, apps, people, text, voice):
         other.click(START_SHARE)
         await asyncio.sleep(3)
         # Every picture of it differs from the one before.
-        film = subprocess.Popen(
-            ["ffplay", "-loglevel", "quiet", "-noborder", "-an", "-f", "lavfi", "-i",
-             "testsrc2=size=1920x1080:rate=30"],
-            env={**os.environ, "DISPLAY": OTHER_DISPLAY},
-        )
-        try:
+        with playing("testsrc2=size=1920x1080:rate=30", OTHER_DISPLAY, "Film"):
             app.click(WATCH)
             await asyncio.sleep(4)
 
@@ -434,9 +481,6 @@ async def scenes(options, result, apps, people, text, voice):
                 run("import", "-window", "root", f"{options.pictures}/watching.png")
             if shown[0] < 2:
                 raise RuntimeError("The shared screen does not move")
-        finally:
-            film.kill()
-            film.wait()
         for live in lives:
             await live.close()
     finally:
