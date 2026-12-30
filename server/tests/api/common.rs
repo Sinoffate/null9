@@ -62,7 +62,10 @@ const EVENTS_ARE_NEEDED: &str = "
             ['overrides', 'INSERT OR UPDATE OR DELETE'],
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, position'],
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, position,
+                limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
+                limit_temporary_channels, limit_invite_uses, limit_invite_hours,
+                limit_share_height, limit_share_fps, limit_share_kbps'],
             ['channels', 'INSERT OR DELETE OR UPDATE OF group_id, follows_group'],
             ['channel_groups', 'INSERT OR DELETE'],
             ['servers', 'UPDATE OF owner_id']]

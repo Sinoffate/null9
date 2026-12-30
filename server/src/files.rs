@@ -34,6 +34,7 @@ use crate::{
     error::{Error, Result, invalid},
     extract::{Json, Path},
     permissions::Permissions,
+    role_limits::Limit,
     text,
 };
 
@@ -139,6 +140,8 @@ pub async fn announce(
     let mut tx = app.db.begin().await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
+    let refusal = "That file is larger than your roles allow.";
+    access.limits.require(Limit::FileBytes, body.size, refusal)?;
     // `messages::create` checks that it goes into the chat of a stream.
     let holds_messages: bool = sqlx::query_scalar(
         "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
@@ -152,6 +155,21 @@ pub async fn announce(
     }
     let place = Place::Channel(channel_id);
     let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
+    if access.limits.get(Limit::AllFilesBytes).is_some() {
+        // A role counts in its own server, and so do the files there, with this one. `reserve`
+        // has locked the space, so two at once can't both be the last that fits.
+        let here: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(f.size), 0)::bigint
+             FROM files f JOIN channels c ON c.id = f.channel_id
+             WHERE f.uploader_id = $1 AND c.server_id = $2",
+        )
+        .bind(caller.user_id)
+        .bind(access.server_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let refusal = "You have used all the space that your roles give you for files here.";
+        access.limits.require(Limit::AllFilesBytes, here, refusal)?;
+    }
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(file)))
 }
