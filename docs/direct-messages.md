@@ -216,10 +216,45 @@ is on purpose.
   the history into a sealed file, and sends the key through the own group. The new device deletes the
   file from the server once it has everything, and the server does so after 7 days at the latest. Only messages go along, never keys of groups.
 - The server never fills in history, and couldn't.
-- **Without another device, older messages are gone.** The app says this when someone turns up with
-  their first device, and before signing out of the last one.
+- **Without another device,** the [locked backup](#the-locked-backup) brings older messages back. Without that too, they are
+  gone. The app says this before signing out of the last device.
 
 Copying is a part of its own and can be built after the rest.
+
+### The locked backup
+
+The project owner chose on 2026-12-30 that the server also keeps a sealed copy that only a **recovery code** opens.
+It is a part of its own too, and can be built after copying.
+
+- **Everyone chooses it for themselves.** It is off until then, because it only helps someone who keeps the code. The app offers
+  it once, after someone's first private messages, and always in the settings.
+- **The code** is 160 random bits from the app, never chosen by a person: eight groups of four letters and digits. The app shows it
+  once, and turns the backup on only after the person typed one of the groups again. The code never leaves the device, and
+  isn't stored.
+- **Nobody can help without the code,** not the server and not its host. The app says so when it shows it. It isn't one of the
+  recovery codes for signing in, and has another name in the app: "backup code".
+- **What is in it:** the messages, with the keys of their files, as in the copy for a new device. No keys of groups or
+  devices, and not whom the person verified or revoked. The files stay sealed where they are, so
+  one that its sender deleted is gone.
+- **Every approved device adds to it,** at most once an hour. They get the key made from the code through the own group. So
+  after losing the only device, what came since the last time is missing.
+- **Getting it back:** someone without another device [starts over](#a-new-device), and types the code. The code proves nothing
+  to others: they still see a new device that nobody vouched for.
+- **An app never replaces a backup that it can't open** by itself. It asks: "There is a backup from 12 December. Enter its
+  code, or delete it for good."
+- **Deleted messages** leave the backup too: the next device to add something packs that part again without them.
+- **A new code** makes a new backup from what the device has, and the server deletes the old one. The app asks for this after a
+  device was [revoked](#a-lost-device), because that device had the key. Until then it adds nothing.
+
+What it costs, which the app says in two sentences before turning it on:
+
+- Someone who gets both the code and the sealed copy can read everything in it, also what the
+  devices forgot the keys for. MLS alone would not allow that.
+- It holds what others wrote too. They aren't asked and don't see it, just as they can't see whether someone takes
+  photographs of the screen.
+
+A dishonest server can delete the backup or give out an older one. It can't read it or put anything in. The app shows
+the time of the newest message that came back, so the person can notice.
 
 ## What the server learns
 
@@ -230,6 +265,7 @@ Copying is a part of its own and can be built after the rest.
 | That something makes no notification, such as a reaction or a correction | Which reaction, and to which message |
 | The size of a file, and who fetched it when | Its name, its kind and what is in it |
 | How far someone has read, for their other devices and phone notices. It tells nobody else | |
+| Who has a locked backup, about how large it is, and when it changed | The code, and what is in it |
 | Who blocked whom, and who may write to someone | |
 | Who called whom, when and for how long, as in channels | What was said |
 
@@ -243,6 +279,7 @@ conversation starts, in one sentence, and in full one press away. The guide for 
 - **Files:** until whoever sent them deletes them, or their account. So a file can still be opened
   after months, as in a channel. The server holds it sealed, and the key is only in the history of the
   people in the conversation.
+- **The locked backup:** until its owner turns it off or deletes the account.
 - **The list of people** in a conversation: until all of them have left or deleted their account.
 - Nothing of this is in any log: no text, no keys, no ids of conversations, and not who wrote to whom.
 
@@ -369,13 +406,13 @@ We don't.
 
 ## Deleting an account, and backups
 
-**Deleting an account** erases its key packages, settings, blocks, requests, files, and all of its messages
+**Deleting an account** erases its key packages, settings, blocks, requests, files, locked backup, and all of its messages
 that still wait on the server. The devices are taken out of every conversation. Until the others'
 apps have made and fetched that change, its user id stands in the member list, and no longer than 30 days.
 A pair closes at once, and the server erases everything about it. The others keep what is on their
 devices, and the app says so before deleting.
 
-**A backup of the server** holds who is in which conversation, the settings, blocks and sealed files. It
+**A backup of the server** holds who is in which conversation, the settings, blocks, sealed files and locked backups. It
 leaves out groups, key packages and waiting messages, like calls. An old group could let someone
 back in who has left since. After restoring:
 
@@ -429,7 +466,7 @@ Files count towards the sender's space, as in channels.
   the list of who can read until they are really out.
 - **Someone with an unlocked device** can read everything on it and approve further devices.
 - **Someone who stole a password** and the second step can start over as that person. They see
-  nothing old, and everyone they write with gets the notice.
+  nothing old without the backup code, but can delete the locked backup. Everyone they write with gets the notice.
 - **People in the conversation** can copy, photograph or pass on everything.
 - **Large quantum computers.** Someone who stores the traffic today could read it if they arrive.
   This matters more for messages than for calls. The standard against it for MLS is close: draft 09 of
@@ -453,6 +490,7 @@ SQLCipher 4.19.0:
 | How large is it? | Key package 274 bytes. A message of 5 bytes: 318. Adding 99 devices at once: commit 35 KB, welcome 40 KB. A key change with 100 devices: 9 KB |
 | How fast is it? | Sending 1.7 ms, reading 0.1 ms for each message in a batch of 500, with storing |
 | Does search work in the sealed file? | Yes |
+| Does the locked backup open with another code, for another account, as another part, or when changed or cut? | No, each was refused. With the right code it opens, at all sizes around the edge of a piece |
 | Are cut or swapped pieces of a file refused? | Yes. 100 MB were sealed in 0.07 seconds |
 
 Not tried: Windows and Android, slow phones, many conversations, and anything over a network.
@@ -488,4 +526,6 @@ rest for the app.
 14. An app of 0.4 stays connected while its owner gets direct messages on another device. It shows nothing wrong.
 15. A device whose key was revoked comes back with the same key, by being put back, in a new group and in the own group. Each
     time it counts as nobody's until codes were compared.
-16. In a call, a changed server lets in a device that isn't in the conversation. No app gives it keys.
+16. After losing the only device, the code brings back the history, and others still see a device that nobody vouched for.
+    With a wrong code nothing is lost or replaced. No request, log or row on the server ever holds the code or a key made from it.
+17. In a call, a changed server lets in a device that isn't in the conversation. No app gives it keys.

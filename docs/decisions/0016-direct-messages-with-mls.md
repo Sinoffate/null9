@@ -30,16 +30,19 @@ Here people are offline for days, have several devices, and want to keep and sea
   The server proposes only the removal of devices that have no sign-in any more or asked to be put back.
 - **History lives on the devices.** The server deletes a message once every device has it, and after 30
   days at the latest. A new device starts empty, or gets a copy from another device of the same person.
+- **A locked backup** on the server, for those who turn it on. The project owner chose this on 2026-12-30. Its key comes from a
+  random code of 160 bits through HKDF-SHA256, so nobody but its owner can open it.
 - **SQLCipher** seals the file on the device, with the storage that OpenMLS has for SQLite.
 - **Files** are sealed with AES-256-GCM in the STREAM construction, with a new key for each file.
 - **Fixed names:** the label `null9 direct person code v1` for the code between two people,
   `null9 own device code v1` for the one between one's own devices, and `v: 1` in
-  each message. The codes are made as in [0008](0008-saved-device-key-and-person-code.md).
+  each message. For the backup: `null9 backup v1`, `null9 backup index v1` and `null9 backup part v1`. The codes are made as in [0008](0008-saved-device-key-and-person-code.md).
 
 ## What follows
 
-- Someone who loses their only device loses their private messages. A sealed backup on the server
-  could be added later without changing the rest.
+- Someone who loses their only device and has no backup code loses their private messages.
+- With a locked backup, one code opens old messages whose keys the devices have deleted. That is why it is a choice, and
+  why the code is random and long.
 - The server can't search, filter, moderate or prove private messages.
 - It still sees who writes to whom and when.
 - The state that OpenMLS writes becomes something we have to be able to read after each upgrade.
@@ -54,7 +57,7 @@ Here people are offline for days, have several devices, and want to keep and sea
 | `openmls_sqlite_storage` 0.4.0 | MIT | Part of OpenMLS. We found no word on whether the audit of 2026 covers it. Brings in `rusqlite` 0.41 and `refinery` |
 | SQLCipher 4.19 or newer, through `rusqlite` | BSD 3-Clause style. The app must show its notice | The Rust package with its source, `sqlcipher-src`, comes from one person and not from the makers. Compare the source with the makers' own release each time, or build from that |
 | OpenSSL, for SQLCipher only | Apache 2.0 | 4.6 MB. The same package also has libtomcrypt from 2018, which must stay off |
-| `aead-stream` 0.6.0 | MIT or Apache 2.0 | By RustCrypto. `aes-gcm` 0.11.1 is in the call keys already |
+| `aead-stream` 0.6.0 | MIT or Apache 2.0 | By RustCrypto. `aes-gcm` 0.11.1 and `hkdf` 0.13.0 are in the call keys already |
 
 ## Sources
 

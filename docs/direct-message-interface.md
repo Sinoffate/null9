@@ -258,6 +258,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `device_approved` | `user_id`, `session_id`, `device_key`. Only in the own conversation, from an approved device | yes |
 | `my_devices` | `device_keys`: a list. The author says that these devices in the conversation are its person's. Only keys that the own group approved, and only of members with the author's own user id | yes |
 | `device_revoked` | `device_keys`: a list of the author's person's devices that nobody should trust any more. In the own conversation and in every other one | yes |
+| `backup` | `key`: the backup key, or `null` when it was turned off or waits for a new code. Only in the own conversation, from an approved device | yes |
 | `history` | `session_id`: the device it is for, `file`. Only in the own conversation | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
@@ -289,6 +290,47 @@ key seals one file, once. Sealing anything again takes a new key.
 **The history file** holds one JSON text for each line, sealed like any other file. The first line is `{"v": 1}`. The others
 have `conversation_id`, `number`, `sent_at`, `from`, `device_key` and `message`, which is what was in the MLS
 message. Nothing else from the old device goes along. The new device skips ids that it has.
+
+## The locked backup
+
+Explained in [direct-messages.md](direct-messages.md#the-locked-backup). For approved devices only.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /me/direct/backup` | | `version`, `index`, `updated_at`, `size`. `404` without one |
+| `POST /me/direct/backup/parts` | `size` | `201`, `id` |
+| `PUT` or `GET /me/direct/backup/parts/{id}/content` | The sealed part | As for files |
+| `PUT /me/direct/backup` | `replaces`, `index`, `parts`: the ids of all parts | `version` |
+| `DELETE /me/direct/backup` | | `204` |
+
+- **`replaces`** is the `version` that the app saw, or 0 if there was none. If another device was faster, the answer is `409` with
+  `stale`: read the new index and try again. `version` goes up by one each time, also after `DELETE`.
+- The server puts the new index in place and deletes the parts that it doesn't name, in one transaction. A part that no index names
+  goes after 24 hours.
+
+**The keys.** The code is 20 random bytes, written in Crockford's Base32 as 32 characters. When reading it, the app ignores
+spaces, hyphens and capitals. All keys are made with HKDF-SHA256, and have 32 bytes:
+
+| Key | Secret | Salt | Info |
+| --- | --- | --- | --- |
+| Backup key | The 20 bytes of the code | None | `null9 backup v1`, then the 16 bytes of the user id |
+| Key of the index | Backup key | The 32 random bytes in front of it | `null9 backup index v1` |
+| Key of a part | Backup key | The 32 random bytes in front of it | `null9 backup part v1` |
+
+No slow function for passwords is needed, because nobody chooses the code and 160 random bits can't be guessed.
+
+**The sealed form,** version 2, for the index and each part: the byte `0x02`, 32 random bytes, then the pieces as in version 1. The
+random bytes are new each time that anything is sealed, so no key seals two things.
+
+**A part** has the lines of the history file. **The index** is one JSON text: `{ "v": 1, "parts": [...] }`, and for each part
+`id`, `sha256` of the sealed part, and `numbers`: for each conversation id a list of `[from, to]`, the entries that it covers.
+
+- Both are filled up with spaces to a multiple of 16 KB before sealing. The app refuses a part whose `sha256` doesn't fit.
+- An app adds only entries that it has itself and that no part covers. An entry that it couldn't read isn't covered,
+  so that another device can add it.
+- It packs small parts into one when there are more than 100. A message that was deleted is left out when its part is packed again,
+  which happens the next time that the app adds something.
+- **The key for the person's other devices** goes through the own conversation as `backup`, also after each `device_approved`.
 
 ## Live updates
 
@@ -354,6 +396,8 @@ An answer never says more, and the server logs neither the contents nor which co
 | Asking for key packages of one person, by one person | 10, then 1 an hour. After that, only the last resort ones |
 | `put-back` by one device in one conversation | 3, then 1 an hour |
 | Starting over, by one person | 3 a day |
+| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files |
+| Changing the locked backup, by one person | 10, then 1 every 5 minutes |
 
 ## What the server keeps
 
@@ -365,6 +409,7 @@ Every row goes when the account or the conversation goes, as in
 | Conversations and who is in them, accepted or not, read marks, levels | Everyone has left | Yes |
 | `who_may_write`, blocks | The account is deleted | Yes |
 | Sealed files | The sender deletes them, or the account | Yes, as other files |
+| Locked backup, its version and time | Its owner turns it off, or deletes the account | Yes |
 | Whether a device is approved | The sign-in ends | No |
 | Public side of each group | A new group, or the end of the conversation | No |
 | Entries | Every device in the group sent `have`, or 30 days | No |
