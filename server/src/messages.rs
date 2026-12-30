@@ -11,6 +11,8 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    counters,
+    dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
@@ -21,7 +23,7 @@ use crate::{
     permissions::Permissions,
     pins,
     reactions::{self, Reaction},
-    streams, text, threads,
+    slow_mode, streams, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -43,6 +45,9 @@ pub struct Message {
     /// Which emoji the names in the body stand for, by name. Left out without any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emoji: Option<sqlx::types::Json<emoji::Names>>,
+    /// The dice that this server rolled for it. The body then says the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roll: Option<sqlx::types::Json<Outcome>>,
     /// The id the sender chose, so their app can match this to what it sent.
     pub nonce: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -64,6 +69,9 @@ pub struct Message {
     /// Empty while it is running.
     #[serde(with = "time::serde::rfc3339::option")]
     pub stream_ended_at: Option<OffsetDateTime>,
+    /// The counter that apps draw over the picture. Left out without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -73,14 +81,16 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.nonce, m.created_at,
+                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
-                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
+                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
+                 (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
+                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
              LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (
@@ -116,6 +126,8 @@ pub struct Create {
     body: String,
     nonce: Uuid,
     thread_root_id: Option<Uuid>,
+    /// Dice to roll, instead of a body and files.
+    roll: Option<String>,
     /// Files uploaded to this channel beforehand.
     #[serde(default)]
     file_ids: Vec<Uuid>,
@@ -274,9 +286,19 @@ pub async fn create(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
-    Json(body): Json<Create>,
+    Json(mut body): Json<Create>,
 ) -> Result<(StatusCode, Json<Message>)> {
     app.limits.message(caller.user_id)?;
+    let roll = match &body.roll {
+        None => None,
+        Some(_) if !body.body.is_empty() || !body.file_ids.is_empty() => {
+            return invalid("A roll has no other text and no files.");
+        }
+        Some(dice) => Some(Dice::read(dice)?.roll()),
+    };
+    if let Some(roll) = &roll {
+        body.body = roll.to_string();
+    }
     text::message(&body.body, !body.file_ids.is_empty())?;
     text::at_most("The number of files", body.file_ids.len(), files::FILES_PER_MESSAGE)?;
     let mut tx = app.db.begin().await?;
@@ -286,10 +308,11 @@ pub async fn create(
     if !body.file_ids.is_empty() {
         access.require_in(channel_id, Permissions::ATTACH_FILES)?;
     }
-    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (kind, slow_mode_seconds): (Kind, i32) =
+        sqlx::query_as("SELECT kind, slow_mode_seconds FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(&mut *tx)
+            .await?;
     // Only streams start a thread in a voice channel.
     if kind != Kind::Text && body.thread_root_id.is_none() {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
@@ -328,13 +351,16 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(message)));
     }
 
+    // After looking for the nonce: sending again is not writing again.
+    slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
     let seq = events::emit(&mut tx, access.server_id, event).await?;
     let inserted = sqlx::query(
-        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, emoji, nonce)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, emoji, nonce,
+             roll)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(channel_id)
@@ -344,6 +370,7 @@ pub async fn create(
     .bind(&body.body)
     .bind(emoji)
     .bind(body.nonce)
+    .bind(roll.map(sqlx::types::Json))
     .execute(&mut *tx)
     .await;
     match inserted {
@@ -379,6 +406,9 @@ pub async fn update(
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the author can edit a message."));
+    }
+    if message.roll.is_some() {
+        return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
     let new = if message.is_stream {
         streams::title(&body.body)?
@@ -431,7 +461,7 @@ pub async fn delete(
         return Err(Error::Conflict("That stream is still running."));
     }
     let deleted = sqlx::query(
-        "UPDATE messages SET body = '', emoji = NULL, deleted_at = now()
+        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, deleted_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message_id)

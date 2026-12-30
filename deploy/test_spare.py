@@ -31,7 +31,7 @@ ADDRESS = "10.123.45.1"
 INTERFACE = "null9-private"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "update", "spare", ".env")
+LEFT = ("secrets", "files", "nightly", "update", "spare", ".env")
 GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare-main.yaml").read_text())[1]
 POSTGRES = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
 OUTSIDE = "null9-outside-test"
@@ -551,6 +551,10 @@ def several(main, spare, other, ann):
 
     key = (DEPLOY / "secrets/two-factor-key").read_text()
     spare_key = (DEPLOY / "secrets/spare-key").read_text()
+    refused = spare("./backups.sh", "on", ok=False)
+    check("a spare makes no nightly backups", refused.returncode == 1 and "is a spare" in refused.stderr, refused.stderr)
+    # A part without a health check must not be in the way of a removal.
+    main("./backups.sh", "on")
     done = main("./spare.sh", "remove", "4", input="yes\n")
     check("a spare can be removed", "Spare 4 is shut out" in done.stdout and "renew 5" in done.stdout, done.stdout)
     wait_for_server()
@@ -588,6 +592,8 @@ def several(main, spare, other, ann):
     (DEPLOY / "secrets/new-two-factor-key").write_text(following)
     main("./spare.sh", "remove", "5", input="yes\n")
     wait_for_server()
+    running = main.compose("ps", "--services", "--status", "running").stdout.split()
+    check("the nightly backups go on", {"backup", "backup-check"} <= set(running), running)
     check("a new key that was cut short is used by the next run",
           (DEPLOY / "secrets/two-factor-key").read_text() == following)
     networks = run("docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", f"{MAIN}-database-1").stdout.strip()

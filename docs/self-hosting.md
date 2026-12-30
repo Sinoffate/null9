@@ -395,6 +395,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Let in someone who lost their authenticator app, security key or smart card, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
+| See how the nightly backups do | `./backups.sh status`. See [Back up every night](#back-up-every-night) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
 ### Check that it keeps running
@@ -406,6 +407,36 @@ If `livekit` says "Restarting" or only a few seconds, people can sign in and cha
 join calls. `docker compose logs --tail 5 livekit` says why. "Address already in use" means
 that another program has the port in that line. In versions from before 27 December 2026, it
 can also mean that "Host access to custom networks" is on in Unraid. Update, or turn it off.
+
+### Before the machine runs full
+
+The server looks once a minute at how full its disks and memory are, how busy the processor and the
+network are, and how many people are in calls. It warns accounts that can create servers when a disk has 15%
+left, and again at 5%, and when memory stays short. **The app part is not built yet.** Until then, `docker compose logs
+server | grep "running short"` shows the warnings.
+
+To be warned before the upload is full too, say in `deploy/settings.env` how much your line can send, in Mbit/s,
+then run `docker compose up -d`:
+
+```sh
+NULL9_UPLOAD_MBPS=40
+```
+
+- It counts everything that the machine sends, also to other devices at home and from other programs.
+- The numbers stay in the database for 7 days. They say how many people were in calls, never who, and nothing leaves the machine.
+- If the whole machine is off, it can't warn you.
+- On a disk with ZFS, Linux counts its cache as used memory, so a warning about memory can come too early.
+- The disk of the database is measured where Docker keeps its volumes. If you moved the `database` volume alone to
+  another disk, put this in `deploy/compose.override.yaml`, with any folder on that disk:
+
+  ```yaml
+  services:
+    server:
+      environment:
+        NULL9_DATABASE_DISK: /database-disk
+      volumes:
+        - /mnt/other-disk/empty-folder:/database-disk:ro
+  ```
 
 ### Say who runs it
 
@@ -432,8 +463,9 @@ NULL9_PRIVACY_URL="https://example.org/privacy"
 ### Let people ask for films and series
 
 If you run [Seerr](https://docs.seerr.dev/) with a Plex server, a Null9 server can tell its members
-where it is, so that they can [ask for films and series](media-requests.md) in the app. **The app
-part is not built yet.** What it will need:
+where it is, so that they can [ask for films and series](media-requests.md) in the app. Until 0.5.0,
+only test versions of the app have this, behind the switch "Try what is coming in 0.5.0". Enter the
+address in the server's settings, under "Server". What it needs:
 
 - **An HTTPS address for Seerr that members can reach,** without a path, such as
   `https://requests.example.com`.
@@ -481,8 +513,93 @@ If another web proxy is in front, it may have an upload limit of its own.
 The emoji that people add to a server are in the database, with 50 MB for each server. The
 line `NULL9_MAX_EMOJI_MB=50` changes that.
 
+### Back up every night
+
+A small program next to the server can back it up every night, and once a week try whether the
+newest backup works. It is off until you turn it on. Update the server first, if it is from
+before 31 December 2026. Then, in the `deploy` folder:
+
+```sh
+./backups.sh on
+```
+
+**A backup on the same disk is lost with that disk.** So name a second folder too, on another
+disk or a network drive:
+
+| Machine | For example |
+| --- | --- |
+| Ubuntu or another Linux | `./backups.sh on --copy-to /mnt/backupdisk` |
+| Unraid, a disk or share of its own | `cd /mnt/user/appdata/null9/deploy`, then `./backups.sh on --copy-to /mnt/disks/backupdisk` |
+| Unraid, another machine's share | The same with `/mnt/remotes/NAS_backups` |
+
+On Unraid, a disk or share that Null9 is not on has to be connected first, with the Unassigned
+Devices plugin. A share under `/mnt/user` also works, if its files are on another disk than
+`appdata`. The warning about the same disk can be wrong there, because Unraid shows all of them as one.
+
+The backups go into a folder `null9-backups` in there, which only the server's own user and root can read. If
+a drive can't keep others out, the command stops and says with which options to connect it.
+
+To see how it went, or to do it now:
+
+```sh
+./backups.sh status
+./backups.sh now
+./backups.sh test
+```
+
+What it does:
+
+- **Every night at 3** by the machine's clock, it backs up the database and the shared files to
+  `deploy/nightly`. If that fails, it tries again every hour. Files that didn't change take no more space.
+- **It keeps 7 days and 4 weeks:** the newest backup of each of the last 7 days, and of each of
+  the last 4 weeks.
+- **Once a week it tests the newest backup.** It restores it into an empty database of its own, compares the number of
+  rows in every table, checks each shared file, and starts the Null9 server on it. Then it deletes
+  that database. The real one is never touched.
+- **It never fills a disk.** When less than 2 GB would stay free, it makes no backup and says so. A test
+  needs about three times the size of the database for a few minutes, on the disk where Docker keeps its data.
+- **It has no network and no control over Docker.** It leaves out the same things as
+  [a backup by hand](#back-up-and-restore), and the keys in `deploy/secrets/`. **Keep a copy of
+  `secrets/two-factor-key` yourself.**
+
+Good to know:
+
+- **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
+  accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
+  off, nobody deletes the old ones but you.
+- **Look at `./backups.sh status` now and then.** The app doesn't warn you yet when a backup fails.
+- If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
+  copied within the hour.
+- If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,
+  turn that on again after updating by hand. Otherwise the weekly test uses the old version of the server until
+  you run `./backups.sh on` again.
+- To change the numbers, put any of these lines in `deploy/settings.env`, then run `./backups.sh on`. With
+  0 weeks, nothing is kept longer than the days.
+
+```sh
+NULL9_BACKUP_DAYS=7
+NULL9_BACKUP_WEEKS=4
+NULL9_BACKUP_HOUR=3
+NULL9_BACKUP_SPARE_MB=2048
+```
+
+**To restore one,** give `restore.sh` its folder, from `deploy/nightly/backups` or from
+`null9-backups/backups` in the second folder. The name is the time, in UTC. What
+[restoring](#back-up-and-restore) means is below:
+
+```sh
+ls nightly/backups
+./restore.sh nightly/backups/2027-01-31T020000Z
+```
+
+On a new machine, first [install the server](#start-it) with your copy of `two-factor-key`.
+
+`./backups.sh on --no-copy` stops using the second folder, and `./backups.sh off` turns it all off.
+Neither deletes a backup.
+
 ### Back up and restore
 
+[Backups every night](#back-up-every-night) are easier. This is how to make one by hand.
 Back up before every update. This works while the server is running:
 
 ```sh
@@ -533,7 +650,8 @@ files and the keys that sign-ins need. If your server breaks, nothing but the la
   messages. So use a machine that only you, or someone you trust as much, controls. Encrypt its disk
   if it stands in someone else's home. Tell your members that there is a copy.
 - **It is no backup.** A mistake is on the spare within seconds, and what people delete is gone there
-  within a minute. Keep [making backups](#back-up-and-restore).
+  within a minute. Keep [making backups](#back-up-every-night), on your server. On a spare, `backups.sh`
+  refuses.
 
 What you need:
 
@@ -657,7 +775,10 @@ LiveKit has to know the machine's real addresses, so the servers use the machine
 own network. The database has no network at all: only the Null9 server can reach it,
 through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it also has an inner network with
 only a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
-licence, lets in only your spares, and the database lets them do nothing but copy. The [update helper](#update-from-the-app) runs only if you turn it on.
+licence, lets in only your spares, and the database lets them do nothing but copy.
+The [update helper](#update-from-the-app) runs only if you turn it on.
+So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
+Null9 server that sees only the database of a test. Neither has a network.
 LiveKit's admin API is reachable only from the machine
 itself. Logs leave out access tokens, but they do contain the network addresses of
 callers. Callers can see the server's private network address as well as its public
@@ -669,7 +790,9 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 ## Test a change to the packaging
 
-`deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
+`deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
+
+`deploy/test.sh` starts a throwaway server, signs in, restores a backup, damages some, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
 refuses to run while a Null9 server is set up in that folder or running on the machine.

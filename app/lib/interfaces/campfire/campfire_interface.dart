@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/menu_parts.dart';
@@ -39,6 +40,7 @@ final campfireInterface = AppInterface(
     page: (_) => CampfireLook.night,
   ),
   pages: CampfireLook.pages.of,
+  trim: campfireTrim,
   fonts: const [SceneFont.grandstander],
 );
 

@@ -7,6 +7,8 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::slow_mode;
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug)]
@@ -34,6 +36,8 @@ pub enum Error {
     /// A refusal that an app acts on by its code: that code, and the text for people.
     Refused(StatusCode, &'static str, &'static str),
     TooManyRequests,
+    /// How many seconds the person still has to wait in this channel.
+    SlowMode(i32),
     Unavailable(&'static str),
     Internal(String),
 }
@@ -46,6 +50,7 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let mut about = (None, None);
         let mut second_step = None;
+        let mut wait_seconds = None;
         let (status, code, message) = match self {
             Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
             Error::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.into()),
@@ -89,6 +94,12 @@ impl IntoResponse for Error {
                 "too_many_requests",
                 "Too many requests. Wait a moment and try again.".into(),
             ),
+            // With a code of its own, because apps send again by themselves after
+            // `too_many_requests`.
+            Error::SlowMode(wait) => {
+                wait_seconds = Some(wait);
+                (StatusCode::TOO_MANY_REQUESTS, "slow_mode", slow_mode::message(wait))
+            }
             Error::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.into()),
             Error::Internal(detail) => {
                 tracing::error!(detail, "request failed");
@@ -107,6 +118,9 @@ impl IntoResponse for Error {
         }
         if let Some(kinds) = second_step {
             body["error"]["second_step"] = kinds;
+        }
+        if let Some(wait) = wait_seconds {
+            body["error"]["wait_seconds"] = json!(wait);
         }
         (status, Json(body)).into_response()
     }

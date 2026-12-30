@@ -33,6 +33,7 @@ deploy/compose.override.*
 deploy/files/
 deploy/backups/
 deploy/spare/
+deploy/nightly/
 deploy/update/
 deploy/updater/test-keys/
 *.backup

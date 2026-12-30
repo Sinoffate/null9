@@ -35,6 +35,9 @@ class LinuxNotices implements SystemNotices {
     id: notice.id,
     title: notice.title,
     body: _readsMarkup ? escapeMarkup(notice.body) : notice.body,
+    notificationDetails: LinuxNotificationDetails(
+      suppressSound: !notice.alerts,
+    ),
   );
 
   @override
@@ -70,6 +73,9 @@ class WindowsNotices implements SystemNotices {
     id: notice.id,
     title: notice.title,
     body: notice.body,
+    notificationDetails: notice.alerts
+        ? null
+        : WindowsNotificationDetails(audio: WindowsNotificationAudio.silent()),
     payload: '${notice.id}',
   );
 

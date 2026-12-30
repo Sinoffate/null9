@@ -429,7 +429,8 @@ remove() {
     rm spare/settings
     role=
     apply_settings
-    dc up -d --no-build --remove-orphans --wait > spare/log 2>&1 || { cat spare/log >&2; fail "the server did not start"; }
+    # Waiting for every part fails with those that have no health check, such as backup-check.
+    { dc up -d --no-build --remove-orphans && dc up -d --no-build --wait server; } > spare/log 2>&1 || { cat spare/log >&2; fail "the server did not start"; }
     echo "Spare $1 is shut out. There are no spares now, so the tunnel is off."
 }
 
@@ -547,7 +548,7 @@ in the list of ./spare.sh status there? To try again: $0 copy"
         empty 2> /dev/null || true
         fail "the copy was cut short. To try again: $0 copy"
     fi
-    dc up -d --no-build --wait > spare/log 2>&1 || { cat spare/log >&2; fail "the copy did not start"; }
+    { dc up -d --no-build && dc up -d --no-build --wait database; } > spare/log 2>&1 || { cat spare/log >&2; fail "the copy did not start"; }
     tries=0
     until follows; do
         tries=$((tries + 1))

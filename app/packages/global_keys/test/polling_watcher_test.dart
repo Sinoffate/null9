@@ -55,6 +55,25 @@ void main() {
     });
   });
 
+  test('can leave out a key that is down already, until the next press', () {
+    fakeAsync((async) {
+      final reader = FakeReader()..down.add(HoldKey.f9);
+      final watcher = PollingWatcher(() => reader);
+      final changes = <bool>[];
+      watcher.changes.listen(changes.add);
+      watcher.start(HoldKey.f9, afterRelease: true);
+      async.elapse(tick * 5);
+      expect(changes, isEmpty);
+      expect(watcher.isHeld, isFalse);
+      reader.down.clear();
+      async.elapse(tick);
+      reader.down.add(HoldKey.f9);
+      async.elapse(tick);
+      expect(changes, [true]);
+      watcher.stop();
+    });
+  });
+
   test('stopping while held closes', () {
     watching((async, reader, watcher, changes) {
       reader.down.add(HoldKey.f9);
