@@ -43,6 +43,16 @@ Named settings, in five parts.
 
 The sound of a share still needs `speak` too, or it would be a way around a mute.
 
+Eleven parts can only be set for the whole server, because what they allow is not about one
+channel: giving roles, the four from `manage_server`, seeing and undoing bans, turning off
+someone's join sound, removing and sharing themes, and using a join sound.
+
+Three rules stay stricter than the table, or people would gain something with the update.
+Following a group still needs `manage_channels` as well as the part for channel permissions.
+Listing invites still needs `create_invites`. A new channel with its own voice quality needs
+the part for that too. The away channel's part is checked whenever that setting is sent, even
+unchanged, because the answer could give a hidden channel away.
+
 ### 2. Limits
 
 A role can set the longest timeout and ban its people may give, their largest file and
@@ -84,8 +94,9 @@ its group also uses the roles held in that group.
 
 - Nobody's access changes with an update. Whoever was allowed or denied a broad permission
   gets the same for all its parts, in roles and in overrides.
-- An older app sends only the broad names. The server has to read those as all their parts,
-  or taking one away would leave its parts behind.
+- An older app sends back every name it was given, also those it does not know. So a request
+  says whether its app knows the parts. Without that, a broad name that changed changes all
+  its parts, and one that stayed the same leaves the stored parts alone.
 - Permissions stay one 64-bit number, which has room for 63.
 - Each new setting comes with its answer in "why can they do this?", the preview, the trial
   run and the log.
