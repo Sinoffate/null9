@@ -508,10 +508,7 @@ class SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
-    child: Text(
-      text,
-      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-    ),
+    child: Text(text, style: context.palette.heading(20)),
   );
 }
 

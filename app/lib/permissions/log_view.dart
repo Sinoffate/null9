@@ -273,11 +273,21 @@ class _LogViewState extends State<LogView> {
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.end,
           children: [
-            _choice<String>('What', 'Everything', _action, logActions, (
-              action,
-            ) {
-              _action = action;
-            }, width: 300),
+            _choice<String>(
+              'What',
+              'Everything',
+              _action,
+              {
+                for (final MapEntry(:key, :value) in logActions.entries)
+                  // They come with the next release.
+                  if (_session.triesNext || !key.startsWith('emoji_'))
+                    key: value,
+              },
+              (action) {
+                _action = action;
+              },
+              width: 300,
+            ),
             if (_canFilterMore) ...[
               _choice<Place>('Where', 'Anywhere', _place, _places, (place) {
                 _place = place;

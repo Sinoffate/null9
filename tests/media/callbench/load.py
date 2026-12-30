@@ -116,12 +116,22 @@ def config(shipped, address, password):
     return changed
 
 
-def people(tool, address, seconds):
+def senders(cameras):
+    """How many of the simulated people send. Those with a camera talk, too."""
+    return max(TALKERS, cameras)
+
+
+def people(tool, address, seconds, cameras=0):
+    # Cameras go out in three sizes, and everyone asks for the size of a small tile. One
+    # screen share goes out in one size, to everyone.
+    videos = ["--video-publishers", str(cameras), "--video-codec", "vp8", "--layout", "4x4"]
+    if not cameras:
+        videos = ["--video-publishers", str(VIDEOS), "--video-codec", "h264", "--no-simulcast"]
     return [
         str(tool), "perf", "load-test", "--yes", "--url", f"ws://{address}:7880",
         "--room", "load", "--duration", f"{seconds}s", "--num-per-second", "10",
         "--subscribers", str(LISTENERS), "--audio-publishers", str(TALKERS),
-        "--video-publishers", str(VIDEOS), "--video-codec", "h264", "--no-simulcast",
+        *videos,
     ]
 
 
@@ -197,12 +207,12 @@ async def until(condition, seconds, problem):
         await asyncio.sleep(1)
 
 
-async def measure(meter, seconds):
+async def measure(meter, seconds, everyone):
     samples = [await asyncio.to_thread(meter.sample)]
     while samples[-1].seconds - samples[0].seconds < seconds:
         await asyncio.sleep(SAMPLE_SECONDS)
         samples.append(await asyncio.to_thread(meter.sample))
-        if await asyncio.to_thread(meter.people) < LISTENERS + TALKERS:
+        if await asyncio.to_thread(meter.people) < everyone:
             raise RuntimeError("Someone left the call before the test was over")
     return samples
 
@@ -213,6 +223,7 @@ async def run(options):
     shipped = yaml.safe_load(server.SHIPPED_CONFIG.read_text(encoding="utf-8"))
     address = options.listen or "127.0.0.1"
     seconds = options.minutes * 60
+    everyone = LISTENERS + senders(options.cameras)
     # They stay a little longer than the measurement takes.
     stay = seconds + 60
     held_to = ["taskset", "--cpu-list", options.server_cores]
@@ -221,25 +232,25 @@ async def run(options):
         if options.listen:
             settings = " ".join(f"{name}={value}" for name, value in environment(keys).items())
             print("Run this on the other machine, in tests/media. Its keys only fit this test:")
-            print(f"{settings} .venv/bin/python -m callbench.load "
-                  f"--join {address} --minutes {options.minutes}", flush=True)
-            await until(lambda: meter.people() >= LISTENERS + TALKERS, 1800, "Nobody joined")
-            return await measure(meter, seconds)
+            print(f"{settings} .venv/bin/python -m callbench.load --join {address} "
+                  f"--minutes {options.minutes} --cameras {options.cameras}", flush=True)
+            await until(lambda: meter.people() >= everyone, 1800, "Nobody joined")
+            return await measure(meter, seconds, everyone)
         with tool() as program:
             others = os.sched_getaffinity(0) - cores(options.server_cores)
             if not others:
                 raise SystemExit("The people need processor cores of their own. Use --listen.")
             joined = await asyncio.create_subprocess_exec(
                 "taskset", "--cpu-list", ",".join(map(str, sorted(others))),
-                *people(program, address, stay),
+                *people(program, address, stay, options.cameras),
                 env={**os.environ, **environment(keys)},
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             )
             try:
                 await until(
-                    lambda: meter.people() >= LISTENERS + TALKERS, 60, "Not everyone could join"
+                    lambda: meter.people() >= everyone, 60, "Not everyone could join"
                 )
-                return await measure(meter, seconds)
+                return await measure(meter, seconds, everyone)
             finally:
                 if joined.returncode is None:
                     joined.terminate()
@@ -262,6 +273,8 @@ def arguments():
     parser = argparse.ArgumentParser(prog="callbench.load", description=__doc__)
     parser.add_argument("--minutes", type=int, default=10,
                         help="how long to measure. Memory growth needs 70")
+    parser.add_argument("--cameras", type=int, default=0, metavar="NUMBER",
+                        help="this many people with a camera, in place of the screen share")
     parser.add_argument("--server-cores", default="0,1", metavar="LIST",
                         help="processor cores that the server may use, such as 0,1")
     where = parser.add_mutually_exclusive_group()
@@ -290,7 +303,7 @@ def main():
 async def _join(program, options):
     # Its own table at the end shows the packets that each person lost.
     process = await asyncio.create_subprocess_exec(
-        *people(program, options.join, options.minutes * 60 + 60)
+        *people(program, options.join, options.minutes * 60 + 60, options.cameras)
     )
     return await process.wait()
 
