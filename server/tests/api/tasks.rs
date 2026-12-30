@@ -348,7 +348,9 @@ async fn deleting_the_message_takes_its_words_out(db: PgPool) {
         assert_eq!((&shown["message_id"], &shown["message_deleted"]), (&Value::Null, &json!(true)));
     }
     assert_eq!(show(&ann, &other).await["title"], "never mind", "it never had that link");
-    let left = "SELECT count(*) FROM tasks t WHERE t::text LIKE '%555%' OR message_id IS NOT NULL";
+    // The whole number, because a random id can have a part of it.
+    let left = "SELECT count(*) FROM tasks t
+                WHERE t::text LIKE '%555_0100_123%' OR message_id IS NOT NULL";
     assert_eq!(sqlx::query_scalar::<_, i64>(left).fetch_one(&server.db).await.unwrap(), 0);
     // Whoever still had the old one open does not put the words back by accident.
     let stale = json!({ "version": version, "due": "2027-01-02" });
