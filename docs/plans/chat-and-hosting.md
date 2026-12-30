@@ -1,33 +1,34 @@
 # Chat, new people and hosting
 
 Twenty-two features that the project owner picked on 30 December 2026. The owner approved this plan the
-same day. **Nothing of it is built yet.** Each group gets its issues, with an owner and a "done when" line for each, when its
-turn comes. The order among everything else that is
+same day. **Nothing of it is built yet.** Work starts on everything that
+doesn't have to wait, as the owner asked, and the order decides what is reviewed and released first. The rest gets its
+issues once it can start. The order among everything else that is
 planned is on [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 
 ## The groups
 
 | Group | Features | Size | Needs first |
 | --- | --- | --- | --- |
-| **Every day** | [Quick switcher](#quick-switcher) | Small | Nothing |
-| | [Times in everyone's own time zone](#times-in-everyones-own-time-zone) | Small | Nothing. [Events](https://github.com/Sinoffate/null9/issues/552) use the same way to show a time |
-| | [Files and links of a channel](#files-and-links-of-a-channel) | Small | Nothing |
-| | [Catch up](#catch-up) | Small | [Polls](https://github.com/Sinoffate/null9/issues/477) |
-| | [Favorites at the top](#favorites-at-the-top) | Small | [Settings on all devices](https://github.com/Sinoffate/null9/pull/556) |
-| | [Spoilers](#spoilers) | Small | Nothing |
-| | [Quiet hours](#quiet-hours) | Small | [Muting channels](https://github.com/Sinoffate/null9/pull/547). Better after Catch up |
-| | [Read messages to me](#read-messages-to-me) | Medium | Nothing. After Spoilers, so that it never reads one out |
-| **Work together** | [Turn a message into a task](#turn-a-message-into-a-task) | Medium | Nothing. Better after Catch up, which lists your tasks |
-| | [Screenshot and mark up](#screenshot-and-mark-up) | Medium | Nothing |
+| **Every day** | [Quick switcher](#quick-switcher), [#605](https://github.com/Sinoffate/null9/issues/605) | Small | Nothing |
+| | [Times in everyone's own time zone](#times-in-everyones-own-time-zone), [#606](https://github.com/Sinoffate/null9/issues/606) | Small | Nothing. [Events](https://github.com/Sinoffate/null9/issues/552) use the same way to show a time |
+| | [Files and links of a channel](#files-and-links-of-a-channel), [#608](https://github.com/Sinoffate/null9/issues/608) | Small | Nothing |
+| | [Catch up](#catch-up), [#610](https://github.com/Sinoffate/null9/issues/610) | Small | [Polls](https://github.com/Sinoffate/null9/issues/477) |
+| | [Favorites at the top](#favorites-at-the-top), [#620](https://github.com/Sinoffate/null9/issues/620) | Small | [Settings on all devices](https://github.com/Sinoffate/null9/pull/556) |
+| | [Spoilers](#spoilers), [#607](https://github.com/Sinoffate/null9/issues/607) | Small | Nothing |
+| | [Quiet hours](#quiet-hours), [#621](https://github.com/Sinoffate/null9/issues/621) | Small | [Muting channels](https://github.com/Sinoffate/null9/pull/547). Better after Catch up |
+| | [Read messages to me](#read-messages-to-me), [#611](https://github.com/Sinoffate/null9/issues/611) | Medium | Nothing. After Spoilers, so that it never reads one out |
+| **Work together** | [Turn a message into a task](#turn-a-message-into-a-task), [#612](https://github.com/Sinoffate/null9/issues/612) | Medium | Nothing. Better after Catch up, which lists your tasks |
+| | [Screenshot and mark up](#screenshot-and-mark-up), [#613](https://github.com/Sinoffate/null9/issues/613) | Medium | Nothing |
 | | [Send huge files directly](#send-huge-files-directly) | Medium | [Direct connections](https://github.com/Sinoffate/null9/pull/516), built and tried on real networks |
 | | [Something broke](#something-broke) | Medium | Tasks, and times in everyone's own time zone |
-| **New people** | [Move in](#move-in-from-teamspeak-or-discord) | Medium | Nothing. Better after [finer permissions](finer-permissions.md), so that more of them have a match |
+| **New people** | [Move in](#move-in-from-teamspeak-or-discord), [#614](https://github.com/Sinoffate/null9/issues/614) | Medium | Nothing. Better after [finer permissions](finer-permissions.md), so that more of them have a match |
 | | [Guest pass](#guest-pass) | Medium to large | A security design |
-| | [Welcome page](#welcome-page) | Medium | Nothing. Shares its screen with the [checks for new members](https://github.com/Sinoffate/null9/issues/520) |
-| | [Invite with a picture code](#invite-with-a-picture-code) | Small to medium | Nothing |
+| | [Welcome page](#welcome-page), [#615](https://github.com/Sinoffate/null9/issues/615) | Medium | Nothing. Shares its screen with the [checks for new members](https://github.com/Sinoffate/null9/issues/520) |
+| | [Invite with a picture code](#invite-with-a-picture-code), [#616](https://github.com/Sinoffate/null9/issues/616) | Small to medium | Nothing |
 | | [Link two servers](#link-two-servers) | Large | Guest pass, [several addresses at once](https://github.com/Sinoffate/null9/issues/93) and a security design |
-| **A safe home** | [Health of the host's machine](#health-of-the-hosts-machine) | Medium | [The page for the host](https://github.com/Sinoffate/null9/issues/521), which shows it |
-| | [What takes up space](#what-takes-up-space) | Medium | Nothing. Better after health of the host's machine, whose warning leads here |
+| **A safe home** | [Health of the host's machine](#health-of-the-hosts-machine), [#617](https://github.com/Sinoffate/null9/issues/617) | Medium | [The page for the host](https://github.com/Sinoffate/null9/issues/521), which shows it |
+| | [What takes up space](#what-takes-up-space), [#609](https://github.com/Sinoffate/null9/issues/609) | Medium | Nothing. Better after health of the host's machine, whose warning leads here |
 | | [A spare server, step 1](#a-spare-server): a copy, and one button to take over | Large | A security design, and health of the host's machine |
 | | [A spare server, step 2](#a-spare-server): it takes over by itself | Large | Step 1, used for a while, and a third machine |
 | **Share a terminal** | [Share a terminal](#share-a-terminal) | Large | A security design and a trial |
@@ -36,7 +37,9 @@ planned is on [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 - **Every day** is small, and most of it can be built side by side.
 - **Three groups stand alone.** Share a terminal, A safe home and iPhone can go anywhere, and wait for
   none of the others.
-- **Trials can run early,** next to other work: a terminal, and a call on an iPhone.
+- **Two trials run now** for the security designs: [a terminal](https://github.com/Sinoffate/null9/issues/618) and [a second server](https://github.com/Sinoffate/null9/issues/619).
+- **[#604](https://github.com/Sinoffate/null9/issues/604) draws the screens** for tasks, newcomers and the host.
+- **Until 0.5.0 is out,** all of it stays behind [a switch of its own](https://github.com/Sinoffate/null9/issues/603).
 
 ## Rules for all of them
 
