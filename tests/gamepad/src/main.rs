@@ -9,7 +9,7 @@ mod message;
 mod pace;
 mod pad;
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::process::ExitCode;
@@ -99,14 +99,14 @@ fn messages() -> io::Result<File> {
     Ok(unsafe { File::from_raw_fd(input.as_raw_fd()) })
 }
 
-/// `/dev/uinput`, already opened by systemd if it started this program.
+/// `/dev/uinput`, already opened by systemd. This program never opens it itself.
 fn uinput() -> io::Result<File> {
     let named = |name| std::env::var(name).unwrap_or_default();
     // systemd 255 also names the connection there, but doesn't count or pass it.
     let passed = named("LISTEN_FDS") == "1" && named("LISTEN_FDNAMES").ends_with("uinput");
-    if passed && named("LISTEN_PID") == std::process::id().to_string() {
-        // SAFETY: systemd passes its first file as number 3, and nothing else here uses it.
-        return Ok(unsafe { OwnedFd::from_raw_fd(3) }.into());
+    if !passed || named("LISTEN_PID") != std::process::id().to_string() {
+        return Err(io::Error::other("only systemd can start this, see README.md"));
     }
-    OpenOptions::new().write(true).open("/dev/uinput")
+    // SAFETY: systemd passes its first file as number 3, and nothing else here uses it.
+    Ok(unsafe { OwnedFd::from_raw_fd(3) }.into())
 }

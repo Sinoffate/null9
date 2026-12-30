@@ -112,8 +112,9 @@ class Pad:
             return []
         events = []
         try:
-            # Up to the mark that a state is complete, which can come a moment later.
-            while not events or events[-1][2]:
+            # Up to the mark that a state is complete, which can come a moment later. If very much
+            # changes at once, Linux puts another mark with a 1 in the middle.
+            while not events or events[-1][2:] != (0, 0, 0):
                 if select.select([self.events], [], [], 1)[0]:
                     events += EVENT.iter_unpack(os.read(self.events, EVENT.size * 1000))
         except OSError as error:

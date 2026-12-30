@@ -12,11 +12,21 @@ nothing is sent between two people: `trial.py` plays both the friend and the gam
 
 ## Result
 
-**It works, and can be built, once `security-engineer` has answered the first point below.** Both
-SDL 2 and SDL 3 see an ordinary gamepad, with every button in its place, and without any setup by
-the game or the person.
+**It works, if the app can always tell which window is in front.** Both SDL 2 and SDL 3 see an
+ordinary gamepad on Ubuntu 24.04, Ubuntu 26.04 and Arch, with every button in its place, and
+without any setup by the game or the person. How the app knows the window in front is not tried
+yet, and it decides whether this can be built. See below.
 
-**The delay is not measured yet.** It waits for a run on a machine that is not emulated.
+**The delay is far below what a person can notice.** Measured on 2026-12-30 on GitHub's machines,
+with 1000 presses in each of the three systems, twice:
+
+| From sending a message, in ms | Middle | 99 of 100 | Worst |
+| --- | --- | --- | --- |
+| Until Linux hands it to a waiting program | 0.06 to 0.20 | up to 0.56 | 0.63 |
+| Until SDL shows it, asked all the time | 0.03 to 0.15 | up to 0.41 | 0.55 |
+| Until SDL shows it, asked 60 times a second, as a game does | 8.0 to 8.9 | up to 16.7 | 17.0 |
+
+The last row is the game's own rhythm, which a gamepad on a cable has to wait for as well.
 
 **A gamepad is not always only a gamepad.** Linux gives nobody a keyboard or mouse from this
 program, but other programs can make one out of any gamepad:
@@ -33,9 +43,21 @@ program, but other programs can make one out of any gamepad:
   while no game is in front.
 
 So when the game closes, or the person who streams switches to another window, the friend might
-control the desktop. We read this in their source and documents, and have not tried it. The app
-has to stop passing the gamepad on whenever the game is not in front, or tell the person to turn
-both off. `security-engineer` decides what is enough.
+control the desktop. We read this in their source and documents, and have not tried it.
+`security-engineer` [asks for this](https://github.com/Sinoffate/null9/pull/682#issuecomment-8220730234) before it is
+built:
+
+- **The app passes presses on only while it knows that the chosen game is in front.** It pauses
+  whenever it is not sure: another window, a closed game, a locked screen, or a desktop that
+  doesn't say.
+- **It ends by itself** after a time and when idle, and a sign that can't be hidden shows it.
+- **It warns about KDE's and Steam's own use of gamepads,** and finds out where it can whether they
+  are on.
+
+**Wayland is the open question.** There, a program can't simply ask which window is in front, and
+most desktops now use Wayland. Without an answer, passing the controller stays paused there.
+Many games still run through X11 inside Wayland, which may show enough. The next step is to try
+that, with GNOME and KDE.
 
 ## What it takes in
 
@@ -49,8 +71,8 @@ the layout. A state says everything, so a lost message does no harm once the nex
   to wait.
 - **No news for 250 ms:** it lets go of everything, and the gamepad stays. So the app has to repeat
   the state while nothing changes, about every 50 ms.
-- **Only what a gamepad can do:** the buttons and axes are fixed in the program, and so is the
-  name. A message can't change them.
+- **Only what a gamepad can do:** the buttons, the axes and the name are fixed in the program, and
+  a message can't change them. Linux drops anything that was not named when the gamepad was made.
 - **No middle button** (the Xbox or PS button), because Steam opens its own windows with it.
 - **Nothing left to misuse:** after making the gamepad, the program may only read, write and wait.
   If it were taken over and tried to make a keyboard, the kernel would end it.
@@ -70,21 +92,21 @@ only that person may open, and which takes one connection at a time.
 | --- | --- | --- |
 | Ubuntu 26.04 | 259 | Yes |
 | Ubuntu 24.04 | 255 | Yes |
-| Arch | Not looked up yet | Not tried yet |
+| Arch | 263 | Not tried. Only the game ran there, and the service on Ubuntu 24.04 |
 | Ubuntu 22.04 | 249 | No, it needs 253 for `OpenFile=` |
 
 Installing needs an administrator once. The app itself can't do it, so it has to come with a
 command to run or a package.
 
 **With a rule instead:** where `OpenFile=` is missing, a rule can give `/dev/uinput` to a group that
-only the service is in. We tried this on Ubuntu 24.04. Never add a person to that group.
+only the service is in. That is as narrow as a rule gets, and no person may ever be in that group:
 
 ```text
 KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="null9-gamepad", MODE="0660", OPTIONS+="static_node=uinput"
 ```
 
-The service then has `SupplementaryGroups=null9-gamepad`, `PrivateDevices=no` and
-`PrivateUsers=no` in place of `OpenFile=`.
+It worked on Ubuntu 24.04 with an earlier version of the program. We dropped it, because the program
+then has to open `/dev/uinput` itself, and could do so again.
 
 **Steam opens it to everything.** Its package `steam-devices` has a rule that gives `/dev/uinput` to
 every program of the person at the computer. On such a computer, any program could already make a
@@ -102,11 +124,12 @@ versions without changing their first number:
 | Ubuntu 26.04 | [1.31.1-1ubuntu1.2](https://ubuntu.com/security/notices/USN-8753-1) |
 | Ubuntu 24.04 | [1.25.0-1ubuntu3.7](https://ubuntu.com/security/notices/USN-8753-1) |
 | Ubuntu 22.04 | [1.20.0-1ubuntu0.4](https://ubuntu.com/security/notices/USN-8602-1) |
-| Arch | 1.31.3. What it has now is not looked up yet |
+| Arch | 1.31.3. On 2026-12-30 it had 1.33.1 |
 
-So the app can't just compare a number. **A package is the way to make sure:** ours can refuse
-to install next to an older `libinput-bin` on Ubuntu, or `libinput` on Arch. Without a package, the
-installing command asks the system's own tool:
+So the app can't just compare a number, and `security-engineer` doesn't want the feature to
+depend on that. The guide for installing has to ask for a repaired libinput. **A package can make
+sure:** ours can refuse to install next to an older `libinput-bin` on Ubuntu, or `libinput` on
+Arch. By hand, the system's own tool answers:
 
 ```sh
 # Ubuntu, here 24.04.
