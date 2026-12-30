@@ -1166,6 +1166,19 @@ class FakeNull9Api implements Null9Api {
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
       _check('priority $channelId $on');
 
+  @override
+  Future<void> poke(
+    String serverId,
+    String userId, {
+    String message = '',
+  }) async => _check('poke $serverId $userId $message');
+
+  @override
+  Future<void> setAcceptsPokes(bool on) async {
+    _check('accepts pokes $on');
+    notifications = notifications.copyWith(acceptsPokes: on);
+  }
+
   WhisperChoices whispers = const WhisperChoices();
 
   @override

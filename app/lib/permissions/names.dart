@@ -89,6 +89,13 @@ const allPermissions = [
     'Move people or take them out',
   ),
   PermissionInfo._(
+    'poke',
+    _people,
+    _Reach.serverOnly,
+    'Poke people',
+    detail: 'Opens a window for them and asks for their attention',
+  ),
+  PermissionInfo._(
     'create_invites',
     _people,
     _Reach.serverOnly,

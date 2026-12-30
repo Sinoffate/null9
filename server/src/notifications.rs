@@ -31,6 +31,8 @@ pub enum Level {
 #[derive(Default, Serialize)]
 pub struct Settings {
     do_not_disturb: bool,
+    /// Whether others can poke this person.
+    accepts_pokes: bool,
     /// Every server the person is in.
     servers: HashMap<Uuid, Level>,
     /// Only the channels that differ from their server.
@@ -70,10 +72,11 @@ pub async fn get(app: State, caller: Caller) -> Result<Json<Settings>> {
 }
 
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
-    let do_not_disturb = sqlx::query_scalar("SELECT do_not_disturb FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_one(&mut *db)
-        .await?;
+    let (do_not_disturb, accepts_pokes) =
+        sqlx::query_as("SELECT do_not_disturb, accepts_pokes FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *db)
+            .await?;
     let servers: Vec<(Uuid, Level)> =
         sqlx::query_as("SELECT server_id, notify FROM members WHERE user_id = $1")
             .bind(user_id)
@@ -86,6 +89,7 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
             .await?;
     Ok(Settings {
         do_not_disturb,
+        accepts_pokes,
         servers: servers.into_iter().collect(),
         channels: channels.into_iter().collect(),
     })
