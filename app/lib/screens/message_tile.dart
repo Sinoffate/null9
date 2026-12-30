@@ -285,7 +285,7 @@ class MessageContent extends StatelessWidget {
           style: const TextStyle(fontSize: 16),
         )
       else if (message.body.isNotEmpty)
-        _Readable(
+        ReadableWidth(
           child: MessageBody(text: message.body, mentionName: session.nameOf),
         ),
       if (message.files.isNotEmpty)
@@ -295,8 +295,8 @@ class MessageContent extends StatelessWidget {
 }
 
 /// Keeps lines of text short enough to read in a wide window.
-class _Readable extends StatelessWidget {
-  const _Readable({required this.child});
+class ReadableWidth extends StatelessWidget {
+  const ReadableWidth({super.key, required this.child});
 
   final Widget child;
 
@@ -562,7 +562,7 @@ class PendingTile extends StatelessWidget {
         follows: follows,
         children: [
           if (message.body.isNotEmpty)
-            _Readable(
+            ReadableWidth(
               child: MessageBody(
                 text: message.body,
                 mentionName: session.nameOf,

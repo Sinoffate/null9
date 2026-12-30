@@ -12,6 +12,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
@@ -43,6 +44,7 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.games,
+    this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -90,6 +92,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// Null in an app without private conversations.
+  final DirectMessages Function(Session session)? makeDirect;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -222,6 +227,7 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       games: games,
+      makeDirect: makeDirect,
     );
     opened.start();
   }
@@ -282,7 +288,9 @@ class AppModel extends ChangeNotifier {
     session = null;
     notice = reason;
     notifyListeners();
+    final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
+    await directEnd;
     final left = [
       if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",

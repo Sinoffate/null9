@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_parts.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
@@ -35,6 +36,13 @@ List<Widget> personActions(
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return menuGroups([
+    directActions(
+      context,
+      session,
+      userId,
+      member.displayName,
+      username: member.username,
+    ),
     [
       if (call != null && isBelow)
         ...callActions(context, session, userId, call),

@@ -83,6 +83,45 @@ class _ChooserState extends State<_Chooser> {
   );
 }
 
+/// Shows [reactions], where the app knows everyone who reacted.
+Future<void> showKnownReactions(
+  BuildContext context,
+  List<Reaction> reactions, {
+  required String ownId,
+}) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Reactions'),
+    scrollable: true,
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          for (final reaction in reactions)
+            for (final person in reaction.people)
+              Row(
+                spacing: 12,
+                children: [
+                  Text(reaction.emoji, style: const TextStyle(fontSize: 20)),
+                  Expanded(
+                    child: Text(person.id == ownId ? 'You' : person.name),
+                  ),
+                ],
+              ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
+
 /// Shows everyone who reacted to a message.
 Future<void> showReactions(
   BuildContext context, {

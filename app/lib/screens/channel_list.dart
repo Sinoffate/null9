@@ -86,6 +86,8 @@ class ChannelList extends StatefulWidget {
     required this.onSettings,
     this.onBeside,
     this.onPeople,
+    this.above,
+    this.isElsewhere = false,
     this.isInThreads = false,
     this.isInStreams = false,
     this.showSelection = true,
@@ -118,6 +120,12 @@ class ChannelList extends StatefulWidget {
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
+
+  /// Stands above the channels.
+  final Widget? above;
+
+  /// Whether something from [above] is on screen.
+  final bool isElsewhere;
   final bool isInThreads;
   final bool isInStreams;
   final bool showSelection;
@@ -485,11 +493,13 @@ class _ChannelListState extends State<ChannelList> {
     );
     bool isSelected(Channel channel) =>
         widget.showSelection &&
+        !widget.isElsewhere &&
         !widget.isInThreads &&
         !widget.isInStreams &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
-        widget.onBeside != null && channel.id != session.channel?.id;
+        widget.onBeside != null &&
+        (widget.isElsewhere || channel.id != session.channel?.id);
     Widget newChannelRow(
       Channel channel,
       Group? group, {
@@ -761,7 +771,7 @@ class _ChannelListState extends State<ChannelList> {
               ? palette.listText
               : palette.listMuted,
           trailing: server.mentionedThreads > 0
-              ? _Badge(server.mentionedThreads)
+              ? CountBadge(server.mentionedThreads)
               : null,
           onTap: widget.onThreads,
         ),
@@ -783,6 +793,7 @@ class _ChannelListState extends State<ChannelList> {
             },
             onTap: onPeople,
           ),
+        ?widget.above,
         ...channelSections(server).expand(section),
         SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
@@ -901,7 +912,7 @@ class _ChannelRow extends StatelessWidget {
       isSelected: isSelected,
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
-          ? _Badge(channel.mentions)
+          ? CountBadge(channel.mentions)
           : isJoining && temporary != null
           ? status('Joining…')
           : isRecorded
@@ -1295,8 +1306,9 @@ class _CallerRow extends StatelessWidget {
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.count);
+/// A number of messages to look at.
+class CountBadge extends StatelessWidget {
+  const CountBadge(this.count, {super.key});
 
   final int count;
 

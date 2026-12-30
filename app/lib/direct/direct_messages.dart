@@ -10,7 +10,8 @@ import '../two_factor/models.dart';
 /// this, and `docs/direct-messages.md` says how they work.
 ///
 /// Everything here is known on this device already, so reading it never waits. What
-/// changes tells the listeners. An action throws an [ApiException] if it did not work,
+/// changes tells the listeners. They also hear when the name, state, hold or unread
+/// messages of any of [chats] change. An action throws an [ApiException] if it did not work,
 /// with a message for the person.
 abstract interface class DirectMessages implements Listenable, FileSource {
   DirectAccess get access;
@@ -66,6 +67,10 @@ abstract interface class DirectMessages implements Listenable, FileSource {
 
   /// Goes on with this device alone, without the ones before.
   Future<void> startOver({required String password, Proof? proof});
+
+  /// Ends it with the sign-in. With [erases], which only the person can cause, everything
+  /// that it kept on this device goes too, keys first.
+  Future<void> close({required bool erases});
 }
 
 /// Whether this device can have private conversations.
@@ -119,6 +124,9 @@ abstract interface class DirectChat implements Listenable {
 
   /// Messages that count as unread.
   int get unread;
+
+  /// The number of the newest entry that this device has heard of, or 0.
+  int get newest;
 
   /// When something was written here last, or null if nothing was.
   DateTime? get lastAt;
@@ -239,7 +247,7 @@ sealed class DirectHold {
   const DirectHold();
 }
 
-/// [userIds] have devices that nobody confirmed.
+/// [devices] are new, and nobody confirmed them.
 class HoldNewDevice extends DirectHold {
   const HoldNewDevice(this.devices, {required this.maySendAnyway});
 
