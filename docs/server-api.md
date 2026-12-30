@@ -1215,7 +1215,7 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - **The order of `entrants`** counts in a knockout. If their number is not 2, 4, 8, 16 or 32, the
   first ones skip the first round. The first two can only meet in the final. An app that wants a
   draw by chance shuffles them first.
-- **The lists** are of one channel, or of every channel that the person can see. They hold up to 100:
+- **The lists** are of one channel, or of every channel that the person can see. They hold up to 50:
   first those that still go on, then the finished ones, each with the newest first. An entry says how many
   `entrants` and `matches` there are, how many were `played`, and whether it `is_over`. `winners` has
   the entrants who won, once it is over. In a table that is who has the most wins, then the most draws, and
@@ -1252,7 +1252,7 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - A channel holds up to 50 tournaments. Creating one, changing it and entering results
   count as [messages](#limits).
 - **Live,** everyone who can see the channel gets `tournament_changed`, and the players of a match that
-  can now be played get `match_ready`. Phones with only the quiet connection hear of neither.
+  can now be played get `match_ready`, unless they [blocked](#blocked-people) whoever made that happen. Phones with only the quiet connection hear of neither.
 - `has_tournaments` in the server's details is missing on servers that don't know them.
 
 ## Private messages
@@ -1275,7 +1275,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
