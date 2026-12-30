@@ -45,8 +45,9 @@ Future<bool> openInBrowser(Uri address) =>
     launchUrl(address, mode: LaunchMode.externalApplication);
 
 class _MessageBodyState extends State<MessageBody> {
-  /// What is on screen, which can be less than the whole text.
+  /// What is on screen, which can be less than the whole text, and the emoji it was read with.
   String? _shown;
+  Set<String>? _names;
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
@@ -60,11 +61,7 @@ class _MessageBodyState extends State<MessageBody> {
   @override
   void didUpdateWidget(MessageBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text ||
-        !setEquals(oldWidget.emoji?.keys.toSet(), widget.emoji?.keys.toSet())) {
-      _shown = null;
-      _parse();
-    }
+    _parse();
   }
 
   @override
@@ -75,9 +72,11 @@ class _MessageBodyState extends State<MessageBody> {
 
   void _parse() {
     final text = StreamerScope.safeText(context, widget.text);
-    if (text == _shown) return;
+    final names = widget.emoji?.keys.toSet();
+    if (text == _shown && setEquals(names, _names)) return;
     _shown = text;
-    _blocks = parseMessage(text, emoji: {...?widget.emoji?.keys});
+    _names = names;
+    _blocks = parseMessage(text, emoji: {...?names});
   }
 
   @override
