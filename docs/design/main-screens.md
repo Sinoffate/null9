@@ -1,8 +1,8 @@
 # Main screens and call controls
 
 **Status:** The project owner approved the look on 2026-12-26, with dark as the
-default and room for people to make it their own. The theme maker and the open
-questions at the end are still proposals.
+default and room for people to make it their own. The theme maker is
+still a proposal.
 
 This says what each screen shows and what it needs from the
 [Null9 server and media server](../architecture.md). It names needs, not an
@@ -1064,8 +1064,3 @@ window, in every view, have a button "More below" while there is more to read.
 - **No permission:** names the channel or action, and says to ask someone who manages the
   server. A channel that someone may not see is never named.
 - **Loading:** keep the last known list on screen and mark it as updating.
-
-## Open question
-
-- **Sharing a screen from Android.** The roadmap covers desktop only, so the phone's
-  Share button stays out of the first version unless that changes.

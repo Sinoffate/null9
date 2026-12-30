@@ -113,6 +113,8 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
         .bind(seq)
         .execute(&mut *db)
         .await?;
+    let entry = Entry::new("member_joined").person(made_by).detail("invite_id", invite_id);
+    entry.add_by(db, server_id, Some(user_id)).await?;
     if let Some(role_id) = role_id {
         let maker = maker.as_ref();
         roles::give_by_invite(db, server_id, maker, role_id, user_id, invite_id).await?;
@@ -181,7 +183,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(invite)))
 }
 
-/// Codes let people in, so only those who manage the server see everyone's.
+/// Codes let people in, so only those who manage invites see everyone's.
 pub async fn list(
     app: State,
     caller: Caller,
@@ -195,7 +197,7 @@ pub async fn list(
          WHERE server_id = $1 AND expires_at > now() AND ($2 OR created_by = $3) ORDER BY id",
     )
     .bind(server_id)
-    .bind(access.server.contains(Permissions::MANAGE_SERVER))
+    .bind(access.server.contains(Permissions::MANAGE_INVITES))
     .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
@@ -227,18 +229,25 @@ pub async fn delete(
     let mut tx = app.db.begin().await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     // `NotFound` when there is no such invite, or it is not theirs to delete.
-    let (made_by, role_id): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+    let gone: Invite = sqlx::query_as(
         "DELETE FROM invites WHERE id = $1 AND server_id = $2 AND ($3 OR created_by = $4)
-         RETURNING created_by, role_id",
+         RETURNING id, code, created_by, expires_at, max_uses, uses, role_id",
     )
     .bind(invite_id)
     .bind(server_id)
-    .bind(access.server.contains(Permissions::MANAGE_SERVER))
+    .bind(access.server.contains(Permissions::MANAGE_INVITES))
     .bind(caller.user_id)
     .fetch_one(&mut *tx)
     .await?;
-    let entry = Entry::new("invite_deleted").person(made_by).detail("invite_id", invite_id);
-    entry.role(role_id).add(&mut tx, &access).await?;
+    Entry::new("invite_deleted")
+        .person(gone.created_by)
+        .role(gone.role_id)
+        .detail("invite_id", invite_id)
+        .detail("uses", gone.uses)
+        .detail("max_uses", gone.max_uses)
+        .moment("expires_at", gone.expires_at)
+        .add(&mut tx, &access)
+        .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

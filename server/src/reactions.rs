@@ -108,7 +108,7 @@ pub async fn set(
     if body.reacted {
         access.require_in(message.channel_id, Permissions::ADD_REACTIONS)?;
     } else if !is_own {
-        access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
+        access.require_in(message.channel_id, Permissions::REMOVE_REACTIONS)?;
     }
     // Read again now that nothing can change: the message may have just been deleted.
     let (is_new_kind, kinds): (bool, i64) = sqlx::query_as(
@@ -137,7 +137,8 @@ pub async fn set(
         events::emit(&mut tx, access.server_id, event).await?;
         if !is_own {
             let entry = Entry::new("reaction_removed").place(Place::Channel(message.channel_id));
-            entry.person(user_id).add(&mut tx, &access).await?;
+            let entry = entry.person(user_id).detail("emoji", emoji);
+            entry.detail("message_id", message_id).add(&mut tx, &access).await?;
         }
     }
     let message = messages::by_ids(&mut tx, &[message_id], Some(caller.user_id)).await?.pop();

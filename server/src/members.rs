@@ -68,7 +68,8 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let members = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
-             CASE WHEN NOT m.join_sound_off THEN s.id END AS join_sound,
+             CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
+                 THEN s.id END AS join_sound,
              m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
@@ -81,7 +82,7 @@ pub async fn list(
     .bind(server_id)
     .bind(page.after)
     .bind(PAGE)
-    .bind(access.require(Permissions::MUTE_MEMBERS).is_ok())
+    .bind(access.require(Permissions::TURN_OFF_JOIN_SOUNDS).is_ok())
     .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
@@ -105,12 +106,9 @@ pub async fn remove(
         access.require(Permissions::KICK_MEMBERS)?;
         access.require_above_member(&mut tx, user_id).await?;
     }
-    if !remove_member(&mut tx, server_id, user_id).await? {
-        return Err(Error::NotFound);
-    }
-    if user_id != caller.user_id {
-        Entry::new("member_kicked").person(user_id).add(&mut tx, &access).await?;
-    }
+    let had = remove_member(&mut tx, server_id, user_id).await?.ok_or(Error::NotFound)?;
+    let action = if user_id == caller.user_id { "member_left" } else { "member_kicked" };
+    had.note(Entry::new(action).person(user_id)).add(&mut tx, &access).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -122,7 +120,7 @@ pub async fn bans(
 ) -> Result<Json<Vec<Ban>>> {
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
-    access.require(Permissions::BAN_MEMBERS)?;
+    access.require(Permissions::VIEW_BANS)?;
     let bans = sqlx::query_as(
         "SELECT b.user_id, u.username, b.reason, b.banned_by, b.created_at
          FROM bans b JOIN users u ON u.id = b.user_id
@@ -149,6 +147,12 @@ pub async fn ban(
         return Err(Error::Conflict("You cannot ban yourself."));
     }
     access.require_above_member(&mut tx, user_id).await?;
+    let old_reason: Option<String> =
+        sqlx::query_scalar("SELECT reason FROM bans WHERE server_id = $1 AND user_id = $2")
+            .bind(server_id)
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     let banned = sqlx::query(
         "INSERT INTO bans (server_id, user_id, banned_by, reason)
          SELECT $1, id, $3, $4 FROM users WHERE id = $2
@@ -164,8 +168,15 @@ pub async fn ban(
     if banned.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    remove_member(&mut tx, server_id, user_id).await?;
-    let entry = Entry::new("member_banned").person(user_id).detail("reason", reason);
+    let had = remove_member(&mut tx, server_id, user_id).await?;
+    let mut entry = Entry::new("member_banned")
+        .person(user_id)
+        .detail("reason", reason)
+        .detail("was_member", had.is_some())
+        .detail_if("old_reason", old_reason);
+    if let Some(had) = had {
+        entry = had.note(entry);
+    }
     entry.add(&mut tx, &access).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -178,16 +189,20 @@ pub async fn unban(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
-    access.require(Permissions::BAN_MEMBERS)?;
-    let removed = sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
-        .bind(server_id)
-        .bind(user_id)
-        .execute(&mut *tx)
+    access.require(Permissions::UNDO_BANS)?;
+    let (reason, banned_at): (String, OffsetDateTime) = sqlx::query_as(
+        "DELETE FROM bans WHERE server_id = $1 AND user_id = $2 RETURNING reason, created_at",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Entry::new("member_unbanned")
+        .person(user_id)
+        .detail("reason", reason)
+        .moment("banned_at", banned_at)
+        .add(&mut tx, &access)
         .await?;
-    if removed.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    Entry::new("member_unbanned").person(user_id).add(&mut tx, &access).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -212,23 +227,52 @@ pub async fn lock_servers_of(db: &mut PgConnection, user_id: Uuid) -> Result<Vec
     Ok(servers)
 }
 
-/// Returns false if they were not a member. Their invites go too, so that they
-/// cannot use one to come straight back.
-pub async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<bool> {
-    let removed = sqlx::query("DELETE FROM members WHERE server_id = $1 AND user_id = $2")
-        .bind(server_id)
-        .bind(user_id)
-        .execute(&mut *db)
-        .await?;
-    if removed.rows_affected() == 0 {
-        return Ok(false);
+/// What someone lost by leaving, for the log.
+pub struct Had {
+    joined_at: OffsetDateTime,
+    /// Names, the highest first.
+    roles: Vec<String>,
+    invites: u64,
+}
+
+impl Had {
+    fn note(self, entry: Entry) -> Entry {
+        entry
+            .moment("joined_at", self.joined_at)
+            .detail("roles", self.roles)
+            .detail("invites_deleted", self.invites)
     }
-    sqlx::query("DELETE FROM invites WHERE server_id = $1 AND created_by = $2")
+}
+
+/// Returns nothing if they were not a member. Their invites go too, so that they
+/// cannot use one to come straight back.
+pub async fn remove_member(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<Had>> {
+    let roles = sqlx::query_scalar(
+        "SELECT r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
+         WHERE m.server_id = $1 AND m.user_id = $2 ORDER BY r.position DESC",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let joined_at: Option<OffsetDateTime> = sqlx::query_scalar(
+        "DELETE FROM members WHERE server_id = $1 AND user_id = $2 RETURNING joined_at",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(joined_at) = joined_at else { return Ok(None) };
+    let invites = sqlx::query("DELETE FROM invites WHERE server_id = $1 AND created_by = $2")
         .bind(server_id)
         .bind(user_id)
         .execute(&mut *db)
         .await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
-    Ok(true)
+    Ok(Some(Had { joined_at, roles, invites: invites.rows_affected() }))
 }

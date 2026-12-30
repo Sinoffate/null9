@@ -208,7 +208,10 @@ async fn it_always_follows_its_group(db: PgPool) {
 async fn a_full_one_lets_nobody_else_in(db: PgPool) {
     let s = Scene::start(db).await;
     let mod_ = s.server.join(&s.ann, &s.id, "mod").await;
-    s.ann.give_role(&s.id, &mod_, json!(["move_members"])).await;
+    let body = json!({ "allow": ["move_members"], "knows_parts": true });
+    s.ann.put(&s.exception(&s.cat), body).await.ok(204);
+    let body = json!({ "allow": ["join_full_channels"], "knows_parts": true });
+    s.ann.put(&s.exception(&mod_), body).await.ok(204);
     let channel = s.make(json!(1)).await;
     let lounge = s.ann.voice_channel(&s.id).await;
     let call = format!("/channels/{channel}/call");
@@ -245,7 +248,8 @@ async fn a_full_one_lets_nobody_else_in(db: PgPool) {
     // She comes anyway, with the token from before, and is taken out.
     set(json!([cats, bobs, phone]));
     s.media.wait_for(&channel, &[&bobs, &phone]).await;
-    // Whoever may move people gets in, to be able to help.
+    // Whoever may join full channels gets in, to be able to help. Moving people, as Cat
+    // may, is something else.
     mod_.post(&call, Value::Null).await.ok(200);
     set(json!([mods, bobs, cats, phone]));
     s.media.wait_for(&channel, &[&mods, &bobs, &phone]).await;

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/permissions/log_details.dart';
 import 'package:null9/permissions/log_text.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/palette.dart';
@@ -16,6 +17,10 @@ LogEntry entry(
   String? role,
   String? channel,
   String? group,
+  String? roleName,
+  String? placeName,
+  LogPerson? actorNow,
+  LogPerson? userNow,
   Json details = const {},
 }) => LogEntry(
   id: id,
@@ -27,6 +32,10 @@ LogEntry entry(
   roleId: role,
   channelId: channel,
   groupId: group,
+  roleName: roleName,
+  placeName: placeName,
+  actor: actorNow,
+  user: userNow,
   details: details,
 );
 
@@ -158,6 +167,41 @@ void main() {
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
+      entry('member_joined', by: 'mako', user: 'tess'):
+          'joined with an invite that Tess made',
+      entry('member_joined'): 'joined with an invite',
+      entry('member_left', user: 'mako'): 'left the server',
+      entry(
+        'message_deleted',
+        user: 'gone',
+        userNow: const LogPerson(
+          id: 'gone',
+          username: 'max',
+          displayName: 'Max',
+        ),
+        channel: 'gone',
+        placeName: 'old-room',
+      ): 'deleted a message by Max in old-room',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('reordered', false, true),
+      ): 'moved Staff room in the channel list',
+      entry(
+        'group_updated',
+        group: 'staff',
+        details: change('reordered', false, true),
+      ): 'moved the group Staff in the channel list',
+      entry('spacer_updated', details: change('reordered', false, true)):
+          'moved a spacer in the channel list',
+      entry(
+        'server_updated',
+        details: {
+          ...change('recording_allowed', true, false),
+          ...change('max_viewers', 5, 25),
+        },
+      ): 'changed whether people may record calls and changed how many people '
+          'outside a call can watch a shared screen',
       entry('from_a_newer_server'):
           'did something that this version of the app does not know',
     };
@@ -278,5 +322,146 @@ void main() {
     expect(it.api.log.last, 'log null member_banned mako tess');
     await tapOn(tester, find.byTooltip('Who did it: Anyone'));
     expect(it.api.log.last, 'log null member_banned null tess');
+  });
+
+  /// What the details of [entry] say, by label.
+  Future<Map<String, String>> details(
+    WidgetTester tester,
+    LogEntry entry,
+  ) async {
+    await it.open(tester);
+    final context = tester.element(find.byType(Scaffold).first);
+    return {
+      for (final (label, value) in logDetails(context, it.session, entry))
+        label: value,
+    };
+  }
+
+  testDesktop('the details say who, when and what it was before', (
+    tester,
+  ) async {
+    final found = await details(
+      tester,
+      entry(
+        'channel_updated',
+        by: 'gone',
+        actorNow: const LogPerson(
+          id: 'gone',
+          username: 'max',
+          displayName: 'Max',
+        ),
+        channel: 'room',
+        placeName: 'Lounge',
+        details: {
+          'topic': {'from': '', 'to': 'Chess'},
+          'moved': {'from': false, 'to': true},
+        },
+      ),
+    );
+    expect(found['When'], startsWith('Friday, January 2, 2026, 09:30:00 (UTC'));
+    expect(found['Who did it'], 'Max (@max)');
+    expect(found['Channel'], 'Lounge (now called Staff room)');
+    expect(found['Topic, before'], 'None');
+    expect(found['Topic, now'], 'Chess');
+    expect(found['Moved to another group'], 'Yes');
+    expect(found['Entry'], 'e');
+  });
+
+  testDesktop('the details say what someone lost', (tester) async {
+    final found = await details(
+      tester,
+      entry(
+        'member_kicked',
+        user: 'tess',
+        details: {
+          'joined_at': '2026-01-01T00:00:00Z',
+          'roles': ['Lead', 'Builder'],
+          'invites_deleted': 2,
+        },
+      ),
+    );
+    expect(found['To whom'], 'Tess (@tess)');
+    expect(found['Roles they had'], 'Lead, Builder');
+    expect(found['Their invites deleted'], '2');
+    expect(found['Joined on'], contains('2026'));
+  });
+
+  testDesktop('the details say which permissions changed', (tester) async {
+    final found = await details(
+      tester,
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: {
+          'permissions': {
+            'from': ['kick_members', 'connect'],
+            'to': ['connect', 'ban_members', 'brand_new'],
+          },
+        },
+      ),
+    );
+    expect(found['Allows, added'], 'Ban people and undo bans; brand_new');
+    expect(found['Allows, taken away'], 'Remove people');
+  });
+
+  testDesktop('shows details that only a newer server knows', (tester) async {
+    final found = await details(
+      tester,
+      entry(
+        'server_updated',
+        details: {
+          'brand_new': 5,
+          'screen_limits': {
+            'from': {'max_height': null, 'max_fps': null, 'max_kbps': null},
+            'to': {'max_height': 1080, 'max_fps': 30, 'max_kbps': null},
+          },
+        },
+      ),
+    );
+    expect(found['Brand new'], '5');
+    expect(
+      found['Limits for shared screens, now'],
+      'height: 1080, frames per second: 30, kbps: no limit',
+    );
+  });
+
+  Future<void> opensAndCloses(WidgetTester tester, Size size) async {
+    it.permissions.entries = [
+      entry(
+        'message_deleted',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'files': 3, 'message_id': 'm1'},
+      ),
+    ];
+    await it.openSettings(tester, 'Log', size: size);
+    expect(find.textContaining('Files: 3'), findsNothing);
+    await tapOn(tester, find.byTooltip('Show details'));
+    expect(find.textContaining('Files: 3'), findsOneWidget);
+    expect(find.textContaining('Message: m1'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Hide details'));
+    expect(find.textContaining('Files: 3'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }
+
+  testDesktop(
+    'opens and closes the details',
+    (tester) => opensAndCloses(tester, desktop),
+  );
+  testWidgets(
+    'opens and closes the details on a phone',
+    (tester) => opensAndCloses(tester, phone),
+  );
+
+  testDesktop('filters by where and when', (tester) async {
+    await it.openSettings(tester, 'Log');
+    await tapOn(tester, find.text('Anywhere'));
+    await tapOn(tester, find.text('netcode').last);
+    expect(it.permissions.logPlace, 'netcode');
+    await tapOn(tester, find.text('The last 90 days'));
+    await tapOn(tester, find.text('The last 7 days').last);
+    final ago = DateTime.now().difference(it.permissions.logSince!);
+    expect(ago.inHours, inInclusiveRange(24 * 7 - 1, 24 * 7 + 1));
+    expect(find.text('Nothing found.'), findsOneWidget);
   });
 }

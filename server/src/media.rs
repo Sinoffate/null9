@@ -122,10 +122,11 @@ impl Device {
     /// Whether it may do exactly what the token of a share, or of its voice, allows someone with these
     /// permissions.
     pub fn has_share_rights(&self, permissions: Permissions) -> bool {
-        let with_sound = permissions.contains(Permissions::SPEAK);
         if self.is_share_voice() {
-            return !self.can_hear && with_sound && self.may_send(&SHARE_VOICE_SOURCES);
+            let may_speak = permissions.contains(Permissions::SPEAK);
+            return !self.can_hear && may_speak && self.may_send(&SHARE_VOICE_SOURCES);
         }
+        let with_sound = permissions.contains(Permissions::SEND_SHARE_SOUND);
         !self.can_hear
             && (self.may_send(&SHARE_SOURCES) || with_sound && self.may_send(&SHARE_WITH_SOUND))
     }
@@ -149,8 +150,7 @@ pub fn sources(permissions: Permissions) -> Vec<&'static str> {
     }
     if permissions.contains(Permissions::SHARE_SCREEN) {
         sources.push("screen_share");
-        // Nobody can check what is in it, so it would be a way around a mute.
-        if permissions.contains(Permissions::SPEAK) {
+        if permissions.contains(Permissions::SEND_SHARE_SOUND) {
             sources.push("screen_share_audio");
         }
     }

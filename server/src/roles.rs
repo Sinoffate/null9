@@ -12,7 +12,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, present},
     log::Entry,
-    permissions::Permissions,
+    permissions::{Permissions, Rules},
     text,
 };
 
@@ -35,6 +35,9 @@ pub struct Create {
     name: String,
     #[serde(default)]
     permissions: Permissions,
+    /// Whether the app knows the parts of the broad permissions. See `Rules::read_older_app`.
+    #[serde(default)]
+    knows_parts: bool,
     color: Option<Color>,
 }
 
@@ -42,11 +45,23 @@ pub struct Create {
 pub struct Update {
     name: Option<String>,
     permissions: Option<Permissions>,
+    /// As in `Create`.
+    #[serde(default)]
+    knows_parts: bool,
     /// What the role allowed when the person started changing it.
     expected_permissions: Option<Permissions>,
     position: Option<i32>,
     #[serde(default, deserialize_with = "present")]
     color: Option<Option<Color>>,
+}
+
+/// What a role should allow, from what the app sent and what the role allows now.
+fn wanted(sent: Permissions, knows_parts: bool, now: Permissions) -> Permissions {
+    if knows_parts {
+        return sent;
+    }
+    let rules = |allow| Rules { allow, deny: Permissions::NONE };
+    rules(sent).read_older_app(rules(now), Permissions::ALL).allow
 }
 
 pub async fn insert(
@@ -115,7 +130,8 @@ pub async fn create(
     let mut tx = app.db.begin().await?;
     let access = manage(&mut tx, server_id, caller).await?;
     access.require_above(0)?;
-    require_grantable(access.server, body.permissions)?;
+    let permissions = wanted(body.permissions, body.knows_parts, Permissions::NONE);
+    require_grantable(access.server, permissions)?;
     let count = top_position(&mut tx, server_id).await?;
     if count >= ROLES_PER_SERVER {
         return Err(Error::Conflict("This server has too many roles."));
@@ -124,9 +140,10 @@ pub async fn create(
         .bind(server_id)
         .execute(&mut *tx)
         .await?;
-    let role = insert(&mut tx, server_id, &name, 1, body.permissions, body.color).await?;
+    let role = insert(&mut tx, server_id, &name, 1, permissions, body.color).await?;
     let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
-    entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
+    let entry = entry.detail("permissions", role.permissions).detail_if("color", role.color);
+    entry.add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(role)))
@@ -151,7 +168,8 @@ pub async fn update(
     if let Some(name) = body.name {
         role.name = text::name("The role name", &name, 40)?;
     }
-    if let Some(permissions) = body.permissions {
+    if let Some(sent) = body.permissions {
+        let permissions = wanted(sent, body.knows_parts, role.permissions);
         require_grantable(access.server, role.permissions ^ permissions)?;
         role.permissions = permissions;
     }
@@ -217,14 +235,25 @@ pub async fn delete(
         return invalid("The role that everyone has cannot be deleted.");
     }
     require_control(&mut tx, &access, &role).await?;
+    let people: i64 = sqlx::query_scalar("SELECT count(*) FROM member_roles WHERE role_id = $1")
+        .bind(role_id)
+        .fetch_one(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(role_id).execute(&mut *tx).await?;
     sqlx::query("UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2")
         .bind(server_id)
         .bind(role.position)
         .execute(&mut *tx)
         .await?;
-    let entry = Entry::new("role_deleted").role(role_id).detail("name", &role.name);
-    entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
+    Entry::new("role_deleted")
+        .role(role_id)
+        .detail("name", &role.name)
+        .detail("permissions", role.permissions)
+        .detail("position", role.position)
+        .detail("people", people)
+        .detail_if("color", role.color)
+        .add(&mut tx, &access)
+        .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -264,7 +293,9 @@ pub async fn take(
     Path((server_id, user_id, role_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    let access = manage(&mut tx, server_id, caller).await?;
+    events::lock_server(&mut tx, server_id).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    access.require(Permissions::GIVE_ROLES)?;
     let role = find(&mut tx, server_id, role_id).await?;
     require_control(&mut tx, &access, &role).await?;
     let changed = sqlx::query(
@@ -286,7 +317,7 @@ pub async fn take(
 
 /// Finds a role and checks that this person may give it to others.
 pub async fn require_giving(db: &mut PgConnection, access: &Access, role_id: Uuid) -> Result<Role> {
-    access.require(Permissions::MANAGE_ROLES)?;
+    access.require(Permissions::GIVE_ROLES)?;
     let role = find(db, access.server_id, role_id).await?;
     if role.position == 0 {
         return invalid("Everyone already has that role.");
@@ -308,7 +339,7 @@ pub async fn ready_made(_caller: Caller) -> Json<[ReadyMade; 1]> {
 
 /// Whether this person could give the role to someone now.
 pub async fn can_give(db: &mut PgConnection, access: &Access, role: &Role) -> Result<bool> {
-    if !access.server.contains(Permissions::MANAGE_ROLES) {
+    if !access.server.contains(Permissions::GIVE_ROLES) {
         return Ok(false);
     }
     match require_control(db, access, role).await {
@@ -348,7 +379,7 @@ pub async fn give_by_invite(
     Ok(())
 }
 
-/// Locks the server and checks that the caller may manage roles in it.
+/// Locks the server and checks that the caller may change roles in it.
 async fn manage(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Result<Access> {
     events::lock_server(db, server_id).await?;
     let access = Access::load(db, server_id, caller.user_id).await?;
