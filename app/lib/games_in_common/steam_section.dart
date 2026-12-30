@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../message_body/message_body.dart' show openInBrowser;
 import '../permissions/parts.dart' show Muted;
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import 'steam.dart';
 import 'steam_link.dart';
@@ -66,9 +67,9 @@ class _SteamSectionState extends State<SteamSection> {
   }
 
   Future<void> _open({required bool isConnected}) async {
-    final isKept = await showDialog<bool>(
-      context: context,
-      builder: (_) => _SteamDialog(steam: _steam, isConnected: isConnected),
+    final isKept = await showCallWindow<bool>(
+      context,
+      _SteamDialog(steam: _steam, isConnected: isConnected),
     );
     if (!mounted || isKept == null) return;
     setState(() {
@@ -227,62 +228,10 @@ class _SteamDialogState extends State<_SteamDialog> {
     child: _window(),
   );
 
-  Widget _window() => AlertDialog(
-    title: Text(widget.isConnected ? 'Your Steam key' : 'Connect Steam'),
-    scrollable: true,
-    content: SizedBox(
-      width: 480,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
-        children: [
-          if (widget.isConnected)
-            const Text(
-              'Null9 needs your key again. Either this device could not keep it, '
-              'or Steam does not accept it any more.',
-              style: TextStyle(fontSize: 16),
-            )
-          else
-            const Text(
-              'This finds every game on your account, installed or not. Steam '
-              'lets you read that list with a key of your own. Make one on '
-              "Steam's page, which asks for a domain name and to agree to its "
-              'terms, and paste it here.',
-              style: TextStyle(fontSize: 16),
-            ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: OutlinedButton(
-              onPressed: () => unawaited(openInBrowser(steamKeyPage)),
-              child: const Text("Open Steam's page for keys"),
-            ),
-          ),
-          LabelledField(
-            label: 'Key',
-            controller: _key,
-            isSecret: true,
-            help:
-                "Guard it like a password. Null9 keeps it in this device's key "
-                'store, sends it only to Steam, and never asks for it anywhere '
-                'else.',
-          ),
-          if (!widget.isConnected)
-            LabelledField(
-              label: 'Address of your Steam profile',
-              controller: _profile,
-              hint: 'steamcommunity.com/id/…',
-              onSubmitted: () => unawaited(_connect()),
-            ),
-          if (_problem case final problem?) Problem(problem),
-        ],
-      ),
-    ),
+  Widget _window() => CallWindow(
+    title: widget.isConnected ? 'Your Steam key' : 'Connect Steam',
+    close: 'Cancel',
     actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
       FilledButton(
         onPressed: _isBusy ? null : () => unawaited(_connect()),
         child: Text(
@@ -293,6 +242,46 @@ class _SteamDialogState extends State<_SteamDialog> {
               : 'Connect',
         ),
       ),
+    ],
+    children: [
+      if (widget.isConnected)
+        const Text(
+          'Null9 needs your key again. Either this device could not keep it, '
+          'or Steam does not accept it any more.',
+          style: TextStyle(fontSize: 16),
+        )
+      else
+        const Text(
+          'This finds every game on your account, installed or not. Steam '
+          'lets you read that list with a key of your own. Make one on '
+          "Steam's page, which asks for a domain name and to agree to its "
+          'terms, and paste it here.',
+          style: TextStyle(fontSize: 16),
+        ),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton(
+          onPressed: () => unawaited(openInBrowser(steamKeyPage)),
+          child: const Text("Open Steam's page for keys"),
+        ),
+      ),
+      LabelledField(
+        label: 'Key',
+        controller: _key,
+        isSecret: true,
+        help:
+            "Guard it like a password. Null9 keeps it in this device's key "
+            'store, sends it only to Steam, and never asks for it anywhere '
+            'else.',
+      ),
+      if (!widget.isConnected)
+        LabelledField(
+          label: 'Address of your Steam profile',
+          controller: _profile,
+          hint: 'steamcommunity.com/id/…',
+          onSubmitted: () => unawaited(_connect()),
+        ),
+      if (_problem case final problem?) Problem(problem),
     ],
   );
 }

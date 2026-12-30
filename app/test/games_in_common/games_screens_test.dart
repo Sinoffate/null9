@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/activity/installed_games.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/games_in_common/my_games_window.dart';
 import 'package:null9/games_in_common/steam.dart';
@@ -145,6 +146,26 @@ void main() {
     );
     await tapOn(tester, button('Connect'));
   }
+
+  testWidgets('leaves the buttons of a call in reach on a phone', (
+    tester,
+  ) async {
+    it.games = null;
+    await it.open(tester, size: phone);
+    await it.session.joinCall(it.session.server!.channels.first);
+    it.calls.state.value = const CallState(phase: CallPhase.inCall);
+    await tapOn(tester, find.byTooltip('Null9 settings'));
+    await tapOn(tester, find.text('Games'));
+    await tapOn(tester, button('My games'));
+    final mute = find.text('Mute').hitTestable();
+    await tapOn(tester, mute);
+    expect(it.calls.state.value.isMuted, isTrue);
+    await tapOn(tester, button('Connect Steam'));
+    await tapOn(tester, find.text('Unmute').hitTestable());
+    expect(it.calls.state.value.isMuted, isFalse);
+    expect(find.text('Leave').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testDesktop('connects Steam, and shares nothing of it by itself', (
     tester,

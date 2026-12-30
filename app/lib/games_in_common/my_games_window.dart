@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../activity/game_activity.dart' show tidyLine;
 import '../api/null9_api.dart';
 import '../permissions/parts.dart' show Muted;
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -20,21 +21,13 @@ Future<void> showMyGames(
   Session session,
   Settings settings,
 ) async {
-  await showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('My games'),
-      content: SizedBox(
-        width: 600,
-        height: 760,
-        child: MyGamesList(session: session, settings: settings),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
+  await showCallWindow<void>(
+    context,
+    CallWindow(
+      title: 'My games',
+      close: 'Close',
+      width: 600,
+      list: MyGamesList(session: session, settings: settings),
     ),
   );
   // It says whether the person shares any, and so whether they can stop.
