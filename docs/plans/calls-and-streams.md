@@ -14,7 +14,7 @@ needs a design or a trial of its own first.
 | | [Raise your hand](#raise-your-hand) | Small | |
 | | [Be right back](#be-right-back) | Small | |
 | | [Microphone trouble alerts](#microphone-trouble-alerts) | Medium | A trial for echo |
-| | [Knock](#knock) | Medium | `security-engineer` agrees who may let someone in |
+| | [Knock](#knock) | Medium | |
 | **More ways to talk** | [Type to talk](#type-to-talk) | Medium | A trial of voices on Linux |
 | | [Take the call with you](#take-the-call-with-you) | Medium | |
 | | [Step aside](#step-aside) | Medium | |
@@ -23,7 +23,7 @@ needs a design or a trial of its own first.
 | | [Pause card](#pause-card) | Medium | |
 | | [Your camera in your stream](#your-camera-in-your-stream) | Large | Pause card, [cameras](https://github.com/Sinoffate/null9/pull/535) |
 | | [Rewind a stream](#rewind-a-stream) | Large | The buffer of instant clips |
-| | [A lighter picture for slow connections](#a-lighter-picture-for-slow-connections) | Large | [Cameras](https://github.com/Sinoffate/null9/pull/535), an answer from `security-engineer`, a trial |
+| | [A lighter picture for slow connections](#a-lighter-picture-for-slow-connections) | Large | [Cameras](https://github.com/Sinoffate/null9/pull/535), the pause card, a measurement on a real graphics card |
 | **Phone and couch** | [Your phone as a control pad](#your-phone-as-a-control-pad) | Medium | [Private messages](https://github.com/Sinoffate/null9/pull/532) |
 | | [Big screen mode](#big-screen-mode) | Large | A trial on a Steam Deck and a TV |
 | | [Cast a stream](#cast-a-stream) | Large | The opening for frames from [rewind](#rewind-a-stream), an answer from `security-engineer`, a trial with real devices |
@@ -321,7 +321,7 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
 - **The [trial](https://github.com/Sinoffate/null9/issues/627#issuecomment-8221201611) of 30 December 2026 recommends it**
   for shares that a graphics card encodes. The other viewers noticed nothing. The slowed one had one stop of about 2 seconds
   when the size changed, where one size left them without a picture for at least 18 seconds. Going back to the sharp picture took 15 to 33
-  seconds. Nobody has measured a real graphics card, H.265 or AV1 yet.
+  seconds, and in two shorter runs it had not happened after 18 and 32 seconds. Nobody has measured a real graphics card, H.265 or AV1 yet.
 - **It touches rewind and casting:** the buffer must cope with a change of size. For a first Chromecast, the
   light picture may be the one that it can play.
 - **Done when:** with one of three viewers slowed down to 3 Mbps, the other two get the same picture as before, and
@@ -465,5 +465,5 @@ From `security-engineer`:
    sizes under the conditions for cameras: one encryptor for the track, a number of its own for each size, no dynacast and no
    backup codecs. The light size may not stop and start again.
 
-Not known yet: **nothing was tried.** The facts about our own code come from reading it on 30
+Not known yet: **only sending a stream in two sizes was tried,** and not on a real graphics card. The facts about our own code come from reading it on 30
 December 2026, and those about other projects from their own pages.
