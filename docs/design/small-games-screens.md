@@ -169,11 +169,15 @@ For [#708](https://github.com/Sinoffate/null9/issues/708).
   them at once, so also from the soundboard, whispers and the sound of a shared screen. Pictures go on.
 - **Four places say so,** on every page of the app at least the first two:
   1. The call panel, in red, "Muted by the game, 3:12 left". On a phone it is "Game muted you".
-  2. The button "Mute", which has a dashed border and can't be pressed.
+  2. The button for the microphone, which says "Unmute".
   3. The page of the game.
   4. The person's name in the list, for everyone.
-- **"Leave the game"** is on the game's page and in the call panel. It asks nothing and ends the mute at
-  once. The person stays in the call.
+- **Everyone can unmute at any moment,** also in the middle of a night. "Unmute" or its hotkey asks in the call
+  panel, "Unmute and leave the game?", and one more press does both. Without the question, a press out of habit
+  would end the game for this person and be heard by all. The server always accepts it. Only a mute by a
+  moderator would stay.
+- **"Leave the game"** is on the game's page and in the call panel. It asks nothing and ends the game's mute at
+  once. The person stays in the call, and is muted until they unmute.
 - **Pressing a name** picks it, and another press changes it, until the night ends. People who know each
   other see what the others of their group pick.
 - **Someone who picks nothing** has the same page with "You have nothing to pick tonight". Nobody learns who is
@@ -181,7 +185,7 @@ For [#708](https://github.com/Sinoffate/null9/issues/708).
 - **Whoever leads is not muted** and can tell the story. They have no role, so this gives nothing
   away. People who didn't join are not muted either.
 - **Outside the window:** the notification of the call on Android and the overlay say "Muted by the game"
-  too. A talk key does nothing while it lasts.
+  too. A talk key sends nothing while it lasts, and brings the same question.
 
 ![Muted by the game while reading a channel](desktop-secret-roles-elsewhere.png)
 
@@ -238,9 +242,10 @@ each of them.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to the first seven on 2026-12-30, and
+These points came up while drawing. `planner` agreed to the first eight on 2026-12-30, and
 [pull request 684](https://github.com/Sinoffate/null9/pull/684) brings the plan in line.
-`security-engineer` still has to agree to the first three.
+`security-engineer` agreed to the first three, on the condition that everyone can unmute at any moment. The
+last point is how this page does that.
 
 1. **After a night, everyone stays muted until they unmute themselves.** The plan first said both that nobody's
    microphone opens by itself and that each person is as they were before. For someone whose microphone was open, only one
@@ -254,4 +259,6 @@ These points came up while drawing. `planner` agreed to the first seven on 2026-
 6. **In four in a row, someone else can take over** the place of a person who left.
 7. **Being fast gives no points** in the quiz, and nobody reads who gave a wrong answer.
 8. **By day, secret roles don't end after 10 minutes without a move.** The plan ends every round then, but a
-   discussion can take longer. `planner` has not answered this one yet.
+   discussion can take longer.
+9. **Unmuting during a night leaves the game.** Someone who talks at night can't go on playing, and nobody is held
+   muted.
