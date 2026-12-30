@@ -31,6 +31,12 @@ pub struct Row {
     pub subject_id: Option<Uuid>,
 }
 
+impl Row {
+    pub fn is_message(&self) -> bool {
+        self.channel_id.is_some() && self.kind.starts_with("message_")
+    }
+}
+
 pub struct Batch {
     /// In order, without gaps.
     pub rows: Vec<Row>,
@@ -54,11 +60,8 @@ impl Batch {
         .bind(SIZE)
         .fetch_all(&mut *db)
         .await?;
-        let ids: Vec<Uuid> = rows
-            .iter()
-            .filter(|row| row.channel_id.is_some())
-            .filter_map(|row| row.subject_id)
-            .collect();
+        let ids: Vec<Uuid> =
+            rows.iter().filter(|row| row.is_message()).filter_map(|row| row.subject_id).collect();
         let messages =
             if ids.is_empty() { vec![] } else { messages::by_ids(&mut db, &ids, None).await? };
         db.commit().await?;
@@ -71,8 +74,8 @@ impl Batch {
         self.rows.len() as i64 == SIZE
     }
 
-    /// Whether these are all about messages or tournaments, and go up to event `newest`. Anything else may
-    /// have changed what people can see.
+    /// Whether these are all about messages or tournaments, and go up to event `newest`.
+    /// Anything else may have changed what people can see.
     pub fn only_messages_up_to(&self, newest: i64) -> bool {
         self.rows.last().is_some_and(|row| row.seq >= newest)
             && self.rows.iter().all(|row| row.channel_id.is_some())

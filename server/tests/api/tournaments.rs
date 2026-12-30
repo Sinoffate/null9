@@ -404,6 +404,27 @@ async fn players_hear_when_it_is_their_turn(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn tournaments_of_a_deleted_hidden_channel_stay_hidden(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let (ann, bob, _, id, channel) = set_up(&server).await;
+    let hide = json!({ "allow": [], "deny": ["view_channel"] });
+    ann.put(&format!("/channels/{channel}/overrides/members/{}", bob.id), hide).await.ok(204);
+    make(&ann, &channel, "knockout", guests(2)).await;
+    ann.delete(&format!("/channels/{channel}")).await.ok(204);
+    ann.patch(&format!("/servers/{id}"), json!({ "name": "Later" })).await.ok(204);
+    // As an app that comes back with the last event it saw.
+    let mut live = bob.live(json!({ (id.as_str()): 0 })).await;
+    live.next_of("ready").await;
+    loop {
+        let event = live.next_of("event").await;
+        assert_ne!(event["kind"], "tournament_changed", "{event}");
+        if event["kind"] == "server_updated" {
+            break;
+        }
+    }
+}
+
+#[sqlx::test]
 async fn people_can_take_themselves_out(db: PgPool) {
     let server = TestServer::start(db).await;
     let (ann, bob, cy, server_id, channel) = set_up(&server).await;
