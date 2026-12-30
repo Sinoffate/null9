@@ -153,6 +153,28 @@ void main() {
     expect(store.saved, contains('"n":49'));
   });
 
+  test('show what is coming only in a test version', () async {
+    final store = FakeSettingsStore();
+    final settings = Settings(store)..isTestVersion = true;
+    expect(settings.triesNext, isFalse);
+    var changes = 0;
+    settings.addListener(() => changes++);
+    settings.triesNext = true;
+    expect((settings.triesNext, changes), (true, 1));
+    await pumpEventQueue();
+
+    // The next start of a test version, and then a stable one with the same settings.
+    final again = Settings(store);
+    await again.load();
+    expect(again.triesNext, isFalse);
+    again.isTestVersion = true;
+    expect(again.triesNext, isTrue);
+    final stable = Settings(store);
+    await stable.load();
+    stable.triesNext = true;
+    expect(stable.triesNext, isFalse);
+  });
+
   test('say when they could not be kept', () async {
     final store = FakeSettingsStore()..isBroken = true;
     final settings = Settings(store)..look = ember;

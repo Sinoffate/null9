@@ -337,7 +337,8 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
     let mut entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
-    entry = entry.detail("kind", body.kind);
+    entry =
+        entry.detail("kind", body.kind).detail_if("topic", (!topic.is_empty()).then_some(&topic));
     let mut temporary = None;
     if let Some(wanted) = &body.temporary {
         temporary = Some(wanted.save(&mut tx, id, caller.user_id).await?);
@@ -496,11 +497,12 @@ pub async fn update(
     .bind(sound.kbps())
     .execute(&mut *tx)
     .await?;
+    let mut reordered = false;
     if let Some(after) = body.after {
         if temporary::find(&mut tx, channel_id).await?.is_some() {
             return Err(Error::Conflict("A temporary channel is always last in its group."));
         }
-        order::place_channel(&mut tx, &access, group, channel_id, after).await?;
+        reordered = order::place_channel(&mut tx, &access, group, channel_id, after).await?;
     }
     // Not which groups: the other one may be hidden from whoever reads this.
     Entry::new("channel_updated")
@@ -510,6 +512,7 @@ pub async fn update(
         .change("emoji", &old_emoji, &emoji)
         .change("color", old_color, color)
         .change("moved", false, moved)
+        .change("reordered", false, reordered && !moved)
         .change("follows_group", followed, follow)
         .change("sound_mode", old_sound.mode(), sound.mode())
         .change("sound_kbps", old_sound.kbps(), sound.kbps())
@@ -546,8 +549,22 @@ pub async fn remove(
     actor: Option<Uuid>,
 ) -> Result<()> {
     let place = Place::Channel(channel_id);
-    let entry = Entry::new("channel_deleted").place(place);
-    entry.detail("name", name(db, channel_id).await?).add_by(db, server_id, actor).await?;
+    let (name, topic, kind, messages): (String, String, Kind, i64) = sqlx::query_as(
+        "SELECT name, topic, kind,
+             (SELECT count(*) FROM messages m WHERE m.channel_id = c.id AND m.deleted_at IS NULL)
+         FROM channels c WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *db)
+    .await?;
+    Entry::new("channel_deleted")
+        .place(place)
+        .detail("name", name)
+        .detail("kind", kind)
+        .detail_if("topic", (!topic.is_empty()).then_some(topic))
+        .detail("messages", messages)
+        .add_by(db, server_id, actor)
+        .await?;
     log::before_deleting(db, server_id, place).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
     events::emit(db, server_id, Event::ChannelsChanged).await?;
@@ -630,6 +647,7 @@ pub async fn update_group(
     let mut tx = app.db.begin().await?;
     let access = manage_group(&mut tx, server_id, group_id, caller).await?;
     let old_name = group_name(&mut tx, group_id).await?;
+    let mut reordered = false;
     if let Some(after) = body.after {
         // The same answer for a group that is hidden from them as for no group.
         if let Some(id) = after {
@@ -638,7 +656,7 @@ pub async fn update_group(
                 return invalid("There is no such channel group to put it after.");
             }
         }
-        order::place_group(&mut tx, server_id, group_id, after).await?;
+        reordered = order::place_group(&mut tx, server_id, group_id, after).await?;
     }
     let name = name.unwrap_or_else(|| old_name.clone());
     sqlx::query("UPDATE channel_groups SET name = $2 WHERE id = $1")
@@ -647,7 +665,8 @@ pub async fn update_group(
         .execute(&mut *tx)
         .await?;
     let entry = Entry::new("group_updated").place(Place::Group(group_id));
-    entry.change("name", old_name, &name).add_if_changed(&mut tx, &access).await?;
+    let entry = entry.change("name", old_name, &name).change("reordered", false, reordered);
+    entry.add_if_changed(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     let group = one_group(&mut tx, server_id, group_id, caller).await?;
     tx.commit().await?;

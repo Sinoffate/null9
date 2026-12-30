@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../call/call_service.dart';
 import '../../theme/look.dart';
 import '../../screens/menu_parts.dart';
 import '../../theme/palette.dart';
@@ -11,11 +12,13 @@ import '../app_interface.dart';
 import '../interface_host.dart';
 import '../scene_fonts.dart';
 import 'book.dart';
+import 'breakable.dart';
 import 'choir.dart';
 import 'dirt.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
+import 'hatch.dart';
 import 'omens.dart';
 import 'parts.dart';
 import 'still.dart';
@@ -62,6 +65,12 @@ class GrimEngineState extends State<GrimEngine> {
   int? _countdown;
   Timer? _tick;
 
+  /// The part whose hatch is open.
+  GrimModule? _open;
+
+  static const _wearStep = Duration(seconds: 10);
+  late final Timer _wear;
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +83,8 @@ class GrimEngineState extends State<GrimEngine> {
     );
     _state.addListener(_stir);
     widget.host.session.addListener(_move);
+    _wear = Timer.periodic(_wearStep, (_) => _wearDown());
+    _listenForAlarms(widget.host, isOn: true);
   }
 
   @override
@@ -85,6 +96,8 @@ class GrimEngineState extends State<GrimEngine> {
   @override
   void didUpdateWidget(GrimEngine oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _listenForAlarms(oldWidget.host, isOn: false);
+    _listenForAlarms(widget.host, isOn: true);
     if (oldWidget.host.session == widget.host.session) return;
     oldWidget.host.session.removeListener(_move);
     widget.host.session.addListener(_move);
@@ -97,6 +110,8 @@ class GrimEngineState extends State<GrimEngine> {
     _lifecycle.dispose();
     _rest?.cancel();
     _tick?.cancel();
+    _wear.cancel();
+    _listenForAlarms(widget.host, isOn: false);
     clock.dispose();
     super.dispose();
   }
@@ -122,6 +137,59 @@ class GrimEngineState extends State<GrimEngine> {
       _isInFront &&
       !MediaQuery.disableAnimationsOf(context) &&
       (_hasCompany || _rest != null);
+
+  /// Nothing breaks behind someone's back, or while they are busy with something else.
+  void _wearDown() {
+    if (!_isInFront || _open != null || _countdown != null) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _state.passTime(_wearStep);
+  }
+
+  void _openHatch(GrimModule module) {
+    _alarms = _alarmsNow();
+    setState(() => _open = module);
+  }
+
+  void _closeHatch() => setState(() => _open = null);
+
+  /// Everything serious that the app says now.
+  Set<Object> _alarms = const {};
+  Set<Object> _alarmsNow() {
+    final host = widget.host;
+    final call = host.session.calls.state.value;
+    return {
+      ...host.recordings.names,
+      ...call.overdue,
+      if (call.notPrivate case final problem?
+          when problem != NotPrivate.agreeing)
+        problem,
+      for (final person in host.session.codeChecks.warnings) person.id,
+      if (host.session.callChannel case final channel? when !host.call.maySpeak)
+        host.session.muteReason(channel),
+    };
+  }
+
+  /// The hatch covers no warning, but the game may take all of someone's attention.
+  void _listenForAlarms(InterfaceHost host, {required bool isOn}) {
+    for (final one in <Listenable>[
+      host.recordings,
+      host.session,
+      host.session.calls.state,
+      host.session.codeChecks,
+    ]) {
+      isOn ? one.addListener(_onAlarm) : one.removeListener(_onAlarm);
+    }
+  }
+
+  void _onAlarm() {
+    if (_open == null) return;
+    final now = _alarmsNow();
+    final isNew = now.difference(_alarms).isNotEmpty;
+    _alarms = now;
+    if (!isNew) return;
+    _closeHatch();
+    _state.say('The hatch falls shut. Something real needs you.');
+  }
 
   void _unmake(int seconds) {
     if (seconds == 0) {
@@ -164,10 +232,12 @@ class GrimEngineState extends State<GrimEngine> {
   Widget build(BuildContext context) {
     _makeThemes(context.palette);
     final countdown = _countdown;
+    final open = _open;
     return GrimScope(
       host: widget.host,
       state: _state,
       clock: clock,
+      onRepair: _openHatch,
       child: SceneFonts(
         fonts: GrimFonts.all,
         child: Theme(
@@ -179,16 +249,22 @@ class GrimEngineState extends State<GrimEngine> {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final plan = _Plan(box.biggest);
-                  Widget toy(_Part part, Widget child) => LayoutId(
-                    id: part,
-                    child: ExcludeFocus(
-                      excluding: countdown != null,
-                      child: ExcludeSemantics(
-                        excluding: countdown != null,
-                        child: _InOrder(part, child),
+                  Widget toy(_Part part, Widget child) {
+                    final isCovered =
+                        countdown != null ||
+                        open != null && _Plan.middle.contains(part);
+                    return LayoutId(
+                      id: part,
+                      child: ExcludeFocus(
+                        excluding: isCovered,
+                        child: ExcludeSemantics(
+                          excluding: isCovered,
+                          child: _InOrder(part, child),
+                        ),
                       ),
-                    ),
-                  );
+                    );
+                  }
+
                   Widget? toyIfRoom(_Part part, Widget child) =>
                       plan.places.containsKey(part) ? toy(part, child) : null;
                   return FocusTraversalGroup(
@@ -214,13 +290,22 @@ class GrimEngineState extends State<GrimEngine> {
                           _Part.rite,
                           const Tilted(degrees: 2, child: RiteOfPassage()),
                         ),
-                        ?toyIfRoom(_Part.organ, const Organ()),
-                        ?toyIfRoom(_Part.gauges, const Gauges()),
+                        ?toyIfRoom(
+                          _Part.organ,
+                          const Breakable(GrimModule.organ, child: Organ()),
+                        ),
+                        ?toyIfRoom(
+                          _Part.gauges,
+                          const Breakable(GrimModule.gauges, child: Gauges()),
+                        ),
                         toy(
                           _Part.book,
                           Tilted(
                             degrees: 1.2,
-                            child: ScriptureBook(paper: _paper),
+                            child: ScriptureBook(
+                              paper: _paper,
+                              isCovered: open != null,
+                            ),
                           ),
                         ),
                         ?toyIfRoom(_Part.sending, const SendingMachine()),
@@ -235,8 +320,19 @@ class GrimEngineState extends State<GrimEngine> {
                         ?toyIfRoom(_Part.tape, const WisdomTape()),
                         LayoutId(
                           id: _Part.air,
-                          child: IgnorePointer(child: _Air(plan)),
+                          child: IgnorePointer(
+                            child: _Air(plan, hasHatch: open != null),
+                          ),
                         ),
+                        if (open != null)
+                          toy(
+                            _Part.hatch,
+                            Hatch(
+                              key: ValueKey(open),
+                              module: open,
+                              onClose: _closeHatch,
+                            ),
+                          ),
                         if (countdown != null)
                           LayoutId(
                             id: _Part.countdown,
@@ -273,6 +369,7 @@ class GrimEngineState extends State<GrimEngine> {
 enum _Part {
   countdown,
   plain,
+  hatch,
   book,
   choir,
   rite,
@@ -352,7 +449,7 @@ class _Plan {
       (_Part.rite, RiteOfPassage.height),
       (_Part.organ, Organ.height),
     ]);
-    final middle = _edge + side + _gap;
+    final left = _edge + side + _gap;
     const least = 390.0;
     final isLow =
         bottom - top < least + SendingMachine.height + Gauges.height + 2 * _gap;
@@ -360,8 +457,8 @@ class _Plan {
         bottom - top >=
         least + SendingMachine.lowHeight + Gauges.lowHeight + 2 * _gap;
     _stack(
-      middle,
-      column.left - _gap - middle,
+      left,
+      column.left - _gap - left,
       top,
       bottom,
       first: _Part.book,
@@ -387,10 +484,17 @@ class _Plan {
       places[_Part.book] = book.shift(Offset(0, down));
       places[_Part.sending] = sending.shift(Offset(0, down));
     }
+    places[_Part.hatch] = middle
+        .map((part) => places[part])
+        .nonNulls
+        .reduce((all, one) => all.expandToInclude(one));
     if (bottom - top >= 420) places[_Part.danger] = column;
   }
 
   static const _edge = 8.0, _gap = 6.0;
+
+  /// What an open hatch covers.
+  static const middle = {_Part.book, _Part.gauges, _Part.sending};
 
   final Size size;
   final Map<_Part, Rect> places = {};
@@ -497,9 +601,12 @@ class _EngineLayout extends MultiChildLayoutDelegate {
 
 /// What hangs in front of the machine and takes no clicks.
 class _Air extends StatelessWidget {
-  const _Air(this.plan);
+  const _Air(this.plan, {required this.hasHatch});
 
   final _Plan plan;
+
+  /// Whether the hatch is open, which would cut off what hangs over its edges.
+  final bool hasHatch;
 
   @override
   Widget build(BuildContext context) {
@@ -518,7 +625,7 @@ class _Air extends StatelessWidget {
         Still(child: CustomPaint(painter: _CablesPainter(plan))),
         // Only over the edges of the plates, never over words.
         if (hasShelf && plan.places.containsKey(_Part.organ)) ...[
-          if (plan.places[_Part.rite] case final rite?) ...[
+          if (plan.places[_Part.rite] case final rite? when !hasHatch) ...[
             oath(
               'I vow to mute whilst eating',
               rite.topRight.translate(-26, -24),
@@ -531,11 +638,12 @@ class _Air extends StatelessWidget {
             ),
           ],
           if (plan.side >= 400) ...[
-            oath(
-              'No update on a raid night',
-              plan.column.bottomLeft.translate(-28, -150),
-              -5,
-            ),
+            if (!hasHatch)
+              oath(
+                'No update on a raid night',
+                plan.column.bottomLeft.translate(-28, -150),
+                -5,
+              ),
             Positioned(
               right: 14,
               top: plan.column.top - 1,
@@ -543,13 +651,14 @@ class _Air extends StatelessWidget {
               child: const NightNote(),
             ),
           ],
-          Positioned(
-            left: book.right - 26,
-            top: plan.places[_Part.shelf]!.top,
-            width: 58,
-            height: 100,
-            child: const RepaintBoundary(child: SwingingLantern()),
-          ),
+          if (!hasHatch)
+            Positioned(
+              left: book.right - 26,
+              top: plan.places[_Part.shelf]!.top,
+              width: 58,
+              height: 100,
+              child: const RepaintBoundary(child: SwingingLantern()),
+            ),
         ],
         const Weather(),
       ],
