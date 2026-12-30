@@ -17,7 +17,12 @@ const START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Whether every part of the file is one we know, in its place and within the limits.
 pub fn is_ours(file: &[u8]) -> bool {
-    check(file).is_some()
+    check(file, STILL).is_some()
+}
+
+/// The same for an emoji, where a still one is as small as one that moves.
+pub fn is_emoji(file: &[u8]) -> bool {
+    check(file, MOVING).is_some()
 }
 
 /// The same for the picture in a theme. It has no opacity, and never moves.
@@ -62,7 +67,7 @@ fn short(data: &[u8], at: usize) -> Option<u32> {
     Some(u16::from_be_bytes(*data.get(at..)?.first_chunk()?).into())
 }
 
-fn check(file: &[u8]) -> Option<()> {
+fn check(file: &[u8], still: u32) -> Option<()> {
     let mut rest = file.strip_prefix(START)?;
     let header = part(&mut rest)?;
     let side = number(header.data, 0)?;
@@ -73,7 +78,7 @@ fn check(file: &[u8]) -> Option<()> {
     }
     let mut next = part(&mut rest)?;
     if next.kind != b"acTL" {
-        if side != STILL {
+        if side != still {
             return None;
         }
         next = after_all(b"IDAT", next, &mut rest)?;
@@ -223,6 +228,16 @@ pub mod tests {
     fn what_the_app_makes_is_accepted() {
         assert!(is_ours(&file(&still())));
         assert!(is_ours(&file(&moving())));
+    }
+
+    #[test]
+    fn an_emoji_is_small_even_when_it_is_still() {
+        let small = with(still(), 0, header(MOVING, MOVING));
+        assert!(is_emoji(&small) && !is_ours(&small));
+        assert!(is_emoji(&file(&moving())));
+        assert!(!is_emoji(&file(&still())));
+        assert!(!is_emoji(&backdrop(MOVING, MOVING)));
+        assert!(!is_emoji(&[small.as_slice(), b"x"].concat()));
     }
 
     #[test]

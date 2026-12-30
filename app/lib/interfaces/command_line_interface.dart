@@ -27,6 +27,8 @@ final commandLineInterface = AppInterface(
     page: _linesOf,
     showsText: true,
   ),
+  pages: _linesOf,
+  hasOwnColours: false,
   showsPages: true,
   leastSize: const Size(800, 600),
 );

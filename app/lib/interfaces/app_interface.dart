@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -13,6 +15,7 @@ import 'grim/grim_engine.dart';
 import 'interface_host.dart';
 import 'power/power_interface.dart';
 import 'radio/radio_interface.dart';
+import 'scene_fonts.dart';
 
 /// Another way to lay out the whole app.
 ///
@@ -30,6 +33,9 @@ class AppInterface {
     required this.picture,
     required this.build,
     this.phone,
+    this.pages,
+    this.hasOwnColours = true,
+    this.fonts = const [],
     this.showsPages = false,
     this.isEdgeBar = false,
     this.leastSize = const Size(1024, 640),
@@ -48,6 +54,22 @@ class AppInterface {
 
   /// How it looks on Android. Null if it is only for computers.
   final PhoneInterface? phone;
+
+  /// The look of the pages, menus and windows that the app opens from it, usually from a
+  /// [PageLook]. Null for the person's own theme.
+  final Palette Function(Settings settings)? pages;
+
+  /// Whether the person's theme shows only in the normal view.
+  final bool hasOwnColours;
+
+  /// What [pages] needs.
+  final List<SceneFont> fonts;
+
+  void loadFonts() {
+    for (final font in fonts) {
+      unawaited(font.load());
+    }
+  }
 
   /// Whether it finds a place for [InterfaceHost.middle] and [InterfaceHost.threadBeside].
   /// Otherwise the normal view opens for those, with a way back. Settings

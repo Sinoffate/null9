@@ -220,6 +220,13 @@ impl CallGroup {
         Ok(self.group.sound_key(sender.parse()?)?.to_vec())
     }
 
+    /// The key for the picture from the camera of `sender` in this epoch. Overwrite it after
+    /// use.
+    #[frb(sync)]
+    pub fn camera_key(&self, sender: String) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.camera_key(sender.parse()?)?.to_vec())
+    }
+
     /// Six groups of five digits.
     #[frb(sync)]
     pub fn call_code(&self) -> Result<Vec<u32>, CallKeyError> {
