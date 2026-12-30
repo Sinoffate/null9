@@ -670,6 +670,8 @@ class LiveKitCallService implements CallService {
       // The server let go of the microphone already.
       if (isOver) {
         unawaited(_dropMicrophone());
+      }
+      if (event.participant is LocalParticipant && !_maySendShareSound) {
         _endShareSound(_withoutSound);
       }
       if (event.participant is LocalParticipant) _onMaySpeak();
@@ -942,13 +944,20 @@ class LiveKitCallService implements CallService {
 
   bool get _maySpeak => _isAllowedToSpeak(_room?.localParticipant);
 
-  static bool _isAllowedToSpeak(Participant? person) {
+  static bool _isAllowedToSpeak(Participant? person) =>
+      _mayPublish(person, 'MICROPHONE');
+
+  /// The server allows this only to people who may speak too.
+  bool get _maySendShareSound =>
+      _mayPublish(_room?.localParticipant, 'SCREEN_SHARE_AUDIO');
+
+  static bool _mayPublish(Participant? person, String source) {
     final may = person?.permissions;
     if (may == null) return true;
     // An empty list stands for every source.
     return may.canPublish &&
         (may.canPublishSources.isEmpty ||
-            may.canPublishSources.any((source) => source.name == 'MICROPHONE'));
+            may.canPublishSources.any((one) => one.name == source));
   }
 
   Future<void> _send(Room room, GatedMicrophone microphone) =>
@@ -1488,7 +1497,7 @@ class LiveKitCallService implements CallService {
   /// goes on without it, and the person hears why.
   Future<void> _startShareSound(Room room, {String? window}) async {
     final own = _ownShare;
-    if (_room != room || own == null || !_maySpeak) return;
+    if (_room != room || own == null || !_maySendShareSound) return;
     const stopped =
         'You share without sound now, because sending it stopped working.';
     late final ShareSoundSender sound;
@@ -1496,7 +1505,7 @@ class LiveKitCallService implements CallService {
       room: room,
       connections: _connections!,
       encryption: _encryption!,
-      maySend: () => _maySpeak && own == _ownShare && own.maySendSound,
+      maySend: () => _maySendShareSound && own == _ownShare && own.maySendSound,
       hasBuiltInNoiseRemoval: () =>
           _microphone?.hasBuiltInNoiseRemoval ?? noiseRemoval.isBuiltIn,
       onChanged: () {
@@ -1633,14 +1642,15 @@ class LiveKitCallService implements CallService {
     _encryption?.forgetTrack(share);
   }
 
-  static const _withoutSound =
-      'You share without sound now, because you may not speak.';
+  String get _withoutSound =>
+      'You share without sound now, because you may not '
+      '${_maySpeak ? 'send the sound of a share' : 'speak'}.';
 
   /// The server closes the connection of a stream when it takes its sound away, and then
   /// lets the picture in alone. To get the sound back, we have to connect again.
   void _onMaySpeak() {
     final share = _separateShare;
-    final hasSound = _maySpeak;
+    final hasSound = _maySendShareSound;
     if (share == null || !share.isStream || hasSound == _streamHadSound) return;
     _streamHadSound = hasSound;
     if (share.height == null) return;
@@ -1661,7 +1671,7 @@ class LiveKitCallService implements CallService {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return false;
     _shareNotice = null;
-    _streamHadSound = _maySpeak;
+    _streamHadSound = _maySendShareSound;
     try {
       await watching.prepare();
     } catch (_) {
@@ -2536,7 +2546,7 @@ class LiveKitCallService implements CallService {
       overdue: overdue,
       gone: _leavers.gone,
       shareNotice: _shareNotice,
-      isSharingSound: _shareSound != null || _maySpeak && isStreaming,
+      isSharingSound: _shareSound != null || _maySendShareSound && isStreaming,
       isStreaming: isStreaming,
       shareEncoder: _shareEncoder,
       heardByViewers: {

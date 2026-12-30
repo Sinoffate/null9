@@ -82,6 +82,9 @@ pub struct Present {
     /// What people play, if they want others to know. Only of those who are online.
     #[serde(skip_serializing_if = "Activities::is_empty")]
     activities: Activities,
+    /// Those online who use none of their devices, if they want others to know.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    idle: BTreeSet<Uuid>,
 }
 
 impl Present {
@@ -92,6 +95,7 @@ impl Present {
             calls: visible(&self.calls, access),
             streams: visible(&self.streams, access),
             activities: self.activities.clone(),
+            idle: self.idle.clone(),
         }
     }
 
@@ -275,15 +279,16 @@ fn list(
 
 async fn find(
     app: &App,
-    online: &[Uuid],
+    online: &HashMap<Uuid, usize>,
     calls: &Calls,
     streams: &Streams,
 ) -> Result<HashMap<Uuid, Present>> {
     let mut found = HashMap::<Uuid, Present>::new();
     let activities = app.activities.now();
+    let idle = app.idle.people(online);
     let members: Vec<(Uuid, Uuid)> =
         sqlx::query_as("SELECT server_id, user_id FROM members WHERE user_id = ANY($1)")
-            .bind(online)
+            .bind(online.keys().copied().collect::<Vec<_>>())
             .fetch_all(&app.db)
             .await?;
     for (server, user) in members {
@@ -291,6 +296,9 @@ async fn find(
         present.online.insert(user);
         if let Some(activity) = activities.get(&user) {
             present.activities.insert(user, Arc::clone(activity));
+        }
+        if idle.contains(&user) {
+            present.idle.insert(user);
         }
     }
     if !calls.is_empty() || !streams.is_empty() {
