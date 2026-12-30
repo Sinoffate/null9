@@ -450,6 +450,37 @@ void main() {
     expect(board.shapes, isEmpty);
   });
 
+  testWidgets('a moderator who may not draw can still erase', (tester) async {
+    for (final size in const [Size(1200, 800), Size(390, 700)]) {
+      final sent = <BoardChange>[];
+      final board = BoardController(
+        me: 'jo',
+        send: sent.add,
+        mayDraw: false,
+        mayClear: true,
+        shapes: [dot('sam', 'a', 0)],
+      );
+      await show(tester, board, size: size);
+      expect(find.byTooltip('Pen (P)'), findsNothing);
+      expect(find.text('You can erase, but not draw'), findsOneWidget);
+      // The pen is chosen at first, and must not do anything.
+      board.drag(Offset.zero, const Offset(500, 500));
+      expect(sent, isEmpty);
+      expect(board.write(Offset.zero, 'words'), isFalse);
+      await tester.tap(find.byTooltip('Eraser (E)'));
+      await tester.pump();
+      await tester.tapAt(at(tester, const Offset(20, 20)));
+      await tester.pump();
+      expect(board.shapes, isEmpty);
+      expect(sent.single, isA<RemoveShapes>());
+      await tester.tap(find.byTooltip('Undo (Ctrl+Z)'));
+      await tester.pump();
+      expect(board.shapes, hasLength(1));
+      // Let go of the board, so that the next one starts fresh.
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('fits a small phone with large text', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

@@ -371,6 +371,37 @@ void main() {
     second.dispose();
   });
 
+  check('puts together what comes back in parts', (tester) async {
+    await open(tester, [_dot('0', 'mako'), _dot('1', 'jo'), _dot('2', 'jo')]);
+    board()
+      ..tool = BoardTool.eraser
+      ..begin(const Offset(10, 20))
+      ..end();
+    final gone = sent('remove').single! as Map;
+    final ids = gone['shape_ids'] as List;
+    expect(ids, ['1', '2']);
+    server.push({
+      'type': 'removed',
+      'id': gone['id'],
+      'user_id': 'jo',
+      'shape_ids': ids,
+    });
+    await tester.pump();
+    board().undo();
+    final back = (sent('restore').single! as Map)['id'];
+    for (final id in ids) {
+      server.push({
+        'type': 'restored',
+        'id': back,
+        'user_id': 'jo',
+        'shapes': [_dot('$id', 'jo')],
+      });
+      await tester.pump();
+      expect([for (final shape in board().shapes) shape.id], ['0', '1', '2']);
+    }
+    expect(board().pending, isEmpty);
+  });
+
   check('treats something unreadable as a lost connection', (tester) async {
     await open(tester);
     board()

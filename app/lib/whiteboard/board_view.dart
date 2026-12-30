@@ -109,6 +109,12 @@ class _BoardViewState extends State<BoardView> {
     super.dispose();
   }
 
+  bool _isShown(_Slot slot) => switch (slot) {
+    _ when _controller.mayDraw => true,
+    _Slot.eraser || _Slot.move => _controller.mayErase,
+    _ => false,
+  };
+
   BoardTool _toolOf(_Slot slot) => _chosen[slot] ?? slot.tools.first;
 
   void _choose(_Slot slot) {
@@ -146,7 +152,9 @@ class _BoardViewState extends State<BoardView> {
       return KeyEventResult.handled;
     }
     final slot = _Slot.values.where((slot) => slot.key == key).firstOrNull;
-    if (slot == null || !_controller.canDraw) return KeyEventResult.ignored;
+    if (slot == null || !_isShown(slot) || !_controller.isConnected) {
+      return KeyEventResult.ignored;
+    }
     _choose(slot);
     return KeyEventResult.handled;
   }
@@ -254,7 +262,7 @@ class _BoardViewState extends State<BoardView> {
               if (_problem case final problem?)
                 Note(text: problem, isError: true),
               ...widget.notes,
-              if (_controller.mayDraw && !isBeside)
+              if (_controller.mayErase && !isBeside)
                 hasOneRow ? _oneRow(context) : _twoRows(context),
             ],
           );
@@ -438,7 +446,7 @@ class _BoardViewState extends State<BoardView> {
                   ),
                 ),
               ),
-            if (_controller.mayDraw && isBeside)
+            if (_controller.mayErase && isBeside)
               Positioned(
                 left: 10,
                 top: 10,
@@ -455,7 +463,8 @@ class _BoardViewState extends State<BoardView> {
                             width: 30,
                             child: Divider(height: 9, color: palette.line),
                           ),
-                          _pen(isWide: false, opensBeside: true),
+                          if (_controller.mayDraw)
+                            _pen(isWide: false, opensBeside: true),
                           ..._steps(),
                         ],
                       ),
@@ -475,7 +484,9 @@ class _BoardViewState extends State<BoardView> {
   Widget? _notice(BuildContext context) => !_controller.mayDraw
       ? _Notice(
           icon: Icons.visibility_off_outlined,
-          title: 'You can look, but not draw',
+          title: _controller.mayErase
+              ? 'You can erase, but not draw'
+              : 'You can look, but not draw',
           text: 'Drawing takes the permission to write in ${widget.channel}.',
         )
       : !_controller.isConnected
@@ -507,7 +518,8 @@ class _BoardViewState extends State<BoardView> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         spacing: 8,
         children: [
-          Flexible(child: _Panel(child: _pen(isWide: true))),
+          if (_controller.mayDraw)
+            Flexible(child: _Panel(child: _pen(isWide: true))),
           _Panel(child: Row(children: _steps(size: 44))),
         ],
       ),
@@ -522,7 +534,7 @@ class _BoardViewState extends State<BoardView> {
         child: Row(
           children: [
             ..._tools(size: 44),
-            _pen(isWide: false),
+            if (_controller.mayDraw) _pen(isWide: false),
             ..._steps(size: 44),
           ],
         ),
@@ -531,7 +543,7 @@ class _BoardViewState extends State<BoardView> {
   );
 
   List<Widget> _tools({double size = 38}) => [
-    for (final slot in _Slot.values)
+    for (final slot in _Slot.values.where(_isShown))
       _ToolButton(
         title: slot.title,
         letter: slot.key.keyLabel,
@@ -539,7 +551,7 @@ class _BoardViewState extends State<BoardView> {
         hasTwo: slot.tools.length > 1,
         isChosen: _controller.tool == _toolOf(slot),
         size: size,
-        onPressed: _controller.canDraw ? () => _choose(slot) : null,
+        onPressed: _controller.isConnected ? () => _choose(slot) : null,
       ),
   ];
 

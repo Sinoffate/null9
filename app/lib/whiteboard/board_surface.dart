@@ -149,7 +149,7 @@ class _BoardSurfaceState extends State<BoardSurface>
 
   _Use _useOf(PointerDownEvent event) {
     if (widget.movesView ||
-        !_controller.canDraw ||
+        !_controller.canUse(_controller.tool) ||
         _controller.tool == BoardTool.move ||
         _hasPen && event.kind == PointerDeviceKind.touch) {
       return _Use.moveView;
@@ -346,7 +346,7 @@ class _BoardSurfaceState extends State<BoardSurface>
 
   MouseCursor get _cursor {
     if (widget.movesView ||
-        !_controller.canDraw ||
+        !_controller.canUse(_controller.tool) ||
         _controller.tool == BoardTool.move) {
       return SystemMouseCursors.grab;
     }

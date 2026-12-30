@@ -78,6 +78,13 @@ class BoardController extends ChangeNotifier {
   /// Whether the tools work right now.
   bool get canDraw => mayDraw && isConnected;
 
+  /// Moderators may take things away without being allowed to draw.
+  bool get mayErase => mayDraw || mayClear;
+
+  /// The same for one tool.
+  bool canUse(BoardTool tool) =>
+      isConnected && (tool == BoardTool.eraser ? mayErase : mayDraw);
+
   Board _board;
 
   /// Sent, and not confirmed yet. After the connection was lost, they are sent again.
@@ -166,8 +173,8 @@ class BoardController extends ChangeNotifier {
   final _undone = <_Step>[];
   static const _mostSteps = 200;
 
-  bool get canUndo => canDraw && _done.isNotEmpty;
-  bool get canRedo => canDraw && _undone.isNotEmpty;
+  bool get canUndo => canUse(BoardTool.eraser) && _done.isNotEmpty;
+  bool get canRedo => canUse(BoardTool.eraser) && _undone.isNotEmpty;
 
   void undo() {
     cancel();
@@ -212,7 +219,9 @@ class BoardController extends ChangeNotifier {
   /// Puts the tool down on the board.
   void begin(Offset place) {
     cancel();
-    if (!canDraw || tool == BoardTool.text || tool == BoardTool.move) return;
+    if (!canUse(tool) || tool == BoardTool.text || tool == BoardTool.move) {
+      return;
+    }
     if (isFull && tool != BoardTool.eraser && tool != BoardTool.pointer) return;
     _isDown = true;
     final start = _start = _last = onBoard(place);
