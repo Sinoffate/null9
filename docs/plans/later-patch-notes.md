@@ -6,4 +6,9 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
-Nothing yet.
+## Chat
+
+- A voice can read new messages to you while you play. Turn on "Read messages to me" under
+  Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
+  device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
+  and on are under Hotkeys. They work during a call.

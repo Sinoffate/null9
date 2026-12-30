@@ -38,6 +38,8 @@ enum HotkeyAction implements HotkeyUse {
   share('Share a screen or stop sharing', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
+  skipMessage('Skip the message that is read to me', HotkeyReach.call),
+  readAloud('Read messages to me, or stop', HotkeyReach.call),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
   previousChannel('Previous channel', HotkeyReach.app),
@@ -51,6 +53,9 @@ enum HotkeyAction implements HotkeyUse {
   final HotkeyReach reach;
   @override
   String get id => name;
+
+  /// Whether it is only for who tries what comes after 0.5.0.
+  bool get isLater => this == skipMessage || this == readAloud;
   @override
   bool get isHeld => this == talk;
 }

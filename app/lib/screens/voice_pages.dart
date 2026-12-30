@@ -104,7 +104,9 @@ class _SoundPageState extends State<SoundPage> {
 }
 
 class HotkeysPage extends StatelessWidget {
-  const HotkeysPage({super.key});
+  const HotkeysPage({super.key, required this.settings});
+
+  final Settings settings;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -114,6 +116,7 @@ class HotkeysPage extends StatelessWidget {
       system: KeySystem.current,
       sounds: hotkeysOn(SoundboardScope.of(context)),
       whispers: WhisperScope.of(context)?.keys ?? const [],
+      showsLater: settings.triesLater,
     ),
   );
 }
