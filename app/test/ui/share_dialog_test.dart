@@ -47,6 +47,7 @@ void main() {
     bool? startsWithSound,
     EncoderChoice? startsWithEncoder,
     bool? maySpeak,
+    bool maySendSound = true,
     bool offersStream = false,
     ShareLimits limits = const ShareLimits(),
   }) async {
@@ -68,6 +69,7 @@ void main() {
                 startsWithSound: startsWithSound,
                 startsWithEncoder: startsWithEncoder,
                 maySpeak: maySpeak,
+                maySendSound: maySendSound,
                 offersStream: offersStream,
                 sendTest: sendTest,
               ),
@@ -311,6 +313,13 @@ void main() {
         maySpeak: false,
       );
       await tester.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+    });
+
+    testWidgets('is not offered to someone who may only speak', (tester) async {
+      await open(tester, startsWithSound: true, maySendSound: false);
       expect(find.text(title), findsNothing);
       await share(tester);
       expect(choice?.withSound, isNull);

@@ -67,7 +67,7 @@ ServerDetails _server({Set<String> held = all, List<ChannelSpacer>? spacers}) =>
             _spacer('line', 4, style: SpacerStyle.line),
             _spacer('Crew', 6, group: 'Staff', isVoice: true),
           ],
-    );
+    ).inParts;
 
 Finder _row(String name) =>
     find.descendant(of: find.byType(ChannelList), matching: find.text(name));

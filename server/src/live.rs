@@ -32,7 +32,8 @@ use crate::{
     messages::Message,
     pokes,
     presence::Present,
-    reactions,
+    quality::{self, Qualities},
+    reactions, statuses,
     talking::{self, Talkers},
     typing::{self, News, Typing},
     voice_state,
@@ -96,6 +97,9 @@ enum ToApp {
     },
     /// Everyone talking in the calls of this server, replacing what was sent before.
     Talking { server_id: Uuid, channels: Arc<Talkers> },
+    /// How the connections of the people in calls do, replacing what was sent before. Only
+    /// for the owner and administrators.
+    Connections { server_id: Uuid, channels: Arc<Qualities> },
     /// Someone else is typing, or stopped.
     Typing {
         user_id: Uuid,
@@ -130,9 +134,9 @@ impl Connections {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&user)
     }
 
-    /// Everyone with at least one open connection.
-    pub fn people(&self) -> Vec<Uuid> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect()
+    /// Everyone with at least one open connection, and how many they have.
+    pub fn people(&self) -> HashMap<Uuid, usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -201,6 +205,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
     let mut talkers = app.talkers.subscribe();
+    let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
@@ -215,6 +220,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         access: HashMap::new(),
         present: HashMap::new(),
         talkers: HashMap::new(),
+        qualities: HashMap::new(),
     };
     let Some(FromApp::Resume { cursors }) = hello else {
         feed.wire.close(BAD_HELLO).await;
@@ -260,6 +266,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(()) = talkers.changed() => {
                     feed.update_talkers().await?;
                 }
+                Ok(()) = qualities.changed() => {
+                    feed.update_qualities().await?;
+                }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
                     Some(Ok(frame)) => {
@@ -267,7 +276,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         if let Frame::Text(text) = frame
                             && !talking::receive(&app, &feed.wire.caller, &text)
                             && !activity::receive(&app, &feed.wire.caller, connection, &text)
+                            && !statuses::receive(&app, &feed.wire.caller, connection, &text)
                             && !voice_state::receive(&app, &feed.wire.caller, connection, &text)
+                            && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
@@ -299,7 +310,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let ended: Result<(), End> = work.await;
     app.talking.forget(feed.wire.caller.session_id);
     app.activities.forget(feed.wire.caller.session_id, connection);
+    app.idle.forget(connection);
     app.voice_states.forget(feed.wire.caller.session_id, connection);
+    app.said_qualities.forget(feed.wire.caller.session_id, connection);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.wire.close(reason).await;
@@ -317,6 +330,8 @@ struct Feed {
     /// Who the app was last told is talking in each server: all of them, and the part
     /// that this person may see.
     talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
+    /// The same for how the connections of people in calls do.
+    qualities: HashMap<Uuid, (Arc<Qualities>, Arc<Qualities>)>,
 }
 
 /// What an app was last told about who is present in a server.
@@ -357,7 +372,8 @@ impl Feed {
             self.update(server_id, None).await?;
         }
         self.update_presence().await?;
-        self.update_talkers().await
+        self.update_talkers().await?;
+        self.update_qualities().await
     }
 
     /// Tells the app who is present, in each server where that changed.
@@ -401,19 +417,53 @@ impl Feed {
             if is_same {
                 continue;
             }
-            let access = match self.access.get(&id) {
-                Some(access) => Arc::clone(access),
-                // They have just joined. `update` hears of every later change.
-                None => {
-                    let Some(access) = self.find_access(id).await? else { continue };
-                    let access = Arc::new(access);
-                    self.access.insert(id, Arc::clone(&access));
-                    access
-                }
-            };
+            let Some(access) = self.known_access(id).await? else { continue };
             self.show_talkers(all, &access).await?;
         }
         Ok(())
+    }
+
+    /// Tells the app of an administrator how connections do, in each server where that changed.
+    async fn update_qualities(&mut self) -> Result<(), End> {
+        let everywhere = Arc::clone(&self.app.qualities.borrow());
+        let servers: Vec<Uuid> = self.cursors.keys().copied().collect();
+        for id in servers {
+            let all = everywhere.get(&id).cloned().unwrap_or_default();
+            let is_same = match self.qualities.get(&id) {
+                Some((before, _)) => Arc::ptr_eq(before, &all),
+                None => all.is_empty(),
+            };
+            if is_same {
+                continue;
+            }
+            let Some(access) = self.known_access(id).await? else { continue };
+            self.show_qualities(all, &access).await?;
+        }
+        Ok(())
+    }
+
+    async fn show_qualities(&mut self, all: Arc<Qualities>, access: &Access) -> Result<(), End> {
+        let server_id = access.server_id;
+        let seen = quality::seen_by(&all, access);
+        let before = self.qualities.insert(server_id, (all, Arc::clone(&seen)));
+        if before.unwrap_or_default().1 == seen {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::Connections { server_id, channels: seen }).await
+    }
+
+    /// What the person may do, as of the last event that they heard of. `update` hears of every
+    /// later change.
+    async fn known_access(&mut self, server_id: Uuid) -> Result<Option<Arc<Access>>, End> {
+        if let Some(access) = self.access.get(&server_id) {
+            return Ok(Some(Arc::clone(access)));
+        }
+        // They have just joined.
+        let access = self.find_access(server_id).await?.map(Arc::new);
+        if let Some(access) = &access {
+            self.access.insert(server_id, Arc::clone(access));
+        }
+        Ok(access)
     }
 
     async fn show_talkers(&mut self, all: Arc<Talkers>, access: &Access) -> Result<(), End> {
@@ -541,6 +591,9 @@ impl Feed {
             if recheck && let Some((all, _)) = self.talkers.get(&server_id) {
                 self.show_talkers(Arc::clone(all), &access).await?;
             }
+            if recheck && let Some((all, _)) = self.qualities.get(&server_id) {
+                self.show_qualities(Arc::clone(all), &access).await?;
+            }
             if !batch.is_full() {
                 return Ok(());
             }
@@ -582,12 +635,14 @@ impl Feed {
         self.wire.send(&ToApp::Joined { server_id, seq }).await?;
         // It may have been looked at already, before the person had joined.
         self.update_presence().await?;
-        self.update_talkers().await
+        self.update_talkers().await?;
+        self.update_qualities().await
     }
 
     async fn leave(&mut self, server_id: Uuid) -> Result<(), End> {
         self.present.remove(&server_id);
         self.talkers.remove(&server_id);
+        self.qualities.remove(&server_id);
         self.access.remove(&server_id);
         self.cursors.remove(&server_id);
         self.wire.send(&ToApp::Removed { server_id }).await

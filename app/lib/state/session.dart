@@ -11,6 +11,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
+import '../call/call_details.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
@@ -21,9 +22,13 @@ import '../permissions/models.dart';
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
+import '../status/idle_news.dart';
+import '../status/person_status.dart';
 import '../voice_input/voice_input.dart';
+import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
 import 'closed.dart';
+import 'connection_news.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
 import 'streams.dart';
@@ -110,6 +115,7 @@ class Session extends ChangeNotifier {
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     this.games,
+    Idleness? idleness,
     SecretStore? deviceKey,
   }) : _triesNext = triesNext ?? (() => false) {
     knownDevices.listen(
@@ -152,7 +158,15 @@ class Session extends ChangeNotifier {
     );
     typing = Typing(send: _live.send, isShared: sharesTyping ?? () => true);
     if (games case final games?) _activity = ActivityNews(games, _live.send);
+    if (idleness != null) {
+      _idleNews = IdleNews(
+        idleness,
+        isWatching: () => calls.watching.state.value.watched.isNotEmpty,
+        send: _live.send,
+      );
+    }
     calls.state.addListener(_onCallState);
+    calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
   }
@@ -181,9 +195,11 @@ class Session extends ChangeNotifier {
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
   ActivityNews? _activity;
+  IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
+  late final _connections = ConnectionNews(_live.send);
   late final pictures = ProfilePictures(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
@@ -249,6 +265,13 @@ class Session extends ChangeNotifier {
   /// The channel on screen.
   Channel? get channel => _channel(server, _channelIds[_serverId]);
   Timeline? get timeline => _timelines[channel?.id];
+
+  /// Whether a voice message waits in a channel to be sent.
+  bool hasVoiceDraft(String channelId) =>
+      switch (_timelines[channelId]?.voiceDraft.value) {
+        final draft? => draft.phase != DraftPhase.failed,
+        null => false,
+      };
 
   /// The channel with [id] on the server on screen, or null.
   Channel? channelHere(String? id) => _channel(server, id);
@@ -533,7 +556,7 @@ class Session extends ChangeNotifier {
         ).wait;
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
-        _details[serverId] = details;
+        _details[serverId] = details.inParts;
         _watchTimeout(details);
         if (serverId == _callServerId) {
           _limitShare(details.screenLimits);
@@ -796,7 +819,8 @@ class Session extends ChangeNotifier {
       for (final MapEntry(:key, :value) in _closedThreads.entries)
         if (!_inWindows.contains(key) &&
             value.pending.isEmpty &&
-            value.draft.trim().isEmpty)
+            value.draft.trim().isEmpty &&
+            value.voiceDraft.value == null)
           key,
     ];
     _disposeLater([for (final id in done) _closedThreads.remove(id)!]);
@@ -831,7 +855,9 @@ class Session extends ChangeNotifier {
         _onReady(cursors);
         _talking.reconnected();
         _closedNews.reconnected();
+        _connections.reconnected();
         _activity?.reconnected();
+        _idleNews?.reconnected();
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
@@ -870,6 +896,7 @@ class Session extends ChangeNotifier {
         :final calls,
         :final streams,
         :final activities,
+        :final idle,
       ):
         if (!_cursors.containsKey(serverId)) return;
         final wasOnline = _online[serverId];
@@ -880,8 +907,11 @@ class Session extends ChangeNotifier {
         _liveStreams[serverId] = streams;
         final played = _activities[serverId];
         _activities[serverId] = activities;
+        final wasIdle = _idle[serverId];
+        _idle[serverId] = idle;
         final isSame =
             old != null &&
+            setEquals(wasIdle, idle) &&
             mapEquals(played, activities) &&
             setEquals(wasOnline, online) &&
             before != null &&
@@ -892,6 +922,10 @@ class Session extends ChangeNotifier {
         notifyListeners();
       case LiveTalking(:final serverId, :final channels):
         if (_cursors.containsKey(serverId)) _talking.hear(serverId, channels);
+      case LiveConnections(:final serverId, :final channels):
+        if (_cursors.containsKey(serverId)) {
+          _connections.hear(serverId, channels);
+        }
       case LiveTyping():
         typing.onNews(update);
       case LivePoke(:final serverId, :final userId):
@@ -1037,10 +1071,62 @@ class Session extends ChangeNotifier {
   /// By server, then person.
   final Map<String, Map<String, GameActivity>> _activities = {};
 
+  /// By server, those who use none of their devices.
+  final Map<String, Set<String>> _idle = {};
+
   bool isOnline(String userId) => _online[_serverId]?.contains(userId) ?? false;
 
   /// What someone on the server on screen plays, if they want others to know.
   GameActivity? activityOf(String userId) => _activities[_serverId]?[userId];
+
+  /// Whether the person sees and sets statuses. The server may be too old for them.
+  bool get showsStatuses => triesNext && account.hasStatuses;
+
+  /// What someone on the server on screen says about themselves, as others see it.
+  PersonStatus statusOf(String userId) {
+    if (!triesNext) return const PersonStatus();
+    final status = userId == account.id
+        ? account.status
+        : memberOf(userId)?.status ?? const PersonStatus();
+    // Whoever is offline is neither away nor silent.
+    if (!isOnline(userId)) {
+      return status.having(Availability.online);
+    }
+    return status.availability == Availability.online &&
+            (_idle[_serverId]?.contains(userId) ?? false)
+        ? status.having(Availability.away)
+        : status;
+  }
+
+  /// Changes only how the person wants to be found. See [setStatus].
+  Future<void> setAvailability(Availability availability) {
+    final now = account.status;
+    // The server refuses words that are over, and may not have said yet that they are.
+    final areOver = now.endsAt?.isBefore(DateTime.now()) ?? false;
+    return setStatus(
+      areOver
+          ? PersonStatus(availability: availability)
+          : now.having(availability),
+    );
+  }
+
+  int _statusTurn = 0;
+
+  /// Changes the person's own status. It counts at once, and the old one comes back with an
+  /// [ApiException] if that did not work out.
+  Future<void> setStatus(PersonStatus status) async {
+    final turn = ++_statusTurn;
+    final before = account.status;
+    _setAccount(account.withStatus(status));
+    try {
+      final changed = await api.setStatus(status);
+      // The person may have chosen another one meanwhile.
+      if (turn == _statusTurn) _setAccount(changed);
+    } on ApiException {
+      if (turn == _statusTurn) _setAccount(account.withStatus(before));
+      rethrow;
+    }
+  }
 
   /// How many members of the server on screen are online. Null until the server
   /// said so.
@@ -1109,6 +1195,29 @@ class Session extends ChangeNotifier {
     return isDeafened ? Closed.everything : Closed.microphone;
   }
 
+  /// Changes with [connectionOf].
+  Listenable get connections => _connections;
+
+  /// Whether this person sees how the connections of others do, on the server on screen.
+  bool get seesConnections =>
+      server?.permissions.contains('administrator') ?? false;
+
+  /// How the connection of someone in the call in [channelId] does, on the server on screen.
+  /// It is the word of their own app. Null if it says nothing, or this person may not know.
+  CallDetails? connectionOf(String channelId, String userId) {
+    final serverId = _serverId;
+    if (serverId == null || !seesConnections) return null;
+    return _connections.of(serverId, channelId, userId);
+  }
+
+  /// Lets the owner and administrators see how this device's connection to its call does.
+  void _sayHowConnectionDoes() {
+    final details = calls.connection.value;
+    final channelId = _callChannelId;
+    if (details == null || channelId == null || !_isIn(channelId)) return;
+    _connections.measured(channelId, details);
+  }
+
   /// Lets others see what this person closed in their call.
   void _sayWhatIsClosed() {
     final state = calls.state.value;
@@ -1144,6 +1253,7 @@ class Session extends ChangeNotifier {
     _liveStreams.clear();
     _online.clear();
     _activities.clear();
+    _idle.clear();
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
       // It may have been joined on another device in the meantime.
       if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
@@ -1349,8 +1459,10 @@ class Session extends ChangeNotifier {
     _liveStreams.remove(serverId);
     _online.remove(serverId);
     _activities.remove(serverId);
+    _idle.remove(serverId);
     streams.forget(serverId);
     _talking.hear(serverId, const {});
+    _connections.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -1561,7 +1673,8 @@ class Session extends ChangeNotifier {
 
   /// Whether the server of the call lets people record it.
   bool get mayRecordCall =>
-      _details[_callServerId]?.isRecordingAllowed ?? false;
+      (_details[_callServerId]?.isRecordingAllowed ?? false) &&
+      (callChannel?.may('record_calls') ?? false);
 
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;
@@ -2047,6 +2160,7 @@ class Session extends ChangeNotifier {
     _sayWhetherTalking();
     _sayWhatIsClosed();
     final state = calls.state.value;
+    if (state.people.any((one) => one.isMe && one.isTalking)) _idleNews?.used();
     if (state.phase != CallPhase.idle) {
       _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
     }
@@ -2187,17 +2301,20 @@ class Session extends ChangeNotifier {
     if (_isCallOpen) unawaited(leaveCall());
     // While it can still say so.
     _activity?.dispose();
+    _idleNews?.dispose();
     streams
       ..removeListener(notifyListeners)
       ..dispose();
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
     _talking.dispose();
+    _connections.dispose();
     pictures.dispose();
     typing.dispose();
     _startAgain?.cancel();

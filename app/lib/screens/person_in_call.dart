@@ -12,6 +12,7 @@ import '../state/closed.dart';
 import '../state/code_checks.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
+import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import 'call_bar.dart' show MicrophoneSign;
 import 'closed_sign.dart';
@@ -187,6 +188,14 @@ class PersonInCall {
               : 'Listening',
           textAlign: align,
           style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+      // This person's own has a panel with more.
+      if (!person.isMe)
+        ConnectionLine(
+          session: session,
+          channelId: channel.id,
+          userId: person.userId,
+          isCentered: isCentered,
         ),
       if (person.isPlayingSound && person.volume > 0)
         Row(

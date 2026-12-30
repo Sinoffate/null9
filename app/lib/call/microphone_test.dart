@@ -5,7 +5,7 @@ import 'package:livekit_client/livekit_client.dart'
 import 'call_service.dart';
 import 'microphone_use.dart';
 import 'noise_removal.dart';
-import 'steady_recording.dart';
+import 'own_loop.dart';
 import 'system_microphone.dart';
 
 /// Plays a person's own voice back to them, so that they can check their
@@ -95,8 +95,7 @@ class _Loop {
 
   final MicrophoneUse _use;
   LocalAudioTrack? _microphone;
-  rtc.RTCPeerConnection? _from;
-  rtc.RTCPeerConnection? _to;
+  final _connection = OwnLoop();
   var _isClosed = false;
 
   Future<void> open(
@@ -117,49 +116,11 @@ class _Loop {
     );
     _check();
 
-    // Without servers to ask, both ends only know this device's own addresses.
-    const nobodyElse = {'iceServers': <Object>[], ...anyAddress};
-    final from = _from = await rtc.createPeerConnection(nobodyElse);
-    _check();
-    final to = _to = await rtc.createPeerConnection(nobodyElse);
-    _check();
-    // An end can only take addresses once it knows the other one.
-    final forFrom = <rtc.RTCIceCandidate>[];
-    final forTo = <rtc.RTCIceCandidate>[];
-    var isConnected = false;
-    void pass(
-      rtc.RTCPeerConnection end,
-      List<rtc.RTCIceCandidate> waiting,
-      rtc.RTCIceCandidate candidate,
-    ) {
-      if (_isClosed) return;
-      if (isConnected) {
-        // It fails when the test stops at that moment, and then it doesn't matter.
-        end.addCandidate(candidate).ignore();
-      } else {
-        waiting.add(candidate);
-      }
-    }
-
-    from.onIceCandidate = (candidate) => pass(to, forTo, candidate);
-    to.onIceCandidate = (candidate) => pass(from, forFrom, candidate);
-
-    await from.addTrack(track.mediaStreamTrack, track.mediaStream);
-    final offer = await from.createOffer();
-    await from.setLocalDescription(offer);
-    await to.setRemoteDescription(offer);
-    final answer = await to.createAnswer();
-    await to.setLocalDescription(answer);
-    await from.setRemoteDescription(answer);
-    _check();
-    isConnected = true;
-    for (final candidate in forTo) {
-      await to.addCandidate(candidate);
-    }
-    for (final candidate in forFrom) {
-      await from.addCandidate(candidate);
-    }
-    _check();
+    await _connection.open(
+      track.mediaStreamTrack,
+      track.mediaStream,
+      isHeard: true,
+    );
   }
 
   void _check() {
@@ -167,7 +128,7 @@ class _Loop {
   }
 
   Future<double> level() async {
-    for (final report in await _from?.getStats() ?? const <rtc.StatsReport>[]) {
+    for (final report in await _connection.stats()) {
       if (report.type != 'media-source') continue;
       return (report.values['audioLevel'] as num?)?.toDouble() ?? 0;
     }
@@ -176,15 +137,12 @@ class _Loop {
 
   Future<void> close() async {
     _isClosed = true;
-    final (microphone, from, to) = (_microphone, _from, _to);
+    final microphone = _microphone;
     _microphone = null;
-    _from = null;
-    _to = null;
     try {
       await microphone?.stop();
       await microphone?.dispose();
-      await from?.dispose();
-      await to?.dispose();
+      await _connection.close();
     } finally {
       _use.remove(this);
     }

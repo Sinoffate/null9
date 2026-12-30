@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
+import '../voice_messages/voice_draft.dart';
 
 /// A message on its way to the server.
 class PendingMessage {
@@ -62,6 +63,9 @@ class Timeline extends ChangeNotifier {
   /// What someone started to write here, and the files they added.
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
+
+  /// The voice message that someone records here, until it is sent or thrown away.
+  final voiceDraft = ValueNotifier<VoiceDraft?>(null);
 
   bool isLoaded = false;
   bool hasOlder = false;
@@ -410,6 +414,8 @@ class Timeline extends ChangeNotifier {
     _isDisposed = true;
     _retryTimer?.cancel();
     _loadTimer?.cancel();
+    voiceDraft.value?.dispose();
+    voiceDraft.dispose();
     super.dispose();
   }
 }

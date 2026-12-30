@@ -7,6 +7,7 @@ import '../certificates/card_order.dart';
 import '../screens/parts.dart';
 import '../security_keys/key_dialog.dart';
 import '../state/session.dart';
+import '../streamer_mode/covered.dart';
 import 'device_proof.dart';
 import 'models.dart';
 import 'qr_picture.dart';
@@ -136,16 +137,24 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
       children: [
         const Text('Scan this with the app:'),
         Center(
-          child: QrPicture(
-            key.addressFor(
-              widget.session.account.username,
-              widget.session.address,
+          child: Covered(
+            what: 'QR code',
+            child: QrPicture(
+              key.addressFor(
+                widget.session.account.username,
+                widget.session.address,
+              ),
+              label: 'QR code for your authenticator app. The key below does the same.',
             ),
-            label: 'QR code for your authenticator app. The key below does the same.',
           ),
         ),
         const Text("Can't scan it? Put this key in the app instead:"),
-        _Copyable(text: key.inGroups, button: 'Copy key', said: 'Key copied.'),
+        _Copyable(
+          text: key.inGroups,
+          what: 'Key',
+          button: 'Copy key',
+          said: 'Key copied.',
+        ),
         const Text(
           'Keep both to yourself: whoever has them can make your codes.',
         ),
@@ -761,6 +770,7 @@ class _RecoveryCodes extends StatelessWidget {
             ),
             _Copyable(
               text: codes.join('\n'),
+              what: 'Recovery codes',
               button: 'Copy codes',
               said: 'Recovery codes copied.',
             ),
@@ -786,11 +796,15 @@ class _RecoveryCodes extends StatelessWidget {
 class _Copyable extends StatefulWidget {
   const _Copyable({
     required this.text,
+    required this.what,
     required this.button,
     required this.said,
   });
 
   final String text;
+
+  /// What the text is, for when streamer mode hides it.
+  final String what;
   final String button;
 
   /// What the button says once the text is copied. A message below would be hidden
@@ -814,12 +828,15 @@ class _CopyableState extends State<_Copyable> {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 8,
     children: [
-      SelectableText(
-        widget.text,
-        style: const TextStyle(
-          fontFamily: 'Atkinson Hyperlegible Mono',
-          fontSize: 17,
-          height: 1.6,
+      Covered(
+        what: widget.what,
+        child: SelectableText(
+          widget.text,
+          style: const TextStyle(
+            fontFamily: 'Atkinson Hyperlegible Mono',
+            fontSize: 17,
+            height: 1.6,
+          ),
         ),
       ),
       Semantics(

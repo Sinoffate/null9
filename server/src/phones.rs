@@ -239,10 +239,13 @@ impl Phone {
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
+            | Personal::CallCameraStopped { .. }
+            | Personal::CallCameraAllowed { .. }
             | Personal::CallRemoved { .. }
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
-            | Personal::WhispersChanged => false,
+            | Personal::WhispersChanged
+            | Personal::FriendsChanged => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true

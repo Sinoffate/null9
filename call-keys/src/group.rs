@@ -9,6 +9,7 @@ use openmls::prelude::{
 use zeroize::Zeroizing;
 
 use crate::{
+    codes,
     device::{Device, write},
     rules::{
         CIPHERSUITE, Call, Error, Identity, MAX_MESSAGE, check_commit, check_members,
@@ -48,14 +49,6 @@ pub(crate) fn first() -> LeafNodeIndex {
 pub struct Person {
     pub identity: Identity,
     pub device_key: Vec<u8>,
-}
-
-impl Person {
-    /// The user id, the session id and the device key, one after the other.
-    fn entry(&self) -> Vec<u8> {
-        let Identity { user, session } = self.identity;
-        [user.as_bytes(), session.as_bytes(), self.device_key.as_slice()].concat()
-    }
 }
 
 /// A commit for the server, with a welcome if it adds someone. Not `Debug`, so that no log
@@ -297,9 +290,7 @@ impl Group {
             .into_iter()
             .find(|person| person.identity == other && *person != own)
             .ok_or(Error::NotInGroup)?;
-        let mut entries = [own.entry(), other.entry()];
-        entries.sort();
-        self.code::<60, 12>(label, &entries.concat())
+        self.code::<60, 12>(label, &codes::context(&own, &other))
     }
 
     /// Makes each group of digits from five bytes.
@@ -308,7 +299,7 @@ impl Group {
         label: &str,
         context: &[u8],
     ) -> Result<[u32; GROUPS], Error> {
-        Ok(digits(&*self.export::<BYTES>(label, context)?))
+        Ok(codes::digits(&*self.export::<BYTES>(label, context)?))
     }
 
     /// Forgets the group's secrets. Call this when leaving, and before joining again.
@@ -427,45 +418,5 @@ impl Group {
 impl Drop for Group {
     fn drop(&mut self) {
         self.stop();
-    }
-}
-
-/// Makes each group of five digits from five bytes.
-fn digits<const BYTES: usize, const GROUPS: usize>(secret: &[u8; BYTES]) -> [u32; GROUPS] {
-    const { assert!(BYTES == GROUPS * 5) };
-    let mut code = [0; GROUPS];
-    for (digits, bytes) in code.iter_mut().zip(secret.as_chunks::<5>().0) {
-        let number = bytes.iter().fold(0_u64, |number, byte| number << 8 | u64::from(*byte));
-        *digits = (number % 100_000) as u32;
-    }
-    code
-}
-
-/// What every version of the app on every system must agree on.
-#[cfg(test)]
-mod tests {
-    use uuid::Uuid;
-
-    use super::*;
-
-    #[test]
-    fn an_entry_is_the_ids_as_raw_bytes_and_then_the_key() {
-        let person = Person {
-            identity: Identity {
-                user: Uuid::from_bytes([1; 16]),
-                session: Uuid::from_bytes([2; 16]),
-            },
-            device_key: vec![3; 32],
-        };
-        let expected = [vec![1; 16], vec![2; 16], vec![3; 32]].concat();
-        assert_eq!(person.entry(), expected);
-        assert_eq!(PERSON_LABEL, "null9 person code v1");
-    }
-
-    #[test]
-    fn digits_come_from_five_bytes_with_the_largest_first() {
-        let secret = [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 255, 255, 255, 255, 255];
-        // 1, 65,536 and 1,099,511,627,775, of which the last five digits count.
-        assert_eq!(digits(&secret), [1, 65_536, 27_775]);
     }
 }

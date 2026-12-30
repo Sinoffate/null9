@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 
 import 'src/library.dart' as rust;
 
@@ -67,9 +68,14 @@ Int16List _read(Uint8List file) => using((arena) {
 ///
 /// The app has one place to hand them to, so every one of these is the same.
 class SoundboardOutput {
-  const SoundboardOutput();
+  const SoundboardOutput({@visibleForTesting this._system});
 
-  static bool get isSupported => Platform.isLinux || Platform.isWindows;
+  final String? _system;
+
+  static bool get isSupported => _runsOn(Platform.operatingSystem);
+
+  static bool _runsOn(String system) =>
+      system == 'linux' || system == 'windows';
 
   /// What to ask WebRTC for in place of a microphone. See
   /// app/native/fix_flutter_webrtc.cmake.
@@ -93,7 +99,10 @@ class SoundboardOutput {
     rust.play(copy, sound.length, _capture);
   });
 
-  void stop() => rust.stop();
+  /// Does nothing where [isSupported] is false, because leaving a call always does this.
+  void stop() {
+    if (_runsOn(_system ?? Platform.operatingSystem)) rust.stop();
+  }
 
   /// How much of the sound was sent, or null when none plays.
   Duration? get position {
