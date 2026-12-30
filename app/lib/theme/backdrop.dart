@@ -72,6 +72,7 @@ class BackdropArt extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) => StillScene(
         painter: ScenePainter(palette),
+        ground: palette.main,
         size: box.biggest,
         pixelRatio: MediaQuery.devicePixelRatioOf(context),
       ),
@@ -87,11 +88,15 @@ class StillScene extends StatefulWidget {
   const StillScene({
     super.key,
     required this.painter,
+    required this.ground,
     required this.size,
     required this.pixelRatio,
   });
 
-  final ScenePainter painter;
+  final CustomPainter painter;
+
+  /// The colour below everything that [painter] draws.
+  final Color ground;
   final Size size;
   final double pixelRatio;
 
@@ -118,6 +123,7 @@ class _StillSceneState extends State<StillScene> {
   void didUpdateWidget(StillScene old) {
     super.didUpdateWidget(old);
     if (widget.size == old.size &&
+        widget.ground == old.ground &&
         widget.pixelRatio == old.pixelRatio &&
         !widget.painter.shouldRepaint(old.painter)) {
       return;
@@ -142,11 +148,11 @@ class _StillSceneState extends State<StillScene> {
   }
 
   Future<void> _draw() async {
-    final StillScene(:painter, :size, :pixelRatio) = widget;
+    final StillScene(:painter, :ground, :size, :pixelRatio) = widget;
     final waiting = _waiting;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)
-      ..drawColor(painter.palette.main, BlendMode.src)
+      ..drawColor(ground, BlendMode.src)
       ..scale(pixelRatio);
     painter.paint(canvas, size);
     final drawing = recorder.endRecording();

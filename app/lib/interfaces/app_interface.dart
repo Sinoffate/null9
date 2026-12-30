@@ -3,7 +3,10 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import 'command_line_interface.dart';
+import 'dive/dive_interface.dart';
 import 'edge_bar_interface.dart';
+import 'game/game_interface.dart';
+import 'grim/grim_engine.dart';
 import 'interface_host.dart';
 import 'radio/radio_interface.dart';
 
@@ -58,6 +61,9 @@ final interfaces = <AppInterface>[
   commandLineInterface,
   edgeBarInterface,
   radioInterface,
+  diveInterface,
+  gameInterface,
+  grimEngine,
 ];
 
 /// Whether there is anything to choose from. A phone has its own layout.

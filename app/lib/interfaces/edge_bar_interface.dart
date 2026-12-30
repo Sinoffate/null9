@@ -189,7 +189,10 @@ class _EdgeBarViewState extends State<EdgeBarView> {
                   onMessage: _onMessage,
                   child: Scaffold(
                     backgroundColor: palette.main,
-                    body: _beside(palette),
+                    body: LayoutBuilder(
+                      builder: (context, box) =>
+                          _beside(palette, box.maxHeight, hasPanel: hasPanel),
+                    ),
                   ),
                 ),
               ),
@@ -213,50 +216,62 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     );
   }
 
-  Widget _beside(Palette palette) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      SizedBox(
-        height: _headHeight,
-        child: ColoredBox(
-          color: palette.bar,
-          child: Row(
-            children: [
-              Expanded(child: _host.bar),
-              _SmallButton(
-                icon: Icons.close,
-                label: 'Close the panel',
-                onTap: _closePanel,
+  Widget _beside(Palette palette, double height, {required bool hasPanel}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: _headHeight,
+            child: ColoredBox(
+              color: palette.bar,
+              child: Row(
+                children: [
+                  Expanded(child: _host.bar),
+                  _SmallButton(
+                    icon: Icons.close,
+                    label: 'Close the panel',
+                    onTap: _closePanel,
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ),
-      _Measured(onHeight: _onNotices, child: _host.notices),
-      if (_host.board case final board?)
-        Flexible(
-          child: Padding(padding: const EdgeInsets.all(8), child: board),
-        ),
-      Expanded(
-        child: switch (_panel) {
-          null => const SizedBox(),
-          _Rooms() => ColoredBox(
-            color: palette.list,
-            child: _host.channels(onSelected: _choose, hasRoomBeside: false),
-          ),
-          _Chat() => _chat(palette),
-          _Call() => ColoredBox(
-            color: palette.bar,
-            child: SingleChildScrollView(
-              // The bar beside it has the buttons.
-              child: _host.callBar(hasButtons: false),
             ),
           ),
-          _Person(:final id) => _person(id),
-        },
-      ),
-    ],
-  );
+          // Several notices can be higher than the window, or than the panel leaves room for.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: max(0, (height - _headHeight) * (hasPanel ? 0.6 : 1)),
+            ),
+            child: SingleChildScrollView(
+              child: _Measured(onHeight: _onNotices, child: _host.notices),
+            ),
+          ),
+          if (_host.board case final board?)
+            Flexible(
+              child: Padding(padding: const EdgeInsets.all(8), child: board),
+            ),
+          Expanded(
+            child: switch (_panel) {
+              null => const SizedBox(),
+              _Rooms() => ColoredBox(
+                color: palette.list,
+                child: _host.channels(
+                  onSelected: _choose,
+                  hasRoomBeside: false,
+                ),
+              ),
+              _Chat() => _chat(palette),
+              _Call() => ColoredBox(
+                color: palette.bar,
+                child: SingleChildScrollView(
+                  // The bar beside it has the buttons.
+                  child: _host.callBar(hasButtons: false),
+                ),
+              ),
+              _Person(:final id) => _person(id),
+            },
+          ),
+        ],
+      );
 
   void _choose(Channel channel) {
     if (_host.session.canJoin(channel)) {
@@ -424,7 +439,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
                 ),
                 child: SingleChildScrollView(
                   reverse: true,
-                  child: _controls(context),
+                  child: _controls(context, isLow: box.maxHeight < 720),
                 ),
               ),
             ],
@@ -567,15 +582,17 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     },
   );
 
-  /// What stays at the bottom. Of the signs, a folded bar shows only the icon.
-  Widget _controls(BuildContext context) {
+  /// What stays at the bottom. Of the signs, a folded bar shows only the icon. On a low screen
+  /// the buttons are icons too, so that the warnings have room for their words.
+  Widget _controls(BuildContext context, {required bool isLow}) {
     final palette = context.palette;
     final session = _host.session;
     final InterfaceHost(:recordings) = _host;
     final state = session.calls.state.value;
     final isIn = session.callChannel != null;
     void openCall() => _toggle(const _Call());
-    Widget sign(Widget child) => _isFolded
+    final hasIcons = _isFolded || isLow;
+    Widget sign(Widget child, {bool isIcon = false}) => _isFolded || isIcon
         ? _OnlyIcon(child: child)
         : Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -650,12 +667,16 @@ class _EdgeBarViewState extends State<EdgeBarView> {
             sign(
               InkWell(
                 onTap: openCall,
-                child: RecordingMark(colour: palette.listDanger, fontSize: 13),
+                child: RecordingMark(
+                  colour: palette.listDanger,
+                  names: _isFolded ? const [] : recordings.names,
+                ),
               ),
             ),
           sign(EncryptionSign(state: state, onTap: openCall)),
           sign(WhoSign(checks: session.codeChecks)),
-          if (state.phase == CallPhase.inCall) _microphone(palette, sign),
+          if (state.phase == CallPhase.inCall)
+            _microphone(palette, (child) => sign(child, isIcon: hasIcons)),
           for (final control in callControls(
             _host.call,
             session,
@@ -667,7 +688,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
               padding: EdgeInsets.symmetric(horizontal: _isFolded ? 4 : 8),
               child: SizedBox(
                 width: double.infinity,
-                child: CallButton(control, isIconOnly: _isFolded),
+                child: CallButton(control, isIconOnly: hasIcons),
               ),
             ),
         ] else if (!_isFolded)

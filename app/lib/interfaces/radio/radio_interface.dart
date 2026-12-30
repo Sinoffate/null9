@@ -113,7 +113,11 @@ class _RadioInterfaceState extends State<RadioInterface> {
     // On a huge screen it stands in the middle of its shelf, no larger than it is useful.
     final width = min(box.maxWidth - 40, 1800.0);
     final height = min(box.maxHeight, 1040.0);
-    final tubes = (height * 0.34 - 82).clamp(120.0, 250.0);
+    // Two warnings above it can take half of a small window. The keys need the room then.
+    final tubes = (height * 0.34 - 82).clamp(
+      height < 440 ? 94.0 : 120.0,
+      250.0,
+    );
     final left = (box.maxWidth - width) / 2;
     final above = (box.maxHeight - height) * 0.7;
     final front = Rect.fromLTWH(
@@ -614,46 +618,49 @@ class _Paper extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Expanded(
-              child: SceneTheme(
-                palette: RadioLook.paper,
-                child: Material(
-                  color: RadioLook.paper.main,
-                  borderRadius: BorderRadius.circular(4),
-                  clipBehavior: Clip.antiAlias,
-                  child: switch (host.textChannel) {
-                    final channel? => SceneChannel(
-                      host: host,
-                      channel: channel,
-                    ),
-                    null => const Center(
-                      child: Text('There is no text channel here.'),
-                    ),
-                  },
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Expanded(
+                child: SceneTheme(
+                  palette: RadioLook.paper,
+                  child: Material(
+                    color: RadioLook.paper.main,
+                    borderRadius: BorderRadius.circular(4),
+                    clipBehavior: Clip.antiAlias,
+                    child: switch (host.textChannel) {
+                      final channel? => SceneChannel(
+                        host: host,
+                        channel: channel,
+                      ),
+                      null => const Center(
+                        child: Text('There is no text channel here.'),
+                      ),
+                    },
+                  ),
                 ),
               ),
-            ),
-            TextChannelKeys(
-              host: host,
-              most: 6,
-              style: _nameStyle,
-              padding: 16,
-              builder: (channel, onTap) => _Key(
-                onTap: onTap,
-                isDown: channel.id == host.textChannel?.id,
-                colour: channel.id == host.textChannel?.id
-                    ? const Color(0xFFFFFFFF)
-                    : channel.unread > 0
-                    ? RadioLook.keyDown
-                    : RadioLook.keyRead,
-                child: ChannelName(channel, style: _nameStyle),
+              TextChannelKeys(
+                host: host,
+                // Where warnings take the room, messages come before keys.
+                most: box.maxHeight < 260 ? 0 : 6,
+                style: _nameStyle,
+                padding: 16,
+                builder: (channel, onTap) => _Key(
+                  onTap: onTap,
+                  isDown: channel.id == host.textChannel?.id,
+                  colour: channel.id == host.textChannel?.id
+                      ? const Color(0xFFFFFFFF)
+                      : channel.unread > 0
+                      ? RadioLook.keyDown
+                      : RadioLook.keyRead,
+                  child: ChannelName(channel, style: _nameStyle),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

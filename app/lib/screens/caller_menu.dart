@@ -10,16 +10,17 @@ import 'menu_gestures.dart';
 /// What can be done about someone else in the call in [channel], and how loud they are,
 /// behind a right click or a long press.
 class CallerMenu extends StatefulWidget {
-  /// On [child].
+  /// On [child]. With [opensOnTap], a click on it does the same.
   const CallerMenu({
     super.key,
     required this.session,
     required this.userId,
     required this.channel,
     required this.volumes,
+    this.before = const [],
+    this.opensOnTap = false,
     required Widget this.child,
-  }) : before = const [],
-       builder = null;
+  }) : builder = null;
 
   /// On what [builder] makes, which places a button for the same menu.
   const CallerMenu.withButton({
@@ -30,7 +31,8 @@ class CallerMenu extends StatefulWidget {
     required this.volumes,
     required Widget Function(Widget button) this.builder,
     this.before = const [],
-  }) : child = null;
+  }) : child = null,
+       opensOnTap = false;
 
   final Session session;
   final String userId;
@@ -39,6 +41,7 @@ class CallerMenu extends StatefulWidget {
 
   /// More entries, above the others.
   final List<Widget> before;
+  final bool opensOnTap;
   final Widget? child;
   final Widget Function(Widget button)? builder;
 
@@ -75,6 +78,7 @@ class _CallerMenuState extends State<CallerMenu> {
     );
     return MenuGestures(
       onOpen: _openAt,
+      onTap: widget.opensOnTap ? _openAt : null,
       child:
           widget.builder?.call(menu) ??
           // Screen readers find an open menu below the nearest container.

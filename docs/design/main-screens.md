@@ -696,8 +696,7 @@ product's name or logo for it.
 An interface is another way to lay out the whole app. The normal view, which the rest of this
 page describes, stays the default. On a computer, people choose one under Look in the
 settings, from cards with a small picture and one line each. The choice is kept on the device
-and is not part of a theme. While there is none besides the normal view, the settings do not
-show the choice. A phone keeps its own layout.
+and is not part of a theme. A phone keeps its own layout.
 
 These rules hold for every interface, and the app keeps the first five itself:
 
@@ -718,7 +717,9 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
-read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`).
+read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`). What
+moves in a drawn scene does so through `SceneMotion`, or step by step through `SceneBeat`. Both
+rest while Null9 is not in front and for people who want less motion.
 
 ### Command line
 
@@ -760,6 +761,8 @@ shows only those who talk or want to be noticed.
 - Pressing a person shows the same words about them as the page of the call. Whoever records or
   has a warning has a sign on the bar, folded too, and gets a place first if not everyone fits.
   Then come those who talk. The rest are "+3", in red if one of them has a warning too.
+- The bar names who records for as long as they do. On a screen less than 720 high its buttons
+  are icons, so that this and a problem with the encryption have room for their words.
 - A press on the bar leaves the keyboard with the game. Only a panel that the person opened
   takes it, to write in. On Linux the bar therefore can't be reached with the keyboard while no
   panel is open. It takes a mouse to open one or to go back to the normal view.
@@ -785,6 +788,94 @@ shows only those who talk or want to be noticed.
 - Text channels are the keys below the paper. When there are many, unread ones get a key first,
   and "All channels" lists the rest.
 - Nothing in it moves by itself.
+
+### Dive
+
+![Layers of water with fish and a yellow submarine, bottles on the surface, and an open letter](desktop-dive.png)
+
+- Each voice channel is a layer of water, deeper and deeper. This person is the submarine, and
+  everyone else a fish. The account decides which fish, so it is the same for everybody.
+- Only "Dive in" joins a call. The water and the fish never do, so that a stray click opens no
+  microphone. Above the button stands who records.
+- Whoever talks has a sign of sound waves. Mutes, recordings and warnings have the usual signs,
+  and a click on a fish opens the usual menu. In a full call the places go as on the old radio.
+- Text channels are bottles on the surface. Those with something new shine and come first. A
+  press opens the letter, and another one puts it back.
+- The usual panel about the call and the four buttons stand below the water. "Surface" leaves.
+- The fish move only while someone in the call talks, the window is in front and the system
+  does not ask for less motion.
+
+### Role-playing game
+
+![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
+
+The people in the call are the party, and "The Backlog" is a monster made of the messages that
+are unread on this server. It says how many there are, and its bar falls only when the app
+marks messages as read. Its bar is full at the most that was unread since the person last had
+read everything, or came back to this interface. Once all is read, a chest stands in its place.
+
+![Reading a channel, with the monster and the party at the side](desktop-game-reading.png)
+
+- **Menu.** Read, Travel (the voice channels), Items (the person's own soundboard), Volume,
+  People and More are above a line. Mute, Deafen, Share and Run are below it, and stay there
+  however large the text or small the window is. "Run" leaves the call at once, and its
+  tooltip and spoken name say "Leave call". The arrow keys and Enter work all of it.
+- **Lines.** What happened is told in one line, such as "The Backlog takes 5 damage." It is
+  told after the app did it, and goes away once it is no longer true.
+- **Call.** The window at the top left is the call panel of the normal view without its four
+  buttons, so it has the same signs for encryption, recording and the microphone. The window
+  at the bottom right has everything about each person that the normal view says.
+- **Figures.** They get smaller the more people there are. Those who don't fit are behind
+  "and 20 more", and whoever talks always has a place. A click on someone opens the same menu
+  as in the normal view. On a very wide screen the windows stay together in the middle.
+- **Motion.** While someone talks, they hop and the monster sways, about once a second.
+  Nothing moves while the call is silent, the window is not in front, the person is alone or
+  in no call, or wants less motion.
+- **Lists.** They end on a whole row, with a small arrow while there is more. Unread channels
+  come first.
+- **Letters.** The game's own words are in a pixel font. Whatever people wrote, such as
+  messages and names, and all numbers are in the app's font, because they have to be easy to
+  read.
+- **Colours.** It has a palette of its own, all in `game_colours.dart`, whatever theme the
+  person uses. The drawings are ours, and are in the code as rows of letters.
+
+![Two warnings above the game in a small window](desktop-game-warnings.png)
+
+When warnings above it take the room in a small window, the scene goes first. The menu and
+everything about the call stay.
+
+### The Grim Engine
+
+![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
+
+A joke that works. Everything the normal view does in a call or a text channel can be done
+here, between toys that do nothing at all. "Pages" leads to search, threads, streams and
+people.
+
+- **Real:** the messages and the field to write in, on old paper with a tab for each channel.
+  Whoever is in the call, as a hooded skull with their signs, their menu and a volume crank.
+  The first four signs at the top say who talks, whether your microphone is open, what is new
+  and whether the call is encrypted. The last gauge is the real ping.
+- **"Buttons that just work"** is the call bar of the normal view, with every sign and
+  warning. It is plain on purpose, never tilts, and nothing is ever drawn over it. It grows
+  over the switches when it has more to say.
+- **Joining** takes four silly steps: wheel, writ, seal and femur. Only the last one joins.
+  "Just join" beside them does the same in one press. A writ is good for one channel.
+  A room that is being recorded says so before anyone joins, as in the list of channels.
+- **Toys:** sixty switches, the candles, the organ, the other signs and gauges. They are
+  silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
+  messages upside down, never what you write.
+- **The sending machine** starts its show after a message has left, and holds nothing up.
+- **Under the grate** is a button that leads back to the normal view after five seconds.
+- With reduced motion in the system, nothing swings, flies or drifts. Without a call and
+  without a toy in use, everything stands still, as it does while the window is not in use.
+- What stands still is kept as a picture, and a computer that draws slowly gets fewer
+  movements, so that it takes little from a game beside it.
+- In a small window, the candles, the organ and other toys give way first.
+
+It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
+it does not follow the person's theme. A test checks that its text can be read. All drawings
+are our own.
 
 ## When something is missing or wrong
 

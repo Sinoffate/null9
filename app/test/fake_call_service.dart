@@ -449,6 +449,9 @@ class FakeCallService implements CallService {
   @override
   Stream<double> get microphoneLevel => level.stream;
 
+  @override
+  Stream<double> get voiceLevel => level.stream;
+
   final level = StreamController<double>.broadcast(sync: true);
 
   @override

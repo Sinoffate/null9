@@ -108,16 +108,7 @@ impl Model {
 
     /// Both are [`PIECE`] samples, from -1 to 1. What comes out is one piece late.
     pub fn clean(&mut self, sound: &[f32], cleaned: &mut [f32]) -> TractResult<()> {
-        let noisy = self.spectrum(sound)?;
-        self.spectra.pop_front();
-        self.spectra.push_back(noisy);
-
-        let bands = self.band_features(&noisy);
-        let frequencies = self.frequency_features(&noisy);
-        let found = self.encoder.run(tvec![
-            Tensor::from_shape(&[1, 1, 1, BANDS.len()], &bands)?.into(),
-            Tensor::from_shape(&[1, 2, 1, MIXED], &frequencies)?.into(),
-        ])?;
+        let (noisy, found) = self.hear(sound)?;
         let [e0, e1, e2, e3, voice, c0, clearness] = &found[..] else {
             bail!("the model has other outputs");
         };
@@ -143,6 +134,29 @@ impl Model {
             }
         }
         self.sound(&mut clean, cleaned)
+    }
+
+    /// Hears a piece that nobody else will hear, for about a quarter of the work. The model
+    /// still knows how the room sounds after that, and holds nothing back to give out later.
+    pub fn listen(&mut self, sound: &[f32]) -> TractResult<()> {
+        self.last_cleaned = [0.0; PIECE];
+        self.hear(sound)?;
+        Ok(())
+    }
+
+    /// What the encoder finds in a piece.
+    fn hear(&mut self, sound: &[f32]) -> TractResult<(Spectrum, TVec<TValue>)> {
+        let noisy = self.spectrum(sound)?;
+        self.spectra.pop_front();
+        self.spectra.push_back(noisy);
+
+        let bands = self.band_features(&noisy);
+        let frequencies = self.frequency_features(&noisy);
+        let found = self.encoder.run(tvec![
+            Tensor::from_shape(&[1, 1, 1, BANDS.len()], &bands)?.into(),
+            Tensor::from_shape(&[1, 2, 1, MIXED], &frequencies)?.into(),
+        ])?;
+        Ok((noisy, found))
     }
 
     fn spectrum(&mut self, sound: &[f32]) -> TractResult<Spectrum> {
@@ -283,5 +297,48 @@ mod tests {
         for (ours, theirs) in loudness(&cleaned).iter().zip(original) {
             assert!((ours - theirs).abs() < 0.0002, "{ours} instead of {theirs}");
         }
+    }
+
+    fn piece(sound: &[f32], i: usize) -> &[f32] {
+        &sound[i * PIECE..][..PIECE]
+    }
+
+    #[test]
+    fn keeps_nothing_to_give_out_while_it_rests() {
+        let sound = sound();
+        let mut model = Model::load().unwrap();
+        let mut cleaned = [0.0; PIECE];
+        for i in 0..12 {
+            model.clean(piece(&sound, i), &mut cleaned).unwrap();
+        }
+        assert_ne!(model.last_cleaned, [0.0; PIECE]);
+        model.listen(piece(&sound, 12)).unwrap();
+        assert_eq!(model.last_cleaned, [0.0; PIECE]);
+    }
+
+    #[test]
+    fn the_first_words_after_a_rest_are_as_loud_as_ever() {
+        // The first second is quiet hiss, and the voice comes after that.
+        let sound = sound();
+        let quiet: Vec<f32> = sound[25 * PIECE..50 * PIECE].to_vec();
+        let hear = |rests: bool| {
+            let mut model = Model::load().unwrap();
+            let mut cleaned = vec![0.0; 25 * PIECE];
+            for i in 0..100 {
+                let quiet = piece(&quiet, i % 25);
+                if rests && i >= 20 {
+                    model.listen(quiet).unwrap();
+                } else {
+                    model.clean(quiet, &mut [0.0; PIECE]).unwrap();
+                }
+            }
+            for i in 0..25 {
+                model.clean(piece(&sound, i), &mut cleaned[i * PIECE..][..PIECE]).unwrap();
+            }
+            loudness(&cleaned)[0]
+        };
+        let (rested, never) = (hear(true), hear(false));
+        assert!(never > 0.01, "the voice comes through at all, {never}");
+        assert!((rested / never).log10().abs() * 20.0 < 1.0, "{rested} instead of {never}");
     }
 }
