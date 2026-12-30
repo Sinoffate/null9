@@ -384,25 +384,29 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
   "picture".
 - **Moving ones** stand still for people who turned off moving pictures or want less motion. They
   then move while the mouse is over them, or never on a phone.
-- **A removed emoji** leaves `:name:` as text. A reaction with it goes away.
+- **A removed emoji** leaves `:name:` as text. A reaction with it stays, with the name in place of
+  the picture. People can take theirs back, and nobody can add to it.
 - **While a picture loads,** its name stands there in the muted color.
 
 ![Adding an emoji in the settings of a server](desktop-emoji-settings.png)
 
 - "Emoji" is a page in the settings of the server, for whoever may add and remove them. It says
-  how many there are and how many fit.
+  how many there are and how much of the space they use: "7 emoji, 1.2 of 50 MB".
 - **Adding** takes PNG, JPEG, GIF or WebP. The app draws it again and shows it as large as in a
   message, on a dark and on a light background, before it is sent.
-- The name comes from the file's name, and can be changed. A name that is taken or too short is
-  said below the field, and "Add" is off.
-- **Renaming** happens in place, and old messages show the new name. **Removing** asks first and
+- The name comes from the file's name, and can be changed. It has 2 to 32 small letters, digits
+  or `_`, with at least one letter, so that 10:30:15 is never an emoji. A name that is taken or
+  too short is said below the field, and "Add" is off.
+- **Renaming** happens in place, and old messages keep the picture, with the new name in the
+  tooltip and for a screen reader. Copying gives the text as typed. **Removing** asks first and
   says that old messages keep only the name.
-- **Full:** "This server has 100 emoji, which is the most it allows", in place of "Add emoji".
+- **Full:** "The emoji of this server have no more space", in place of "Add emoji". The space is
+  50 MB at first, and the host can change it. There are never more than 1000 emoji.
 
 | From | What |
 | --- | --- |
 | The server | The emoji of a server with name, picture, who added it and when, and changes live |
-| | The limit, a permission, and a reason when one is refused |
+| | The space used and allowed, a permission, and a reason when one is refused |
 | | Reactions with an emoji of the server, which apps from 0.4 can pass over |
 
 ## Voice messages
