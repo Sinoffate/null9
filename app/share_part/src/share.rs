@@ -848,7 +848,7 @@ fn limit(sender: &RtpSender, limits: Limits, is_encoded: bool) {
         // Below this, WebRTC stops the larger of two sizes. Without it, a size that drops frames
         // is given less and less, although there is room.
         let is_large = has_light && encoding.rid != LIGHT;
-        encoding.min_bitrate = is_large.then_some(u64::from(kbps) * 1000 * 3 / 8);
+        encoding.min_bitrate = is_large.then_some(u64::from(kbps) * 1000 / 4);
     }
     // It can only fail when the connection is on its way out.
     let _ = sender.set_parameters(parameters);
