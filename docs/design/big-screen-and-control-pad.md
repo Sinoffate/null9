@@ -222,8 +222,10 @@ Large buttons on the phone for the Null9 on one's own computer.
 
 ![The pad, muted and covered, arranging, and starting a stream](android-control-pad.png)
 
-- **It opens from the settings,** and from a line above the channels, "Desk PC is in Workshop",
-  while a computer that allows it is in a call.
+- **It opens from the settings,** and from a card at the bottom, where the panel of a call would be. The card says "Desk PC is
+  in Workshop", with "Control pad", while a computer that allows it is in a call. Once a call can
+  [move between devices](https://github.com/Sinoffate/null9/pull/561), the same card has "Take the call" too.
+- **While the phone is in a call of its own,** the card isn't there, and the pad opens from the settings.
 - **The first line** has the channel and the encryption of the computer's call. A warning there shows here as
   "Look at your computer". The pad never shows codes and answers no questions.
 - **Buttons are at least 84 high.** Yellow means on, together with another word and sign. A short buzz follows the computer's answer, not the press.
@@ -270,7 +272,8 @@ Large buttons on the phone for the Null9 on one's own computer.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
+These points came up while drawing. `planner` agreed on 2026-12-30, as far as the points are about scope.
+`security-engineer` has not answered yet, above all on points 1 and 2.
 
 1. **Unmuting from the phone is a switch of its own on the computer, and starts off.** The plan says that a microphone
    opens only when its person does something for it on that device. Turning this switch on is that. If
