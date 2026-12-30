@@ -4,6 +4,7 @@ import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'ask_to_connect.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'own_devices.dart';
@@ -65,6 +66,23 @@ class DirectPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (direct.connectDirectly case final isOn?) ...[
+                  const SizedBox(height: 24),
+                  const PageHeading('How messages travel'),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: isOn,
+                    title: const Text('Connect directly'),
+                    subtitle: const Text(
+                      '$aboutConnecting If it is off, or no direct way works, the '
+                      'server passes everything on, sealed.',
+                    ),
+                    onChanged: (isOn) => tryDirect(
+                      context,
+                      () => direct.setConnectDirectly(isOn),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 PageHeading(
                   blocked.isEmpty ? 'Blocked' : 'Blocked, ${blocked.length}',

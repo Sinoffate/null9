@@ -270,6 +270,20 @@ void main() {
       expect(it.direct!.whoMayWrite, WhoMayWrite.nobodyNew);
     });
 
+    testDesktop('turn direct connections on and off', (tester) async {
+      final it = await openDirect(tester);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tapOn(tester, find.text('Direct messages'));
+      expect(find.textContaining('see your internet address'), findsOneWidget);
+      await tapOn(tester, find.text('Connect directly'));
+      expect(it.direct!.connectDirectly, isTrue);
+      await tapOn(tester, find.text('Connect directly'));
+      expect(it.direct!.connectDirectly, isFalse);
+      it.direct!.change(() => it.direct!.connectDirectly = null);
+      await tester.pumpAndSettle();
+      expect(find.text('Connect directly'), findsNothing);
+    });
+
     testDesktop('list whom the person blocked', (tester) async {
       final it = await openDirect(tester);
       await it.session.setWhispersBlocked('vee', blocked: true);
