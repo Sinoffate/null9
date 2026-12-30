@@ -15,7 +15,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 | What | Where | Who |
 | --- | --- | --- |
 | [Health](#health) | The settings, under "This machine" | Accounts that can host |
-| [What takes up space](#what-takes-up-space) | Behind "Server" in the settings, and from the warning on "Health" | People who may delete messages in at least one channel |
+| [What takes up space](#what-takes-up-space) | Behind "Server" in the settings, and from the warning on "Health". Someone who can't open "Server" has it in the list of the settings | People who may delete messages in at least one channel |
 
 ## Health
 
@@ -65,10 +65,12 @@ For [#609](https://github.com/Sinoffate/null9/issues/609).
 ![What takes up space in all its states](desktop-space-states.png)
 
 - **The question** names the number and the size, on its button too.
-- **The message stays** and says that its file was cleared. Its words are not touched.
+- **The message stays** and says that its file was cleared. Its words are not touched. An older app says it only when someone
+  loads the file.
 - **"Bring back"** works for 7 days. The space is free only after them, and the page says so.
 - **The host** can end the 7 days early when the disk is nearly full, after one more question.
-- **The host sees totals** for each server on the machine, and one for private messages. Names of files are not there.
+- **The host sees totals** for each server on the machine, and one for private messages. Names of files are not there. They stand on "Health", and at the
+  end of this page until "Health" is built.
 - **The log** has who cleared how many files and how much space, without the names of the files.
 - **A file that a report holds** stays with the report. The page doesn't tell moderators that there is one, and only the
   host's total counts it.
@@ -89,4 +91,4 @@ announced once, after the last change. After clearing, the focus goes to the lin
 
 1. **"Full in about 5 weeks"** on "Health".
 2. **"Show as a table"** for the charts.
-3. **People who may delete messages** but not change the server reach "Clear old large files" from the tab "Files" of a channel.
+3. **People who may delete messages** but not change the server find "What takes up space" in the list of the settings.
