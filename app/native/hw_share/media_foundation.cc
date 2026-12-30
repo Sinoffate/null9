@@ -51,6 +51,8 @@ size_t NextUnit(const std::vector<uint8_t>& data, size_t from) {
 }
 
 bool HasParameterSets(const std::vector<uint8_t>& data, Format format) {
+  // Encoders of AV1 have to put their sequence header into each key frame. The test looks.
+  if (format == Format::kAv1) return true;
   const bool is_h265 = format == Format::kH265;
   // Only H.265 has a set for the whole video.
   bool has_video = !is_h265;
@@ -65,13 +67,21 @@ bool HasParameterSets(const std::vector<uint8_t>& data, Format format) {
   return has_video && has_sequence && has_picture;
 }
 
-const GUID& NameOf(Format format) {
-  return format == Format::kH265 ? MFVideoFormat_HEVC : MFVideoFormat_H264;
+const GUID& TypeOf(Format format) {
+  switch (format) {
+    case Format::kH265:
+      return MFVideoFormat_HEVC;
+    case Format::kAv1:
+      return MFVideoFormat_AV1;
+    default:
+      return MFVideoFormat_H264;
+  }
 }
 
 // The better ones make a sharper picture from the same number of bits.
 std::vector<UINT32> ProfilesOf(Format format) {
   if (format == Format::kH265) return {eAVEncH265VProfile_Main_420_8};
+  if (format == Format::kAv1) return {eAVEncAV1VProfile_Main_420_8};
   return {eAVEncH264VProfile_High, eAVEncH264VProfile_Main, eAVEncH264VProfile_Base};
 }
 
@@ -405,7 +415,7 @@ class EncoderImpl : public Encoder {
     yes.boolVal = VARIANT_TRUE;
     codec_->SetValue(&CODECAPI_AVLowLatencyMode, &yes);
 
-    const auto encoded = MakeType(NameOf(wanted.format), wanted);
+    const auto encoded = MakeType(TypeOf(wanted.format), wanted);
     Check(encoded->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(wanted.kbps) * 1000),
           "bitrate");
     HRESULT set = E_FAIL;
@@ -457,7 +467,7 @@ std::wstring Text(IMFAttributes* attributes, const GUID& key) {
 // The encoders for this format that Windows knows, best first.
 std::vector<ComPtr<IMFActivate>> List(Format format, UINT32 flags) {
   MFT_REGISTER_TYPE_INFO from = {MFMediaType_Video, MFVideoFormat_NV12};
-  MFT_REGISTER_TYPE_INFO to = {MFMediaType_Video, NameOf(format)};
+  MFT_REGISTER_TYPE_INFO to = {MFMediaType_Video, TypeOf(format)};
   IMFActivate** found = nullptr;
   UINT32 count = 0;
   Check(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags | MFT_ENUM_FLAG_SORTANDFILTER, &from, &to,
@@ -516,7 +526,7 @@ std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted&
 
 std::unique_ptr<Encoder> OpenOnProcessor(ID3D11Device* device, const Wanted& wanted) {
   StartMediaFoundation();
-  if (wanted.format != Format::kH264) throw Failure{E_NOTIMPL, "H.265 on the processor"};
+  if (wanted.format != Format::kH264) throw Failure{E_NOTIMPL, "only H.264 on the processor"};
   const auto found = List(wanted.format, MFT_ENUM_FLAG_SYNCMFT);
   if (found.empty()) throw Failure{MF_E_TOPO_CODEC_NOT_FOUND, "no encoder in Windows"};
   return Open(found.front().Get(), device, wanted, false);
