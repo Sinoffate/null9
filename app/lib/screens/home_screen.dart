@@ -1494,6 +1494,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isPhone = false,
   }) => ChannelList(
     session: _session,
+    settings: widget.settings,
     recordings: _recordings,
     whispers: _whispers,
     volumes: _volumes,
