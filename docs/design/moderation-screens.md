@@ -21,6 +21,38 @@ hold here too. Until 0.4.0 is out, all of this is behind the switch for 0.5.0.
   channel. Lockdown and slow mode both go by that permission, so there is one rule to learn.
 - Questions start on "Cancel", and Escape cancels.
 
+## Finding the tools
+
+![The tools above the channels, with the reports open](desktop-moderation-list.png)
+
+![The same on Android, open and closed](android-moderation-list.png)
+
+The project owner asked on 2026-12-30 for these tools in the left sidebar, for people with the
+right permission. "Moderation" is a part of the channel list, below "Threads" and above the
+channels.
+
+| Entry | Who sees it | Beside it |
+| --- | --- | --- |
+| Reports | People with "Handle reports" | How many are new |
+| Lockdown | People with the permission for it | "Until 15:20" while one is on |
+| People | People who may give roles or timeouts, remove or ban | |
+| Invites | People who may make invites | |
+| Log | People who may see the log | |
+| Server settings | People who may open any other page of the settings | |
+
+- **Only what someone may open is there,** by the same rule as in the server's settings. When a
+  permission is given or taken away, the entry comes or goes at once. If the open page is one of
+  them, it says why it closed, as today.
+- Someone who could see nothing but "Invites" gets no "Moderation", because most members may make
+  invites. They find it where it is now.
+- The page opens beside the channel list, which stays. The pages are the same as in the settings
+  and can still be reached there.
+- A press on the heading closes the part, and the device remembers it for each server. The number
+  of new reports then stands beside the heading. It is open at first.
+- On Android, a page takes the whole screen, and Back leads to the list.
+- The part has no place in the order of channels, so [arranging them](main-screens.md) doesn't
+  move it. The heading reads "Moderation, open" or "Moderation, closed, 2 new reports".
+
 ## Lockdown
 
 For [#515](https://github.com/Sinoffate/null9/issues/515).
@@ -29,8 +61,8 @@ For [#515](https://github.com/Sinoffate/null9/issues/515).
 
 ![The window that starts a lockdown](desktop-lockdown-start.png)
 
-"Start a lockdown…" is in the menu of the server's name at the top, and on the page "Lockdown" in
-the server's settings. Both are there only for people with the permission for it.
+"Start a lockdown…" is in the menu of the server's name at the top, and on the page "Lockdown".
+Both are there only for people with the permission for it.
 
 - Joining is always paused. "Also stop writing" is ticked at first, because a raid is the usual
   reason. Calls go on in either case.
