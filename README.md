@@ -44,6 +44,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
+| How name effects, sound packs, settings for each game and arranging the app look | [Screens to make Null9 yours](docs/design/make-it-yours-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
