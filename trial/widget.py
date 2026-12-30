@@ -144,14 +144,14 @@ def main(code):
         for _ in range(6):
             sh("input swipe 540 1800 540 900 300"); time.sleep(1)
             if find("Null9", 1): break
-    tap("Null9", 3); say("widget-offer")
-    at = find("Voice channels", 2)
+    tap("Null9", 3); sh("input swipe 540 1800 540 1000 800"); time.sleep(2); say("widget-offer")
+    at = find("Voice channels widget", 2)
     if at:
-        sh(f"input tap {at[0]} {at[1] - 200}"); time.sleep(2); say("widget-pressed")
-        if find("Add", 2):
-            tap("Add", 5)
+        sh(f"input tap {at[0]} {at[2][1] + 150}"); time.sleep(2); say("widget-pressed")
+        if any(n[0] in ("Add", "Add widget") for n in nodes()):
+            tap("Add", 6)
         else:
-            sh(f"input draganddrop {at[0]} {at[1] - 200} 540 900 3000"); time.sleep(5)
+            sh(f"input draganddrop {at[0]} {at[2][1] + 150} 540 900 3000"); time.sleep(6)
     seen = say("choose")
     must("the page to choose shows the channels", any("Workshop" in t for t in seen))
     tap("Workshop", 1); tap("Lounge", 1); say("chosen")
