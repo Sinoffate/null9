@@ -23,6 +23,8 @@ import '../notifications/level_picker.dart';
 import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../badges/offer_window.dart';
+import '../badges/offered_badges.dart';
 import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
 import '../recording/recording_parts.dart';
@@ -130,6 +132,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<LivePoke> _fromPokes;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
+  late final OfferedBadges _offers;
+  bool _isOfferOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
   late final PrioritySpeakers _priority;
@@ -179,6 +183,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    _offers = OfferedBadges(_session, widget.settings, onNew: _onOffer)
+      ..isHeldBack = widget.app.streamerMode.holdsBack
+      ..addListener(_showOffers);
     widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
@@ -260,7 +267,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The window closes by itself when streamer mode turns on, and comes back after it.
   void _onStreamerMode() {
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    _offers.isHeldBack = widget.app.streamerMode.holdsBack;
     if (mounted) _showPokes();
+  }
+
+  void _onOffer(BadgeOffer offer) {
+    if (!mounted || _offers.isHeldBack) return;
+    final title = offerTitle(_session, offer);
+    _say('$title: ${offer.badge.name}');
+    unawaited(widget.notifications.badgeOffered(title, offer.badge.name));
+  }
+
+  void _showOffers() {
+    if (!mounted || _isOfferOpen || _offers.all.isEmpty) return;
+    _isOfferOpen = true;
+    unawaited(
+      showOffers(context, _session, _offers).whenComplete(() {
+        _isOfferOpen = false;
+        if (!mounted) return;
+        // Closed without an answer.
+        _offers.putOff();
+        widget.notifications.badgesSeen();
+      }),
+    );
   }
 
   void _showPokes() {
@@ -319,6 +348,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromPokes.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
+    _offers.dispose();
     _away?.dispose();
     _volumes.dispose();
     _priority.dispose();

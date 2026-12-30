@@ -232,6 +232,23 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
+  static const _badgeId = -4;
+
+  /// Says that this person was given a badge, with who gave it in [title].
+  Future<void> badgeOffered(String title, String badge) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _badgeId,
+        title: noticeText(title),
+        body: _settings.value.hideText
+            ? 'Open Null9 to answer.'
+            : noticeText(badge),
+      ),
+    ),
+  );
+
+  Future<void> clearBadge() => _inOrder(() => _system.clear(_badgeId));
+
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.

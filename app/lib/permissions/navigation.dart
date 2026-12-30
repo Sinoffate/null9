@@ -55,6 +55,10 @@ class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
 
+class BadgesPlace extends ServerPlace {
+  const BadgesPlace();
+}
+
 class LogPlace extends ServerPlace {
   const LogPlace();
 }
@@ -131,6 +135,7 @@ extension Openable on Session {
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
     InvitesPlace() => _mayAny(const {'create_invites'}),
+    BadgesPlace() => mayGiveBadges,
     LogPlace() => _mayAny(const {'view_log'}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
@@ -147,6 +152,7 @@ extension Openable on Session {
     PeoplePlace() => 'People',
     EmojiPlace() => 'Emoji',
     InvitesPlace() => 'Invites',
+    BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
     UpdatesPlace() => 'Updates',
   };
@@ -165,6 +171,9 @@ extension Openable on Session {
       'Pictures for messages and reactions on this server. The limit is about '
           'space on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
+    BadgesPlace() =>
+      'Badges that your group makes up. Give one from the menu of a person. '
+          'Null9 never gives any by itself.',
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '

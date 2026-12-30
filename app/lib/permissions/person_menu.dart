@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../badges/badge_parts.dart';
+import '../badges/give_badge.dart';
 import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
@@ -100,6 +102,12 @@ List<Widget> personActions(
           icon: Icons.shield_outlined,
           text: 'Roles',
           onPressed: () => showRolesDialog(context, session, userId),
+        ),
+      if (session.mayGiveBadges)
+        MenuRow(
+          icon: badgeIcon,
+          text: 'Give a badge…',
+          onPressed: () => unawaited(giveBadge(context, session, userId)),
         ),
       if (canOpen &&
           ServerNavigation.maybeOf(context) != null &&

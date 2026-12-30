@@ -116,8 +116,8 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
-    // No server without the parts knows poking.
-    if (parts.first.name == _poke) return const [];
+    // No server without the parts knows these.
+    if (const {_poke, giveBadges}.contains(parts.first.name)) return const [];
     if (!hasParts) return [this];
     final first = parts.first;
     return [
@@ -169,6 +169,7 @@ class PermissionGroup {
 /// Permissions that everyone had before there was a name for them.
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
+const giveBadges = 'give_badges';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -363,6 +364,15 @@ const _groups = [
       'Poke people',
       detail: 'Opens a window for them and asks for their attention',
       alsoFor: 'nudge attention',
+    ),
+  ]),
+  PermissionGroup._(_people, 'Make and give badges', [
+    PermissionInfo._(
+      giveBadges,
+      _Reach.serverOnly,
+      'Make and give badges',
+      detail: 'They show on the profile of whoever wants theirs',
+      alsoFor: 'achievements awards medals emoji',
     ),
   ]),
   PermissionGroup._(_people, 'Invite people', [

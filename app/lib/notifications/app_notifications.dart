@@ -152,6 +152,7 @@ class AppNotifications {
     if (!_app.streamerMode.holdsBack) return;
     unawaited(_notifier?.hold());
     unawaited(_notifier?.clearPoke());
+    unawaited(_notifier?.clearBadge());
   }
 
   /// Tells someone who is looking at another app that nobody hears them any more.
@@ -217,6 +218,23 @@ class AppNotifications {
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
   }
+
+  /// Tells someone who is looking at another app that they were given a badge.
+  Future<void> badgeOffered(String title, String badge) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    unawaited(_notifier?.badgeOffered(title, badge));
+  }
+
+  /// The person closed the window about the badges that they were given.
+  void badgesSeen() => unawaited(_notifier?.clearBadge());
 
   /// The person closed the window about their pokes.
   void pokesSeen() => unawaited(_notifier?.clearPoke());

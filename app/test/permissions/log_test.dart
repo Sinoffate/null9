@@ -48,6 +48,7 @@ void main() {
     Json change(String name, Object? from, Object? to) => {
       name: {'from': from, 'to': to},
     };
+    const badge = {'emoji': '🧭', 'name': 'Lost again'};
     final expected = {
       entry(
         'timeout_given',
@@ -151,6 +152,16 @@ void main() {
         group: 'staff',
         details: change('name', 'Crew', 'Staff'),
       ): 'renamed the group Crew to Staff',
+      entry('badge_created', details: badge): 'made the badge 🧭 Lost again',
+      entry('badge_updated', details: change('name', 'Lost', 'Lost again')):
+          'renamed the badge Lost to Lost again',
+      entry('badge_updated', details: change('emoji', '🧭', '🗺️')):
+          'changed the emoji of a badge',
+      entry('badge_deleted', details: badge): 'deleted the badge 🧭 Lost again',
+      entry('badge_given', user: 'tess', details: badge):
+          'gave Tess the badge 🧭 Lost again',
+      entry('badge_taken', user: 'tess', details: badge):
+          'took the badge 🧭 Lost again from Tess',
       entry('spacer_deleted', details: {'style': 'line', 'text': ''}):
           'deleted a line from the channel list',
       entry('spacer_updated', details: change('text', 'Games', 'Play')):

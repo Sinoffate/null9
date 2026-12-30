@@ -168,6 +168,7 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     // The rest of these are about its keys.
@@ -357,6 +358,12 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// This person was given a badge on a server, or another device answered one.
+class LiveBadgesChanged extends LiveUpdate {
+  const LiveBadgesChanged(this.serverId);
+  final String serverId;
 }
 
 /// Another device changed a notification setting.

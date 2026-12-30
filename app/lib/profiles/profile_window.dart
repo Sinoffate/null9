@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../badges/badges_on_profile.dart';
 import '../permissions/ranks.dart';
 import '../pokes/poke_dialog.dart';
 import '../screens/parts.dart';
@@ -183,6 +184,8 @@ class _ProfileWindowState extends State<ProfileWindow> {
                   'You can change this in the settings, under Account.',
                   style: muted,
                 ),
+              if (session.triesLater)
+                BadgesOnProfile(session: session, userId: userId),
             ],
           ),
         ),

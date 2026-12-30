@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../badges/badge_api.dart';
 import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -20,6 +21,7 @@ abstract interface class Null9Api {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  BadgeApi get badges;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;

@@ -19,6 +19,7 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
 import '../permissions/models.dart';
+import '../permissions/names.dart' show giveBadges;
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
@@ -297,6 +298,7 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _badgeChanges = StreamController<String>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -383,6 +385,13 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// The ids of servers where this person was given a badge, or answered one elsewhere.
+  Stream<String> get badgeChanges => _badgeChanges.stream;
+
+  /// Whether this person can give badges on the server on screen.
+  bool get mayGiveBadges =>
+      triesLater && (server?.permissions.contains(giveBadges) ?? false);
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1002,6 +1011,8 @@ class Session extends ChangeNotifier {
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+      case LiveBadgesChanged(:final serverId):
+        if (_cursors.containsKey(serverId)) _badgeChanges.add(serverId);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2413,6 +2424,7 @@ class Session extends ChangeNotifier {
     for (final stream in [
       _arrivals,
       _pokes,
+      _badgeChanges,
       _reads,
       _deletions,
       _lostChannels,

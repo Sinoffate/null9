@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../badges/badge_api.dart';
+import '../badges/http_badge_api.dart';
 import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -42,6 +44,9 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
+
+  @override
+  late final BadgeApi badges = HttpBadgeApi(_ask);
 
   @override
   void Function()? onSignedOut;

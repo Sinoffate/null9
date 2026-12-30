@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../badges/badge_parts.dart';
+import '../badges/badges_page.dart';
 import '../emoji/emoji_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
@@ -23,6 +25,7 @@ const _parts = <(String, IconData, ServerPlace)>[
   ('People', Icons.people_outline, PeoplePlace()),
   ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
   ('Invites', Icons.person_add_alt, InvitesPlace()),
+  ('Badges', badgeIcon, BadgesPlace()),
   ('Log', Icons.history, LogPlace()),
   ('Updates', Icons.download_outlined, UpdatesPlace()),
 ];
@@ -127,6 +130,7 @@ class ServerSettingsView extends StatelessWidget {
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
+              BadgesPlace() => BadgesPage(session: session),
               LogPlace() => LogView(session: session),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },

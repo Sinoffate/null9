@@ -27,6 +27,11 @@ const logActions = {
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'badge_given': 'Badges given',
+  'badge_taken': 'Badges taken away',
+  'badge_created': 'Badges made',
+  'badge_updated': 'Badges changed',
+  'badge_deleted': 'Badges deleted',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -69,6 +74,7 @@ String logText(Session session, LogEntry entry) {
   final role =
       text('name') ??
       (entry.roleId == null ? 'a role' : logRoleName(session, entry));
+  final badge = [?text('emoji'), ?text('name')].join(' ');
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -104,6 +110,14 @@ String logText(Session session, LogEntry entry) {
     'emoji_renamed' => switch (_change(details, 'name')) {
       (final from, final to) => 'renamed the emoji :$from: to :$to:',
       null => 'renamed an emoji',
+    },
+    'badge_created' => 'made the badge $badge',
+    'badge_deleted' => 'deleted the badge $badge',
+    'badge_given' => 'gave $whom the badge $badge',
+    'badge_taken' => 'took the badge $badge from $whom',
+    'badge_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the badge $from to $to',
+      null => 'changed the emoji of a badge',
     },
     'theme_removed' => 'took out a theme that $whom shared',
     'role_given' when details['invite_id'] != null =>

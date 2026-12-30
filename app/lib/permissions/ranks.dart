@@ -85,7 +85,10 @@ extension Ranks on Session {
 
   /// The rows of permissions that the server knows. Someone who may do everything has every
   /// permission there is, so one that they lack does not exist.
-  Iterable<PermissionGroup> get permissionRows {
+  Iterable<PermissionGroup> get permissionRows =>
+      _rows.where((row) => triesLater || row.parts.first.name != giveBadges);
+
+  Iterable<PermissionGroup> get _rows {
     final server = this.server;
     final held = server?.permissions ?? const {};
     final all = permissionGroups(hasParts: server?.hasPermissionParts ?? false);
@@ -97,6 +100,6 @@ extension Ranks on Session {
   /// What the permissions in [names] are called, for one place or for the whole server.
   /// Several that make up a row have its name.
   List<String> wordsFor(Set<String> names, {required bool isHere}) => [
-    for (final row in permissionRows) ...row.wordsFor(names, isHere: isHere),
+    for (final row in _rows) ...row.wordsFor(names, isHere: isHere),
   ];
 }
