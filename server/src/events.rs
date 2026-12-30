@@ -90,7 +90,8 @@ pub enum Personal {
     /// There is something new to tell about events. The live connections take it from here,
     /// and it never reaches an app: see `planned::tell_devices`.
     EventNews,
-    /// The same: each connection sends the notice itself, if the person may see it.
+    /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
+    /// person may see it.
     EventNotice {
         notice_id: Uuid,
     },

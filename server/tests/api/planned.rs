@@ -450,4 +450,93 @@ async fn a_lost_view_holds_back_what_was_waiting(db: PgPool) {
     hears_of_no_notice(&mut live).await;
     let mut phone = s.bob.quiet().await;
     assert_eq!(phone.next().await, json!({ "notices": [] }));
+
+    // It is not lost: they hear of it once they can see the channel again.
+    drop(live);
+    s.hide_voice(false).await;
+    let mut live = connect(&s.bob).await;
+    assert_eq!(next_notice(&mut live).await["kind"], "reminder");
+}
+
+#[sqlx::test]
+async fn a_deleted_hidden_channel_does_not_show_that_it_had_events(db: PgPool) {
+    let s = Scene::start(db).await;
+    let seq = s.bob.get(&format!("/servers/{}", s.id)).await.ok(200)["seq"].clone();
+    let hidden = s.hidden().await;
+    make(&s.ann, &s.id, plan(&hidden, "Surprise", 1)).await.ok(201);
+    s.ann.delete(&format!("/channels/{hidden}")).await.ok(204);
+    s.ann.say(&s.text, "hello").await;
+
+    let mut live = s.bob.live(json!({ &s.id: seq })).await;
+    let mut kinds = vec![];
+    while kinds.last().is_none_or(|kind| kind != "message_created") {
+        let message = live.next().await;
+        if message["type"] == "event" {
+            kinds.push(text(&message["kind"]));
+        }
+    }
+    assert!(kinds.contains(&"channels_changed".to_string()), "{kinds:?}");
+    assert!(!kinds.contains(&"planned_events_changed".to_string()), "{kinds:?}");
+}
+
+#[sqlx::test]
+async fn a_phone_hears_that_an_event_is_back_at_its_old_time(db: PgPool) {
+    let s = Scene::start(db).await;
+    let id = s.event(2).await;
+    comes(&s.bob, &id).await;
+    let mut phone = s.bob.quiet().await;
+    phone.next().await;
+    let path = format!("/events/{id}");
+    let first = events(&s.ann, &s.id).await.remove(0);
+    let mut later = first.clone();
+    later["starts_at"] = json!(in_minutes(240));
+    s.ann.put(&path, later.clone()).await.ok(200);
+    assert_eq!(phone.next().await["events"][0]["starts_at"], later["starts_at"]);
+    s.ann.put(&path, first.clone()).await.ok(200);
+    let notice = phone.next().await["events"][0].clone();
+    assert_eq!(notice["kind"], "moved");
+    assert_eq!(
+        (&notice["old_starts_at"], &notice["starts_at"]),
+        (&later["starts_at"], &first["starts_at"])
+    );
+}
+
+#[sqlx::test]
+async fn a_reminder_does_not_replace_the_news_of_the_end(db: PgPool) {
+    let s = Scene::start(db).await;
+    let id = s.event(1).await;
+    comes(&s.bob, &id).await;
+    // Due in a moment, while someone is calling it off.
+    sqlx::query("UPDATE planned_events SET starts_at = now() + interval '15 minutes 3 seconds'")
+        .execute(&s.db)
+        .await
+        .unwrap();
+    let mut tx = s.db.begin().await.unwrap();
+    for change in [
+        "UPDATE planned_events SET called_off_at = now()",
+        "INSERT INTO event_notices (event_id, user_id, id, kind)
+         SELECT event_id, user_id, gen_random_uuid(), 'called_off' FROM event_people",
+    ] {
+        sqlx::query(change).execute(&mut *tx).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    tx.commit().await.unwrap();
+    // Longer than the server takes to look for people to remind.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let mut live = connect(&s.bob).await;
+    assert_eq!(next_notice(&mut live).await["kind"], "called_off");
+}
+
+#[sqlx::test]
+async fn a_reminder_is_no_news_once_the_event_is_later(db: PgPool) {
+    let s = Scene::start(db).await;
+    let id = s.event(1).await;
+    comes(&s.ann, &id).await;
+    let mut live = connect(&s.ann).await;
+    move_start(&s.db, &id, 10).await;
+    assert_eq!(next_notice(&mut live).await["kind"], "reminder");
+    // Whoever moves it gets no notice that takes the place of the reminder.
+    let later = plan(&s.voice, "Raid", 3);
+    s.ann.put(&format!("/events/{id}"), later).await.ok(200);
+    assert_eq!(s.ann.quiet().await.next().await, json!({ "notices": [] }));
 }

@@ -406,7 +406,7 @@ impl Feed {
     }
 
     async fn tell_devices(&self) -> Result<(), End> {
-        Ok(planned::tell_devices(&self.app.db, self.wire.caller.user_id).await?)
+        Ok(planned::tell_devices(&self.app.db, &self.app.wakes, self.wire.caller.user_id).await?)
     }
 
     /// Tells the app who is present, in each server where that changed.
@@ -587,7 +587,29 @@ impl Feed {
                 self.cursors.insert(server_id, last.seq);
             }
 
+            // A deleted channel took along the rules for who sees it. Asked after `access`, so
+            // that no channel goes in between.
+            let planned: Vec<Uuid> = batch
+                .rows
+                .iter()
+                .filter(|row| row.kind == events::PLANS_CHANGED)
+                .filter_map(|row| row.channel_id)
+                .collect();
+            let still_there: Vec<Uuid> = if planned.is_empty() {
+                vec![]
+            } else {
+                sqlx::query_scalar("SELECT id FROM channels WHERE id = ANY($1)")
+                    .bind(planned)
+                    .fetch_all(&self.app.db)
+                    .await?
+            };
+
             for row in &batch.rows {
+                if row.kind == events::PLANS_CHANGED
+                    && row.channel_id.is_none_or(|id| !still_there.contains(&id))
+                {
+                    continue;
+                }
                 if row.channel_id.is_some_and(|id| !access.can_view(id)) {
                     continue;
                 }

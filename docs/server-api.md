@@ -1460,7 +1460,7 @@ start from now. The server then sends:
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
-| `member_joined`, `member_left` | `user_id` | Update the member list |
+| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) again: the person comes to none of them any more |
 | `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
 | `planned_events_changed` | | Load the [events](#events) again |

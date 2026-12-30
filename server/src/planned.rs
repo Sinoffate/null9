@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::{
@@ -21,7 +22,7 @@ use crate::{
     auth::Caller,
     channels::Kind,
     error::{Error, Result, invalid, is_duplicate},
-    events::{self, Event, Personal},
+    events::{self, Event, Personal, Wake},
     extract::{Json, Path},
     log,
     overrides::Place,
@@ -51,7 +52,8 @@ macro_rules! is_news {
     () => {
         "(CASE n.kind WHEN 'called_off' THEN e.called_off_at > now() - interval '1 day'
              ELSE e.called_off_at IS NULL AND e.starts_at > now()
-                 AND n.old_starts_at IS DISTINCT FROM e.starts_at END)"
+                 -- After a reminder it may have moved further away.
+                 AND (n.kind = 'moved' OR e.starts_at <= now() + interval '15 minutes') END)"
     };
 }
 
@@ -544,8 +546,10 @@ async fn tell_everyone(
          SELECT event_id, user_id, gen_random_uuid(), $3, $4 FROM event_people
          WHERE event_id = $1 AND user_id <> $2
          ON CONFLICT (event_id, user_id) DO UPDATE SET id = excluded.id, kind = excluded.kind,
-             -- For one that moved again, the time that they know.
+             -- For one that moved again, the time that they know. Not when it is back at that
+             -- time: a phone may have shown the one in between, and has to hear of it.
              old_starts_at = CASE WHEN excluded.kind = 'moved' AND n.kind = 'moved' AND NOT n.told
+                     AND n.old_starts_at <> (SELECT starts_at FROM planned_events WHERE id = $1)
                  THEN n.old_starts_at ELSE excluded.old_starts_at END,
              told = false
          RETURNING user_id",
@@ -576,19 +580,26 @@ pub async fn watch(app: App) {
 }
 
 /// After a stop, it still reminds people of events that have not started.
+///
+/// Whatever is being changed at this moment waits for the next time. Without the lock on the
+/// event, a reminder could take the place of the news that it moved or was called off.
 async fn remind(db: &PgPool) -> Result<()> {
     let mut tx = db.begin().await?;
     let people: Vec<Uuid> = sqlx::query_scalar(
         "WITH due AS (
-             UPDATE event_people p SET reminded_for = e.starts_at
-             FROM planned_events e, users u
-             WHERE e.id = p.event_id AND u.id = p.user_id
-                 AND e.starts_at > now() AND e.starts_at <= now() + interval '15 minutes'
+             SELECT p.event_id, p.user_id, e.starts_at
+             FROM event_people p JOIN planned_events e ON e.id = p.event_id
+             JOIN users u ON u.id = p.user_id
+             WHERE e.starts_at > now() AND e.starts_at <= now() + interval '15 minutes'
                  AND e.called_off_at IS NULL AND p.wants_reminder AND u.event_reminders
                  AND p.reminded_for IS DISTINCT FROM e.starts_at
+             FOR SHARE OF e SKIP LOCKED FOR NO KEY UPDATE OF p SKIP LOCKED),
+         reminded AS (
+             UPDATE event_people p SET reminded_for = due.starts_at FROM due
+             WHERE p.event_id = due.event_id AND p.user_id = due.user_id
              RETURNING p.event_id, p.user_id)
          INSERT INTO event_notices (event_id, user_id, id, kind)
-         SELECT event_id, user_id, gen_random_uuid(), 'reminder' FROM due
+         SELECT event_id, user_id, gen_random_uuid(), 'reminder' FROM reminded
          ON CONFLICT (event_id, user_id) DO UPDATE
              SET id = excluded.id, kind = 'reminder', old_starts_at = NULL, told = false
          RETURNING user_id",
@@ -622,23 +633,37 @@ pub struct Notice {
     old_starts_at: Option<OffsetDateTime>,
 }
 
-/// Gives all of a person's devices what they have not been told. Call it for one that listens
-/// already. When several do so at once, only the first finds something.
-pub async fn tell_devices(db: &PgPool, user_id: Uuid) -> Result<()> {
-    let mut tx = db.begin().await?;
-    let ids: Vec<Uuid> = sqlx::query_scalar(concat!(
-        "UPDATE event_notices n SET told = true FROM planned_events e
-         WHERE n.user_id = $1 AND NOT n.told AND e.id = n.event_id AND ",
-        is_news!(),
-        " RETURNING n.id",
-    ))
+/// Gives all of a person's devices what they have not been told, if they may see it. Call it
+/// for one that listens to `wakes` already. When several do so at once, only the first finds
+/// something.
+///
+/// It goes straight to `wakes`. PostgreSQL would lose it while `events::listen` is not
+/// connected, and nobody would hear of it again.
+pub async fn tell_devices(
+    db: &PgPool,
+    wakes: &broadcast::Sender<Wake>,
+    user_id: Uuid,
+) -> Result<()> {
+    let mut db = db.acquire().await?;
+    let waiting: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM event_notices WHERE user_id = $1 AND NOT told)",
+    )
     .bind(user_id)
-    .fetch_all(&mut *tx)
+    .fetch_one(&mut *db)
     .await?;
-    for notice_id in ids {
-        events::tell_person(&mut tx, user_id, Personal::EventNotice { notice_id }).await?;
+    if !waiting {
+        return Ok(());
     }
-    tx.commit().await?;
+    let seen: Vec<Uuid> = notices(&mut db, user_id, None).await?.iter().map(|n| n.id).collect();
+    let new: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE event_notices SET told = true WHERE id = ANY($1) AND NOT told RETURNING id",
+    )
+    .bind(seen)
+    .fetch_all(&mut *db)
+    .await?;
+    for notice_id in new {
+        let _ = wakes.send(Wake::Personal(user_id, Personal::EventNotice { notice_id }));
+    }
     Ok(())
 }
 
@@ -677,6 +702,37 @@ pub async fn notices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Someone who comes to an event in 10 minutes, in a server of their own. Everything has
+    /// the same id.
+    const COMES: &str = "
+        INSERT INTO users (id, username, display_name, password_hash) VALUES ($id, 'ann', '', '');
+        INSERT INTO servers (id, name, owner_id) VALUES ($id, '', $id);
+        INSERT INTO members (server_id, user_id, joined_seq) VALUES ($id, $id, 0);
+        INSERT INTO channels (id, server_id, name, topic, position, kind)
+            VALUES ($id, $id, '', '', 0, 'voice');
+        INSERT INTO planned_events (id, server_id, channel_id, nonce, title, words, starts_at)
+            VALUES ($id, $id, $id, $id, '', '', now() + interval '10 minutes');
+        INSERT INTO event_people (event_id, server_id, user_id) VALUES ($id, $id, $id);";
+
+    /// Nothing listens to PostgreSQL here, as for a moment after a start.
+    #[sqlx::test]
+    async fn devices_are_told_without_the_help_of_postgresql(db: PgPool) {
+        let user_id = Uuid::from_u128(1);
+        let comes = COMES.replace("$id", &format!("'{user_id}'"));
+        sqlx::raw_sql(sqlx::AssertSqlSafe(comes)).execute(&db).await.unwrap();
+        let wakes = broadcast::Sender::new(4);
+        let mut device = wakes.subscribe();
+        remind(&db).await.unwrap();
+        tell_devices(&db, &wakes, user_id).await.unwrap();
+        let heard = device.try_recv().unwrap();
+        assert!(
+            matches!(heard, Wake::Personal(id, Personal::EventNotice { .. }) if id == user_id),
+            "{heard:?}"
+        );
+        tell_devices(&db, &wakes, user_id).await.unwrap();
+        assert!(device.try_recv().is_err());
+    }
 
     #[test]
     fn keeps_only_times_that_make_sense() {
