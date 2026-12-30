@@ -17,6 +17,9 @@ String namesInWords(List<String> names) => names.length < 2
 
 String _are(List<String> names) => names.length == 1 ? 'is' : 'are';
 
+String recordingWords(List<String> names) =>
+    '${namesInWords(names)} ${_are(names)} recording this call';
+
 String _lengthInWords(Duration length) {
   final seconds = length.inSeconds % 60;
   final minutes = length.inMinutes % 60;
@@ -30,9 +33,17 @@ String _lengthInWords(Duration length) {
 
 /// Beside whoever records, and on the channel.
 class RecordingMark extends StatelessWidget {
-  const RecordingMark({super.key, required this.colour, this.fontSize = 13});
+  const RecordingMark({
+    super.key,
+    required this.colour,
+    this.fontSize = 13,
+    this.names = const [],
+  });
 
   final Color colour;
+
+  /// Who records, for a place that says it in full. Else it is one word.
+  final List<String> names;
   final double fontSize;
 
   @override
@@ -43,7 +54,8 @@ class RecordingMark extends StatelessWidget {
       Icon(recordingIcon, size: fontSize + 2, color: colour),
       Flexible(
         child: Text(
-          'Recording',
+          names.isEmpty ? 'Recording' : recordingWords(names),
+          maxLines: names.isEmpty ? 1 : 5,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: fontSize, color: colour),
         ),
@@ -73,7 +85,7 @@ class RecordingPanel extends StatelessWidget {
           if (names.isNotEmpty)
             _Box(
               child: Text(
-                '${namesInWords(names)} ${_are(names)} recording this call',
+                recordingWords(names),
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),

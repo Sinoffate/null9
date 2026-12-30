@@ -66,7 +66,16 @@ class CallDock extends StatelessWidget {
     Palette palette,
     Channel channel,
   ) => [
-    for (final (:icon, :text, command: _, :label, :isOn, :isLeave, :onTap)
+    for (final (
+          :icon,
+          :text,
+          command: _,
+          :label,
+          :isOn,
+          :isLeave,
+          :isTaken,
+          :onTap,
+        )
         in callControls(host.call, host.session, channel))
       Tooltip(
         message: label ?? text,
@@ -84,7 +93,9 @@ class CallDock extends StatelessWidget {
                 ? palette.onAccent
                 : palette.listText,
             disabledBackgroundColor: Colors.transparent,
-            disabledForegroundColor: palette.listMuted,
+            disabledForegroundColor: isTaken
+                ? palette.listDanger
+                : palette.listMuted,
             side: onTap == null ? BorderSide(color: palette.selection) : null,
             shape: const StadiumBorder(),
             minimumSize: const Size(48, 52),
@@ -97,7 +108,9 @@ class CallDock extends StatelessWidget {
             semanticsLabel: label,
             style: (style ?? const TextStyle()).copyWith(
               fontSize: 17,
-              color: onTap == null
+              color: isTaken
+                  ? palette.listDanger
+                  : onTap == null
                   ? palette.listMuted
                   : isLeave
                   ? palette.onLeave

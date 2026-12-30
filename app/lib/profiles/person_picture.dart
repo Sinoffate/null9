@@ -26,6 +26,16 @@ class ProfileScope extends InheritedNotifier<Session> {
       motion != oldWidget.motion || super.updateShouldNotify(oldWidget);
 }
 
+/// Lies over every picture below it, where an interface is too dark for bright ones.
+class PictureShade extends InheritedWidget {
+  const PictureShade({super.key, required this.colour, required super.child});
+
+  final Color colour;
+
+  @override
+  bool updateShouldNotify(PictureShade old) => old.colour != colour;
+}
+
 /// The picture that someone chose for themselves, or their letter without one.
 ///
 /// It is no proof of who someone is, because anyone can copy a picture. Where people
@@ -107,6 +117,17 @@ class _PersonPictureState extends State<PersonPicture> {
             errorBuilder: (_, _, _) => letter,
           ),
         ),
+      );
+    }
+    if (context.dependOnInheritedWidgetOfExactType<PictureShade>()
+        case final shade?) {
+      result = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: shade.colour,
+          borderRadius: Avatar.cornersOf(size),
+        ),
+        child: result,
       );
     }
     if (!widget.opensProfile || session == null || !hasProfile(session, id)) {

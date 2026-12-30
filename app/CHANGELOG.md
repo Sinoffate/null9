@@ -89,6 +89,9 @@ The first version of the app, for testing calls between a few people.
   top always leads back.
 - Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
   messages come in bottles. Pick "Dive" in the same place.
+- Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
+  Windows and Linux: skulls, candles and sixty switches that do nothing. Your calls and
+  messages work as always, and "Normal view" at the top brings you back.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - On a computer, turn the whole app into an old role-playing game, under Look in the settings.
@@ -215,6 +218,8 @@ The first version of the app, for testing calls between a few people.
 - Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.
+- Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
+  with who is in the call and the call buttons. Not under Wayland.
 
 ### For people who run a server
 

@@ -96,6 +96,13 @@ inline Rect Fit(Rect window, const std::vector<Rect>& screens) {
   return window;
 }
 
+// A bar along the left or right edge of |screen|, from its top to its bottom.
+inline Rect AtEdge(const Rect& screen, int32_t width, bool is_left) {
+  width = std::max(1, std::min(width, screen.width));
+  return {is_left ? screen.left : screen.left + screen.width - width,
+          screen.top, width, screen.height};
+}
+
 }  // namespace window_place
 
 #endif  // NULL9_WINDOW_PLACE_H_
