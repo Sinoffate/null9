@@ -533,7 +533,7 @@ async fn the_settings_of_a_channel_are_copied_in_one_step(db: PgPool) {
     ann.put(&format!("{rules}/members/{}", bob.id), show()).await.ok(204);
     let own = format!("/channels/{open}/overrides");
     let quiet = json!({ "deny": ["send_messages"] });
-    ann.put(&format!("{own}/members/{}", cat.id), quiet).await.ok(204);
+    ann.put(&format!("{own}/members/{}", cat.id), quiet.clone()).await.ok(204);
     let before = ann.get(&own).await.ok(200);
 
     // The trial run saves nothing, and says who loses access.
@@ -561,6 +561,24 @@ async fn the_settings_of_a_channel_are_copied_in_one_step(db: PgPool) {
     assert_eq!((status(&bob, &open).await, status(&cat, &open).await), (200, 200));
     cat.post_message(&open, json!({ "body": "hi" })).await.ok(201);
     assert_eq!(ann.get(&own).await.ok(200), ann.get(&rules).await.ok(200));
+
+    // Whoever left keeps what the target has for them, unless the source has nothing.
+    let dan = server.join(&ann, &id, "dan").await;
+    let eve = server.join(&ann, &id, "eve").await;
+    let of = |who: &Client| format!("members/{}", who.id);
+    ann.put(&format!("{own}/{}", of(&dan)), quiet.clone()).await.ok(204);
+    ann.put(&format!("{rules}/{}", of(&dan)), hide()).await.ok(204);
+    ann.put(&format!("{own}/{}", of(&eve)), quiet.clone()).await.ok(204);
+    let theirs = |all: &Value, who: &Client| {
+        all.as_array().unwrap().iter().find(|o| o["user_id"] == json!(who.id)).cloned()
+    };
+    let kept = theirs(&ann.get(&own).await.ok(200), &dan);
+    for who in [&dan, &eve] {
+        ann.delete(&format!("/servers/{id}/members/{}", who.id)).await.ok(204);
+    }
+    ann.post(&copy, json!({ "group_id": private, "people": true })).await.ok(204);
+    let now = ann.get(&own).await.ok(200);
+    assert_eq!((theirs(&now, &dan), theirs(&now, &eve)), (kept, None));
 
     // Each change takes what it would take by itself, and all of them are refused together.
     let other = text(

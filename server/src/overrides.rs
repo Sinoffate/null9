@@ -261,8 +261,8 @@ impl Change {
             }
             if let Subject::Person(id) = subject
                 && (!from.people
-                    // Someone who left can't get a new exception.
-                    || !old.contains_key(&subject)
+                    // For someone who left, an exception can only be taken away.
+                    || rules != Rules::default()
                         && Access::find(db, access.server_id, id).await?.is_none())
             {
                 continue;

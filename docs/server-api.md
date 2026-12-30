@@ -535,8 +535,9 @@ it also covered has names of its own:
 - Only what differs counts. Sending the name that a channel has already takes no permission
   for the name, so an app can send all settings together. A request that changes nothing needs
   any one of these permissions.
-- Changing `follows_group` needs `change_channel_permissions`. When the channel stays in its
-  group, it needs `manage_channels` too, also in the group when it starts to follow.
+- Changing `follows_group` needs `change_channel_permissions` and `manage_channels`. To start
+  following, also by moving there, the group needs `manage_channels` as well, because it shows
+  who can get in.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
@@ -652,8 +653,9 @@ timeout, a mute and being taken out of a call can only take permissions away.
   `follows_group: true` together.
 - **Copying.** `copy` replaces the overrides for roles with those of another channel or group
   in the same server, all in one step. With `people` set to `true` it does the same with the
-  ones for people, and leaves out who has left the server. Otherwise those stay. It needs
-  `change_channel_permissions` in both places. The two are not linked afterwards.
+  ones for people. For someone who has left the server it can only take one away. Without
+  `people`, those for people stay. It needs `change_channel_permissions` in both places. The
+  two are not linked afterwards.
 - **Rank.** People cannot change an override for themselves, or for a role or person that
   is not below their own highest role. When following a group would change such an
   override, all of it is refused.

@@ -430,7 +430,7 @@ pub async fn update(
     }
     if changes_access {
         needed = needed | Permissions::CHANGE_CHANNEL_PERMISSIONS;
-        if !moved {
+        if new_overrides || !moved {
             // Following shows who can get into the group, so it takes more.
             needed = needed | Permissions::MANAGE_CHANNELS;
         }
@@ -445,9 +445,14 @@ pub async fn update(
     }
     // Also when it is already in the group: following shows who can get in there.
     if let Some(group_id) = group.filter(|_| moved || new_overrides) {
-        let permission =
-            if moved { Permissions::ARRANGE_CHANNELS } else { Permissions::MANAGE_CHANNELS };
-        let allowed = access.require_managing(group_id, permission);
+        let mut needed = Permissions::NONE;
+        if moved {
+            needed = needed | Permissions::ARRANGE_CHANNELS;
+        }
+        if new_overrides {
+            needed = needed | Permissions::MANAGE_CHANNELS;
+        }
+        let allowed = access.require_managing(group_id, needed);
         enter_group(&mut tx, &access, group_id, allowed).await?;
     }
     if new_overrides {
