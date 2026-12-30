@@ -10,7 +10,7 @@ use crate::{
     common::{Client, TestServer, text},
     emoji,
     permissions::claims,
-    themes,
+    planned, themes,
 };
 
 /// What these do shows only in a call, so the tests of calls look at them.
@@ -119,6 +119,7 @@ impl Scene {
             }
             // Dan is not online, which only someone who may poke is told.
             "poke" => who.post(&format!("{server}/members/{}/poke", dan.id), json!({})).await,
+            "make_events" => planned::make(who, id, planned::plan(voice, "x", 1)).await,
             "create_invites" => who.post(&format!("{server}/invites"), json!({})).await,
             "manage_invites" => {
                 let made = ann.post(&format!("{server}/invites"), json!({})).await.ok(201);
@@ -259,6 +260,12 @@ impl Scene {
                 assert_eq!(who.delete(&path).await.status, off.status);
                 off
             }
+            "turn_off_banners" => {
+                let path = format!("{server}/members/{}/banner/off", dan.id);
+                let off = who.put(&path, Value::Null).await;
+                assert_eq!(who.delete(&path).await.status, off.status);
+                off
+            }
             "use_join_sound" => {
                 let sound = text(&who.set_join_sound(vec![1, 2]).await.ok(200)["join_sound"]);
                 let members = dan.get(&format!("{server}/members")).await.ok(200);
@@ -383,7 +390,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 51);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 53);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

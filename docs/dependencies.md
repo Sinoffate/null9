@@ -92,6 +92,7 @@ would warn us.
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
