@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
+import '../interfaces/app_interface.dart';
+import '../interfaces/page_look.dart';
+import '../interfaces/scene_theme.dart';
 import '../notifications/app_notifications.dart';
 import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
@@ -38,30 +41,6 @@ class Null9 extends StatefulWidget {
 }
 
 class _Null9State extends State<Null9> {
-  /// What the colours were made from, and the colours. New ones draw the whole app again, so
-  /// other settings, such as a volume, must not make any.
-  (Object, Palette, ThemeData)? _colours;
-
-  (Palette, ThemeData) _coloursOf(Settings settings) {
-    final from = (
-      settings.look,
-      settings.showsRoleColours,
-      settings.showsChannelLooks,
-    );
-    if (_colours case (final old, final palette, final theme)
-        when old == from) {
-      return (palette, theme);
-    }
-    final palette = Palette.of(
-      settings.look,
-      showsRoleColours: settings.showsRoleColours,
-      showsChannelLooks: settings.showsChannelLooks,
-    );
-    final theme = palette.theme;
-    _colours = (from, palette, theme);
-    return (palette, theme);
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
@@ -71,11 +50,14 @@ class _Null9State extends State<Null9> {
   Widget _app() {
     final Null9(:app, :settings, :updates, :notifications, :streamWindows) =
         widget;
-    final (palette, theme) = _coloursOf(settings);
+    // Pages, menus and windows look like the chosen interface.
+    chosenInterface(settings)?.loadFonts();
+    final palette = appPalette(settings);
     return MaterialApp(
       title: 'Null9',
       debugShowCheckedModeBanner: false,
-      theme: theme,
+      // Made once for each palette, because a new one draws the whole app again.
+      theme: SceneTheme.themeOf(palette),
       // Colors follow the sliders in the settings at once.
       themeAnimationStyle: AnimationStyle.noAnimation,
       builder: (context, child) => MediaQuery(
