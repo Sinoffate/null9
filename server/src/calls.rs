@@ -28,6 +28,7 @@ use crate::{
     extract::{Json, Path, Query},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
+    rounds,
     servers::ScreenLimits,
     temporary::{self, EMPTY_FOR, Guest},
 };
@@ -44,6 +45,8 @@ pub struct Call {
     token: String,
     /// What the app must keep to when sharing a screen.
     screen_limits: ScreenLimits,
+    /// The kinds of rounds that this server knows. Older ones leave it out.
+    rounds: &'static [&'static str],
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -125,7 +128,8 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
+    let url = config.public_url.clone();
+    Ok(Json(Call { url, room, token, screen_limits, rounds: rounds::KINDS }))
 }
 
 /// What this person's app has to keep to.

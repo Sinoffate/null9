@@ -32,6 +32,7 @@ mod profiles;
 mod quality;
 mod reactions;
 mod recording;
+mod rounds;
 mod security_keys;
 mod seerr;
 mod setup;

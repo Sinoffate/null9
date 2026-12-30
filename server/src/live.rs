@@ -33,7 +33,7 @@ use crate::{
     pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses,
+    reactions, rounds, statuses,
     talking::{self, Talkers},
     typing::{self, News, Typing},
     voice_state,
@@ -111,6 +111,8 @@ enum ToApp {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+    /// Something that the people in this device's call do together started, changed or ended.
+    RoundChanged { channel_id: Uuid, round: rounds::Shown },
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -208,6 +210,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut rounds = app.rounds.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -290,6 +293,13 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
+                Ok(news) = rounds.recv() => {
+                    let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
+                    if app.keys.is_in_call((user_id, feed.wire.caller.session_id), channel_id) {
+                        let round = news.seen_by(user_id);
+                        feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
                     }
                 }
                 message = calls.recv() => match message {

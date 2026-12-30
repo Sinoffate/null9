@@ -65,6 +65,7 @@ mod quality;
 mod reactions;
 mod role_limits;
 mod roles;
+mod rounds;
 mod security_keys;
 mod seerr;
 mod servers;
@@ -115,6 +116,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    rounds: rounds::Rounds,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -143,6 +145,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            rounds: rounds::Rounds::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -199,6 +202,7 @@ pub async fn serve(
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(rounds::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -322,6 +326,13 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/round", get(rounds::get))
+        .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
+        .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route(
+            "/channels/{channel}/rounds/{round}/ready",
+            put(rounds::say_ready).delete(rounds::take_back),
+        )
         .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),
