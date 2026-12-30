@@ -37,6 +37,9 @@ class FakeCardReader implements CardReader {
 
   void fail(CardException problem) => _take().completeError(problem);
 
+  /// Something that no reader should do.
+  void crash() => _take().completeError(ArgumentError());
+
   @override
   void cancel() {
     if (isWaiting) fail(const CardException(CardProblem.cancelled));

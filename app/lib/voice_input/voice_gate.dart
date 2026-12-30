@@ -104,6 +104,9 @@ class VoiceGate {
     await talkKeyWatcher?.stop();
   }
 
+  /// Whether it holds the microphone open now.
+  bool get isOpen => _isOpen;
+
   void _open() {
     _tail?.cancel();
     _tail = null;

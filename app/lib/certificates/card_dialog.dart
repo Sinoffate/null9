@@ -103,6 +103,10 @@ class _CardDialogState extends State<_CardDialog> {
       );
     } on CardException catch (error) {
       problem = error;
+    } on Object {
+      // Such as a part of the system that is too old. Without an end to the waiting, this
+      // window could not be closed.
+      problem = const CardException(CardProblem.failed);
     }
     _isWaiting = false;
     if (!mounted) return;

@@ -25,6 +25,8 @@ import '../fake_releases.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../notifications/fake_notices.dart';
+import '../recording/fake_recording_files.dart';
+import '../notifications/fake_phone.dart';
 import 'fake_permission_api.dart';
 
 const desktop = Size(1440, 900);
@@ -77,6 +79,10 @@ ServerDetails serverWith({
   VoiceSound sound = const VoiceSound(),
   int? maxViewers = 25,
   DateTime? timedOutUntil,
+  bool isRecordingAllowed = true,
+  Away? away,
+  bool knowsAway = true,
+  bool hasVoice = true,
   int? maxFileBytes,
 }) => ServerDetails(
   id: 's1',
@@ -85,7 +91,10 @@ ServerDetails serverWith({
   maxViewers: maxViewers,
   maxFileBytes: maxFileBytes,
   seq: seq,
+  away: away,
+  knowsAway: knowsAway,
   timedOutUntil: timedOutUntil,
+  isRecordingAllowed: isRecordingAllowed,
   ownerId: ownerId,
   permissions: held,
   roles: roles,
@@ -97,15 +106,16 @@ ServerDetails serverWith({
       kind: ChannelKind.text,
       permissions: held,
     ),
-    Channel(
-      id: 'room',
-      name: 'Staff room',
-      kind: ChannelKind.voice,
-      groupId: 'staff',
-      followsGroup: true,
-      sound: sound,
-      permissions: held,
-    ),
+    if (hasVoice)
+      Channel(
+        id: 'room',
+        name: 'Staff room',
+        kind: ChannelKind.voice,
+        groupId: 'staff',
+        followsGroup: true,
+        sound: sound,
+        permissions: held,
+      ),
     Channel(
       id: 'roadmap',
       name: 'roadmap',
@@ -151,10 +161,23 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
+  Future<Duration?> Function()? idleTime;
+  void Function()? askStillThere;
+
+  /// Null as on a computer, unless a test sets it before it opens the app.
+  FakePhone? phone;
+  final notices = FakeNotices();
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
   late AppModel app;
+  final recordingFiles = FakeRecordingFiles();
+
+  /// How often the sound that announces a recording played.
+  int recordingSounds = 0;
+
+  /// Says whether it was really played.
+  Future<bool> Function()? recordingSound;
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
@@ -183,6 +206,7 @@ class OpenApp {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -192,15 +216,24 @@ class OpenApp {
         ),
       voice: voice,
       hotkeys: hotkeys,
+      idleTime: idleTime,
+      askStillThere: askStillThere,
       games: games,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
+      recordingFiles: recordingFiles,
+      playRecordingSound: () async {
+        recordingSounds++;
+        return await recordingSound?.call() ?? true;
+      },
     );
     final notifications = AppNotifications(
       app: app,
       device: settings,
-      system: FakeNotices(),
+      system: notices,
+      phone: phone,
+      connectQuiet: (_, _) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(

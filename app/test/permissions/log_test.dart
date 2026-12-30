@@ -45,6 +45,33 @@ void main() {
         user: 'tess',
         details: {'minutes': 90, 'reason': ''},
       ): 'timed out Tess for 90 minutes',
+      entry('away_channel_set', channel: 'room', details: {'minutes': 20}):
+          'made Staff room the away channel, after 20 minutes',
+      entry('away_channel_unset', channel: 'room'):
+          'stopped using Staff room as the away channel',
+      entry('channel_created', details: {'name': 'Match 2', 'temporary': true}):
+          'made the temporary channel Match 2',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('max_people', 5, 8),
+      ): 'changed how many people fit in Staff room from 5 to 8',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('max_people', 5, null),
+      ): 'took away the limit on how many people fit in Staff room',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('max_people', null, 5),
+      ): 'limited Staff room to 5 people',
+      entry(
+        'channel_deleted',
+        by: null,
+        byServer: true,
+        details: {'name': 'Match 2'},
+      ): 'deleted the temporary channel Match 2, because nobody was in it',
       entry('member_kicked', user: 'ann'): 'removed you from the server',
       entry('member_muted', user: 'tess', channel: 'room'):
           'muted Tess in Staff room',
@@ -74,6 +101,10 @@ void main() {
           ['kick_members', 'brand_new'],
         ),
       ): 'changed the role Moderator: now allows: brand_new',
+      entry(
+        'server_updated',
+        details: change('recording_allowed', true, false),
+      ): 'changed whether people may record calls',
       entry(
         'role_updated',
         role: 'mod',

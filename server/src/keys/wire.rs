@@ -73,6 +73,17 @@ pub enum Ask {
         epoch: u64,
         confirmation_tag: Bytes,
     },
+    /// Starts a recording. Sent again every few seconds while it goes on.
+    CallRecord {
+        recording_id: Uuid,
+    },
+    CallRecordStop {
+        recording_id: Uuid,
+    },
+    /// The app shows the sign.
+    CallRecordSeen {
+        recording_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -83,7 +94,7 @@ pub enum What {
 }
 
 impl Ask {
-    pub const TYPES: [&str; 8] = [
+    pub const TYPES: [&str; 11] = [
         "call_join",
         "call_leave",
         "call_group_created",
@@ -92,6 +103,9 @@ impl Ask {
         "call_rejected",
         "call_out_of_step",
         "call_resume",
+        "call_record",
+        "call_record_stop",
+        "call_record_seen",
     ];
 
     pub fn name(&self) -> &'static str {
@@ -104,6 +118,9 @@ impl Ask {
             Self::CallRejected { .. } => 5,
             Self::CallOutOfStep { .. } => 6,
             Self::CallResume { .. } => 7,
+            Self::CallRecord { .. } => 8,
+            Self::CallRecordStop { .. } => 9,
+            Self::CallRecordSeen { .. } => 10,
         }]
     }
 }
@@ -470,10 +487,27 @@ pub enum Say {
         group_id: Option<Uuid>,
         reason: Reason,
     },
+    /// Everyone who records now. It takes the place of the last one.
+    CallRecordings {
+        recordings: Vec<Sign>,
+    },
+    /// Only for the one who records: the devices that show the sign.
+    CallRecordSeen {
+        recording_id: Uuid,
+        seen: Vec<String>,
+    },
     CallRefused {
         about: &'static str,
         code: Code,
     },
+}
+
+/// That someone records.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Sign {
+    pub recording_id: Uuid,
+    pub user_id: Uuid,
+    pub session_id: Uuid,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

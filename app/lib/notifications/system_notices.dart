@@ -5,6 +5,7 @@ class Notice {
     required this.title,
     required this.body,
     this.alerts = true,
+    this.isPrivate = true,
   });
 
   /// Showing another notice with the same id replaces the first.
@@ -15,6 +16,10 @@ class Notice {
   /// Whether to make a sound. Only phones listen to this, because computers only get
   /// notices that should.
   final bool alerts;
+
+  /// Whether a locked phone hides the words, unless the person chose otherwise. False only
+  /// for words that name nobody and no channel.
+  final bool isPrivate;
 }
 
 /// The system's own notifications. The only thing the app knows about them.

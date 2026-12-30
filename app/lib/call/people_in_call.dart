@@ -1,9 +1,11 @@
 import 'call_service.dart';
 import 'share_connection.dart';
 
+/// What someone sends.
 typedef SentTrack = ({
   String owner,
   bool isAudio,
+  bool isSoundboard,
   bool isOpen,
   bool isTalking,
   bool isSilent,
@@ -95,23 +97,34 @@ CallPerson _describe(
   final tracks = [
     for (final sender in senders) ...sender.tracks.where(isTheirs),
   ];
-  final sound = tracks.where((track) => track.isAudio);
+  // A soundboard sends nothing between sounds, so there may be nothing to check for long. It
+  // is not played before that.
+  final checked = tracks.where((track) => !track.isSoundboard);
+  bool isHeard({required bool onSoundboard}) => tracks.any(
+    (track) =>
+        track.isAudio &&
+        track.isSoundboard == onSoundboard &&
+        track.isOpen &&
+        track.isTalking,
+  );
   final given = senders.firstOrNull?.name ?? '';
   return CallPerson(
     id: id,
     name: name ?? (given.isEmpty ? id : given),
     isMe: isMe,
     isMuted: isMuted ?? senders.every((sender) => sender.isMuted),
-    isEncrypted: tracks.isNotEmpty && tracks.every((track) => track.isOpen),
+    isEncrypted: checked.isNotEmpty && checked.every((track) => track.isOpen),
     isConnected: senders.isNotEmpty,
-    isTalking: tracks.any(
-      (track) => track.isAudio && track.isOpen && track.isTalking,
-    ),
+    isTalking: isHeard(onSoundboard: false),
+    isPlayingSound: isHeard(onSoundboard: true),
     isSilent:
-        sound.isNotEmpty &&
+        checked.any((track) => track.isAudio) &&
         // Others only send while they talk. That says nothing once they were checked.
-        sound.every((track) => track.isSilent && (isMe || !track.isOpen)) &&
-        tracks.every((track) => track.isAudio || track.isOpen),
+        checked.every(
+          (track) => track.isAudio
+              ? track.isSilent && (isMe || !track.isOpen)
+              : track.isOpen,
+        ),
     volume: volume,
     deviceKey: deviceKey,
   );

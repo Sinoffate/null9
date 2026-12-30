@@ -66,6 +66,43 @@ void main() {
     expect(library.keys, {('me', 5): 6, ('you', 5): 106});
   });
 
+  testKeys('looks after the key for sounds as after the one for the voice', (
+    tester,
+  ) async {
+    final both = MediaKeys(
+      me: 'me',
+      sound: soundKeyOf('me'),
+      write: library.write,
+      use: library.use,
+      onFailed: () => failures++,
+    );
+    void loadBoth(int epoch) => both.load(epoch, {
+      'me': _key(epoch + 1),
+      soundKeyOf('me'): _key(epoch + 51),
+    });
+    loadBoth(0);
+    loadBoth(1);
+    await tester.pump();
+    expect(library.keys, {
+      ('me', 0): 1,
+      ('sound:me', 0): 51,
+      ('me', 1): 2,
+      ('sound:me', 1): 52,
+    });
+    // The library starts new tracks on the slot that was written last.
+    for (final name in ['me', 'sound:me']) {
+      expect(library.writes.lastWhere((one) => one.$1 == name).$2, 0);
+    }
+    await tester.pump(const Duration(seconds: 2));
+    expect(library.slot, 1);
+    await tester.pump(const Duration(seconds: 10));
+    expect(library.keys[('me', 0)], isNull);
+    expect(library.keys[('sound:me', 0)], isNull);
+    unawaited(both.clear());
+    await tester.pump();
+    expect(library.keys.values, everyElement(isNull));
+  });
+
   testKeys('sends with a new key once everyone has it', (tester) async {
     load(0);
     load(1);

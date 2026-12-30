@@ -14,8 +14,9 @@ import 'png_files.dart';
 Future<List<({Uint8List pixels, int side, int time})>> _open(
   Uint8List file, {
   bool isMoving = true,
+  int? side,
 }) async {
-  final codec = await openProfilePicture(file, isMoving: isMoving);
+  final codec = await openProfilePicture(file, isMoving: isMoving, side: side);
   return [
     for (var i = 0; i < codec.frameCount; i++)
       await codec.getNextFrame().then((frame) async {
@@ -40,6 +41,16 @@ void main() {
       final file = writeStill(pixels);
       expect(isProfilePicture(file), isTrue);
       expect((await _open(file)).single.pixels, pixels);
+    });
+
+    test('takes less memory where it is shown small', () async {
+      final file = writeStill(noise(stillSide, 1));
+      expect((await _open(file, side: 64)).single.side, 64);
+      expect((await _open(file, side: 999)).single.side, stillSide);
+      // It still moves, at the size it had.
+      final moving = await _open(movingPicture, side: 64);
+      expect(moving.length, greaterThan(1));
+      expect(moving.first.side, movingSide);
     });
 
     test('moves as it did', () async {

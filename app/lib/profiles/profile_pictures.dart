@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -91,11 +92,24 @@ class ProfilePictures {
 /// A profile picture, as it moves or held still at its first frame.
 @immutable
 class ProfileImage extends ImageProvider<ProfileImage> {
-  const ProfileImage(this._pictures, this._id, {required this.isMoving});
+  const ProfileImage(
+    this._pictures,
+    this._id, {
+    required this.isMoving,
+    this.side,
+  });
 
   final ProfilePictures _pictures;
   final String _id;
   final bool isMoving;
+
+  /// As in [openProfilePicture].
+  final int? side;
+
+  /// The best [side] for a picture that is [pixels] wide on the screen. There are only a few,
+  /// so that lists of about the same size share their pictures.
+  static int? sideFor(double pixels) =>
+      const [64, 128].where((side) => side >= pixels).firstOrNull;
 
   @override
   Future<ProfileImage> obtainKey(ImageConfiguration configuration) =>
@@ -112,6 +126,7 @@ class ProfileImage extends ImageProvider<ProfileImage> {
       return await openProfilePicture(
         await _pictures.load(_id),
         isMoving: isMoving,
+        side: side,
       );
     } on Object {
       // Let the next try start over.
@@ -125,19 +140,27 @@ class ProfileImage extends ImageProvider<ProfileImage> {
       other is ProfileImage &&
       identical(other._pictures, _pictures) &&
       other._id == _id &&
-      other.isMoving == isMoving;
+      other.isMoving == isMoving &&
+      other.side == side;
 
   @override
-  int get hashCode => Object.hash(identityHashCode(_pictures), _id, isMoving);
+  int get hashCode =>
+      Object.hash(identityHashCode(_pictures), _id, isMoving, side);
 }
 
 /// Opens a picture that [isProfilePicture] has passed.
+///
+/// A still one becomes [side] pixels wide if it is larger, and takes less memory then.
+/// Flutter leaves moving ones as they are.
 Future<ui.Codec> openProfilePicture(
   Uint8List bytes, {
   required bool isMoving,
+  int? side,
 }) async {
-  final codec = await ui.instantiateImageCodecFromBuffer(
+  final codec = await ui.instantiateImageCodecWithSize(
     await ui.ImmutableBuffer.fromUint8List(bytes),
+    getTargetSize: (width, _) =>
+        ui.TargetImageSize(width: min(width, side ?? width)),
   );
   return isMoving || codec.frameCount == 1 ? codec : FirstFrame(codec);
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -67,11 +69,116 @@ class BackdropArt extends StatelessWidget {
         errorBuilder: (_, _, _) => const SizedBox.expand(),
       );
     }
-    return CustomPaint(
-      painter: ScenePainter(palette),
-      child: const SizedBox.expand(),
+    return LayoutBuilder(
+      builder: (context, box) => StillScene(
+        painter: ScenePainter(palette),
+        size: box.biggest,
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      ),
     );
   }
+}
+
+/// Draws a scene once, and from then on shows the picture of it.
+///
+/// A scene is hundreds of shapes. Without this, the graphics card or the processor draws
+/// all of them again whenever anything in the window changes.
+class StillScene extends StatefulWidget {
+  const StillScene({
+    super.key,
+    required this.painter,
+    required this.size,
+    required this.pixelRatio,
+  });
+
+  final ScenePainter painter;
+  final Size size;
+  final double pixelRatio;
+
+  /// No picture is made for each step while someone drags the edge of the window.
+  static const patience = Duration(milliseconds: 300);
+
+  @override
+  State<StillScene> createState() => _StillSceneState();
+}
+
+class _StillSceneState extends State<StillScene> {
+  Timer? _waiting;
+
+  /// The scene as [widget] has it. Null until it is ready.
+  ui.Image? _picture;
+
+  @override
+  void initState() {
+    super.initState();
+    _begin();
+  }
+
+  @override
+  void didUpdateWidget(StillScene old) {
+    super.didUpdateWidget(old);
+    if (widget.size == old.size &&
+        widget.pixelRatio == old.pixelRatio &&
+        !widget.painter.shouldRepaint(old.painter)) {
+      return;
+    }
+    _picture?.dispose();
+    _picture = null;
+    _begin();
+  }
+
+  @override
+  void dispose() {
+    _waiting?.cancel();
+    _picture?.dispose();
+    super.dispose();
+  }
+
+  void _begin() {
+    _waiting?.cancel();
+    _waiting = widget.size.isEmpty
+        ? null
+        : Timer(StillScene.patience, () => unawaited(_draw()));
+  }
+
+  Future<void> _draw() async {
+    final StillScene(:painter, :size, :pixelRatio) = widget;
+    final waiting = _waiting;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..drawColor(painter.palette.main, BlendMode.src)
+      ..scale(pixelRatio);
+    painter.paint(canvas, size);
+    final drawing = recorder.endRecording();
+    final ui.Image picture;
+    try {
+      picture = await drawing.toImage(
+        (size.width * pixelRatio).ceil(),
+        (size.height * pixelRatio).ceil(),
+      );
+    } on Exception {
+      // It is too large for this device, which then goes on drawing the shapes.
+      return;
+    } finally {
+      drawing.dispose();
+    }
+    if (!mounted || _waiting != waiting) return picture.dispose();
+    setState(() => _picture = picture);
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_picture) {
+    final picture? => RawImage(
+      image: picture,
+      width: widget.size.width,
+      height: widget.size.height,
+      scale: widget.pixelRatio,
+      fit: BoxFit.none,
+      alignment: Alignment.topLeft,
+      filterQuality: FilterQuality.none,
+    ),
+    null => CustomPaint(painter: widget.painter, size: widget.size),
+  };
 }
 
 /// Draws the scene of a theme from lines and shapes.

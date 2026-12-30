@@ -1,12 +1,19 @@
 import 'dart:ffi';
 
+import 'package:ffi/ffi.dart';
+
 import 'hold_trigger.dart';
 import 'polling_watcher.dart';
 
 /// Windows answers "not down" when the screen is locked, and while a program running as
 /// administrator is in front.
-class WindowsReader implements KeyReader {
-  WindowsReader._(this._keyState, this._virtualKey);
+class WindowsReader implements HidingKeyReader {
+  WindowsReader._(
+    this._keyState,
+    this._virtualKey,
+    this._frontWindow,
+    this._processOf,
+  );
 
   factory WindowsReader.open() {
     final user32 = DynamicLibrary.open('user32.dll');
@@ -18,11 +25,30 @@ class WindowsReader implements KeyReader {
         Uint32 Function(Uint32, Uint32),
         int Function(int, int)
       >('MapVirtualKeyW'),
+      user32.lookupFunction<IntPtr Function(), int Function()>(
+        'GetForegroundWindow',
+      ),
+      user32.lookupFunction<
+        Uint32 Function(IntPtr, Pointer<Uint32>),
+        int Function(int, Pointer<Uint32>)
+      >('GetWindowThreadProcessId'),
     );
   }
 
   final int Function(int) _keyState;
   final int Function(int, int) _virtualKey;
+  final int Function() _frontWindow;
+  final int Function(int, Pointer<Uint32>) _processOf;
+  final Pointer<Uint32> _process = calloc<Uint32>();
+
+  @override
+  int get front {
+    final window = _frontWindow();
+    if (window == 0) return 0;
+    _process.value = 0;
+    _processOf(window, _process);
+    return _process.value;
+  }
 
   @override
   bool isDown(HoldTrigger trigger) {
@@ -40,5 +66,5 @@ class WindowsReader implements KeyReader {
   static const _scanCodeToVirtualKey = 1;
 
   @override
-  void close() {}
+  void close() => calloc.free(_process);
 }

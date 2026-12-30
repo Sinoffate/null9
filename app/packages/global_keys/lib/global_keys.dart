@@ -1,9 +1,10 @@
 /// Tells the app whether the talk key is held and when a hotkey is pressed, also while
-/// another app is in front.
+/// another app is in front. Also tells how long nobody has used the computer.
 ///
 /// Nothing here reads, keeps or logs any other key.
 library;
 
+export 'src/held_keys.dart' show HeldKeysWatcher, HeldSign;
 export 'src/hold_trigger.dart';
 export 'src/hold_watcher.dart' show HoldWatcher;
 export 'src/hotkey.dart';

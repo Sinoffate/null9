@@ -119,16 +119,19 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
   Future<void> _save() => _do('Saving…', () async {
     final session = widget.session;
+    final (name, about) = (_name.text, _about.text);
     await session.changeProfile(
       (api) => api.updateMe(
-        displayName: _name.text,
-        about: session.account.about == null ? null : _about.text,
+        displayName: name,
+        about: session.account.about == null ? null : about,
       ),
     );
-    // As the server keeps them, without spaces around them.
-    _name.text = session.account.displayName;
-    _about.text = session.account.about ?? '';
-    _isSaved = true;
+    if (!mounted) return;
+    _isSaved = _name.text == name && _about.text == about;
+    // As the server keeps them, without spaces around them. Not in place of what the person
+    // has typed since.
+    if (_name.text == name) _name.text = session.account.displayName;
+    if (_about.text == about) _about.text = session.account.about ?? '';
   }, (problem) => _textProblem = problem);
 
   @override

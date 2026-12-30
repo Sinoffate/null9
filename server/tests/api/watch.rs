@@ -222,7 +222,7 @@ async fn a_viewer_is_not_in_the_call_and_the_share_can_be_found(db: PgPool) {
     s.room(&[&anns, &bobs]);
     // Also while the sharer sends nothing, because nobody watches.
     let person = json!({
-        "sharing_screen": true, "muted": false, "being_removed": false,
+        "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false,
         "watch_groups": [s.sharer.group],
     });
     let calls = json!({ (s.lounge.as_str()): { (s.ann.id.as_str()): person } });
@@ -232,7 +232,7 @@ async fn a_viewer_is_not_in_the_call_and_the_share_can_be_found(db: PgPool) {
     s.sharer.say("watch_leave", json!({})).await;
     assert_eq!(s.viewer.ended().await, "over");
     s.wait_for(&[&anns]).await;
-    let person = json!({ "sharing_screen": false, "muted": false, "being_removed": false });
+    let person = json!({ "sharing_screen": false, "muted": false, "being_removed": false, "priority": false, "recording": false });
     let calls = json!({ (s.lounge.as_str()): { (s.ann.id.as_str()): person } });
     live.wait_for_presence(&s.id, &[&s.ann, &s.bob], calls).await;
 }
@@ -351,7 +351,7 @@ async fn the_voice_of_a_sharer_ends_with_the_share(db: PgPool) {
     // It is no person in the call.
     let mut live = s.ann.live(json!({})).await;
     let person = json!({
-        "sharing_screen": true, "muted": false, "being_removed": false,
+        "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false,
         "watch_groups": [s.sharer.group],
     });
     let calls = json!({ (s.lounge.as_str()): { (s.ann.id.as_str()): person } });

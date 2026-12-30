@@ -426,7 +426,11 @@ void main() {
     });
 
     test('keeps the talk key and the hotkeys in one request', () async {
-      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      shortcuts.choose(
+        talkKey: HoldKey.f9,
+        held: const {},
+        hotkeys: {'mute': mute},
+      );
       await Future.wait([
         watcher.start(HoldKey.f9),
         hotkeys.start({'mute': mute}),
@@ -443,7 +447,11 @@ void main() {
     });
 
     test('names what is chosen, also when only one of them starts', () async {
-      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      shortcuts.choose(
+        talkKey: HoldKey.f9,
+        held: const {},
+        hotkeys: {'mute': mute},
+      );
       await hotkeys.start({'mute': mute});
       expect(portal.bound.keys, containsAll(['talk-f9', muteName]));
       await portal.press('talk-f9');
@@ -457,7 +465,11 @@ void main() {
     });
 
     test('stopping one leaves the other working', () async {
-      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      shortcuts.choose(
+        talkKey: HoldKey.f9,
+        held: const {},
+        hotkeys: {'mute': mute},
+      );
       await watcher.start(HoldKey.f9);
       await hotkeys.start({'mute': mute});
       await pass();
@@ -540,12 +552,155 @@ void main() {
     });
 
     test('both hear that the desktop ended the session', () async {
-      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      shortcuts.choose(
+        talkKey: HoldKey.f9,
+        held: const {},
+        hotkeys: {'mute': mute},
+      );
       await watcher.start(HoldKey.f9);
       await hotkeys.start({'mute': mute});
       final lost = Future.wait([watcher.lost.first, hotkeys.lost.first]);
       await desktop.releaseName('org.freedesktop.portal.Desktop');
       await lost.timeout(const Duration(seconds: 5));
+    });
+  });
+
+  group('other keys to hold', () {
+    const mute = Hotkey(HoldKey.m, ctrl: true);
+    late HeldKeysWatcher held;
+    late List<(String, HeldSign)> signs;
+
+    void watch({bool trustsReleases = true, Duration? silenceLimit}) {
+      shortcuts = PortalShortcuts(
+        appId: 'test.app',
+        nameOf: (action) => 'Name of $action',
+        connect: () => DBusClient(address),
+        trustsReleases: trustsReleases,
+        silenceLimit: silenceLimit,
+      );
+      watcher = shortcuts.talk;
+      watcher.changes.listen(changes.add);
+      held = shortcuts.held;
+      signs = [];
+      held.changes.listen(signs.add);
+      final PortalShortcuts(:hotkeys) = shortcuts;
+      addTearDown(() async {
+        await held.stop();
+        await hotkeys.stop();
+      });
+    }
+
+    test('have names of their own, with and without Shift', () async {
+      watch();
+      final results = await held.start({
+        'one': HoldKey.f9,
+        'two': HoldButton.back,
+      });
+      expect(results['one'], isA<Watching>());
+      expect(
+        (results['two']! as CannotWatch).reason,
+        CannotWatchReason.triggerNotSupported,
+      );
+      expect(portal.bound, {
+        'hold-one-f9': 'F9',
+        'hold-one-f9-shift': 'SHIFT+F9',
+        'hold-one-f9-ctrl': 'CTRL+F9',
+        'hold-one-f9-alt': 'ALT+F9',
+        'hold-one-f9-ctrl-shift': 'CTRL+SHIFT+F9',
+      });
+      expect(portal.descriptions.first, 'Name of one');
+      expect(portal.descriptions[1], 'Name of one while Shift is held');
+    });
+
+    test('are told apart, also from the talk key and hotkeys', () async {
+      watch();
+      const keys = {'one': HoldKey.f9, 'two': HoldKey.f10};
+      shortcuts.choose(
+        talkKey: HoldKey.f8,
+        held: keys,
+        hotkeys: {'mute': mute},
+      );
+      await Future.wait([
+        watcher.start(HoldKey.f8),
+        held.start(keys),
+        shortcuts.hotkeys.start({'mute': mute}),
+      ]);
+      expect(portal.binds, 1);
+      await portal.press('talk-f8');
+      await portal.press('hold-one-f9');
+      await portal.press('hold-one-f9');
+      await portal.press('hold-two-f10-shift');
+      await portal.press('hold-two-f10', down: false);
+      await settle();
+      expect(signs, [
+        ('one', HeldSign.down),
+        ('two', HeldSign.down),
+        ('two', HeldSign.up),
+      ]);
+      expect(changes, [true], reason: 'still talking');
+      await portal.press('talk-f8', down: false);
+      await settle();
+      expect(changes, [true, false]);
+      expect(signs, hasLength(3), reason: 'the first is still held');
+    });
+
+    test('a release that can be wrong is no release', () async {
+      watch(trustsReleases: false);
+      await held.start({'one': HoldKey.f9});
+      await portal.press('hold-one-f9');
+      await portal.press('hold-one-f9', down: false);
+      await settle();
+      expect(signs, [('one', HeldSign.down), ('one', HeldSign.unsure)]);
+    });
+
+    test('a long silence and a locked screen leave it unsure', () async {
+      watch(silenceLimit: const Duration(milliseconds: 100));
+      await held.start({'one': HoldKey.f9});
+      await portal.press('hold-one-f9');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(signs, [('one', HeldSign.down), ('one', HeldSign.unsure)]);
+      await portal.press('hold-one-f9', down: false);
+      await settle();
+      expect(signs.last, ('one', HeldSign.up));
+
+      await portal.press('hold-one-f9');
+      await settle();
+      await lock(locked: true);
+      await portal.press('hold-one-f9');
+      await settle();
+      expect(signs.last, ('one', HeldSign.unsure));
+    });
+
+    test('stopping leaves it unsure, and so does a lost desktop', () async {
+      watch();
+      final lost = <void>[];
+      held.lost.listen(lost.add);
+      await held.start({'one': HoldKey.f9});
+      await portal.press('hold-one-f9');
+      await settle();
+      await held.stop();
+      expect(signs, [('one', HeldSign.down), ('one', HeldSign.unsure)]);
+      await held.start({'one': HoldKey.f9});
+      await portal.press('hold-one-f9');
+      await settle();
+      await desktop.releaseName('org.freedesktop.portal.Desktop');
+      await settle();
+      expect(signs.last, ('one', HeldSign.unsure));
+      expect(lost, hasLength(1));
+      await desktop.requestName('org.freedesktop.portal.Desktop');
+    });
+
+    test('refusing them leaves the talk key working', () async {
+      watch();
+      await watcher.start(HoldKey.f8);
+      portal.nextAnswer = 1;
+      final results = await held.start({'one': HoldKey.f9});
+      expect(results['one'], isA<Refused>());
+      await settle();
+      expect(portal.bound.keys, everyElement(startsWith('talk-')));
+      await portal.press('talk-f8');
+      await settle();
+      expect(changes, [true]);
     });
   });
 }

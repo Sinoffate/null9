@@ -87,6 +87,10 @@ class _KeyDialogState extends State<_KeyDialog> {
       );
     } on KeyException catch (error) {
       problem = error;
+    } on Object {
+      // Such as a part of the system that is too old. Without an end to the waiting, this
+      // window could not be closed.
+      problem = const KeyException(KeyProblem.failed);
     }
     _isWaiting = false;
     if (!mounted) return;

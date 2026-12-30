@@ -16,7 +16,9 @@ import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
+import '../call/whisper_agreement.dart';
 import '../permissions/models.dart';
+import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../voice_input/voice_input.dart';
@@ -140,6 +142,7 @@ class Session extends ChangeNotifier {
       onSignedOut: _onSignedOut,
       onAccountDeleted: onAccountDeleted,
     );
+    _live.status.addListener(_onLiveStatus);
     codeChecks = CodeChecks(
       calls.state,
       usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
@@ -265,6 +268,63 @@ class Session extends ChangeNotifier {
   late final CallDevices _callDevices;
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
+  final _callDisconnections = StreamController<void>.broadcast(sync: true);
+  final _whisperAnswers = WhisperAnswers();
+  final _whisperChanges = StreamController<void>.broadcast(sync: true);
+
+  /// Whose whispers this person accepts. Null until the server has said so.
+  WhisperChoices? get whisperChoices => _whisperChoices;
+  WhisperChoices? _whisperChoices;
+
+  /// Whether the app shows who whispers to this person. It plays no whisper otherwise.
+  bool get showsWhispers => _showsWhispers;
+  bool _showsWhispers = false;
+  set showsWhispers(bool shows) {
+    _showsWhispers = shows;
+    if (!_whisperChanges.isClosed) _whisperChanges.add(null);
+  }
+
+  Future<void> loadWhisperChoices() async {
+    try {
+      _setWhisperChoices(await api.whisperChoices());
+    } on ApiException {
+      // The server keeps to them anyway. The next connection tries again.
+    }
+  }
+
+  void _setWhisperChoices(WhisperChoices choices) {
+    if (_ended.isCompleted) return;
+    _whisperChoices = choices;
+    _whisperChanges.add(null);
+    notifyListeners();
+  }
+
+  /// Takes effect here at once, also if the server can't be reached. Throws an
+  /// [ApiException] then, because the server would forget it.
+  Future<void> setWhispersOn({required bool on}) => _changeWhispers(
+    (old) => WhisperChoices(areOn: on, blocked: old.blocked),
+    () => api.setWhispersOn(on: on),
+  );
+
+  Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
+      _changeWhispers(
+        (old) => WhisperChoices(
+          areOn: old.areOn,
+          blocked: blocked
+              ? {...old.blocked, userId}
+              : ({...old.blocked}..remove(userId)),
+        ),
+        () => api.setWhispersBlocked(userId, blocked: blocked),
+      );
+
+  Future<void> _changeWhispers(
+    WhisperChoices Function(WhisperChoices old) change,
+    Future<void> Function() save,
+  ) async {
+    _setWhisperChoices(change(_whisperChoices ?? const WhisperChoices()));
+    await save();
+  }
+
   final _watchMessages = StreamController<Json>.broadcast(sync: true);
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
@@ -300,11 +360,14 @@ class Session extends ChangeNotifier {
   final Set<Timeline> inView = {};
 
   /// Whether [message] would show up in front of the person.
-  bool isOnScreen(Message message) => inView.any(
-    (timeline) =>
-        timeline.channelId == message.channelId &&
-        timeline.root?.id == message.threadRootId,
-  );
+  bool isOnScreen(Message message) => _shownFor(message).isNotEmpty;
+
+  List<Timeline> _shownFor(Message message) => [
+    for (final timeline in inView)
+      if (timeline.channelId == message.channelId &&
+          timeline.root?.id == message.threadRootId)
+        timeline,
+  ];
 
   final Map<String, List<FollowedThread>> _threads = {};
 
@@ -331,11 +394,15 @@ class Session extends ChangeNotifier {
   /// Null for someone who is not on the server on screen.
   Member? memberOf(String userId) => _members[_serverId]?[userId];
 
+  /// Another object whenever anything about the members changed.
+  Object? get membersState => _members[_serverId];
+
   int get memberCount => _members[_serverId]?.length ?? 0;
 
   String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
 
   void start() {
+    _secondTry?.cancel();
     _startAgain?.cancel();
     unawaited(_start());
   }
@@ -377,7 +444,12 @@ class Session extends ChangeNotifier {
   Map<String, int> pause() {
     _isPaused = true;
     _live.stop();
+    _callDisconnections.add(null);
     return _wasReady ? Map.of(_cursors) : const {};
+  }
+
+  void _onLiveStatus() {
+    if (!liveStatus.value.isConnected) _callDisconnections.add(null);
   }
 
   /// Gets everything that was missed since [pause].
@@ -737,6 +809,7 @@ class Session extends ChangeNotifier {
     switch (update) {
       case LiveReady(:final cursors):
         _notificationChanges.add(null);
+        unawaited(loadWhisperChoices());
         _onReady(cursors);
         _talking.reconnected();
         _closedNews.reconnected();
@@ -750,6 +823,8 @@ class Session extends ChangeNotifier {
         _watchMessages.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveWhispersChanged():
+        unawaited(loadWhisperChoices());
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -879,6 +954,25 @@ class Session extends ChangeNotifier {
     if (_channel(server, id) != null) selectChannel(id);
   }
 
+  /// Makes a voice channel that goes away by itself, and leaves the person where they are.
+  /// Null if they went to another server meanwhile.
+  Future<Channel?> makeTemporaryChannel(
+    String name, {
+    required String groupId,
+    int? maxPeople,
+  }) async {
+    final serverId = _serverId!;
+    final id = await api.makeTemporaryChannel(
+      serverId,
+      groupId: groupId,
+      name: name,
+      maxPeople: maxPeople,
+    );
+    await _load(serverId);
+    if (_isDisposed || _serverId != serverId) return null;
+    return _channel(server, id);
+  }
+
   static bool _areEqual<T>(
     Map<String, Map<String, T>> a,
     Map<String, Map<String, T>> b,
@@ -936,6 +1030,16 @@ class Session extends ChangeNotifier {
   /// Who is in the call in a channel of the server on screen.
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
+
+  /// The user ids in every call on a server, by channel.
+  Map<String, Iterable<String>> peopleInCalls(String serverId) => {
+    for (final MapEntry(:key, :value) in (_calls[serverId] ?? const {}).entries)
+      key: value.keys,
+  };
+
+  /// Who the server says is in the call that this device is in.
+  Map<String, Caller> get callersInCall =>
+      _calls[_callServerId]?[_callChannelId] ?? const {};
 
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
@@ -1068,6 +1172,8 @@ class Session extends ChangeNotifier {
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
+          // Before it counts as unread, so that nothing is drawn for that.
+          _shownFor(message).forEach(markRead);
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }
@@ -1417,8 +1523,24 @@ class Session extends ChangeNotifier {
       _callChannelId != channel.id &&
       !isJoining(channel);
 
+  String? get callServerId => _callServerId;
+
   /// The voice channel that this device is in.
+  /// Every voice channel of the server on screen, as far as this person sees.
+  List<Channel> get voiceChannels => [
+    for (final channel in server?.channels ?? const <Channel>[])
+      if (channel.kind == ChannelKind.voice) channel,
+  ];
+
+  /// The name of a channel on the server that the call is on.
+  String? nameInCallOf(String channelId) =>
+      _channel(_details[_callServerId], channelId)?.name;
+
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
+
+  /// Whether the server of the call lets people record it.
+  bool get mayRecordCall =>
+      _details[_callServerId]?.isRecordingAllowed ?? false;
 
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;
@@ -1560,9 +1682,12 @@ class Session extends ChangeNotifier {
     String? serverId,
     Channel channel, {
     _LeftCall? left,
+    bool isSecondTry = false,
   }) async {
     if (serverId == null) return;
     _sayOfCall(null);
+    _sinceAsking = isSecondTry ? null : (Stopwatch()..start());
+    final before = calls.state.value;
     final joining = _tryJoin(
       serverId,
       channel,
@@ -1575,19 +1700,71 @@ class Session extends ChangeNotifier {
     if (problem == null || attempt != _callAttempt) return;
     final closed = _isCallOpen ? null : _closed ?? _lastClosed;
     if (!_isCallOpen) _closed = null;
+    // Joining the same one again is another button.
+    final back = left?.channelId == channel.id ? null : left;
+    // Otherwise the state still tells how an older call ended.
+    final isNews = !identical(calls.state.value, before);
+    if (isNews && _askOnceMore(serverId, channel, closed, left: back)) return;
     final (message, trouble) = problem;
     _sayOfCall(
       message,
-      failed: (
-        serverId: serverId,
-        channelId: channel.id,
-        wasIn: false,
-        trouble: trouble,
-        closed: closed,
-      ),
-      // Joining the same one again is another button.
-      left: left?.channelId == channel.id ? null : left,
+      // Trying again would not make room.
+      failed: message == _fullText(channel)
+          ? null
+          : (
+              serverId: serverId,
+              channelId: channel.id,
+              wasIn: false,
+              trouble: trouble,
+              closed: closed,
+            ),
+      left: back,
     );
+  }
+
+  /// Runs from asking to join a call. Null on the second try.
+  Stopwatch? _sinceAsking;
+  Timer? _secondTry;
+
+  static String _fullText(Channel channel) => '${channel.name} is full.';
+
+  /// Joins a channel with a limit once more after the server took this person out of it at
+  /// once. Two people can get the last place at the same moment, and only asking again tells
+  /// whether that was the reason. False if it was not that.
+  bool _askOnceMore(
+    String serverId,
+    Channel channel,
+    _Closed? closed, {
+    _LeftCall? left,
+  }) {
+    final sinceAsking = _sinceAsking;
+    if (!calls.state.value.wasTakenOut ||
+        channel.temporary?.maxPeople == null ||
+        sinceAsking == null ||
+        sinceAsking.elapsed > const Duration(seconds: 15)) {
+      return false;
+    }
+    _sinceAsking = null;
+    final attempt = _callAttempt;
+    final text =
+        'There may be no room left in ${channel.name}. Asking once more…';
+    _sayOfCall(text, left: left);
+    // A moderator can also have done it, and that news may be on its way.
+    _secondTry?.cancel();
+    _secondTry = Timer(const Duration(seconds: 1), () {
+      if (attempt != _callAttempt) return;
+      final now = _channel(_details[serverId], channel.id);
+      if (now != null && !now.isTakenOut && now.may('connect')) {
+        _closed = closed;
+        unawaited(_enter(serverId, now, left: left, isSecondTry: true));
+      } else if (callNotice == text) {
+        _sayOfCall(
+          'You were taken out of the call in ${channel.name}.',
+          left: left,
+        );
+      }
+    });
+    return true;
   }
 
   /// Answers with what went wrong, if anything did.
@@ -1630,6 +1807,11 @@ class Session extends ChangeNotifier {
     notifyListeners();
     try {
       grant = await api.joinCall(channel.id);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.conflict && channel.temporary != null) {
+        throw ApiException(ApiProblem.conflict, _fullText(channel));
+      }
+      rethrow;
     } finally {
       if (attempt == _callAttempt) {
         _askedChannelId = null;
@@ -1693,6 +1875,92 @@ class Session extends ChangeNotifier {
     _onCallState();
   }
 
+  /// Where being quiet for [Away.minutes] moves this device from its call. Null if it stays
+  /// where it is.
+  ({Channel to, int minutes})? get awayPlan {
+    final server = _details[_callServerId];
+    final away = server?.away;
+    final to = _channel(server, away?.channelId);
+    if (away == null ||
+        to == null ||
+        to.id == _callChannelId ||
+        to.isTakenOut ||
+        !to.may('connect') ||
+        calls.state.value.shares.any((share) => share.isMine) ||
+        calls.streaming.state.value.isOn) {
+      return null;
+    }
+    return (to: to, minutes: max(Away.leastMinutes, away.minutes));
+  }
+
+  /// The move that brought this device to the away channel, until it leaves.
+  ({Channel from, Channel to, int minutes})? get movedAway => _movedAway;
+  ({Channel from, Channel to, int minutes})? _movedAway;
+
+  /// The channel before that, if the person may still join it.
+  Channel? get wayBack {
+    final from = _channel(_details[_callServerId], _movedAway?.from.id);
+    return from != null && from.may('connect') && !from.isTakenOut
+        ? from
+        : null;
+  }
+
+  void stayAway() {
+    _movedAway = null;
+    notifyListeners();
+  }
+
+  /// Joins the away channel with the microphone off. To the server this is like any other
+  /// call that someone joins.
+  Future<void> moveAway() async {
+    final plan = awayPlan;
+    final serverId = _callServerId;
+    final from = callChannel;
+    if (plan == null || serverId == null || from == null) return;
+    final (:to, :minutes) = plan;
+    final wasOnScreen =
+        _serverId == serverId && _channelIds[serverId] == from.id;
+    // Being taken out again is not about a last place here.
+    _sinceAsking = null;
+    final joining = _tryJoin(serverId, to, isMuted: true);
+    final attempt = _callAttempt;
+    final problem = await joining;
+    // Still in the old call, or the person did something else meanwhile.
+    if (_isDisposed || attempt != _callAttempt || _callChannelId == from.id) {
+      return;
+    }
+    if (problem case (final message, final trouble)) {
+      final closed = _closed ?? _lastClosed;
+      _closed = null;
+      return _sayOfCall(
+        'You were quiet for ${minutesText(minutes)}, so Null9 left '
+        '${from.name}. $message',
+        failed: (
+          serverId: serverId,
+          channelId: from.id,
+          wasIn: true,
+          trouble: trouble,
+          closed: closed,
+        ),
+      );
+    }
+    if (_callChannelId != to.id) return;
+    _movedAway = (from: from, to: to, minutes: minutes);
+    if (wasOnScreen) selectChannel(to.id);
+    notifyListeners();
+  }
+
+  /// Goes back to the channel before the away channel, as muted or deafened as they are now.
+  Future<void> leaveAway() async {
+    final serverId = _callServerId;
+    final from = wayBack;
+    if (serverId == null || from == null) return;
+    final wasOnScreen =
+        _serverId == serverId && _channelIds[serverId] == _callChannelId;
+    await _enter(serverId, from);
+    if (wasOnScreen && _callChannelId == from.id) selectChannel(from.id);
+  }
+
   /// The server that a channel is in.
   String? _serverOf(String channelId) => _details.values
       .where((server) => _channel(server, channelId) != null)
@@ -1744,6 +2012,7 @@ class Session extends ChangeNotifier {
   void _endCall() {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
+    _movedAway = null;
     _sayWhetherTalking();
     _sayWhatIsClosed();
     notifyListeners();
@@ -1767,6 +2036,8 @@ class Session extends ChangeNotifier {
       if (_shareNotice case final notice?) _sayOfCall(notice);
     }
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
+    final serverId = _callServerId!;
+    final channel = callChannel;
     if (state.notice case final notice?) {
       callNotice = notice;
       failedCall = (
@@ -1779,6 +2050,7 @@ class Session extends ChangeNotifier {
     }
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
+    if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
   }
 
   MicrophoneProblem? _microphoneProblem;
@@ -1900,7 +2172,9 @@ class Session extends ChangeNotifier {
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();
+    _secondTry?.cancel();
     channelPeople.dispose();
     _talking.dispose();
     pictures.dispose();
@@ -1925,10 +2199,12 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _callDisconnections,
       _watchMessages,
       _watchConnections,
       _presences,
       _notificationChanges,
+      _whisperChanges,
       _profileChanges,
       _reconnections,
     ]) {
@@ -1958,6 +2234,13 @@ class _CallKeyChannel implements KeyChannel {
   Stream<void> get reconnections => _session._callConnections.stream;
 
   @override
+  Stream<void> get disconnections => _session._callDisconnections.stream;
+
+  @override
+  bool get isConnected =>
+      !_session._isPaused && _session.liveStatus.value.isConnected;
+
+  @override
   void send(Json message) => _session._live.send(message);
 
   @override
@@ -1969,6 +2252,26 @@ class _CallKeyChannel implements KeyChannel {
   @override
   DeviceTrust trustOf(String userId, String deviceKey) =>
       _session.knownDevices.trustOf(userId, deviceKey);
+
+  @override
+  WhisperAnswers get whisperAnswers => _session._whisperAnswers;
+
+  @override
+  bool acceptsWhispersFrom(String userId) =>
+      _session.showsWhispers &&
+      // Before the server has said it, it leaves out whoever is blocked.
+      (_session.whisperChoices?.accepts(userId) ?? true);
+
+  @override
+  Stream<void> get whisperChanges => _session._whisperChanges.stream;
+
+  @override
+  Future<({String server, String token})> whisperAccess(
+    String channelId,
+  ) async {
+    final grant = await _session.api.whisperTo(channelId);
+    return (server: grant.url, token: grant.token);
+  }
 }
 
 /// Carries everything about watching over the same connection. A person can watch without

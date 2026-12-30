@@ -2,7 +2,7 @@
 //! never sees audio, video or the keys that encrypt them.
 
 use std::{
-    collections::{HashMap, HashSet, hash_map::Entry},
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -482,7 +482,19 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     let continuing = continuing_streams(app, &mut db).await?;
     let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
 
-    let mut known = HashMap::<(Uuid, Uuid), Option<Access>>::new();
+    // Everyone's permissions, by server. They are only for this round.
+    let mut people = HashMap::<Uuid, Vec<Uuid>>::new();
+    for device in &devices {
+        if let Some(owner) = device.owner().filter(|owner| sessions.contains(owner))
+            && let Some((server, _)) = channels.get(&device.channel_id)
+        {
+            people.entry(*server).or_default().push(owner.0);
+        }
+    }
+    let mut known = HashMap::<Uuid, HashMap<Uuid, Access>>::new();
+    for (server, people) in people {
+        known.insert(server, Access::find_all(&mut db, server, &people).await?);
+    }
     let mut fixes = Vec::new();
     // The devices that may be in their call, if there is room for the person.
     let mut allowed = Vec::new();
@@ -497,12 +509,9 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             fixes.push((device, Fix::Remove));
             continue;
         };
-        let access = match known.entry((server, user)) {
-            Entry::Occupied(found) => found.into_mut(),
-            Entry::Vacant(empty) => empty.insert(Access::find(&mut db, server, user).await?),
-        };
+        let access = known.get(&server).and_then(|people| people.get(&user));
         let permissions =
-            access.as_ref().map_or(Permissions::NONE, |access| access.channel(device.channel_id));
+            access.map_or(Permissions::NONE, |access| access.channel(device.channel_id));
         if !permissions.contains(Permissions::CONNECT) {
             fixes.push((device, Fix::Remove));
             continue;

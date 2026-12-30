@@ -17,7 +17,9 @@ Channel _channel(
   bool isVoice = false,
   bool follows = false,
   Set<String> held = all,
+  Temporary? temporary,
 }) => Channel(
+  temporary: temporary,
   id: id,
   name: id,
   kind: isVoice ? ChannelKind.voice : ChannelKind.text,
@@ -114,6 +116,37 @@ void main() {
         spot('desk', ChannelKind.voice, on: empty),
         'null after null, below voice',
       );
+    });
+
+    test('keeps temporary channels last, and out of the order', () {
+      const match = Place.channel('match'), staff = Place.group('Staff');
+      final server = _server(
+        channels: [
+          _channel('lounge', isVoice: true),
+          _channel('desk', group: 'Staff', isVoice: true),
+          _channel(
+            'match',
+            group: 'Staff',
+            isVoice: true,
+            temporary: const Temporary(),
+          ),
+        ],
+      );
+      for (final isLower in [false, true]) {
+        expect(
+          spot('lounge', match, isLower: isLower, on: server),
+          'Staff after desk, below desk',
+        );
+        expect(spot('desk', match, isLower: isLower, on: server), null);
+        expect(stepAfter(server, match, isUp: isLower), null);
+      }
+      expect(stepAfter(server, const Place.channel('desk'), isUp: false), null);
+      // Other things still go below it.
+      expect(
+        spot('Arc', match, isLower: true, on: server),
+        'null after Staff, below match',
+      );
+      expect(spot('Arc', staff, on: server), 'null after null, above Staff');
     });
 
     test('needs the right to manage the group', () {
@@ -408,7 +441,7 @@ void main() {
     app.api.log.clear();
     await tester.tap(_row('Staff'), buttons: 2);
     await tester.pumpAndSettle();
-    await tapOn(tester, find.text('Rename Staff'));
+    await tapOn(tester, find.text('Rename'));
     final name = find.descendant(
       of: find.byType(ChannelList),
       matching: find.byType(TextField),
@@ -435,13 +468,13 @@ void main() {
       await tapOn(tester, find.text(text));
     }
 
-    await choose('Move two up');
+    await choose('Move up');
     expect(sent().last, 'save null two {"after":null}');
-    await choose('Move two to a group');
+    await choose('Move to a group');
     await tapOn(tester, find.widgetWithText(RadioListTile<String?>, 'Ops'));
     await tapOn(tester, button('Move'));
     expect(sent().last, 'save c1 two {"group_id":"Ops"}');
-    await choose('Delete two');
+    await choose('Delete');
     await tapOn(tester, button('Delete channel'));
     expect(sent().last, 'delete channel two');
   });
