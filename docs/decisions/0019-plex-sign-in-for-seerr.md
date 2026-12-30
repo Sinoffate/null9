@@ -1,7 +1,7 @@
 # 0019: Let a person's Plex sign-in go to the group's Seerr
 
-**Status:** Proposed, 2026-12-30. The project owner chose that each app talks to Seerr itself,
-and `security-engineer` accepts it under the conditions below. Nothing of it is built.
+**Status:** Accepted, 2026-12-30. The project owner chose that each app talks to Seerr itself,
+and `security-engineer` accepts it under the conditions below.
 
 ## Context
 
