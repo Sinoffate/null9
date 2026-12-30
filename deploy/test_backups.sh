@@ -30,8 +30,9 @@ newest() { find "$1/backups" -mindepth 1 -maxdepth 1 -name '2*Z' | sort | tail -
 [ "$(grep -c '^ *image: postgres:' compose.yaml)" = 1 ] ||
     backup_fail "compose.yaml needs exactly one line that starts with 'image: postgres:'"
 images=$(sed -n 's/^ *image: "\{0,1\}\(postgres:[^" ]*\)"\{0,1\}$/\1/p' compose.yaml)
-[ "$(echo "$images" | wc -l)" = 2 ] && [ "$(echo "$images" | sort -u | wc -l)" = 1 ] ||
+if [ "$(echo "$images" | wc -l)" != 2 ] || [ "$(echo "$images" | sort -u | wc -l)" != 1 ]; then
     backup_fail "the backups need the same PostgreSQL as the database"
+fi
 
 says "backups can be turned on" yes '^On' ./backups.sh on
 tries=0
@@ -72,8 +73,9 @@ echo "ok: a backup is private, and holds the same as one by hand"
 first=$(stat -c '%i %Y' "$(kept_file nightly)")
 sleep 1
 says "another backup can be made now" yes 'made' ./backups.sh now
-[ "$first" = "$(stat -c '%i %Y' "$(kept_file nightly)")" ] && [ "$(find nightly/files -type f | wc -l)" = 1 ] ||
+if [ "$first" != "$(stat -c '%i %Y' "$(kept_file nightly)")" ] || [ "$(find nightly/files -type f | wc -l)" != 1 ]; then
     backup_fail "a file that did not change was copied again"
+fi
 [ "$backup" != "$(newest nightly)" ] || backup_fail "there is no new backup"
 echo "ok: a file that did not change takes no more space"
 backup=$(newest nightly)
@@ -97,8 +99,10 @@ echo old > "nightly/files/$only_old"
 mkdir nightly/backups/.new
 chown -R --reference=secrets/livekit-keys.yaml nightly
 says "old backups make room" yes 'made' in_backup -e NULL9_BACKUP_WEEKS=1 -e NULL9_BACKUP_DAYS=1 backup sh /backup.sh now
-[ "$(ls -A nightly/backups)" = "$(basename "$(newest nightly)")" ] && [ ! -e "nightly/files/$only_old" ] &&
-    [ -e "$(kept_file nightly)" ] || backup_fail "wrong things are left: $(find nightly)"
+if [ "$(ls -A nightly/backups)" != "$(basename "$(newest nightly)")" ] || [ -e "nightly/files/$only_old" ] ||
+    [ ! -e "$(kept_file nightly)" ]; then
+    backup_fail "wrong things are left: $(find nightly)"
+fi
 echo "ok: files go with the last backup that has them"
 
 # None of these may leave anything behind or lose the last good backup.

@@ -149,7 +149,7 @@ SELECT size, right(id::text, 2) || '/' || id FROM files WHERE uploaded;
 \\o
 COMMIT;
 END
-    [ -s "$new/database" ] && [ -e /tmp/dumped ] && [ -s "$new/counts" ] || { echo write; return; }
+    if [ ! -s "$new/database" ] || [ ! -e /tmp/dumped ] || [ ! -s "$new/counts" ]; then echo write; return; fi
 
     # What an earlier backup has already, with its checksum from then.
     sizes "$store/files" > /tmp/have
