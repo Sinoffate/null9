@@ -174,6 +174,9 @@ abstract interface class Null9Api implements FileSource {
     String? roleId,
   });
 
+  /// Whether the server has the page that the link of an invite opens. Older ones don't.
+  Future<bool> hasInvitePage();
+
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
 

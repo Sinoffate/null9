@@ -12,6 +12,7 @@ import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'invites/invite_links.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
@@ -22,6 +23,9 @@ import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
 import 'interfaces/scene_fonts.dart';
+import 'message_body/message_body.dart' show openInBrowser;
+import 'plex/plex_account.dart';
+import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
@@ -45,7 +49,8 @@ import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
 
-Future<void> main() async {
+/// [arguments] can hold the link of an invite, on a desktop.
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
@@ -123,6 +128,11 @@ Future<void> main() async {
           save: (choices) => saveHotkeys(settings, choices),
           choices: loadHotkeys(settings),
         );
+  final plex = PlexAccount(
+    settings: settings,
+    store: SystemSecret.plex(settings),
+    openPage: openInBrowser,
+  );
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -158,6 +168,8 @@ Future<void> main() async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    plex: plex,
+    seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(
@@ -172,6 +184,7 @@ Future<void> main() async {
       settings: settings,
       updates: updates,
       notifications: notifications,
+      links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
     ),
   );

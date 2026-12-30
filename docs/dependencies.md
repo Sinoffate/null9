@@ -41,6 +41,8 @@ would warn us.
 | rusqlite | 0.41 | MIT | None found | Reads and writes that file. `openmls_sqlite_storage` already uses it |
 | SQLCipher | 4.19.0, from `sqlcipher-src` 419.0.6 | BSD 3-Clause style, and SQLite is in the public domain | None found | Seals that file. The package comes from one person, so see [below](#sqlcipher) |
 | OpenSSL | 4.1.1, from `openssl-src` | Apache 2.0 | None found | For SQLCipher only, built into the app |
+| aead-stream | 0.6.0 | MIT or Apache 2.0 | None found | Seals files for private messages piece by piece, in the STREAM construction. By the RustCrypto project |
+| aes-gcm | 0.11 | MIT or Apache 2.0 | None found | The cipher for those pieces. By the RustCrypto project. OpenMLS already uses it |
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
@@ -79,6 +81,7 @@ would warn us.
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
+| windows | 0.101.0 | MIT or Apache 2.0 | None found | By Microsoft. Lets the app use the voices of Windows, which turn text into sound on the device. Brings in only its own parts, all from the same project. The "Speech" workflow checks it |
 | flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
 | opusic-sys | 0.7.9 | BSD 3-Clause | None found | Records and plays voice messages, on every system. It builds the unchanged C code of Opus 1.6.1, which comes with it. WebRTC has Opus inside, but gives no access to it. Our own code around it is small. The "Voice messages" workflow checks it |
 | ogg | 0.9.2 | BSD 3-Clause | None found | Reads and writes the container of voice messages. It is all Rust, so a damaged file can't break memory. Brings in only `byteorder` (MIT or Unlicense) |
@@ -200,4 +203,4 @@ diff sqlite3.c ~/.cargo/registry/src/*/sqlcipher-src-*/sqlcipher/sqlcipher.c
 
 - The package also has libtomcrypt from 2018. Only builds for browsers use it. Ours use OpenSSL.
 - `cargo deny` leaves out what only runs while building, and counts these two packages as that. Their
-  licences were read by hand. The app has to show both notices once it holds the library.
+  licences were read by hand. `scripts/rust_notices.py` names both, so that the app shows their notices.

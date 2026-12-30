@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/plex/plex_account.dart';
 import 'package:null9/activity/installed_games.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
@@ -32,6 +34,7 @@ void main() {
   late Settings settings;
   late FakeSecretStore deviceKey;
   late FakeSecretStore list;
+  late FakeSecretStore plexStore;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
@@ -41,6 +44,7 @@ void main() {
     settings = Settings(FakeSettingsStore());
     deviceKey = FakeSecretStore();
     list = FakeSecretStore();
+    plexStore = FakeSecretStore();
     final voice = voiceFor(FakeCallService());
     games = GameSwitcher(
       settings,
@@ -58,6 +62,11 @@ void main() {
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
+      plex: PlexAccount(
+        settings: settings,
+        store: plexStore,
+        openPage: (_) async => true,
+      ),
     );
     addTearDown(() => app.dispose());
   });
@@ -103,6 +112,31 @@ void main() {
     expect(app.session!.triesNext, isFalse);
     settings.isTestVersion = true;
     expect(app.session!.triesNext, isTrue);
+  });
+
+  test('a sign-in to Plex belongs to one account here', () async {
+    plexStore
+      ..saved = jsonEncode({
+        'owner': '$address ${FakeNull9Api.ann.id}',
+        'token': 'secret',
+      })
+      ..wasSaved = true;
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect(app.plex!.tokenForSeerr, 'secret');
+
+    // The server ended the session, so nothing is deleted.
+    api.onSignedOut!();
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect((app.plex!.tokenForSeerr, plexStore.wasSaved), (null, true));
+
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect(app.plex!.tokenForSeerr, 'secret');
+    await app.signOut();
+    expect((app.plex!.tokenForSeerr, plexStore.saved), (null, null));
   });
 
   test('the session follows the switch for what comes later', () async {

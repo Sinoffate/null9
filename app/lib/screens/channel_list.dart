@@ -90,6 +90,7 @@ class ChannelList extends StatefulWidget {
     required this.onShown,
     required this.onThreads,
     required this.onStreams,
+    this.onRequests,
     required this.onSettings,
     this.onBeside,
     this.onPeople,
@@ -97,6 +98,7 @@ class ChannelList extends StatefulWidget {
     this.isElsewhere = false,
     this.isInThreads = false,
     this.isInStreams = false,
+    this.isInRequests = false,
     this.showSelection = true,
   });
 
@@ -123,6 +125,9 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the page to ask for films and series. Null where the server has none.
+  final VoidCallback? onRequests;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
@@ -139,6 +144,7 @@ class ChannelList extends StatefulWidget {
   final bool isElsewhere;
   final bool isInThreads;
   final bool isInStreams;
+  final bool isInRequests;
   final bool showSelection;
 
   @override
@@ -571,6 +577,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isElsewhere &&
         !widget.isInThreads &&
         !widget.isInStreams &&
+        !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
         widget.onBeside != null &&
@@ -871,6 +878,16 @@ class _ChannelListState extends State<ChannelList> {
                     style: TextStyle(fontSize: 13, color: palette.listMuted),
                   ),
             onTap: widget.onStreams,
+          ),
+        if (widget.onRequests case final onRequests?)
+          ListButton(
+            icon: Icons.movie_outlined,
+            text: 'Requests on Plex',
+            label: 'Requests on Plex, for films and series',
+            isBold: widget.isInRequests,
+            isSelected: widget.isInRequests,
+            colour: widget.isInRequests ? palette.listText : palette.listMuted,
+            onTap: onRequests,
           ),
         ListButton(
           icon: Icons.forum_outlined,

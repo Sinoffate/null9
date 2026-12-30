@@ -221,10 +221,33 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Invites as links
+
+An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A
+picture code holds the same link.
+
+- **The code stands behind the `#`,** which browsers never send. So it is in no log of the server or
+  of a web proxy before it. A test opens the page in a real browser and reads all that was sent.
+- **The page loads nothing** and sends nothing. The browser allows only the one script and style that
+  belong to it. It shows a code only if it looks like one that a server made.
+- **The browser may remember the link** in its history, and share that between a person's devices. A code
+  that was used up or has ended lets nobody in.
+- **Whoever runs the server** can change the page, like everything else on it.
+- **The page opens the app** with a link of its own, `null9://voice.example.org/invite#code`. Any page or
+  program can open such a link, so the app ignores everything that is not exactly one. It then shows
+  the server's address, or in streamer mode that it is another one, and contacts nobody before the
+  person says yes.
+- **On a computer,** the system starts the app with the link, so for a moment other programs of
+  the same computer can see it in the list of running programs. A copy that runs already gets it
+  over the session's own bus on Linux. On Windows, it goes only to a window of the same program file.
+- **On Android,** another app can say that it opens these links too. Android then asks which one to use.
+- **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
+  used up or has ended, and streamer mode covers it.
+
 ## What the app contacts
 
-The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions. It asks when someone presses "Check for updates", and at most
+The app talks to the servers a person joins. The one other place that it contacts for everyone is
+GitHub, for the list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
@@ -239,6 +262,11 @@ so that strangers can't look for old ones.
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
+places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
+gets their Plex token, but only after they agreed to its exact address, and then their searches and
+requests. Opening the page alone contacts neither.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -289,13 +317,27 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Speech
+
+`app/packages/speech/` turns text into sound for [reading messages out
+loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
+in the app uses it yet.
+
+- **On the device.** Windows does it with its own voices, inside the app's process. On Android,
+  the app only lists and uses voices that say that they need no network. We can't check what
+  Windows or the speech service of a phone does with the text beyond that.
+- **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
+  the sound. It lies in the app's private folder, without a name from the moment that the phone
+  has it open, and is gone when the phone is done.
+- **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
 could misuse, and shows no notifications of messages and no pokes. A person can also keep this
 on, for streaming with another program, or turn it off.
 
-- **Hidden:** the server's address and the host's contact, the person's own username in their
+- **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is

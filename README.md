@@ -29,10 +29,12 @@ permission to reuse it beyond what GitHub's terms allow.
 | How cameras are sent, and what they cost | [Cameras](docs/cameras.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
+| How watching videos together could work | [Watching videos together](docs/watch-together.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
 | How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
+| What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
