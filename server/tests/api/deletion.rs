@@ -387,6 +387,7 @@ const OTHERS: &str = "
         limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
+        self_pick
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
@@ -436,7 +437,9 @@ const OTHERS: &str = "
     videos: message_id youtube_id viewers_control playing position_ms moved_at revision
     wall: file_id for_good put_at stays_off seen
     welcome: server_id is_on words
+    welcome_answers: server_id question position words role_id
     welcome_channels: server_id channel_id position
+    welcome_questions: server_id position words
 ";
 
 fn others() -> Vec<String> {

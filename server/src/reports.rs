@@ -371,7 +371,8 @@ async fn insert(
          VALUES ($1, $2, $3, $4, $5, $6,
              CASE WHEN $4 THEN (SELECT username FROM users WHERE id = $6) END,
              (SELECT o.id FROM member_roles h JOIN roles o ON o.id = h.role_id
-              WHERE h.server_id = $3 AND h.user_id = $6 ORDER BY o.position DESC LIMIT 1),
+              WHERE h.server_id = $3 AND h.user_id = $6 AND NOT o.self_pick
+              ORDER BY o.position DESC LIMIT 1),
              $7, $8, $9, $10, $11, $12,
              CASE WHEN $4 THEN now() + make_interval(days => $13) END)",
     )
@@ -609,7 +610,8 @@ struct Handler {
 /// away, but not from the owner and administrators.
 async fn handlers(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Handler>> {
     let handlers = sqlx::query_as(
-        "SELECT m.user_id, m.user_id = s.owner_id AS is_owner, max(r.position) AS highest_role
+        "SELECT m.user_id, m.user_id = s.owner_id AS is_owner,
+             max(r.position) FILTER (WHERE NOT r.self_pick) AS highest_role
          FROM servers s
          JOIN members m ON m.server_id = s.id
          JOIN roles r ON r.server_id = s.id AND (r.position = 0 OR EXISTS (
@@ -649,9 +651,9 @@ pub async fn readable(
         "SELECT r.id FROM reports r JOIN servers s ON s.id = r.server_id
          WHERE r.server_id = $1 AND ($2::uuid IS NULL OR r.id = $2) AND NOT r.for_host
              AND r.user_id IS DISTINCT FROM $3 AND r.user_id IS DISTINCT FROM s.owner_id
-             AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE o.id = r.rank_role_id
-                 OR o.id IN (SELECT h.role_id FROM member_roles h
-                     WHERE h.server_id = r.server_id AND h.user_id = r.user_id)), 0)
+             AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE NOT o.self_pick
+                 AND (o.id = r.rank_role_id OR o.id IN (SELECT h.role_id FROM member_roles h
+                     WHERE h.server_id = r.server_id AND h.user_id = r.user_id))), 0)
              AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6)
                  OR r.was_open AND $7)",
     )

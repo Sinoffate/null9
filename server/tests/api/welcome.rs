@@ -118,7 +118,7 @@ async fn only_people_who_join_get_the_page_and_only_once(db: PgPool) {
     let ann = server.admin("ann").await;
     let (id, channel) = ann.create_server().await;
     let old = server.join(&ann, &id, "old").await;
-    let page = |is_on: bool| json!({ "is_on": is_on, "text": "Hi", "channel_ids": [channel] });
+    let page = |is_on: bool| json!({ "is_on": is_on, "text": "Hi", "channel_ids": [channel], "questions": [] });
 
     assert_eq!(set_page(&old, &id, page(true)).await, 403);
     assert_eq!(set_page(&ann, &id, page(false)).await, 204);
@@ -171,7 +171,8 @@ async fn the_page_names_no_channel_that_is_hidden(db: PgPool) {
     let role = text(&ann.post(&format!("/servers/{id}/roles"), only).await.ok(201)["id"]);
     ann.put(&format!("/servers/{id}/members/{}/roles/{role}", bob.id), Value::Null).await.ok(204);
 
-    let page = |ids: &[&str]| json!({ "is_on": true, "text": "Hi", "channel_ids": ids });
+    let page =
+        |ids: &[&str]| json!({ "is_on": true, "text": "Hi", "channel_ids": ids, "questions": [] });
     assert_eq!(set_page(&ann, &id, page(&[&secret, &open])).await, 204);
     assert_eq!(seen_by(&bob, &id).await["page"], page(&[&open]));
     for wrong in [

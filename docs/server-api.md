@@ -965,8 +965,11 @@ announcement that each person sees once. Neither shows a notification.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/welcome` | | Membership |
-| `PUT /servers/{server}/welcome` | `is_on`, `text`, `channel_ids` | `edit_welcome` |
+| `PUT /servers/{server}/welcome` | `is_on`, `text`, `channel_ids`, `questions`? | `edit_welcome` |
 | `PUT /servers/{server}/welcome/done` | | Membership |
+| `PUT /servers/{server}/welcome/choice` | `pick`?, `drop`?: role ids | Membership |
+| `GET /servers/{server}/welcome/roles` | | `edit_welcome` |
+| `PUT /servers/{server}/welcome/roles` | `role_ids` | `edit_welcome`, and the right to give each role that changes |
 | `PUT /servers/{server}/daily-message` | `heading`, `text`?, `ends_at`? | `edit_welcome` |
 | `DELETE /servers/{server}/daily-message` | | `edit_welcome` |
 | `PUT /servers/{server}/daily-message/seen` | `id` | Membership |
@@ -979,8 +982,12 @@ announcement that each person sees once. Neither shows a notification.
 - **Hidden channels** are left out of the answer, and naming one is refused like a missing
   channel. When someone saves the page, those that are hidden from them stay on it, at the end.
 - **`is_due`** says whether the app should open the page by itself. That is so for someone who
-  joined while the page was on, until one of their devices sends `done`. The app sends that when
-  they finish the page or skip it. Everyone can still open the page later.
+  joined while the page was on, until one of their devices sends `done` or `choice`. The app
+  sends the first when they skip the page. Everyone can still open the page later.
+- **`questions`** are up to 5, each with `text` (up to 100 characters) and 1 to 10 `answers`.
+  An answer has `text` (up to 60 characters) and `role_id`: a
+  [marked role](#roles-that-people-pick-themselves), or `null`. Leaving `questions` out removes
+  them all.
 - **`message`** has `id`, `heading` (up to 100 characters), `text` (up to 2000 characters and 40
   lines), `author_id`, `author_name`, `created_at`, `ends_at` and `is_new`, or is `null`. It is
   gone after `ends_at`. Without one it stays until someone replaces or deletes it.
@@ -989,9 +996,44 @@ announcement that each person sees once. Neither shows a notification.
 - Another heading or text makes a new message, which everyone sees again. Another `ends_at` alone
   does not.
 - `welcome_changed` announces every change. `welcome_seen` tells a person's devices that one of
-  them sent `done` or `seen`. Load both again.
+  them sent `done`, `choice` or `seen`. Load both again.
 - The server keeps the last message that each member saw, and whether the page is due. It forgets
   both when they leave. The message goes with its author's account.
+
+#### Roles that people pick themselves
+
+An answer on the welcome page can give a role. Only a role that was marked for this can be
+picked, and `PUT …/welcome/roles` sets which ones are.
+
+- **A marked role only lets people take part.** It may allow `view_channel`, `send_messages`,
+  `add_reactions`, `attach_files`, `connect`, `speak`, `use_camera`, `share_screen` and
+  `share_sound`, and nothing else. It denies nothing, never says "always" or "never", has no
+  `own_only` and no limits, and doesn't say who may act on its people. This goes for the role
+  itself and for all its channel and group overrides. No other role names it in its `givers` or
+  its `protection`.
+- **The server checks this** when a role is marked, when a marked role or one of its overrides
+  changes, and again when someone picks it. A change that breaks it is refused with `403`, and
+  so is moving a marked role to another position. Take the mark away first.
+- **A marked role gives no rank.** Otherwise, picking one could protect someone from the
+  moderators below it.
+- **`GET …/welcome/roles`** lists every role but everyone's, with `role_id`, `is_marked` and
+  `may_change`: whether the caller may give it to others. Being named in its `givers` is not
+  enough for that, because those people can't give it to themselves. Then `permissions`,
+  `denies` (also "never"), `always`, `own_only`, `limits`, `protects` (who may act on its people)
+  and `named` (by another role) say what keeps it from being marked. When `may_change` is
+  `false` those are always empty, because they could tell about a hidden channel.
+- **`choice`** gives the caller the roles in `pick` and takes those in `drop`. It answers with
+  `picked`, `dropped` and `refused`. The first two hold what changed. Refused are roles that the
+  page doesn't offer, or not any more, and the others still count. Only the page's roles can be
+  picked, and only while it is on. Any marked role can be dropped. During a timeout, the answer
+  is `403`, and in a [lockdown](#lockdown) that leaves writing to moderators it is `read_only`.
+  A role that someone holds in one place only is not touched.
+- **The answers are not kept,** only the roles. The app sees from those what someone chose.
+- **Taking the mark away** takes the role's answers off the page. People who have the role keep
+  it, and it counts for their rank again.
+- **Taking a marked role from someone does not keep them out: they can pick it again.** To keep
+  a person out of a channel, add an exception for that person there. It wins over every role
+  that can be picked. What another role denies in a channel doesn't win over one that allows it.
 
 ### The log
 
@@ -1074,13 +1116,15 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
-| `welcome_updated` | Changed: `is_on`, `text`, `channels`. The last two only say that it happened |
+| `welcome_updated` | Changed: `is_on`, `text`, `channels`, `questions`. The last three only say that it happened |
 | `daily_message_set`, `daily_message_removed` | `ends_at` if it has one. Never the words |
 | `gif_added`, `gif_renamed`, `gif_removed` | None |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `own_only`, `givers` and `protection` (with the names of the roles), `color`, `hidden_in_list`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite. For a role in one place, the entry names the channel or group. `by_server` is true for the role that comes with a temporary channel |
+| `role_marked`, `role_unmarked` | `name`. Whether people can [pick the role themselves](#roles-that-people-pick-themselves) |
+| `role_picked`, `role_dropped` | `name`. The person did it on the welcome page, so `actor_id` and `user_id` are the same |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
@@ -1433,6 +1477,8 @@ A few reach further than their name says:
 These hold for all of them:
 
 - Every member has the role at position 0. A higher position outranks a lower one.
+- `self_pick` says whether [people can pick the role themselves](#roles-that-people-pick-themselves).
+  Such a role gives no rank.
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
 - Nobody can give away or take away a permission that they lack. For giving, taking or
@@ -5201,7 +5247,7 @@ a `resync` instead. The server then sends:
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `shelf_changed` | Something that the person can see on the [game shelf](#game-shelf) of `server_id` changed | Load it again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
-| `welcome_seen` | The person saw the message of the day in `server_id`, or finished its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
+| `welcome_seen` | The person saw the message of the day in `server_id`, or finished or skipped its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
@@ -5672,6 +5718,7 @@ nobody else, not even the person themselves:
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
 | Lines on voice channels written by one person | 5, then 1 every 10 seconds |
 | Knocks by one person | 3, then 1 a minute |
+| Choices on welcome pages by one person | 10, then 3 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |

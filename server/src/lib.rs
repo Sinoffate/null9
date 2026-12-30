@@ -133,6 +133,7 @@ mod rounds;
 mod secret_roles;
 mod security_keys;
 mod seerr;
+mod self_roles;
 mod servers;
 mod settings;
 pub mod setup;
@@ -580,6 +581,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/welcome", get(welcome::show).put(welcome::set))
         .route("/servers/{server}/welcome/done", put(welcome::done))
+        .route("/servers/{server}/welcome/roles", get(self_roles::list).put(self_roles::mark))
+        .route("/servers/{server}/welcome/choice", put(self_roles::choose))
         .route(
             "/servers/{server}/daily-message",
             put(welcome::set_message).delete(welcome::remove_message),

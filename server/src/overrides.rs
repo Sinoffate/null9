@@ -25,7 +25,7 @@ use crate::{
     permissions::{Permissions, Rules},
     place_roles::{self, Settings},
     previews::{self, Trial},
-    role_givers, roles, temporary,
+    role_givers, roles, self_roles, temporary,
 };
 
 type State = axum::extract::State<App>;
@@ -482,6 +482,9 @@ pub async fn insert_fresh(
         } else {
             require_grantable(access.grantable(), rules.allow | rules.deny)
                 .map_err(|error| blocked(error, subject))?;
+            self_roles::require_override(db, access.server_id, *role_id, *rules)
+                .await
+                .map_err(|error| blocked(error, subject))?;
         }
     }
     // One that says nothing is not stored, as in `write`.
@@ -545,6 +548,7 @@ async fn check_change(
         Subject::Role(id) => {
             let position = roles::find(db, access.server_id, id).await?.position;
             access.require_above_in(place.id(), position)?;
+            self_roles::require_override(db, access.server_id, id, new).await?;
         }
         Subject::Person(id) if id == access.user_id => {
             // Someone who became the owner may tidy up what was set for them before.

@@ -23,6 +23,8 @@ use crate::{
 type State = axum::extract::State<App>;
 
 const MOST_CHANNELS: usize = 10;
+const MOST_QUESTIONS: usize = 5;
+const MOST_ANSWERS: usize = 10;
 
 #[derive(Serialize)]
 pub struct Welcome {
@@ -39,6 +41,22 @@ pub struct Page {
     text: String,
     /// In an answer, only those that the caller can see.
     channel_ids: Vec<Uuid>,
+    /// Without those that have no answers left.
+    #[serde(default)]
+    questions: Vec<Question>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+struct Question {
+    text: String,
+    answers: Vec<Answer>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+struct Answer {
+    text: String,
+    /// One that people may give themselves, or null.
+    role_id: Option<Uuid>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -117,10 +135,20 @@ pub async fn set(
     let words = text::lines("The welcome text", &body.text, 1000, 20)?;
     let mut ids = body.channel_ids;
     text::at_most("The number of channels", ids.len(), MOST_CHANNELS)?;
+    let questions = checked(body.questions)?;
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     access.require(Permissions::EDIT_WELCOME)?;
     access.require_server_not_read_only()?;
+    let marked: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM roles WHERE server_id = $1 AND self_pick")
+            .bind(server_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let mut given = questions.iter().flat_map(|q| &q.answers).filter_map(|a| a.role_id);
+    if !given.all(|id| marked.contains(&id)) {
+        return invalid("An answer can only give a role that people may give themselves.");
+    }
     let visible = access.visible_channels(&mut tx).await?;
     // One that is hidden from the person gives the same answer as one that is missing.
     if !ids.iter().all(|id| visible.contains(id)) {
@@ -130,7 +158,12 @@ pub async fn set(
         return invalid("A channel is there twice.");
     }
     let old = stored(&mut tx, server_id).await?;
-    let old = old.unwrap_or(Page { is_on: false, text: String::new(), channel_ids: vec![] });
+    let old = old.unwrap_or(Page {
+        is_on: false,
+        text: String::new(),
+        channel_ids: vec![],
+        questions: vec![],
+    });
     // The person can't know about the others, so those stay.
     ids.extend(old.channel_ids.iter().filter(|id| !visible.contains(id)));
 
@@ -155,12 +188,14 @@ pub async fn set(
     .bind(&ids)
     .execute(&mut *tx)
     .await?;
+    save_questions(&mut tx, server_id, &questions).await?;
     // The log says that these changed, and not how.
     let changed = |is: bool| is.then_some(true);
     Entry::new("welcome_updated")
         .change("is_on", old.is_on, body.is_on)
         .detail_if("text", changed(old.text != words))
         .detail_if("channels", changed(old.channel_ids != ids))
+        .detail_if("questions", changed(old.questions != questions))
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, server_id, Event::WelcomeChanged).await?;
@@ -168,21 +203,26 @@ pub async fn set(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The caller answered the page or skipped it.
+/// The caller skipped the page.
 pub async fn done(app: State, caller: Caller, Path(server_id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     Access::load(&mut tx, server_id, caller.user_id).await?;
+    finish(&mut tx, server_id, caller).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The page doesn't open by itself for the caller any more.
+pub async fn finish(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Result<()> {
     let changed = sqlx::query(
         "UPDATE members SET welcome_due = false
          WHERE server_id = $1 AND user_id = $2 AND welcome_due",
     )
     .bind(server_id)
     .bind(caller.user_id)
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
-    tell_if(&mut tx, server_id, caller, changed.rows_affected() > 0).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    tell_if(db, server_id, caller, changed.rows_affected() > 0).await
 }
 
 /// Replaces the message of the day. With another heading or text, everyone sees it again.
@@ -309,7 +349,76 @@ async fn stored(db: &mut PgConnection, server_id: Uuid) -> Result<Option<Page>> 
          FROM welcome w WHERE server_id = $1",
     )
     .bind(server_id)
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?;
-    Ok(page.map(|(is_on, text, channel_ids)| Page { is_on, text, channel_ids }))
+    let Some((is_on, text, channel_ids)) = page else { return Ok(None) };
+    let answers: Vec<(i32, String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT q.position, q.words, a.words, a.role_id FROM welcome_questions q
+         JOIN welcome_answers a ON a.server_id = q.server_id AND a.question = q.position
+         WHERE q.server_id = $1 ORDER BY q.position, a.position",
+    )
+    .bind(server_id)
+    .fetch_all(db)
+    .await?;
+    let mut questions = Vec::new();
+    for one in answers.chunk_by(|a, b| a.0 == b.0) {
+        let answers = one
+            .iter()
+            .map(|(_, _, text, role_id)| Answer { text: text.clone(), role_id: *role_id });
+        questions.push(Question { text: one[0].1.clone(), answers: answers.collect() });
+    }
+    Ok(Some(Page { is_on, text, channel_ids, questions }))
+}
+
+fn checked(questions: Vec<Question>) -> Result<Vec<Question>> {
+    text::at_most("The number of questions", questions.len(), MOST_QUESTIONS)?;
+    let each = questions.into_iter().map(|question| {
+        if question.answers.is_empty() {
+            return invalid("A question needs an answer to choose.");
+        }
+        text::at_most("The number of answers", question.answers.len(), MOST_ANSWERS)?;
+        let answers = question.answers.into_iter().map(|answer| {
+            Ok(Answer { text: text::name("The answer", &answer.text, 60)?, ..answer })
+        });
+        Ok(Question {
+            text: text::name("The question", &question.text, 100)?,
+            answers: answers.collect::<Result<_>>()?,
+        })
+    });
+    each.collect()
+}
+
+async fn save_questions(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    questions: &[Question],
+) -> Result<()> {
+    sqlx::query("DELETE FROM welcome_questions WHERE server_id = $1")
+        .bind(server_id)
+        .execute(&mut *db)
+        .await?;
+    for (place, question) in (0i32..).zip(questions) {
+        sqlx::query(
+            "INSERT INTO welcome_questions (server_id, position, words) VALUES ($1, $2, $3)",
+        )
+        .bind(server_id)
+        .bind(place)
+        .bind(&question.text)
+        .execute(&mut *db)
+        .await?;
+        let (words, roles): (Vec<&str>, Vec<Option<Uuid>>) =
+            question.answers.iter().map(|a| (a.text.as_str(), a.role_id)).unzip();
+        sqlx::query(
+            "INSERT INTO welcome_answers (server_id, question, position, words, role_id)
+             SELECT $1, $2, place, words, role FROM unnest($3::text[], $4::uuid[])
+                 WITH ORDINALITY AS answers (words, role, place)",
+        )
+        .bind(server_id)
+        .bind(place)
+        .bind(words)
+        .bind(roles)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
 }

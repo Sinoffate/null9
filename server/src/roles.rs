@@ -23,7 +23,7 @@ use crate::{
     protection::{self, Protection, protection_columns, sorted},
     role_givers,
     role_limits::{Changes, Limits, limit_columns, require_settable},
-    text,
+    self_roles, text,
 };
 
 type State = axum::extract::State<App>;
@@ -32,7 +32,8 @@ type State = axum::extract::State<App>;
 macro_rules! role_columns {
     () => {
         concat!(
-            "id, name, position, permissions, always, never, own_only, givers, color, hidden_in_list, ",
+            "id, name, position, permissions, always, never, own_only, givers, color, hidden_in_list, \
+             self_pick, ",
             protection_columns!(),
             ", ",
             limit_columns!()
@@ -64,6 +65,8 @@ pub struct Role {
     pub color: Option<Color>,
     /// Whether the list of people has no group for it. Only for looks: everyone can still read it.
     pub hidden_in_list: bool,
+    /// Whether people may give it to themselves on the welcome page. See `self_roles`.
+    pub self_pick: bool,
     #[sqlx(flatten)]
     pub limits: Limits,
 }
@@ -413,12 +416,14 @@ pub async fn update(
         access.require(Permissions::GIVE_ROLES)?;
         require_control(&mut tx, &access, &old).await?;
         role_givers::check(&mut tx, server_id, &role, &givers).await?;
+        self_roles::require_none(&mut tx, &givers).await?;
         role.givers = givers;
     }
     role.protection = body.protection.change(role.protection)?;
     old.protection.require_change(&access, &role.protection)?;
     let named = sorted(&body.protection.named().collect::<Vec<_>>());
     role_givers::require_roles(&mut tx, server_id, &named).await?;
+    self_roles::require_none(&mut tx, &named).await?;
     role.limits = body.limits.change(role.limits)?;
     require_settable(
         &access.limits,
@@ -461,6 +466,7 @@ pub async fn update(
         .await?;
         role.position = position;
     }
+    self_roles::require_role(&mut tx, &old, &role).await?;
     let before = match trial.dry_run {
         true => holders(&mut tx, server_id, &role).await?,
         false => limited_holders(&mut tx, &access, &role).await?,
@@ -690,8 +696,19 @@ pub async fn ready_made(_caller: Caller) -> Json<[ReadyMade; 4]> {
 
 /// Whether this person could give the role to someone now, with an invite.
 pub async fn can_give(db: &mut PgConnection, access: &Access, role: &Role) -> Result<bool> {
-    let allowed = match require_handing_out(db, access, role.id, None).await {
-        Ok(_) => require_for_newcomers(db, access, role).await,
+    let handing_out = require_handing_out(db, access, role.id, None).await;
+    for_newcomers(db, access, handing_out).await
+}
+
+/// The same without being named for it. Someone who is can't give themselves the role.
+pub async fn can_give_to_all(db: &mut PgConnection, access: &Access, role: &Role) -> Result<bool> {
+    let giving = require_giving(db, access, role.id).await;
+    for_newcomers(db, access, giving).await
+}
+
+async fn for_newcomers(db: &mut PgConnection, access: &Access, role: Result<Role>) -> Result<bool> {
+    let allowed = match role {
+        Ok(role) => require_for_newcomers(db, access, &role).await,
         Err(refused) => Err(refused),
     };
     match allowed {

@@ -82,6 +82,7 @@ mod rounds;
 mod secret_roles;
 mod security_keys;
 mod seerr;
+mod self_roles;
 mod server_log;
 mod settings;
 mod setup;
