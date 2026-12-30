@@ -18,6 +18,7 @@ import '../soundboard/soundboard_scope.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
+import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
@@ -225,6 +226,12 @@ class _ChannelListState extends State<ChannelList> {
           : null,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
+      badConnection: switch (session.connectionOf(channel.id, id)) {
+        final details? when details.problem != null => connectionInWords(
+          details,
+        ),
+        _ => null,
+      },
       sign: callerSignOf(session, channel, id),
       whisper: !isInServerCall
           ? null
@@ -553,6 +560,7 @@ class _ChannelListState extends State<ChannelList> {
               listenable: Listenable.merge([
                 session.codeChecks,
                 session.talking,
+                session.connections,
                 widget.recordings,
                 widget.whispers,
               ]),
@@ -1045,6 +1053,7 @@ class _CallerRow extends StatelessWidget {
     this.isMissing = false,
     required this.isTalking,
     required this.closed,
+    this.badConnection,
     this.sign,
   });
 
@@ -1061,6 +1070,9 @@ class _CallerRow extends StatelessWidget {
 
   /// By themselves.
   final Closed closed;
+
+  /// The numbers of a connection that has a problem, for administrators.
+  final String? badConnection;
 
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
@@ -1148,6 +1160,7 @@ class _CallerRow extends StatelessWidget {
           Closed.microphone => 'muted',
           Closed.nothing => null,
         },
+        if (badConnection != null) 'bad connection, $badConnection',
         if (isLeaving) 'not yet removed',
       ].join(', '),
       customSemanticsActions: {
@@ -1261,6 +1274,16 @@ class _CallerRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                if (badConnection case final words?)
+                  Tooltip(
+                    message: 'Bad connection: $words',
+                    excludeFromSemantics: true,
+                    child: Icon(
+                      Icons.signal_cellular_connected_no_internet_0_bar,
+                      size: 16,
+                      color: palette.listDanger,
+                    ),
+                  ),
                 ...closedSigns(
                   closed,
                   isMutedByModerator: caller.isMuted,

@@ -1175,6 +1175,7 @@ start from now. The server then sends:
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
@@ -1368,6 +1369,50 @@ The server tells everyone who can see the channel, in the call or not:
 - For the call that the app is in, use its own measurement instead.
 - The server keeps this in memory only. It is never stored or logged.
 
+### Connections
+
+While a device is in a call, its app says over the same connection how its own way to the media
+server does:
+
+```json
+{
+  "type": "connection",
+  "channel_id": "<channel id>",
+  "ping": 40,
+  "lost_sent": 1,
+  "lost_received": 0
+}
+```
+
+- `ping` is in milliseconds, there and back. Round it to 10, and send at least 10, because an
+  exact one hints at how far away someone is. The server rounds it again.
+- The other two are the part of the voice that got lost lately, in whole percents: what this
+  person says, and what they hear. Leave out what is not known, as while nobody talks.
+- Say it every 5 seconds. The server forgets it after 15 seconds, when the live connection ends,
+  and once the device is no longer in the call.
+- The server ignores it from a device that is not in that call, without an answer. It takes at
+  most a minute of `ping` and a loss of 100.
+- Send nothing else, such as a network address.
+
+The server tells the owner of the server and everyone with the `administrator` permission, and
+nobody else, not even the person themselves:
+
+```json
+{
+  "type": "connections",
+  "server_id": "<server id>",
+  "channels": {
+    "<channel id>": { "<user id>": { "ping": 40, "lost_sent": 1, "lost_received": 0 } }
+  }
+}
+```
+
+- It always holds everyone in a call in that server whose app said something, at most every 2
+  seconds, and only when something changed. For someone with two devices in a call, each number
+  is the worse of the two.
+- Any app can claim any numbers, so they are a help and no proof.
+- The server keeps this in memory only. It is never stored or logged.
+
 ## Limits
 
 | What | Limit |
@@ -1384,6 +1429,7 @@ The server tells everyone who can see the channel, in the call or not:
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
+| News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Searches by one person | 10, then 1 a second |
