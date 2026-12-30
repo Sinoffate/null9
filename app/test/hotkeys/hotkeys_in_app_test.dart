@@ -7,6 +7,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/ui/share_dialog.dart';
 
 import '../permissions/open_app.dart';
@@ -176,6 +177,27 @@ void main() {
     await tapOn(tester, find.text('Cancel'));
     await press(tester, HotkeyAction.share);
     expect(find.byType(ShareDialog), findsOneWidget);
+  });
+
+  testDesktop('sharing starts with the last settings, but no source', (
+    tester,
+  ) async {
+    final aims = find.byType(RadioGroup<ShareAim>);
+    ShareAim? aim() => tester.widget<RadioGroup<ShareAim>>(aims).groupValue;
+    await open(tester);
+    inCall();
+    await press(tester, HotkeyAction.share);
+    expect(aim(), ShareAim.motion);
+    await tester.ensureVisible(aims);
+    await tapOn(tester, find.text('Sharp text, for code and documents'));
+    await tester.ensureVisible(find.text('Notes'));
+    await tapOn(tester, find.text('Notes'));
+    await tapOn(tester, find.text('Share Notes'));
+    expect(app.calls.shared?.name, 'Notes');
+    await press(tester, HotkeyAction.share);
+    await press(tester, HotkeyAction.share);
+    expect(aim(), ShareAim.detail);
+    expect(find.text('Share Notes'), findsNothing);
   });
 
   testDesktop('sharing stops at once, behind the other app', (tester) async {

@@ -82,7 +82,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     if kind != Kind::Voice {
         return Err(Error::Forbidden("Text channels do not hold calls."));
     }
-    let screen_limits = screen_limits(&mut db, access.server_id).await?;
+    let screen_limits = screen_limits(&mut db, &access).await?;
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
@@ -128,14 +128,15 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
 
-async fn screen_limits(db: &mut PgConnection, server_id: Uuid) -> Result<ScreenLimits> {
-    let limits = sqlx::query_as(
+/// What this person's app has to keep to.
+async fn screen_limits(db: &mut PgConnection, access: &Access) -> Result<ScreenLimits> {
+    let limits: ScreenLimits = sqlx::query_as(
         "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
     )
-    .bind(server_id)
+    .bind(access.server_id)
     .fetch_one(db)
     .await?;
-    Ok(limits)
+    Ok(limits.for_person(&access.limits))
 }
 
 /// The way in for an extra connection of a device.
@@ -211,7 +212,7 @@ pub async fn share(
     if !app.keys.is_member(device, channel_id) && !app.keys.streams(device, channel_id) {
         return Err(Error::Conflict("This device is not in that channel's call."));
     }
-    let limits = screen_limits(&mut db, access.server_id).await?;
+    let limits = screen_limits(&mut db, &access).await?;
     let suffix = media::SHARE_SUFFIX;
     let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
     let sources: &[_] = if wanted.sound && permissions.contains(Permissions::SEND_SHARE_SOUND) {

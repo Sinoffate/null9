@@ -11,6 +11,7 @@ use crate::{
     events,
     layers::{Layer, Layers},
     permissions::Permissions,
+    role_limits::{Limit, Limits, limit_columns},
 };
 
 pub struct Access {
@@ -21,6 +22,8 @@ pub struct Access {
     pub highest_role: i32,
     /// What they may do in the server as a whole.
     pub server: Permissions,
+    /// The most that their roles let them do. Empty for the owner and administrators.
+    pub limits: Limits,
     /// During a timeout, when it ends. The owner cannot have one.
     pub timed_out_until: Option<OffsetDateTime>,
     /// The voice channels where a moderator muted them, and those whose call a moderator
@@ -36,8 +39,23 @@ pub struct Access {
     roles: Vec<Held>,
 }
 
-/// A role that someone has: its id, position and permissions.
-type Held = (Uuid, i32, Permissions);
+/// A role that someone has.
+#[derive(Clone, sqlx::FromRow)]
+struct Held {
+    id: Uuid,
+    position: i32,
+    permissions: Permissions,
+    #[sqlx(flatten)]
+    limits: Limits,
+}
+
+/// A role of the server, and who of the people asked about has it.
+#[derive(sqlx::FromRow)]
+struct WithHolders {
+    #[sqlx(flatten)]
+    role: Held,
+    holders: Vec<Uuid>,
+}
 
 /// Someone whose permissions are being worked out.
 struct Person {
@@ -90,19 +108,21 @@ impl Access {
             return Ok(HashMap::new());
         }
 
-        let roles: Vec<(Uuid, i32, Permissions, Vec<Uuid>)> = sqlx::query_as(
-            "SELECT r.id, r.position, r.permissions,
-                 ARRAY(SELECT mr.user_id FROM member_roles mr WHERE mr.server_id = r.server_id
-                       AND mr.role_id = r.id AND mr.user_id = ANY($2))
+        let roles: Vec<WithHolders> = sqlx::query_as(concat!(
+            "SELECT r.id, r.position, r.permissions, ",
+            limit_columns!(),
+            ", ARRAY(SELECT mr.user_id FROM member_roles mr WHERE mr.server_id = r.server_id
+                       AND mr.role_id = r.id AND mr.user_id = ANY($2)) AS holders
              FROM roles r WHERE r.server_id = $1",
-        )
+        ))
         .bind(server_id)
         .bind(user_ids)
         .fetch_all(&mut *db)
         .await?;
         let people = found.iter().map(|&(user_id, is_owner, ..)| {
-            let held = roles.iter().filter(|r| r.1 == 0 || r.3.contains(&user_id));
-            Person { user_id, is_owner, roles: held.map(|r| (r.0, r.1, r.2)).collect() }
+            let held =
+                roles.iter().filter(|r| r.role.position == 0 || r.holders.contains(&user_id));
+            Person { user_id, is_owner, roles: held.map(|r| r.role.clone()).collect() }
         });
         let built = Self::build(db, server_id, people.collect()).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
@@ -123,10 +143,11 @@ impl Access {
 
     /// What a member would have with only this role, and the one everybody has.
     pub async fn of_role(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Self> {
-        let roles: Vec<Held> = sqlx::query_as(
-            "SELECT id, position, permissions FROM roles
-             WHERE server_id = $1 AND (position = 0 OR id = $2)",
-        )
+        let roles: Vec<Held> = sqlx::query_as(concat!(
+            "SELECT id, position, permissions, ",
+            limit_columns!(),
+            " FROM roles WHERE server_id = $1 AND (position = 0 OR id = $2)",
+        ))
         .bind(server_id)
         .bind(role_id)
         .fetch_all(&mut *db)
@@ -152,7 +173,7 @@ impl Access {
         }
         let user_ids: Vec<Uuid> = limited.iter().map(|access| access.user_id).collect();
         let role_ids: HashSet<Uuid> =
-            limited.iter().flat_map(|access| access.roles.iter().map(|r| r.0)).collect();
+            limited.iter().flat_map(|access| access.roles.iter().map(|r| r.id)).collect();
         // Those of each group and channel, and again those of the group for every
         // channel that follows it.
         type Row = (Uuid, Option<Uuid>, Option<Uuid>, Permissions, Permissions);
@@ -182,15 +203,24 @@ impl Access {
 
     fn without_overrides(server_id: Uuid, person: Person) -> Self {
         let Person { user_id, is_owner, roles } = person;
-        let server = everywhere(is_owner, roles.iter().fold(Permissions::NONE, |all, r| all | r.2));
+        let server = everywhere(
+            is_owner,
+            roles.iter().fold(Permissions::NONE, |all, r| all | r.permissions),
+        );
         let highest_role =
-            if is_owner { i32::MAX } else { roles.iter().map(|r| r.1).max().unwrap_or(0) };
+            if is_owner { i32::MAX } else { roles.iter().map(|r| r.position).max().unwrap_or(0) };
+        let limits = if server == Permissions::ALL {
+            Limits::NONE
+        } else {
+            Limits::most_generous(roles.iter().map(|r| &r.limits))
+        };
         Self {
             server_id,
             user_id,
             is_owner,
             highest_role,
             server,
+            limits,
             timed_out_until: None,
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
@@ -207,8 +237,8 @@ impl Access {
         let Some(role_id) = role_id else {
             return (user_id == Some(self.user_id)).then_some(Layer::Person);
         };
-        let held = self.roles.iter().find(|r| r.0 == role_id)?;
-        Some(if held.1 == 0 { Layer::Everyone } else { Layer::Roles })
+        let held = self.roles.iter().find(|r| r.id == role_id)?;
+        Some(if held.position == 0 { Layer::Everyone } else { Layer::Roles })
     }
 
     /// What they may do in one channel of this server.
@@ -289,7 +319,11 @@ impl Access {
     /// What settles one permission in a channel, using the same data as `channel`.
     pub fn reason(&self, channel_id: Uuid, permission: Permissions) -> Reason {
         let holders = |wanted| {
-            self.roles.iter().filter(|r| r.2.contains(wanted)).map(|r| r.0).collect::<Vec<_>>()
+            self.roles
+                .iter()
+                .filter(|r| r.permissions.contains(wanted))
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
         };
         if self.is_owner {
             return Reason::Owner;
@@ -328,7 +362,49 @@ impl Access {
     }
 
     pub fn has_role(&self, role_id: Uuid) -> bool {
-        self.roles.iter().any(|r| r.0 == role_id)
+        self.roles.iter().any(|r| r.id == role_id)
+    }
+
+    /// The roles that settle a limit of theirs. None of them means that they have no limit.
+    pub fn limited_by(&self, limit: Limit) -> Vec<Uuid> {
+        let Some(most) = self.limits.get(limit) else { return vec![] };
+        self.roles.iter().filter(|r| r.limits.get(limit) == Some(most)).map(|r| r.id).collect()
+    }
+
+    /// What they may do in the server as a whole once a timeout is over.
+    pub fn lasting(&self) -> Permissions {
+        self.from_roles
+    }
+
+    /// How much of something they may do anywhere in the server, once a timeout is over.
+    fn reach(&self, limit: Limit) -> i64 {
+        let allows = |held: Permissions| held.contains(limit.permission());
+        let allowed = allows(self.from_roles)
+            || self.overrides.values().any(|layers| allows(layers.apply(self.from_roles)));
+        if allowed { self.limits.get(limit).unwrap_or(i64::MAX) } else { 0 }
+    }
+
+    /// Checks that a change by this person let nobody do more than they may do themselves.
+    /// `before` and `after` are the same people. Taking away a role that limits someone can do
+    /// that as well as giving one.
+    pub fn require_nobody_lifted(
+        &self,
+        before: &HashMap<Uuid, Self>,
+        after: &HashMap<Uuid, Self>,
+    ) -> Result<()> {
+        let lifted = |limit: Limit| {
+            after.iter().any(|(id, now)| {
+                let reach = now.reach(limit);
+                !self.limits.allow(limit, reach)
+                    && before.get(id).is_none_or(|before| before.reach(limit) < reach)
+            })
+        };
+        if Limit::ALL.iter().any(|limit| lifted(*limit)) {
+            return Err(Error::Forbidden(
+                "That would let someone do more than your own limits allow you.",
+            ));
+        }
+        Ok(())
     }
 
     pub async fn visible_channels(&self, db: &mut PgConnection) -> Result<Vec<Uuid>> {
@@ -624,7 +700,9 @@ mod tests {
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
-        for migration in before {
+        // `Access` reads the limits of roles, which came later and change no permission.
+        let limits = crate::MIGRATOR.iter().find(|m| m.version == 44).unwrap();
+        for migration in before.into_iter().chain([limits]) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }
         set_up(&db).await;

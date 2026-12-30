@@ -188,7 +188,18 @@ class Scene {
   ComPtr<ID3D11ShaderResourceView> view_;
 };
 
-// Windows' own decoder, or nullptr if this computer has none. The one for H.265 comes from
+const GUID& TypeOf(Format format) {
+  switch (format) {
+    case Format::kH265:
+      return MFVideoFormat_HEVC;
+    case Format::kAv1:
+      return MFVideoFormat_AV1;
+    default:
+      return MFVideoFormat_H264;
+  }
+}
+
+// Windows' own decoder, or nullptr if this computer has none. Those for H.265 and AV1 come from
 // Microsoft's store.
 ComPtr<IMFTransform> FindDecoder(Format format) {
   ComPtr<IMFTransform> transform;
@@ -198,7 +209,7 @@ ComPtr<IMFTransform> FindDecoder(Format format) {
           "decoder");
     return transform;
   }
-  MFT_REGISTER_TYPE_INFO from = {MFMediaType_Video, MFVideoFormat_HEVC};
+  MFT_REGISTER_TYPE_INFO from = {MFMediaType_Video, TypeOf(format)};
   IMFActivate** found = nullptr;
   UINT32 count = 0;
   Check(MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER,
@@ -221,9 +232,7 @@ class Decoder {
     ComPtr<IMFMediaType> type;
     Check(MFCreateMediaType(&type), "MFCreateMediaType");
     Check(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "major type");
-    Check(type->SetGUID(MF_MT_SUBTYPE, wanted.format == Format::kH265 ? MFVideoFormat_HEVC
-                                                                      : MFVideoFormat_H264),
-          "subtype");
+    Check(type->SetGUID(MF_MT_SUBTYPE, TypeOf(wanted.format)), "subtype");
     Check(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, width_, height_), "size");
     Check(transform_->SetInputType(0, type.Get(), 0), "decoder's input");
     ChooseOutput();
@@ -425,7 +434,10 @@ void CheckPictures(ID3D11Device* device, const Open& open, Format format = Forma
   }
   Expect(is_in_order, "frames have to come out in order");
   Expect(keys == " 0 " + std::to_string(kAskAt), "key frames have to come when asked for only");
-  if (format == Format::kH265) hw_share::PrintParts(frames, format);
+  if (format != Format::kH264) hw_share::PrintParts(frames, format);
+  if (format == Format::kAv1) {
+    Expect(hw_share::HaveAv1Headers(frames), "each key frame has to have the sequence header");
+  }
   auto transform = FindDecoder(format);
   if (!transform) {
     std::printf("  Windows has no decoder for this here, so nobody looked at the pictures.\n");
@@ -676,21 +688,28 @@ int Run() {
                    preset == hw_share::kBestPreset);
         }
       }
-      if (IsThere(adapter.Get(), "NVENC with H.265", Nvenc(hw_share::kBestPreset),
-                  Format::kH265)) {
+      for (const Format format : {Format::kH265, Format::kAv1}) {
+        const std::string name = hw_share::NameOf(format);
+        if (!IsThere(adapter.Get(), ("NVENC with " + name).c_str(),
+                     Nvenc(hw_share::kBestPreset), format)) {
+          continue;
+        }
         for (const int preset : {hw_share::kFastestPreset, hw_share::kBestPreset}) {
-          TestCard(adapter.Get(), "NVIDIA's own way, H.265", Nvenc(preset),
-                   preset == hw_share::kBestPreset, Format::kH265);
+          TestCard(adapter.Get(), ("NVIDIA's own way, " + name).c_str(), Nvenc(preset),
+                   preset == hw_share::kBestPreset, format);
         }
       }
       if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
         ++working;
         TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, true);
       }
-      if (IsThere(adapter.Get(), "Windows' way to the card with H.265",
-                  hw_share::OpenMediaFoundation, Format::kH265)) {
-        TestCard(adapter.Get(), "Windows' way to the card, H.265", hw_share::OpenMediaFoundation,
-                 true, Format::kH265);
+      for (const Format format : {Format::kH265, Format::kAv1}) {
+        const std::string name = hw_share::NameOf(format);
+        if (IsThere(adapter.Get(), ("Windows' way to the card with " + name).c_str(),
+                    hw_share::OpenMediaFoundation, format)) {
+          TestCard(adapter.Get(), ("Windows' way to the card, " + name).c_str(),
+                   hw_share::OpenMediaFoundation, true, format);
+        }
       }
     });
   }

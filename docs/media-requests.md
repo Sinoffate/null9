@@ -3,9 +3,9 @@
 How people can ask for a film or a series to be added to the group's Plex server, without
 leaving Null9. [Seerr](https://docs.seerr.dev/) already handles such requests: it knows what the
 Plex server has, who may ask for what, and hands approved requests on. Null9 becomes another way
-to use it. **This is a proposal for [#542](https://github.com/Sinoffate/null9/issues/542).
-Nothing of it is built.** It shares its Plex sign-in with watching videos together
-([#529](https://github.com/Sinoffate/null9/issues/529)).
+to use it. **The Null9 server can hold the address already. The app part of
+[#542](https://github.com/Sinoffate/null9/issues/542) is not built yet.** It shares its Plex
+sign-in with watching videos together ([#529](https://github.com/Sinoffate/null9/issues/529)).
 
 ## What people get
 
@@ -82,6 +82,10 @@ holds the conditions.
   server never gets them.
 - **Signing out** ends the session at Seerr and removes it from the device. Seerr still has the
   token. The app says so, and links to the page at Plex where a person removes a device.
+- **Seerr keeps one token for each person, and the newest replaces the one before.** For the account
+  that set Seerr up, Seerr uses it for its own work with Plex. If that person removes Null9 from
+  their devices at Plex, Seerr can lose Plex until they sign in on Seerr's own page again. The app
+  says this beside that link.
 
 Watching together sends the token only to Plex and to servers that Plex lists for the account.
 Seerr is the one exception, and only after this question.
