@@ -757,6 +757,8 @@ On Android, an interface takes the place of the list of channels.
   as a part of it, so nothing in an interface can hide it. The warnings stand above.
 - While the keyboard is open, that panel is one line, in the normal view too. It keeps the
   encryption, mute, deafen and leave, and whatever is wrong or being recorded.
+- On a phone held sideways or in split screen, the panel is one long line, or two where that has
+  no room, in the normal view too. It still has every sign, "More" and a stream being watched.
 - After joining, the interface stays on screen. If the person holds a button to talk, the page of
   the call opens, because the button is there.
 - The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
@@ -918,6 +920,14 @@ read everything, or came back to this interface. Once all is read, a chest stand
 When warnings above it take the room in a small window, the scene goes first. The menu and
 everything about the call stay.
 
+On a phone, the monster and the party stand above one window and the menu. "Party" shows
+everyone in the call there, in place of "Volume", because each person's menu has that. A
+channel opens as a page, and the monster remembers meanwhile how strong it was. After joining
+a room, the window goes back to the party. People with a problem come first there, and
+you come last.
+
+![The role-playing game on a phone, during a call](android-game.png)
+
 ### The Grim Engine
 
 ![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
@@ -962,6 +972,12 @@ people.
 - What stands still is kept as a picture, and a computer that draws slowly gets fewer
   movements, so that it takes little from a game beside it.
 - In a small window, the candles, the organ and other toys give way first.
+- On a phone all of it is one long scroll: the choir, the signs, the channels, the rite of
+  joining, and then the toys. The signs slide sideways. A channel opens as a page, and the call
+  panel below stays as plain as the call bar. A hatch covers all of the scroll, never a warning
+  or the panel, and "Back" closes it too.
+
+![The Grim Engine on a phone, during a call](android-grim-engine.png)
 
 ![A hatch over the messages, with cords to put into sockets](desktop-grim-repair.png)
 

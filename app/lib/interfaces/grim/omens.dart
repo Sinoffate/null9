@@ -135,7 +135,10 @@ typedef _Omen = ({String text, bool isLit, Color light, VoidCallback? onTap});
 /// Small windows with a lamp behind them. The first ones tell the truth, and are there
 /// first when there is less room.
 class Omens extends StatelessWidget {
-  const Omens({super.key});
+  const Omens({super.key, this.slides = false});
+
+  /// All of them in one row that slides sideways, for a phone.
+  final bool slides;
 
   static List<_Omen> _all(BuildContext context) {
     final GrimScope(:host, :state) = GrimScope.of(context);
@@ -149,6 +152,14 @@ class Omens extends StatelessWidget {
     ];
     final isLive = isIn && call.isMicrophoneOpen && !call.isMuted;
     final encryption = EncryptionStatus.of(call);
+    // As loud as the sign in the call bar.
+    final encryptionLight = switch (encryption.step) {
+      EncryptionStep.encrypted => GrimColours.green,
+      EncryptionStep.failing => GrimColours.red,
+      EncryptionStep.reconnecting ||
+      EncryptionStep.testKey => GrimColours.amber,
+      _ => null,
+    };
     final news = textChannels(session).where((one) => one.unread > 0).toList();
     final next = news.firstOrNull;
     _Omen joke(String text, bool isLit, Color light) =>
@@ -181,8 +192,8 @@ class Omens extends StatelessWidget {
       ),
       (
         text: session.callChannel == null ? 'No call' : encryption.words,
-        isLit: encryption.step == EncryptionStep.encrypted,
-        light: GrimColours.green,
+        isLit: session.callChannel != null && encryptionLight != null,
+        light: encryptionLight ?? GrimColours.green,
         onTap: session.callChannel == null
             ? null
             : () => showWhoIsHere(context),
@@ -229,6 +240,17 @@ class Omens extends StatelessWidget {
       ]),
       builder: (context, _) {
         final omens = _all(context);
+        if (slides) {
+          final width = MediaQuery.textScalerOf(context).scale(112);
+          return ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            itemCount: omens.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 4),
+            itemBuilder: (_, n) =>
+                SizedBox(width: width, child: _Window(omens[n], state)),
+          );
+        }
         return LayoutBuilder(
           builder: (context, box) {
             const gap = 4.0;

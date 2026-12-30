@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'parts.dart';
 import 'repairs.dart';
+
+/// A phone held sideways, where a game has little height.
+bool _isLow(BuildContext context) => MediaQuery.sizeOf(context).height < 480;
 
 /// Shows [game] in the size that it is drawn for. The keyboard begins in it.
 class RepairGame extends StatefulWidget {
@@ -525,55 +529,64 @@ class _ValveState extends State<_Valve> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 500,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 500,
-          height: 82,
-          child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _swing,
-              builder: (context, _) =>
-                  CustomPaint(painter: _TubePainter(widget.game.green, _at)),
+  Widget build(BuildContext context) {
+    final score = _Score(widget.game.turned, of: 3, what: 'turned');
+    final valve = SizedBox(
+      width: 260,
+      height: 88,
+      child: GrimTap(
+        focusNode: widget.first,
+        onTap: () => widget.game.turn(_at),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(color: GrimColours.black, width: 4),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF8F2418), Color(0xFF4F0F0A)],
+            ),
+          ),
+          child: Center(
+            child: Text(
+              'Turn the valve',
+              style: GrimFonts.titleStyle(30, color: const Color(0xFFFFE9B8)),
             ),
           ),
         ),
-        const SizedBox(height: 22),
-        _Score(widget.game.turned, of: 3, what: 'turned'),
-        const SizedBox(height: 22),
-        SizedBox(
-          width: 260,
-          height: 88,
-          child: GrimTap(
-            focusNode: widget.first,
-            onTap: () => widget.game.turn(_at),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: GrimColours.black, width: 4),
-                gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFF8F2418), Color(0xFF4F0F0A)],
-                ),
-              ),
-              child: Center(
-                child: Text(
-                  'Turn the valve',
-                  style: GrimFonts.titleStyle(
-                    30,
-                    color: const Color(0xFFFFE9B8),
-                  ),
-                ),
+      ),
+    );
+    return SizedBox(
+      width: 500,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 500,
+            height: 82,
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _swing,
+                builder: (context, _) =>
+                    CustomPaint(painter: _TubePainter(widget.game.green, _at)),
               ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+          if (_isLow(context)) ...[
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [score, valve],
+            ),
+          ] else ...[
+            const SizedBox(height: 22),
+            score,
+            const SizedBox(height: 22),
+            valve,
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _TubePainter extends CustomPainter {
@@ -652,6 +665,10 @@ class _Fuses extends StatelessWidget {
   final FocusNode first;
 
   static const _plug = Size(124, 66);
+
+  /// Narrower on a phone, so that the cords are large enough for a finger.
+  static double get _width =>
+      defaultTargetPlatform == TargetPlatform.android ? 380 : 500;
   static double _topOf(int row) => 6 + row * 87;
 
   Widget _part(FuseSign sign, int row, {required bool isCord}) {
@@ -659,7 +676,7 @@ class _Fuses extends StatelessWidget {
     final isInHand = isCord && game.inHand == sign;
     final name = FuseBox.nameOf(sign);
     return Positioned(
-      left: isCord ? 0 : 500 - _plug.width,
+      left: isCord ? 0 : _width - _plug.width,
       top: _topOf(row),
       width: _plug.width + (isCord ? 14 : 0),
       height: _plug.height,
@@ -714,7 +731,7 @@ class _Fuses extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 500,
+    width: _width,
     height: 340,
     child: Stack(
       children: [

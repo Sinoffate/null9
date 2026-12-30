@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../app_interface.dart';
+import 'game_colours.dart';
 import 'game_view.dart';
 import 'pixel_art.dart';
 import 'scenery.dart';
@@ -13,6 +14,11 @@ final gameInterface = AppInterface(
       'reading.',
   picture: (_) => const _Picture(),
   build: (_, host) => GameView(host: host),
+  phone: PhoneInterface(
+    build: (_, host) => GameView(host: host, isPhone: true),
+    call: (_) => GameColours.palette,
+    page: (_) => GameColours.palette,
+  ),
 );
 
 class _Picture extends StatelessWidget {
