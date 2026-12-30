@@ -41,6 +41,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+mod guests;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -51,6 +52,7 @@ mod log;
 mod media;
 mod members;
 mod messages;
+mod names;
 mod notifications;
 mod order;
 mod overrides;
@@ -127,6 +129,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    guests: guests::Guests,
     started: Instant,
 }
 
@@ -169,6 +172,7 @@ impl App {
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
             erase: Notify::new(),
+            guests: guests::Guests::default(),
             started: Instant::now(),
         }))
     }
@@ -352,6 +356,16 @@ fn router(app: App) -> Router {
             put(voice::take_out).delete(voice::let_in),
         )
         .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
+        .route("/channels/{channel}/guest-passes", get(guests::list).post(guests::create))
+        .route("/channels/{channel}/guest-passes/{pass}", delete(guests::delete))
+        // Everything that is open to guests. Each needs a line in `docs/guests.md` and a
+        // security review, and a test looks at all the others.
+        .route("/guest/look", post(guests::look))
+        .route("/guest/join", post(guests::join))
+        .route("/guest/leave", post(guests::leave))
+        .route("/guest/call", post(calls::join_as_guest))
+        .route("/guest/live", get(guests::live::connect))
+        .route("/guest/pictures/{picture}", get(guests::picture))
         .route(
             "/messages/{message}",
             get(messages::show).patch(messages::update).delete(messages::delete),

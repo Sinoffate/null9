@@ -143,9 +143,13 @@ pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result
     .bind(caller.user_id)
     .fetch_one(&app.db)
     .await?;
+    Ok(show_picture(image))
+}
+
+pub fn show_picture(image: Vec<u8>) -> Response {
     let mut response = image.into_response();
     files::only_save(response.headers_mut());
-    Ok(response)
+    response
 }
 
 /// A change to what others see of someone.

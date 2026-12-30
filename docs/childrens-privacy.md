@@ -41,6 +41,7 @@ before opening a server to the public.
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| The name that a [guest](guests.md) typed, the pass they used, and a hash of their token | The pass ends, for whatever reason. The server deletes them within a minute. The log keeps for 90 days that a pass was made and used, without the name |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
 The server does not record calls. A [voice message](security-model.md#voice-messages) in a channel

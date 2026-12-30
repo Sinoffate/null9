@@ -12,6 +12,7 @@ mod direct;
 mod emoji;
 mod files;
 mod friends;
+mod guests;
 mod invites;
 mod join_sounds;
 mod keys;

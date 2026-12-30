@@ -44,21 +44,21 @@ type State = axum::extract::State<App>;
 
 const CONNECTIONS_PER_USER: usize = 20;
 /// A call's commit and welcome have to fit, in base64.
-const MESSAGE_BYTES: usize = 192 * 1024;
+pub const MESSAGE_BYTES: usize = 192 * 1024;
 /// Every open connection holds this much all the time. Apps mostly send a line or two, and
 /// longer messages are read in parts.
 const READ_BYTES: usize = 4 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
-const PING_EVERY: Duration = Duration::from_secs(30);
-const SILENCE_LIMIT: Duration = Duration::from_secs(75);
+pub const PING_EVERY: Duration = Duration::from_secs(30);
+pub const SILENCE_LIMIT: Duration = Duration::from_secs(75);
 
 // Close codes from 4000 up are ours to define.
 const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");
-const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
+pub const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
 const ACCOUNT_DELETED: (u16, &str) = (4002, "the account was deleted");
 pub const RESTARTING: (u16, &str) = (1012, "the server is restarting");
-const TRY_AGAIN: (u16, &str) = (1013, "try again");
+pub const TRY_AGAIN: (u16, &str) = (1013, "try again");
 
 /// The first message an app sends: the last event it saw in each server.
 #[derive(Deserialize)]
@@ -67,6 +67,9 @@ enum FromApp {
     Resume {
         #[serde(default)]
         cursors: HashMap<Uuid, i64>,
+        /// The app can show whose guest someone is. Apps from before call them "Someone".
+        #[serde(default)]
+        knows_guests: bool,
     },
 }
 
@@ -223,11 +226,12 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         talkers: HashMap::new(),
         qualities: HashMap::new(),
     };
-    let Some(FromApp::Resume { cursors }) = hello else {
+    let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
         feed.wire.close(BAD_HELLO).await;
         return;
     };
 
+    let _knows = knows_guests.then(|| feed.app.knows_guests(feed.wire.caller.session_id));
     let connection = Uuid::new_v4();
     let (mut line, mut calls) =
         feed.app.keys.connect(feed.wire.caller.user_id, feed.wire.caller.session_id);
@@ -281,10 +285,10 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
                         if let Frame::Text(text) = frame
-                            && !talking::receive(&app, &feed.wire.caller, &text)
+                            && !talking::receive(&app, feed.wire.caller.session_id, &text)
                             && !activity::receive(&app, &feed.wire.caller, connection, &text)
                             && !statuses::receive(&app, &feed.wire.caller, connection, &text)
-                            && !voice_state::receive(&app, &feed.wire.caller, connection, &text)
+                            && !voice_state::receive(&app, feed.wire.caller.session_id, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
                         {
@@ -708,14 +712,22 @@ impl Wire {
     }
 
     pub async fn send_frame(&mut self, frame: Frame) -> Result<(), End> {
-        match time::timeout(PATIENCE, self.sink.send(frame)).await {
-            Ok(Ok(())) => Ok(()),
-            _ => Err(End::Gone),
-        }
+        send_frame(&mut self.sink, frame).await
     }
 
-    pub async fn close(&mut self, (code, reason): (u16, &'static str)) {
-        let frame = Frame::Close(Some(CloseFrame { code, reason: reason.into() }));
-        let _ = self.send_frame(frame).await;
+    pub async fn close(&mut self, reason: (u16, &'static str)) {
+        close(&mut self.sink, reason).await;
     }
+}
+
+pub async fn send_frame(sink: &mut SplitSink<WebSocket, Frame>, frame: Frame) -> Result<(), End> {
+    match time::timeout(PATIENCE, sink.send(frame)).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(End::Gone),
+    }
+}
+
+pub async fn close(sink: &mut SplitSink<WebSocket, Frame>, (code, reason): (u16, &'static str)) {
+    let frame = Frame::Close(Some(CloseFrame { code, reason: reason.into() }));
+    let _ = send_frame(sink, frame).await;
 }

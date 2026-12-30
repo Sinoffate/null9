@@ -21,6 +21,8 @@ pub struct Config {
     pub update_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
+    /// Whether members can let in people without an account.
+    pub guests: bool,
 }
 
 #[derive(Clone)]
@@ -100,6 +102,11 @@ impl Config {
         let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
+        let guests = match setting("NULL9_GUESTS")?.as_deref() {
+            None | Some("on") => true,
+            Some("off") => false,
+            Some(_) => return Err("NULL9_GUESTS must be on or off".into()),
+        };
         Ok(Self {
             listen,
             trusted_proxies,
@@ -111,6 +118,7 @@ impl Config {
             two_factor_key,
             update_dir,
             domain,
+            guests,
         })
     }
 }

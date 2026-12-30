@@ -18,7 +18,7 @@ use crate::{
     activity::Activities,
     calls,
     error::Result,
-    keys,
+    guests, keys,
     media::{Media, Rooms},
     priority,
     talking::Talkers,
@@ -35,33 +35,34 @@ pub type Everywhere = HashMap<Uuid, Arc<Present>>;
 pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
 /// By channel and stream.
 pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
+type Guests = BTreeMap<Uuid, BTreeMap<Uuid, guests::Shown>>;
 
 /// One person in a call, whichever device they use.
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
-    sharing_screen: bool,
+    pub sharing_screen: bool,
     #[serde(skip_serializing_if = "is_false")]
-    has_camera_on: bool,
+    pub has_camera_on: bool,
     /// By a moderator.
     #[serde(skip_serializing_if = "is_false")]
-    camera_stopped: bool,
+    pub camera_stopped: bool,
     /// By a moderator.
-    muted: bool,
+    pub muted: bool,
     /// By themselves, on every device that they are in the call with. Their apps say so.
     #[serde(skip_serializing_if = "is_false")]
-    self_muted: bool,
+    pub self_muted: bool,
     /// The same for hearing nothing of the call.
     #[serde(skip_serializing_if = "is_false")]
-    deafened: bool,
+    pub deafened: bool,
     /// They may not be in the call any more, but may still hear it.
-    being_removed: bool,
+    pub being_removed: bool,
     /// They turned on "priority speaker", and may.
-    priority: bool,
+    pub priority: bool,
     /// They record the call on their own device, as their app says.
-    recording: bool,
+    pub recording: bool,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    watch_groups: BTreeSet<Uuid>,
+    pub watch_groups: BTreeSet<Uuid>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -90,6 +91,10 @@ pub struct Present {
     /// Those online who use none of their devices, if they want others to know.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     idle: BTreeSet<Uuid>,
+    /// Those in `calls` who have no account, by channel. An app from before doesn't read this,
+    /// and shows them as "Someone".
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    guests: Guests,
 }
 
 impl Present {
@@ -101,7 +106,17 @@ impl Present {
             streams: visible(&self.streams, access),
             activities: self.activities.clone(),
             idle: self.idle.clone(),
+            guests: visible(&self.guests, access),
         }
+    }
+
+    /// The people in the call of one channel.
+    pub fn call(&self, channel_id: Uuid) -> Option<&BTreeMap<Uuid, InCall>> {
+        self.calls.get(&channel_id)
+    }
+
+    pub fn guests_in(&self, channel_id: Uuid) -> Option<&BTreeMap<Uuid, guests::Shown>> {
+        self.guests.get(&channel_id)
     }
 
     pub fn channels_with_calls(&self) -> impl Iterator<Item = &Uuid> {
@@ -113,6 +128,11 @@ impl Present {
         let mut talkers = Talkers::new();
         for (channel, user) in talking {
             let person = self.calls.get(channel).and_then(|people| people.get(user));
+            // A guest whose pass is only for listening can't be heard, whatever their app says.
+            let listens = self.guests_in(*channel).and_then(|guests| guests.get(user));
+            if listens.is_some_and(|guest| !guest.may_speak) {
+                continue;
+            }
             if person.is_some_and(|person| !person.muted && !person.being_removed) {
                 talkers.entry(*channel).or_default().insert(*user);
             }
@@ -158,6 +178,8 @@ pub async fn watch(app: App) {
                     }
                 }
             }
+            // First, so that a pass that ends now also ends the part in the call.
+            guests::keep_in_line(&app, answered.then_some(&rooms.in_calls)).await;
             // Also without an answer, because moderators have to know who may still be
             // in a call.
             let media = answered.then_some(media);
@@ -176,10 +198,13 @@ pub async fn watch(app: App) {
                 }
             }
         }
+        if app.media.is_none() {
+            guests::keep_in_line(&app, None).await;
+        }
         app.talking.set_devices(&rooms.in_calls);
         let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
         let online = app.connections.people();
-        if online.is_empty() {
+        if online.is_empty() && app.guests.connections.people().is_empty() {
             // Nobody to tell, so leave the database alone.
             app.presence.send_replace(Arc::default());
             continue;
@@ -324,6 +349,8 @@ async fn find(
         .collect();
         let priority = priority::find(app).await?;
         let recording = app.keys.recordings.people();
+        let everyone = calls.values().flat_map(|people| people.keys().copied());
+        let without_account = guests::find(app, everyone).await?;
         for (server, channel) in channels {
             let present = found.entry(server).or_default();
             if let Some(running) = streams.get(&channel) {
@@ -336,6 +363,10 @@ async fn find(
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
+                if let Some((guest, muted)) = without_account.get(user) {
+                    in_call.muted |= *muted;
+                    present.guests.entry(channel).or_default().insert(*user, guest.clone());
+                }
             }
             present.calls.insert(channel, people);
         }

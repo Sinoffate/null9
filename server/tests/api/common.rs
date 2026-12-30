@@ -94,7 +94,21 @@ impl TestServer {
         Self::start_with(db, 200_000, url, true).await
     }
 
+    pub async fn start_without_guests(db: PgPool, url: &str) -> Self {
+        Self::start_as(db, 200_000, url, true, false).await
+    }
+
     async fn start_with(db: PgPool, max_file_bytes: i64, url: &str, two_factor: bool) -> Self {
+        Self::start_as(db, max_file_bytes, url, two_factor, true).await
+    }
+
+    async fn start_as(
+        db: PgPool,
+        max_file_bytes: i64,
+        url: &str,
+        two_factor: bool,
+        guests: bool,
+    ) -> Self {
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
@@ -123,6 +137,7 @@ impl TestServer {
             two_factor_key: two_factor.then_some([8; 32]),
             update_dir: Some(files.join("update")),
             domain: Some(DOMAIN.into()),
+            guests,
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -342,7 +357,7 @@ impl Client {
         self.open("/me/notifications/live?ping_seconds=30").await
     }
 
-    async fn open(&self, path: &str) -> Live {
+    pub async fn open(&self, path: &str) -> Live {
         let mut request =
             format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
         let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
@@ -428,7 +443,7 @@ impl Live {
         assert!(news.is_err(), "{news:?}");
     }
 
-    async fn next_of_any(&mut self) -> Value {
+    pub async fn next_of_any(&mut self) -> Value {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {

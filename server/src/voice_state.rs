@@ -10,7 +10,7 @@ use std::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{App, auth::Caller};
+use crate::App;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -69,11 +69,11 @@ impl Said {
 ///
 /// There is no limit, because the last word has to count. It only replaces the one before,
 /// and others hear of it at most once a second, with who is present.
-pub fn receive(app: &App, caller: &Caller, connection: Uuid, text: &str) -> bool {
+pub fn receive(app: &App, session: Uuid, connection: Uuid, text: &str) -> bool {
     let Ok(FromApp::VoiceState { channel_id, closed }) = serde_json::from_str(text) else {
         return false;
     };
-    app.voice_states.say(caller.session_id, connection, channel_id, closed);
+    app.voice_states.say(session, connection, channel_id, closed);
     true
 }
 

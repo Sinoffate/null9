@@ -69,6 +69,7 @@ permissions! {
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
     GIVE_BADGES = 52, "give_badges";
+    INVITE_GUESTS = 56, "invite_guests";
 }
 
 impl Permissions {
@@ -173,6 +174,7 @@ impl Permissions {
             | Self::MANAGE_ROLES.0
             | Self::CHANGE_CHANNEL_PERMISSIONS.0
             | Self::EXPLAIN_ACCESS.0
+            | Self::INVITE_GUESTS.0
             | Self::ANY_OF_CHANNELS.0,
     );
 
@@ -234,7 +236,7 @@ impl Rules {
     pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
         // These came later and are no part of anything. An app that doesn't know them sends them
         // back as they were, so for these the names do say what the person meant.
-        let later = Permissions::POKE | Permissions::GIVE_BADGES;
+        let later = Permissions::POKE | Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -310,15 +312,15 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 50);
+        assert_eq!(Permissions::ALL.each().count(), 51);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
             | Permissions::USE_CAMERA
             | Permissions::POKE;
-        // Nobody but the owner and administrators has this one until someone gives it to them.
-        let nobody = Permissions::GIVE_BADGES;
-        let new = Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && *p != nobody);
+        // Nobody but the owner and administrators has these until someone gives them.
+        let nobody = Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        let new = Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p));
         for (permission, name) in new {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
