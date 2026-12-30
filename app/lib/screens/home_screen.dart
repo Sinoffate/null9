@@ -1335,6 +1335,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
               onNormal: () => widget.settings.interface = null,
+              onDirect: _hasDirect ? _openAllChats : null,
               isPhone: true,
             )
           else if (isList)
@@ -1531,6 +1532,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onNormal: interface.isEdgeBar
             ? null
             : () => widget.settings.interface = null,
+        onDirect: _hasDirect ? _openAllChats : null,
       ),
       notices: _notices(),
       board: _boardCard(),
