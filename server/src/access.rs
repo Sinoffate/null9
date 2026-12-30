@@ -442,6 +442,11 @@ impl Access {
         }
     }
 
+    /// Whether that person ranks below this one.
+    pub fn is_above(&self, other: &Self) -> bool {
+        !other.is_owner && self.highest_role > other.highest_role
+    }
+
     /// Checks that `target` ranks below this person. Someone who is not a member ranks
     /// like a member without roles, so that leaving never makes anything easier.
     pub async fn require_above_member(&self, db: &mut PgConnection, target: Uuid) -> Result<()> {

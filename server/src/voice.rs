@@ -30,7 +30,7 @@ type State = axum::extract::State<App>;
 
 /// How long the media server gets to let go of someone's devices. Every other change to
 /// the server waits for this.
-const MOVE_WITHIN: Duration = Duration::from_secs(3);
+pub const MOVE_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, PartialEq, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
@@ -270,7 +270,7 @@ async fn control(
     Ok(access)
 }
 
-async fn require_voice(db: &mut PgConnection, channel_id: Uuid) -> Result<()> {
+pub async fn require_voice(db: &mut PgConnection, channel_id: Uuid) -> Result<()> {
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
         .bind(channel_id)
         .fetch_one(db)
