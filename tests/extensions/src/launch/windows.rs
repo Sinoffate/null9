@@ -9,6 +9,7 @@ use std::{
     },
     path::Path,
     ptr,
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 use windows_sys::Win32::{
@@ -48,11 +49,11 @@ use windows_sys::Win32::{
         },
     },
 };
-use windows_sys::core::BOOL;
+use windows_sys::core::{BOOL, HRESULT};
 
 use crate::PROGRAM_MEMORY;
 
-/// The name under which Windows locks the program in.
+/// The start of the names under which Windows locks the program in.
 const NAME: &str = "Null9.Extension";
 
 /// From `winbase.h`, which the `windows-sys` crate leaves out. In this order: handles that
@@ -76,7 +77,7 @@ impl Started {
 
 /// Starts the program in a container without any permission.
 pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
-    let container = Container::new()?;
+    let mut container = Container::new()?;
     let job = make_job()?;
     let (its_input, to_program) = pipe()?;
     let (from_program, its_output) = pipe()?;
@@ -89,7 +90,7 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
     }
 
     let no_permissions =
-        SECURITY_CAPABILITIES { AppContainerSid: container.0, ..Default::default() };
+        SECURITY_CAPABILITIES { AppContainerSid: container.sid, ..Default::default() };
     let handles: [HANDLE; 2] = [its_input.as_raw_handle(), its_output.as_raw_handle()];
     let jobs: [HANDLE; 1] = [job.as_raw_handle()];
     // Also without what Windows lets every other container read.
@@ -141,6 +142,8 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
         drop(OwnedHandle::from_raw_handle(process.hThread));
         drop(OwnedHandle::from_raw_handle(process.hProcess));
     }
+    // If this fails, the program ends with the job, and nothing has run.
+    container.delete_profile()?;
     Ok(Started { _job: job, pipes: Some((to_program.into(), from_program.into())) })
 }
 
@@ -152,26 +155,50 @@ fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
     text.encode_wide().chain([0]).collect()
 }
 
-/// We only work out the container's number. Making a profile for it would also make a folder
-/// where one run could leave something for the next.
-struct Container(PSID);
+/// What Windows locks the program into. Windows starts a program in a container only if the
+/// container has a profile, which comes with a folder that the program may write to. One run
+/// could leave something for the next there. So each run has a container of its own, and its
+/// profile is gone again before the program gets an add-on.
+struct Container {
+    name: Vec<u16>,
+    sid: PSID,
+    has_profile: bool,
+}
 
 impl Container {
     fn new() -> io::Result<Self> {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = wide(format!("{NAME}.{}.{count}", std::process::id()).as_ref());
         let mut sid = ptr::null_mut();
-        // SAFETY: the name ends with a zero, and `sid` gets a new number.
+        // SAFETY: the names end with a zero, and `sid` gets a new number.
         let made = unsafe {
-            DeriveAppContainerSidFromAppContainerName(wide(NAME.as_ref()).as_ptr(), &mut sid)
+            let shown = name.as_ptr();
+            CreateAppContainerProfile(shown, shown, shown, ptr::null(), 0, &mut sid)
         };
-        if made < 0 { Err(io::Error::from_raw_os_error(made)) } else { Ok(Self(sid)) }
+        worked(made)?;
+        Ok(Self { name, sid, has_profile: true })
+    }
+
+    fn delete_profile(&mut self) -> io::Result<()> {
+        self.has_profile = false;
+        // SAFETY: the name ends with a zero.
+        worked(unsafe { DeleteAppContainerProfile(self.name.as_ptr()) })
     }
 }
 
 impl Drop for Container {
     fn drop(&mut self) {
+        if self.has_profile {
+            let _ = self.delete_profile();
+        }
         // SAFETY: it is ours, and nothing uses it any more.
-        unsafe { FreeSid(self.0) };
+        unsafe { FreeSid(self.sid) };
     }
+}
+
+fn worked(result: HRESULT) -> io::Result<()> {
+    if result < 0 { Err(io::Error::from_raw_os_error(result)) } else { Ok(()) }
 }
 
 fn make_job() -> io::Result<OwnedHandle> {
