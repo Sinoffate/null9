@@ -3,8 +3,8 @@
 **Status:** Proposals for the first two groups of the moderation tools
 ([#513](https://github.com/Sinoffate/null9/issues/513)). The project owner approved the plan on
 2026-12-30 and has not seen these screens yet. They follow the security design in
-[#512](https://github.com/Sinoffate/null9/issues/512), and points marked "Open" still need an
-answer there. A person's history, automatic rules and the page for the host come later.
+[#512](https://github.com/Sinoffate/null9/issues/512), and the answers of `security-engineer` in
+[#524](https://github.com/Sinoffate/null9/pull/524). A person's history, automatic rules and the page for the host come later.
 
 The rules from [main screens](main-screens.md) and [permission screens](permission-screens.md)
 hold here too. Until 0.4.0 is out, all of this is behind the switch for 0.5.0.
@@ -87,6 +87,12 @@ For [#517](https://github.com/Sinoffate/null9/issues/517).
 It is one choice in the settings of a text channel: off, 5, 10 or 30 seconds, 1, 5 or 15 minutes, 1
 hour or 6 hours. "Other…" takes any time from 5 seconds to 6 hours. It is off at first.
 
+Whoever may delete other people's messages in the channel can set it, also without being allowed to
+change the channel. For them, "Channel settings" at the top and in the channel's menu opens the
+same window with "Slow mode" alone. Someone who may change the channel but not delete messages
+sees the time there, and that setting it takes "Delete messages". For whoever may set it, a press
+on "Slow mode, 30 seconds" at the top of the channel opens the window too.
+
 ![Waiting to send the next message](desktop-slow-wait.png)
 
 ![Waiting, and choosing the time, on Android](android-slow.png)
@@ -108,7 +114,7 @@ hour or 6 hours. "Other…" takes any time from 5 seconds to 6 hours. It is off 
 | --- | --- |
 | The time for each channel | With the channel, live |
 | When this person can write again | After each message, on opening the channel, and with a refusal. As seconds left, so a wrong clock does no harm |
-| Whether this person is slowed | Its own answer |
+| Whether this person is slowed, and may set the time | Their permissions in the channel, which the app has already |
 
 ## Deleting many messages
 
@@ -174,8 +180,10 @@ selecting, a tap ticks. Back stops selecting.
 | One request for many, safe to repeat after a lost answer | What was done, for each person, and the final number |
 | Everyone's open chat updating | One event for many messages, not one for each |
 
-**Open:** what holds back a stolen moderator's account, such as a limit for each day. When it is
-reached, the window says so and what can still be done.
+**A stolen moderator's account** can't be told apart from its owner, so the server limits how much
+one account can delete in a time. When the limit is reached, the window says so and when more is
+possible. The log keeps who deleted how much. What keeps an account from being stolen is
+the second step at sign-in and signing out a lost device, not these windows.
 
 ## Reporting something
 
@@ -195,14 +203,17 @@ everyone, also during a timeout or a lockdown.
 | What is reported | Who reads it |
 | --- | --- |
 | Most reasons | "Moderators of nullHybrid", and that they don't see who sent it |
-| Someone who is a moderator | "People who rank above Mako". If there are none, whoever runs the server |
-| Harm to a child, or an intimate image shared without consent | Whoever runs the server, and not the moderators |
+| Someone who is a moderator | "People who rank above Mako". If there are none, the owner |
+| Harm to a child, or an intimate image shared without consent | The owner of the server, by name, and not the moderators. The owner sees who sent it, and the window says so |
+| The owner | Nobody in the app. The window gives the contact of whoever runs the server instead |
 
-![A reason that goes to whoever runs the server](desktop-report-host.png)
+The page for the host ([#521](https://github.com/Sinoffate/null9/issues/521)) will take over the
+last two rows, and these words change with it.
+
+![A reason that goes to the owner of the server](desktop-report-host.png)
 
 - For these two reasons, the window never shows the picture and never lets anyone add one. It gives
-  the name and contact of [whoever runs the server](../self-hosting.md#say-who-runs-it), in case
-  that is the person to report.
+  the contact of [whoever runs the server](../self-hosting.md#say-who-runs-it) as well.
 - If nobody has filled those in, it says "This server doesn't say who runs it", and the
   report can still be sent.
 - A report hides nothing by itself. After sending, the app offers what helps at once: muting the
@@ -213,7 +224,9 @@ everyone, also during a timeout or a lockdown.
 ![The menu, the window, a private message, and the reports someone sent](android-report.png)
 
 - **From private messages,** the person ticks what to send. The app says that only this is sent,
-  that the server can't check it, and that others could guess who sent it. For the two reasons
+  that the server can't check it, and that whoever handles it will know who sent it, because the
+  words come from their conversation. In a group, it says "will know that it was one of you". This
+  stands above the button and can't be missed or turned off. For the two reasons
   above, only a description goes out, and no message can be ticked.
 - **"Reports you sent"** is in the person's own settings, and says whether someone has looked at each.
   It never says what was decided about someone else. One notification comes at the end, with
@@ -229,10 +242,13 @@ everyone, also during a timeout or a lockdown.
 "Settings" at the top gets a dot, and one notification says "There is a new report in nullHybrid",
 without a name or a reason.
 
+- **Who sees the page** depends on a permission of its own, "Handle reports", which the server's owner
+  can give to a role without anything else.
 - **"Take it"** tells the others who works on it, so that two people don't act twice. It locks
   nothing. "Let it go" gives it back.
-- **The copy** is from the moment of the report, so it stays when the author deletes or changes the
-  message. "Go to it" opens the place, if it is still there and the viewer can see the channel.
+- **The copy** of a channel message is from the moment of the report, so its words stay when the author
+  deletes or changes it. Of a file, moderators see only the original, and "The author deleted this
+  file" once it is gone. "Go to it" opens the place, if it is still there and the viewer can see the channel.
 - **"Hide"** takes it away from everyone at once, its author too, and can be taken back until the
   report is closed. For others it looks like a deleted message.
 - **The other actions** open the same windows as elsewhere. Those the viewer may not use are left
@@ -248,7 +264,9 @@ without a name or a reason.
 - A report ends with an outcome. If something is hidden, whoever closes the report also
   chooses whether to delete it or to show it again.
 - The note is for other moderators. "Done" lists closed reports with outcome, note and who closed
-  them, and "Open it again" is there.
+  them, and "Open it again" is there. The page says that a report is deleted 90 days after it was
+  closed, as the log is, or after the time that the host chose.
+- Someone who deleted their account is "Deleted account" here too.
 
 ![The list, a report, a covered picture, a private message, and the outcome](android-reports.png)
 
@@ -259,28 +277,31 @@ without a name or a reason.
   shows only after a press.
 - **"Pass it on to the host"** is for a picture that turns out to be one of the two severe reasons.
   The report then leaves the list of every moderator, and the picture is hidden at once. The app
-  asks first, because the moderator can't get it back.
+  asks first, because the moderator can't get it back. Until the page for the host exists, it
+  goes to the owner, and the button says "Pass it on to the owner".
+
+### Reports for the owner
+
+![The page that only the owner sees](desktop-reports-owner.png)
+
+The two severe reasons have a page of their own, which only the owner of the server sees. "Handle
+reports" doesn't open it, and nothing on other pages hints at it.
+
+- The app never shows or plays what was reported here, also not after a press. The protected copy is
+  on the server, and [the self-hosting guide](../self-hosting.md) says how to reach it.
+- "Read what to do" opens the part of that guide about the law and where to get local advice. It
+  stands above the actions, because deleting first can be the wrong order.
+- Hiding something, or banning the person, never touches the protected copy.
+- These reports aren't deleted after 90 days. How long they stay is up to whoever runs the server
+  and the law there.
 
 | Needs | From the server |
 | --- | --- |
 | Sending a report | The id of the message, file or person, the reason and the words. The server makes the copy itself |
-| Who would read it, before it is sent | "Moderators", "above them" or "whoever runs the server", and never a list of names |
+| Who would read it, before it is sent | "Moderators", "above them", the owner, or nobody in the app, and never a list of names |
 | The list, live | Only what this viewer may see, so that a count or an empty page gives nothing away |
 | Taking, hiding, closing, passing on | One request each, refused with the newer state if someone was faster |
-| Whoever reported it | Its state in one word. Never sent to moderators, not even as an id |
-
-**Open**, for [#512](https://github.com/Sinoffate/null9/issues/512):
-
-- How long a closed report, its copy and its note stay. The page will say it, as the log does.
-- How whoever runs the server reads the reports that are only for them, before the page for the
-  host exists ([#521](https://github.com/Sinoffate/null9/issues/521)). The screens here only
-  promise that the report reaches them.
-- What moderators see of the copy. These screens show them the reported words, also after the author
-  deleted them. A copy of a file is only for whoever runs the server, so moderators read "The
-  author deleted this file" once the original is gone.
-- Whether the warning before reporting a private message is enough. Nobody is told who sent a
-  report, but the words themselves can give it away.
-- Which permission opens the list of reports.
+| Whoever reported it | Its state in one word. Who it was is never sent to moderators, not even as an id |
 
 ## Keyboard and screen reader
 
