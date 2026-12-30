@@ -1,7 +1,7 @@
 # Hosting an evening from a PC
 
 How someone can run a Null9 server on their own computer for one evening, without a domain, a certificate or an account anywhere. This is the
-security design for "Host an evening from your computer" in the [plan for the host and tools](https://github.com/Sinoffate/null9/pull/560).
+security design for "Host an evening from your computer" in the [plan for the host and tools](plans/host-and-tools.md).
 **Nothing of it is built,** and a trial ([#644](https://github.com/Sinoffate/null9/issues/644)) decides whether it will be.
 [Decision 0026](decisions/0026-evening-server-trusted-by-fingerprint.md) has the choice behind it. It builds on [guests](guests.md), so read that first.
 

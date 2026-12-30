@@ -1,7 +1,7 @@
 # Asking your own AI
 
 How a model on a machine of the host can answer questions in a channel, and what keeps it from doing or learning more. This is the
-security design for "Ask your own AI" in the [plan for the host and tools](https://github.com/Sinoffate/null9/pull/560).
+security design for "Ask your own AI" in the [plan for the host and tools](plans/host-and-tools.md).
 **Nothing of it is built.** [Decision 0025](decisions/0025-own-ai-that-only-answers.md) has the choice behind it.
 
 ## What people get
@@ -22,7 +22,7 @@ Whatever would break one of these, such as summaries across channels, looking th
 
 ## The same rules as for extensions
 
-[Extensions](https://github.com/Sinoffate/null9/pull/562) and the AI are both programs that we don't trust with what people write. So the same rules hold:
+[Extensions](plans/saves-looks-and-extensions.md#extensions) and the AI are both programs that we don't trust with what people write. So the same rules hold:
 
 | Rule for extensions | For the AI |
 | --- | --- |

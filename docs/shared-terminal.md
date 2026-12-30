@@ -1,7 +1,7 @@
 # Sharing a terminal
 
 How someone can show a terminal to the people in a call as real text, while nobody can type into it and nothing that a program prints can harm those who watch. This is the security
-design for "Share a terminal" in the [plan for chat and hosting](https://github.com/Sinoffate/null9/pull/560).
+design for "Share a terminal" in the [plan for chat and hosting](plans/chat-and-hosting.md).
 **Nothing of it is built.** A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
 
 ## The idea
