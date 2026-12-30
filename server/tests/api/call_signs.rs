@@ -200,3 +200,14 @@ async fn nobody_can_raise_a_hand_without_end(db: PgPool) {
     s.bob.delete(&s.path("hand")).await.ok(204);
     s.wait_until(json!({}), json!({})).await;
 }
+
+#[sqlx::test]
+async fn an_old_break_never_comes_up_when_someone_mutes_later(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    // He is back already when the server hears of his break.
+    s.bob_says(false).await;
+    s.bob.put(&s.path("break"), Value::Null).await.ok(204);
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    s.bob_says(true).await;
+    s.wait_until(json!({ "self_muted": true }), json!({})).await;
+}

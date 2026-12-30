@@ -1207,7 +1207,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 - **The app mutes first:** it closes the microphone, says so with
   [`voice_state`](#muted-and-deafened), and then starts the break. The break shows only while the
   person is muted on all of their devices in the call. It ends for good when one of them says
-  `"muted": false` for this channel.
+  `"muted": false` for this channel, when it hasn't shown 5 seconds after it started, and when
+  it hasn't shown for 30 seconds later on. A break that ended never comes back by itself.
 - The server never turns a microphone on, and the app must not do so when a break ends.
 - Both belong to the person, not to a device. They end when their last device leaves the call or
   loses the connection for good, which takes 30 seconds, and when this server restarts.

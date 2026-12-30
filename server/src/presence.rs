@@ -343,7 +343,9 @@ async fn find(
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
             }
-            let signs = app.signs.shown(channel, Instant::now());
+            let signs = app.signs.show(channel, Instant::now(), |user| {
+                people.get(&user).is_some_and(|person| person.self_muted)
+            });
             let mut place = 0;
             for user in signs.hands {
                 if let Some(in_call) = people.get_mut(&user) {
@@ -352,7 +354,7 @@ async fn find(
                 }
             }
             for (user, minutes) in signs.breaks {
-                if let Some(in_call) = people.get_mut(&user).filter(|person| person.self_muted) {
+                if let Some(in_call) = people.get_mut(&user) {
                     in_call.break_minutes = Some(minutes);
                 }
             }

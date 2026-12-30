@@ -29,8 +29,23 @@ pub struct Signs(Mutex<HashMap<Uuid, InChannel>>);
 struct InChannel {
     /// In the order they went up.
     hands: Vec<Uuid>,
-    /// Since when these people have been on a break.
-    breaks: HashMap<Uuid, Instant>,
+    breaks: HashMap<Uuid, Break>,
+}
+
+/// It shows only while the person is muted. One that can't show ends soon, or it would come up
+/// when they mute later for another reason.
+struct Break {
+    since: Instant,
+    last_shown: Option<Instant>,
+}
+
+impl Break {
+    fn lasts(&self, now: Instant) -> bool {
+        match self.last_shown {
+            None => now.duration_since(self.since) < TIME_TO_MUTE,
+            Some(last) => now.duration_since(last) < TIME_TO_RETURN,
+        }
+    }
 }
 
 impl InChannel {
@@ -49,7 +64,7 @@ impl InChannel {
 
     /// Saying it again does not start it anew.
     fn start_break(&mut self, user: Uuid, now: Instant) {
-        self.breaks.entry(user).or_insert(now);
+        self.breaks.entry(user).or_insert(Break { since: now, last_shown: None });
     }
 
     fn keep_only(&mut self, people: &HashSet<Uuid>) {
@@ -67,7 +82,7 @@ impl InChannel {
 pub struct Shown {
     /// In the order they went up.
     pub hands: Vec<Uuid>,
-    /// For how many full minutes these people have been on a break.
+    /// For how many full minutes these people have been on a break. Only those who are muted.
     pub breaks: HashMap<Uuid, u64>,
 }
 
@@ -98,18 +113,30 @@ impl Signs {
         });
     }
 
-    pub fn shown(&self, channel_id: Uuid, now: Instant) -> Shown {
-        let channels = self.lock();
-        let Some(channel) = channels.get(&channel_id) else { return Shown::default() };
-        let minutes = |since: &Instant| now.duration_since(*since).as_secs() / MINUTE.as_secs();
-        Shown {
-            hands: channel.hands.clone(),
-            breaks: channel.breaks.iter().map(|(user, since)| (*user, minutes(since))).collect(),
-        }
+    /// Call this every second or so, because it also ends breaks that can't show.
+    pub fn show(&self, channel_id: Uuid, now: Instant, is_muted: impl Fn(Uuid) -> bool) -> Shown {
+        self.change(channel_id, |channel| {
+            let mut breaks = HashMap::new();
+            channel.breaks.retain(|user, one| {
+                if !is_muted(*user) {
+                    return one.lasts(now);
+                }
+                one.last_shown = Some(now);
+                let minutes = now.duration_since(one.since).as_secs() / MINUTE.as_secs();
+                breaks.insert(*user, minutes);
+                true
+            });
+            Shown { hands: channel.hands.clone(), breaks }
+        })
     }
 }
 
 const MINUTE: Duration = Duration::from_secs(60);
+/// How long the news that someone is muted may take to arrive after their break.
+const TIME_TO_MUTE: Duration = Duration::from_secs(5);
+/// Someone whose connection broke doesn't count as muted until it is back. This is as long as
+/// they keep their place in the call.
+const TIME_TO_RETURN: Duration = Duration::from_secs(30);
 
 pub async fn raise_hand(app: State, caller: Caller, path: Path<Uuid>) -> Result<StatusCode> {
     start(&app, &caller, path.0, |channel| channel.raise(caller.user_id)).await
@@ -181,21 +208,53 @@ mod tests {
         for user in [ann, bob, cat, ann] {
             signs.change(here, |channel| channel.raise(user));
         }
-        assert_eq!(signs.shown(here, start).hands, [ann, bob, cat]);
+        assert_eq!(signs.show(here, start, |_| true).hands, [ann, bob, cat]);
         signs.change(here, |channel| channel.lower(ann));
         signs.change(here, |channel| channel.raise(ann));
-        assert_eq!(signs.shown(here, start).hands, [bob, cat, ann]);
+        assert_eq!(signs.show(here, start, |_| true).hands, [bob, cat, ann]);
 
         signs.change(here, |channel| channel.start_break(bob, at(0)));
         signs.change(here, |channel| channel.start_break(bob, at(100)));
-        assert_eq!(signs.shown(here, at(59)).breaks, [(bob, 0)].into());
-        assert_eq!(signs.shown(here, at(60)).breaks, [(bob, 1)].into());
-        assert_eq!(signs.shown(here, at(239)).breaks, [(bob, 3)].into());
-        assert_eq!(signs.shown(elsewhere, at(60)), Shown::default());
+        assert_eq!(signs.show(here, at(59), |_| true).breaks, [(bob, 0)].into());
+        assert_eq!(signs.show(here, at(60), |_| true).breaks, [(bob, 1)].into());
+        assert_eq!(signs.show(here, at(239), |_| true).breaks, [(bob, 3)].into());
+        assert_eq!(signs.show(elsewhere, at(60), |_| true), Shown::default());
 
         signs.keep_only(here, &[cat].into());
-        assert_eq!(signs.shown(here, start), Shown { hands: vec![cat], breaks: HashMap::new() });
+        assert_eq!(
+            signs.show(here, start, |_| true),
+            Shown { hands: vec![cat], breaks: HashMap::new() }
+        );
         signs.keep_only(here, &HashSet::new());
         assert!(signs.lock().is_empty());
+    }
+
+    #[test]
+    fn a_break_that_can_not_show_ends_soon() {
+        let signs = Signs::default();
+        let [here, ann] = [(); 2].map(|()| Uuid::new_v4());
+        let start = Instant::now();
+        let shows = |second, is_muted| {
+            let now = start + Duration::from_secs(second);
+            !signs.show(here, now, |_| is_muted).breaks.is_empty()
+        };
+        let take_break = |second| {
+            let now = start + Duration::from_secs(second);
+            signs.change(here, |channel| channel.start_break(ann, now));
+        };
+        // She was back before the server heard of the break.
+        take_break(0);
+        assert!(!shows(4, false));
+        assert!(!shows(5, false));
+        assert!(!shows(6, true));
+        // The news that she is muted took a moment, and later her connection broke.
+        take_break(10);
+        assert!(!shows(14, false));
+        assert!(shows(15, true));
+        assert!(!shows(44, false));
+        assert!(shows(44, true));
+        // Another device of hers can be heard for longer.
+        assert!(!shows(74, false));
+        assert!(!shows(75, true));
     }
 }
