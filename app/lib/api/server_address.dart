@@ -47,6 +47,7 @@ class ServerAddress {
 
   Uri get live => _socket('/live');
   Uri get liveNotifications => _socket('/me/notifications/live');
+  Uri board(String id) => _socket('/boards/$id/live');
 
   Uri _socket(String path) =>
       api(path).replace(scheme: _isPlain ? 'ws' : 'wss');

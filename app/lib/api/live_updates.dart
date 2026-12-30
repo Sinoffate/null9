@@ -32,7 +32,26 @@ Future<LiveSocket> connectLive(ServerAddress address, String token) =>
 Future<LiveSocket> connectQuiet(ServerAddress address, String token) =>
     _connect(address.liveNotifications, token);
 
-Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
+/// The same for one whiteboard. Fails with [ApiProblem.notFound] when it is closed, or this
+/// person can't see it.
+Future<LiveSocket> connectBoard(
+  ServerAddress address,
+  String token,
+  String boardId,
+) => _connect(
+  address.board(boardId),
+  token,
+  pingEvery: const Duration(seconds: 25),
+  gone: const {HttpStatus.notFound, HttpStatus.conflict},
+);
+
+/// Answers in [gone] mean that trying again is of no use.
+Future<LiveSocket> _connect(
+  Uri at,
+  String token, {
+  Duration? pingEvery,
+  Set<int> gone = const {},
+}) async {
   try {
     final socket = await WebSocket.connect(
       '$at',
@@ -46,6 +65,9 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
         ApiProblem.signedOut,
         'You have been signed out. Sign in again.',
       );
+    }
+    if (gone.contains(error.httpStatusCode)) {
+      throw const ApiException(ApiProblem.notFound, 'That is not there.');
     }
     throw ApiException.offline;
   } on IOException {
