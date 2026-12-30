@@ -244,16 +244,34 @@ class BoardText extends BoardShape {
     required super.author,
     required super.colour,
     required super.width,
-    required Offset place,
+    required this.start,
     required this.words,
-  }) : place = Offset(min(place.dx, boardSize.width - _leastRoom), place.dy);
+  });
 
-  /// Where the first letter starts.
-  final Offset place;
+  /// Where the person began to write.
+  final Offset start;
   final String words;
 
   /// So that words near the right edge don't turn into a column of single letters.
   static const _leastRoom = 2500.0;
+
+  /// Where the first letter starts, moved so far that all words fit on the board.
+  Offset get place => _spot.$1;
+
+  late final (Offset, TextPainter) _spot = () {
+    var left = min(start.dx, boardSize.width - _leastRoom);
+    final painter = _paintWith(Paint()..color = colour.colour);
+    double height() {
+      painter.layout(maxWidth: boardSize.width - left);
+      return painter.height;
+    }
+
+    while (height() > boardSize.height && left > 0) {
+      left = max(0, left - 1000);
+    }
+    final top = max(0.0, min(start.dy, boardSize.height - painter.height));
+    return (Offset(left, top), painter);
+  }();
 
   @override
   int get size => words.length;
@@ -270,14 +288,13 @@ class BoardText extends BoardShape {
     height: 1.25,
   );
 
-  late final _painter = _paintWith(Paint()..color = colour.colour);
   late final _edges = _paintWith(
     Paint()
       ..color = _edgeColour
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
       ..strokeWidth = width.text * 0.12,
-  );
+  )..layout(maxWidth: boardSize.width - place.dx);
 
   TextPainter _paintWith(Paint paint) => TextPainter(
     text: TextSpan(
@@ -285,17 +302,17 @@ class BoardText extends BoardShape {
       style: styleOf(width.text).copyWith(foreground: paint),
     ),
     textDirection: TextDirection.ltr,
-  )..layout(maxWidth: boardSize.width - place.dx);
+  );
 
   @override
   void paint(Canvas canvas) {
     _edges.paint(canvas, place);
-    _painter.paint(canvas, place);
+    _spot.$2.paint(canvas, place);
   }
 
   @override
   bool isTouchedBy(Offset place, double radius) =>
-      (this.place & _painter.size).inflate(radius).contains(place);
+      (this.place & _spot.$2.size).inflate(radius).contains(place);
 }
 
 /// A step that changes the board. The server puts them in one order, and every app applies
@@ -314,8 +331,9 @@ class AddShapes extends BoardChange {
   final List<BoardShape> shapes;
 }
 
-/// Brings back what the same person took away. The server keeps such shapes, so it needs only
-/// their ids, and nobody can change what others drew.
+/// Brings back what the same person took away. The server keeps such shapes until the board is
+/// cleared, so it needs only their ids, and nobody can change what others drew. It refuses
+/// ids from before a clear.
 class RestoreShapes extends BoardChange {
   const RestoreShapes(super.id, this.shapes);
 
@@ -343,6 +361,8 @@ class Board {
   int _points = 0;
 
   Iterable<BoardShape> get shapes => _shapes.values;
+
+  bool has(BoardShape shape) => _shapes.containsKey(shape.id);
 
   /// Whether there is no room for another shape of any size.
   bool get isFull =>

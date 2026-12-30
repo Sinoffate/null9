@@ -93,6 +93,22 @@ void main() {
       expect(board.shapes, hasLength(1));
     });
 
+    test('words fit on the board wherever they start', () {
+      for (final place in const [Offset(100, 8700), Offset(16000, 9000)]) {
+        for (final words in ['hello there', 'wide words ' * 18]) {
+          final board = alone()
+            ..width = BoardWidth.thick
+            ..write(place, words);
+          final text = board.shapes.single as BoardText;
+          expect(text.place.dy, greaterThanOrEqualTo(0));
+          // The eraser touches it only where letters are.
+          expect(text.isTouchedBy(const Offset(8000, 9010), 0), isFalse);
+          expect(text.isTouchedBy(Offset(text.place.dx, 9010), 0), isFalse);
+          expect(text.isTouchedBy(text.place, 0), isTrue);
+        }
+      }
+    });
+
     test('someone without the permission can draw nothing', () {
       final board = BoardController(
         me: 'jo',
@@ -383,6 +399,44 @@ void main() {
           expect([for (final shape in person.shapes) shape.id], all);
         }
       }
+    });
+
+    test('nothing comes back if the board was cleared during a cut', () {
+      final board = BoardController(
+        me: 'jo',
+        send: (_) {},
+        shapes: [dot('jo', 'a', 0), dot('sam', 'b', 5000)],
+      );
+      board
+        ..tool = BoardTool.eraser
+        ..drag(Offset.zero, const Offset(90, 0));
+      for (final change in board.pending) {
+        board.receive(change);
+      }
+      // Nobody cleared it: the shape of Sam is still there.
+      board.reset([dot('sam', 'b', 5000)]);
+      expect(board.canUndo, isTrue);
+      board
+        ..undo()
+        ..reset([]);
+      expect(board.canUndo, isFalse);
+      expect(board.pending, isEmpty);
+      expect(board.shapes, isEmpty);
+    });
+
+    test('a confirmed shape stays the object that was drawn', () {
+      final board = alone()..drag(Offset.zero, const Offset(500, 0));
+      final shape = board.shapes.single as BoardStroke;
+      final copy = BoardStroke(
+        id: shape.id,
+        author: shape.author,
+        colour: shape.colour,
+        width: shape.width,
+        points: shape.points,
+      );
+      board.receive(AddShapes(board.pending.single.id, [copy]));
+      expect(board.pending, isEmpty);
+      expect(board.shapes.single, same(shape));
     });
 
     test('someone who was cut off gets the whole board', () {

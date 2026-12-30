@@ -347,7 +347,7 @@ class _BoardViewState extends State<BoardView> {
                             width: 30,
                             child: Divider(height: 9, color: palette.line),
                           ),
-                          _pen(isWide: false),
+                          _pen(isWide: false, opensBeside: true),
                           ..._steps(),
                         ],
                       ),
@@ -435,8 +435,11 @@ class _BoardViewState extends State<BoardView> {
       ),
   ];
 
-  Widget _pen({required bool isWide}) =>
-      _PenButton(controller: _controller, isWide: isWide);
+  Widget _pen({required bool isWide, bool opensBeside = false}) => _PenButton(
+    controller: _controller,
+    isWide: isWide,
+    opensBeside: opensBeside,
+  );
 
   List<Widget> _steps({double size = 38}) {
     final style = _buttonOf(size);
@@ -634,12 +637,19 @@ class _EraserPainter extends CustomPainter {
 
 /// Shows the color and the width, and opens a small window to choose others.
 class _PenButton extends StatelessWidget {
-  const _PenButton({required this.controller, required this.isWide});
+  const _PenButton({
+    required this.controller,
+    required this.isWide,
+    required this.opensBeside,
+  });
 
   final BoardController controller;
 
   /// Whether it says in words what is chosen.
   final bool isWide;
+
+  /// Whether the window opens beside the button, so that it covers no tool below it.
+  final bool opensBeside;
 
   @override
   Widget build(BuildContext context) {
@@ -647,6 +657,10 @@ class _PenButton extends StatelessWidget {
     final width = controller.width.title.toLowerCase();
     final chosen = '${controller.colour.title}, $width';
     return MenuAnchor(
+      style: opensBeside
+          ? const MenuStyle(alignment: AlignmentDirectional.topEnd)
+          : null,
+      alignmentOffset: opensBeside ? const Offset(10, 0) : null,
       menuChildren: [
         Padding(
           padding: const EdgeInsets.all(4),

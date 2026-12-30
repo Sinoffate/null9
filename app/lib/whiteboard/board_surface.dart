@@ -67,6 +67,9 @@ class _BoardSurfaceState extends State<BoardSurface>
   double _zoom = 1;
   static const _mostZoom = 8.0;
 
+  /// How large the board was when the fingers touched the touchpad.
+  double _padZoom = 1;
+
   /// The place on the board in the middle of the screen.
   Offset _middle = boardSize.center(Offset.zero);
 
@@ -155,8 +158,12 @@ class _BoardSurfaceState extends State<BoardSurface>
         event.buttons != kPrimaryButton) {
       return;
     }
-    // This press only finishes the words.
-    if (_writing != null) return _finishWords();
+    // This press only finishes the words. If they can't go on the board now, they wait in
+    // their field, and the other tools work.
+    if (_writing != null &&
+        (_finishWords() || _controller.tool == BoardTool.text)) {
+      return;
+    }
     widget.onPress?.call();
     if (event.kind == PointerDeviceKind.stylus) _hasPen = true;
     _down[event.pointer] = event.localPosition;
@@ -217,13 +224,28 @@ class _BoardSurfaceState extends State<BoardSurface>
     });
   }
 
+  /// Two fingers on the touchpad of a laptop.
+  void _onPad(PointerPanZoomUpdateEvent event) {
+    if (_down.isNotEmpty) return;
+    final place = event.localPosition + event.localPan;
+    final spot = _toBoard(place - event.localPanDelta);
+    _show(_padZoom * event.scale, place, spot);
+  }
+
   void _startWords(Offset place) {
     final old = _controller.ownTextAt(place);
     if (old == null && _controller.isFull) return;
     // The letters stand around the place, and not below it.
-    final up = Offset(0, _controller.width.text * 0.6);
+    final letters = _controller.width.text;
+    final top = min(
+      place.dy - letters * 0.6,
+      boardSize.height - letters * 1.25,
+    );
     setState(() {
-      _writing = (place: old?.place ?? onBoard(place - up), old: old);
+      _writing = (
+        place: old?.place ?? onBoard(Offset(place.dx, top)),
+        old: old,
+      );
       _words.text = old?.words ?? '';
     });
     _controller.rewritten = old;
@@ -234,17 +256,22 @@ class _BoardSurfaceState extends State<BoardSurface>
     if (!_field.hasFocus) _finishWords();
   }
 
-  void _finishWords({bool keeps = true}) {
+  /// Answers whether nothing waits to be written any more.
+  bool _finishWords({bool keeps = true}) {
     final writing = _writing;
-    if (writing == null || !mounted) return;
+    if (writing == null || !mounted) return true;
+    if (keeps &&
+        !_controller.write(writing.place, _words.text, old: writing.old)) {
+      return false;
+    }
     setState(() => _writing = null);
     _controller.rewritten = null;
-    if (keeps) _controller.write(writing.place, _words.text, old: writing.old);
     // Back to the board, so that its keys work again.
     if (_field.hasFocus) {
       _field.unfocus();
       widget.onPress?.call();
     }
+    return true;
   }
 
   Widget _wordsField(BuildContext context) {
@@ -336,10 +363,10 @@ class _BoardSurfaceState extends State<BoardSurface>
             // Takes every touch, so that a list around the board does not scroll away.
             RawGestureDetector(
               gestures: {
-                EagerGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<
-                      EagerGestureRecognizer
-                    >(EagerGestureRecognizer.new, (_) {}),
+                _TakesAll: GestureRecognizerFactoryWithHandlers<_TakesAll>(
+                  _TakesAll.new,
+                  (_) {},
+                ),
               },
               child: Listener(
                 behavior: HitTestBehavior.opaque,
@@ -348,6 +375,8 @@ class _BoardSurfaceState extends State<BoardSurface>
                 onPointerUp: _onUp,
                 onPointerCancel: _onCancel,
                 onPointerSignal: _onSignal,
+                onPointerPanZoomStart: (_) => _padZoom = _zoom,
+                onPointerPanZoomUpdate: _onPad,
                 child: ListenableBuilder(
                   listenable: _controller,
                   builder: (context, _) => MouseRegion(
@@ -406,6 +435,17 @@ class _BoardSurfaceState extends State<BoardSurface>
       );
     },
   );
+}
+
+/// Takes touches, and what fingers do on a touchpad, before a list around the board can.
+class _TakesAll extends EagerGestureRecognizer {
+  @override
+  void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {
+    super.addAllowedPointerPanZoom(event);
+    startTrackingPointer(event.pointer, event.transform);
+    resolve(GestureDisposition.accepted);
+    stopTrackingPointer(event.pointer);
+  }
 }
 
 /// Which part of the board shows: its size on the screen, and where its corner is.

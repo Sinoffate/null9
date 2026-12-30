@@ -329,11 +329,15 @@ class BoardController extends ChangeNotifier {
       .lastOrNull;
 
   /// Puts [words] on the board, in place of [old] if there is one. Without words, only [old]
-  /// goes away.
-  void write(Offset place, String words, {BoardText? old}) {
+  /// goes away. Answers whether that worked, so that nobody loses words that can't go on the
+  /// board right now.
+  bool write(Offset place, String words, {BoardText? old}) {
     final text = cutWords(words.trim());
-    if (!canDraw || text == (old?.words ?? '')) return;
-    if (isFull && old == null) return;
+    if (text == (old?.words ?? '')) return true;
+    if (!canDraw) return false;
+    // Others may have taken the old words away while this person wrote.
+    final gone = [if (old != null && _all.has(old)) old];
+    if (isFull && gone.isEmpty && text.isNotEmpty) return false;
     final added = [
       if (text.isNotEmpty)
         BoardText(
@@ -341,13 +345,14 @@ class BoardController extends ChangeNotifier {
           author: me,
           colour: old?.colour ?? colour,
           width: old?.width ?? width,
-          place: old?.place ?? onBoard(place),
+          start: old?.place ?? onBoard(place),
           words: text,
         ),
     ];
-    _remember((added: added, removed: [?old]));
-    if (old != null) _make(RemoveShapes(randomId(), [old.id]));
+    _remember((added: added, removed: gone));
+    if (gone.isNotEmpty) _make(RemoveShapes(randomId(), [old!.id]));
     if (added.isNotEmpty) _make(AddShapes(randomId(), added));
+    return true;
   }
 
   void clear() {
@@ -404,11 +409,11 @@ class BoardController extends ChangeNotifier {
 
   /// A change that the server has put in its order, from anyone, this person included.
   void receive(BoardChange change) {
-    final before = _pending.length;
-    _pending.removeWhere((own) => own.id == change.id);
-    final isOwn = _pending.length != before;
-    _board.apply(change);
-    if (change is ClearBoard && !isOwn) _forgetSteps();
+    final own = _pending.where((own) => own.id == change.id).firstOrNull;
+    _pending.remove(own);
+    // One's own shapes stay the same objects, so that they are not drawn again.
+    _board.apply(own ?? change);
+    if (change is ClearBoard && own == null) _forgetSteps();
     if (change is AddShapes) {
       final ids = {for (final shape in change.shapes) shape.id};
       _drafts.removeWhere(
@@ -435,7 +440,14 @@ class BoardController extends ChangeNotifier {
 
   /// Starts over with all that the server has, after the connection was lost.
   void reset(Iterable<BoardShape> shapes) {
+    cancel();
+    final before = _board;
     _board = Board(shapes);
+    // If nothing is left of the old board, someone may have cleared it.
+    if (!before.shapes.any(_board.has)) {
+      _forgetSteps();
+      _pending.removeWhere((change) => change is RestoreShapes);
+    }
     _drafts.removeWhere((author, _) => author != me);
     _live.tell();
     _changed();

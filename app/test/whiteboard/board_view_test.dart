@@ -231,6 +231,63 @@ void main() {
     expect(board.tool, BoardTool.eraser);
   });
 
+  testWidgets('keeps words that can not go on the board yet', (tester) async {
+    final board = alone();
+    await show(tester, board);
+    await tester.tap(find.byTooltip('Text (T)'));
+    await tester.tapAt(at(tester, const Offset(3000, 4000)));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Meet at the bridge');
+    board.isConnected = false;
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.text('Meet at the bridge'), findsOneWidget);
+    board.isConnected = true;
+    await tester.pump();
+    await tester.tapAt(at(tester, const Offset(12000, 8000)));
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+    expect((board.shapes.single as BoardText).words, 'Meet at the bridge');
+  });
+
+  testWidgets('two fingers on a touchpad zoom, and scroll no list', (
+    tester,
+  ) async {
+    final board = alone();
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Palette.of(Look.standard).theme,
+        home: ListView(
+          controller: scroll,
+          children: [
+            SizedBox(
+              height: 300,
+              child: BoardSurface(
+                controller: board,
+                nameOf: (author) => author,
+              ),
+            ),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    const spot = Offset(6000, 4000);
+    final place = at(tester, spot);
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await pad.panZoomStart(place);
+    await pad.panZoomUpdate(place, scale: 2);
+    await pad.panZoomUpdate(place, scale: 2, pan: const Offset(0, -20));
+    await pad.panZoomEnd();
+    await tester.pump();
+    expect(scroll.offset, 0);
+    expect(find.byTooltip('Show the whole board'), findsOneWidget);
+    await tester.tapAt(place + const Offset(0, -20));
+    expect((board.shapes.single as BoardStroke).points.single, near(spot));
+  });
+
   testWidgets('a second press on a tool switches to its other one', (
     tester,
   ) async {
