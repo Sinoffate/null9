@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
+pub const TASK_CHANGED: &str = "task_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,6 +83,17 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Someone else gave the person a task.
+    TaskGiven {
+        server_id: Uuid,
+        channel_id: Uuid,
+        task_id: Uuid,
+    },
+    /// Such a task is not new to the person any more: they saw it, or it is done or was given
+    /// to someone else.
+    TaskSeen {
+        task_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -106,6 +118,11 @@ pub enum Event {
         channel: Uuid,
         message: Uuid,
     },
+    /// Made or changed.
+    TaskChanged {
+        channel: Uuid,
+        task: Uuid,
+    },
 }
 
 impl Event {
@@ -125,6 +142,7 @@ impl Event {
             Event::MessageUpdated { channel, message } => {
                 ("message_updated", Some(channel), Some(message))
             }
+            Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
         }
     }
 }

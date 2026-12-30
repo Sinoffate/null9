@@ -309,7 +309,8 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, picture, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
-- The server then erases messages, files and reactions, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions and the titles of [tasks](#tasks) that they
+  wrote, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -350,7 +351,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, and `has_tasks`, for those with [tasks](#tasks). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -948,12 +949,59 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions and pin at once. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions and pin at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+
+### Tasks
+
+Each text channel has a short list of tasks. A task often comes from a message.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/tasks` | | `view_channel` |
+| `GET /channels/{channel}/tasks/done?before=&limit=` | | `view_channel` |
+| `POST /channels/{channel}/tasks` | `title`, `message_id`?, `assigned_to`?, `due`? | `send_messages` |
+| `GET /tasks/{task}` | | `view_channel` |
+| `PATCH /tasks/{task}` | `version`, `title`?, `assigned_to`?, `due`?, `done`? | `send_messages`. Only `view_channel` to hand your own task back |
+| `GET /me/tasks` | | |
+| `PUT /tasks/{task}/seen` | | Having the task. Does nothing for anyone else |
+
+- A task has `id`, `server_id`, `channel_id`, `version`, `title`, `message_id`,
+  `message_deleted`, `made_by`, `made_by_name`, `made_at`, `assigned_to`, `assigned_to_name`,
+  `is_new`, `due`, `done_at` and `done_seq`. For a deleted account, `made_by` and
+  `made_by_name` are as in a message.
+- **Title.** One line of up to 200 characters. The app must treat it as untrusted.
+- **Day.** `due` is a day without a time, such as `2026-12-31`. The server does nothing on it.
+- **Lists.** The first has the open tasks, the oldest first, in `tasks`. The second has those that
+  are done, with the last one first and `has_more`. Page with the `done_seq` of the last one as
+  `before`. `GET /me/tasks` has the caller's open tasks in all channels that they can see.
+- **Changing.** Send the `version` that the person was looking at. If someone changed the task
+  since, the answer is `409` and nothing changes: load the task and ask again. In `assigned_to` and
+  `due`, `null` empties the field, and leaving it out keeps it. A done task answers `409` to
+  everything but `done` set to `false`.
+- **Giving a task.** Only to someone who can see the channel, or the answer is `409`. To hand a task
+  back, send `assigned_to` as `null` and nothing else. Leaving the server frees the person's open
+  tasks. Load them again after `member_left`.
+- **Telling the person.** Whoever is given a task by someone else gets `task_given` on every
+  device, and their phone a [notice](#the-quiet-connection-for-phones). `is_new` is `true`, for them alone, until the app sends
+  `seen`, the person changes the task, or it is done or given to someone else. Their devices then
+  get `task_seen`. An app that was away finds new ones in `GET /me/tasks`. `/live` sends
+  `task_given` whatever the person's [settings](#notifications) are, so the app applies them as for a mention.
+- **Deleting the message** takes the link out of its tasks, and sets `message_deleted`. The title
+  is emptied if it has words from the message or the name of one of its files: 10 letters in a
+  row, or the whole of a shorter message or title. The server compares them whenever a title is written. The
+  app says so when someone makes a task. A title is also emptied when the account of whoever
+  wrote it is deleted. Show something in place of an empty title.
+- **History.** `GET /tasks/{task}` also has the last 100 changes in `history`, the oldest first. Each
+  has `what`, `changed_by`, `changed_by_name`, `person_id`, `person_name` and `changed_at`. `what` is
+  `made`, `title`, `due`, `given` (to `person_id`), `freed`, `left` (`person_id` left the server), `done` or
+  `reopened`. It never says what a title was. Nothing about tasks is in the server's log.
+- **Limits.** A channel holds 200 open tasks, and another one answers `409`. Channels for voice
+  have none.
 
 ## Files
 
@@ -1051,6 +1099,10 @@ kind of message, at the start and whenever it changes:
   person wants to hear about. It holds at most 20, from the last day.
 - The server applies the settings above, and checks what the person may see each time it
   sends something.
+- `tasks` is there when someone gave the person [tasks](#tasks) that they have not seen, at most 20
+  from the last day. Each has `task_id`, `server_id`, `server_name`, `channel_id`,
+  `channel_name`, `given_by_name` and `title`. The same rules hold for them. There are none from a
+  channel whose `level` is `nothing`.
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
 - `body` holds the first 500 characters. `names` has the people it mentions. A message
@@ -1365,6 +1417,8 @@ start from now. The server then sends:
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
+| `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |
@@ -1373,6 +1427,7 @@ start from now. The server then sends:
 | `member_joined`, `member_left` | `user_id` | Update the member list |
 | `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
+| `task_changed` | `channel_id`, `task_id` | Load the [task](#tasks) again if the channel's tasks are shown |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
@@ -1609,6 +1664,7 @@ nobody else, not even the person themselves:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |

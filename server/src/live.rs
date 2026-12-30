@@ -84,6 +84,8 @@ enum ToApp {
         user_id: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
+        #[serde(flatten)]
+        task: Option<ChangedTask>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -111,6 +113,13 @@ enum ToApp {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedTask {
+    channel_id: Uuid,
+    task_id: Uuid,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -563,7 +572,12 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
-                let is_message = row.channel_id.is_some();
+                let task = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::TASK_CHANGED)
+                    .map(|(channel_id, task_id)| ChangedTask { channel_id, task_id });
+                let is_message = row.channel_id.is_some() && task.is_none();
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
@@ -578,8 +592,9 @@ impl Feed {
                         server_id,
                         seq: row.seq,
                         kind: row.kind.clone(),
-                        user_id: row.subject_id.filter(|_| !is_message),
+                        user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
+                        task,
                     })
                     .await?;
             }

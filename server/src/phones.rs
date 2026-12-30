@@ -24,11 +24,12 @@ use crate::{
     access::Access,
     auth::Caller,
     error::Result,
-    events::{Personal, Wake},
+    events::{self, Personal, Wake},
     extract::Query,
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
+    tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -57,6 +58,9 @@ impl Pace {
 #[derive(Serialize)]
 struct Notices<'a> {
     notices: &'a [Notice],
+    /// Tasks that others gave the person. Left out without any.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    tasks: &'a [tasks::Notice],
 }
 
 /// Goes out with every ping.
@@ -105,12 +109,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         settings: Settings::default(),
         cursors: HashMap::new(),
         shown: Vec::new(),
+        shown_tasks: Vec::new(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
-        phone.shown = phone.notices().await?;
-        phone.wire.send(&Notices { notices: &phone.shown }).await?;
+        (phone.shown, phone.shown_tasks) = phone.notices().await?;
+        phone.send().await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
@@ -175,6 +180,7 @@ struct Phone {
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
     shown: Vec<Notice>,
+    shown_tasks: Vec<tasks::Notice>,
 }
 
 impl Phone {
@@ -205,7 +211,15 @@ impl Phone {
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
             || !batch.only_messages_up_to(newest)
+            || batch.rows.iter().any(|row| {
+                row.kind == events::TASK_CHANGED
+                    && row.subject_id.is_some_and(|id| self.shows_task(id))
+            })
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
+    }
+
+    fn shows_task(&self, id: Uuid) -> bool {
+        self.shown_tasks.iter().any(|notice| notice.task_id == id)
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
@@ -235,7 +249,8 @@ impl Phone {
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } => true,
+            Personal::ThreadFollowed { .. } | Personal::TaskGiven { .. } => true,
+            Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
@@ -255,17 +270,22 @@ impl Phone {
 
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
-        let notices = self.notices().await?;
-        if notices != self.shown {
-            self.wire.send(&Notices { notices: &notices }).await?;
-            self.shown = notices;
+        let (messages, tasks) = self.notices().await?;
+        if messages != self.shown || tasks != self.shown_tasks {
+            (self.shown, self.shown_tasks) = (messages, tasks);
+            self.send().await?;
         }
         Ok(())
     }
 
-    async fn notices(&self) -> Result<Vec<Notice>, End> {
+    async fn send(&mut self) -> Result<(), End> {
+        self.wire.send(&Notices { notices: &self.shown, tasks: &self.shown_tasks }).await
+    }
+
+    async fn notices(&self) -> Result<(Vec<Notice>, Vec<tasks::Notice>), End> {
         let mut db = self.app.db.acquire().await?;
-        Ok(find(&mut db, self.wire.caller.user_id).await?)
+        let user_id = self.wire.caller.user_id;
+        Ok((find(&mut db, user_id).await?, tasks::notices(&mut db, user_id).await?))
     }
 }
 

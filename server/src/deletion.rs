@@ -17,7 +17,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, servers,
+    friends, members, servers, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -232,6 +232,7 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -272,6 +273,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
+    tasks::forget_messages(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         sqlx::query(
@@ -289,6 +291,16 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             .bind(server_id)
             .execute(&mut *tx)
             .await?;
+        // The tasks stay, for whoever has them.
+        sqlx::query(
+            "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
+                 is_copied = false
+             WHERE title_by = $1 AND server_id = $2",
+        )
+        .bind(user_id)
+        .bind(server_id)
+        .execute(&mut *tx)
+        .await?;
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;
