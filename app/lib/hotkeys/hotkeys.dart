@@ -72,6 +72,11 @@ class Hotkeys extends ChangeNotifier {
   Future<void> change(HotkeyChoices choices) async {
     final old = _choices;
     _set(choices);
+    for (final use in choices.uses) {
+      if (choices[use] != old[use]) {
+        voice.giveUpNormalKey(choices[use]!.trigger);
+      }
+    }
     if (mapEquals(old.duringCall, choices.duringCall) &&
         mapEquals(old.held, choices.held)) {
       return;

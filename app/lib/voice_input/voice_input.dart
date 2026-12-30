@@ -7,6 +7,7 @@ import '../call/call_access.dart';
 import '../call/call_service.dart';
 import '../call/message_recorder.dart';
 import '../call/microphone_test.dart';
+import 'game_voice.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
 
@@ -25,8 +26,9 @@ class VoiceInput extends ChangeNotifier {
     required this.test,
     required this.recorder,
     required this.save,
-    this._settings = const VoiceSettings(),
-  }) {
+    VoiceSettings settings = const VoiceSettings(),
+  }) : _settings = settings,
+       _normal = settings {
     _gate = VoiceGate(
       setOpen: (open) => unawaited(_setOpen(open)),
       level: calls.voiceLevel,
@@ -35,6 +37,7 @@ class VoiceInput extends ChangeNotifier {
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
     calls.state.addListener(_onUse);
     calls.viewerVoice.state.addListener(_onUse);
+    calls.state.addListener(_onReadyForGame);
     unawaited(calls.setNoiseSuppression(_settings.noise));
   }
 
@@ -69,8 +72,19 @@ class VoiceInput extends ChangeNotifier {
   var _isCheckingDevices = false;
   var _isDisposed = false;
 
+  /// What counts now.
   VoiceSettings get settings => _settings;
   VoiceSettings _settings;
+
+  /// What the person chose for when no game has settings of its own.
+  VoiceSettings _normal;
+
+  /// What the game that runs now has in place of that.
+  GameVoice? _game;
+
+  /// What [useForGame] asked for and can't have yet, and what to say then.
+  ({GameVoice? game, String? notice})? _next;
+  var _isMutingForGame = false;
 
   /// What came of watching the talk key, or null before that was tried.
   StartResult? get keyResult => _keyResult;
@@ -115,6 +129,7 @@ class VoiceInput extends ChangeNotifier {
       );
     } finally {
       _joining--;
+      _onReadyForGame();
     }
   }
 
@@ -166,11 +181,13 @@ class VoiceInput extends ChangeNotifier {
 
   Future<void> change(VoiceSettings settings) async {
     final old = _settings;
+    _game = _game?.yielding(old, settings);
+    _normal = _game?.under(settings, _normal) ?? settings;
     _settings = settings;
     _notice = null;
     if (settings.talkKey != old.talkKey) _keyResult = null;
     notifyListeners();
-    unawaited(save(settings));
+    unawaited(save(_normal));
     if (settings.mode != old.mode ||
         settings.talkKey != old.talkKey ||
         settings.threshold != old.threshold) {
@@ -190,6 +207,104 @@ class VoiceInput extends ChangeNotifier {
     if (_use != _Use.none) await _checkDevices();
   }
 
+  /// Uses [game] in place of some of the normal settings, until this is called again. Null
+  /// goes back to them. Nothing of it is kept, and what the person changes meanwhile counts
+  /// more. Says [notice] once it is in use.
+  ///
+  /// It never opens the microphone. If talking would open it afterwards, the person is
+  /// muted first. It waits while they hold a key to talk or to whisper, are deafened, or
+  /// join a call.
+  void useForGame(GameVoice? game, {String? notice}) {
+    _next = (game: game, notice: notice);
+    unawaited(_switchForGame());
+  }
+
+  /// Takes the normal talk key away while a game hides it, if a hotkey has [key] now.
+  /// Otherwise one press would do both once the game ends.
+  void giveUpNormalKey(HoldTrigger key) {
+    if (_game?.talkKey == null || _normal.talkKey != key) return;
+    _normal = _normal.withTalkKey(null);
+    unawaited(save(_normal));
+    _tell(
+      'A hotkey has the key of push to talk now. Once the game ends, push to talk has '
+      'no key.',
+    );
+  }
+
+  bool get _canSwitchForGame {
+    final call = calls.state.value;
+    return !_isDisposed &&
+        _joining == 0 &&
+        call.phase != CallPhase.joining &&
+        !call.isDeafened &&
+        call.whispers.heldKey == null &&
+        !_gate.isHeldOpen;
+  }
+
+  /// Whether [settings] would let someone be heard who has to hold a key now.
+  bool _opensWith(VoiceSettings settings) =>
+      settings.mode == VoiceMode.voiceActivation &&
+      _settings.mode != VoiceMode.voiceActivation &&
+      switch (_use) {
+        _Use.none => false,
+        _Use.viewers => calls.viewerVoice.state.value.isOn,
+        _Use.call => !calls.state.value.isMuted,
+      };
+
+  /// Not at once, because the gate can be in the middle of a change.
+  void _onReadyForGame() {
+    if (_next != null) scheduleMicrotask(() => unawaited(_switchForGame()));
+  }
+
+  Future<void> _switchForGame() async {
+    if (_isMutingForGame || _next == null || !_canSwitchForGame) return;
+    VoiceSettings wanted() => _next!.game?.over(_normal) ?? _normal;
+    String? muted;
+    if (_opensWith(wanted())) {
+      _isMutingForGame = true;
+      try {
+        muted = await _muteForGame();
+      } finally {
+        _isMutingForGame = false;
+      }
+      // Anything can have happened meanwhile.
+      if (_next == null || !_canSwitchForGame || _opensWith(wanted())) return;
+    }
+    final old = _settings;
+    final settings = _settings = wanted();
+    final (:game, :notice) = _next!;
+    _game = game;
+    _next = null;
+    final hasOtherKey = settings.talkKey != old.talkKey;
+    if (hasOtherKey) _keyResult = null;
+    if (muted != null && notice != null) _tell('$muted $notice');
+    if (muted == null && notice != null) _tell(notice);
+    notifyListeners();
+    if (hasOtherKey || settings.mode != old.mode) {
+      await _applyGate(afterRelease: true);
+    }
+  }
+
+  /// Answers what it told the person, if they are muted now.
+  Future<String?> _muteForGame() async {
+    const why = 'Your voice opens the microphone now, because a game';
+    if (_use == _Use.viewers) {
+      calls.viewerVoice.turnOff(
+        '$why started or ended. Viewers can\'t hear you until you turn it on again.',
+      );
+      return null;
+    }
+    try {
+      await calls.setMuted(true);
+    } on CallException catch (error) {
+      _tell(error.message);
+      return null;
+    }
+    const muted = '$why started or ended. You are muted until you unmute.';
+    _tell(muted);
+    return muted;
+  }
+
   void dismissNotice() {
     _notice = null;
     notifyListeners();
@@ -206,9 +321,9 @@ class VoiceInput extends ChangeNotifier {
     _setKeyResult(result);
   }
 
-  Future<void> _applyGate() async {
+  Future<void> _applyGate({bool afterRelease = false}) async {
     if (_use == _Use.none) return;
-    _setKeyResult(await _gate.apply(_settings));
+    _setKeyResult(await _gate.apply(_settings, afterRelease: afterRelease));
   }
 
   void _setKeyResult(StartResult? result) {
@@ -242,6 +357,7 @@ class VoiceInput extends ChangeNotifier {
   }
 
   Future<void> _setOpen(bool open) async {
+    if (!open) _onReadyForGame();
     try {
       await calls.setMicrophoneOpen(open);
     } on CallException catch (error) {
@@ -296,6 +412,7 @@ class VoiceInput extends ChangeNotifier {
     _isDisposed = true;
     calls.state.removeListener(_onUse);
     calls.viewerVoice.state.removeListener(_onUse);
+    calls.state.removeListener(_onReadyForGame);
     _devices?.cancel();
     unawaited(_lost?.cancel());
     unawaited(_gate.stop());

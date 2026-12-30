@@ -63,6 +63,9 @@ lifts, the call reconnects, or anything else takes its place.
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
 
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
+
 What does not work, and what to do instead:
 
 - **Windows, with a game running as administrator:** Windows hides keys from other apps, so

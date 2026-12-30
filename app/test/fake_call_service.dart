@@ -309,8 +309,12 @@ class FakeCallService implements CallService {
     );
   }
 
+  /// Whether muting has no effect.
+  bool muteFails = false;
+
   @override
   Future<void> setMuted(bool muted) async {
+    if (muted && muteFails) throw const CallException('It did not work.');
     if (microphoneProblem case final problem? when !muted) {
       throw CallException(problem.message);
     }

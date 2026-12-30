@@ -249,8 +249,8 @@ on, for streaming with another program, or turn it off.
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
-they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
-pick the games. Every game that the app finds starts turned off, also one installed later, and
+they turn it on. While it is off, the app opens nothing, and looks at no programs unless the
+person turned on [settings for each game](#settings-for-each-game). Then they pick the games. Every game that the app finds starts turned off, also one installed later, and
 nobody sees anything of it until the person picks it. A game that they add by hand counts as
 picked.
 
@@ -269,6 +269,26 @@ picked.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
+
+## Settings for each game
+
+People can give a game a talk key, a way to open the microphone and volumes of its own. Null9 uses
+them while the game runs, and the normal ones again once it ends. This has no screens yet, so
+nobody can turn it on.
+
+- **It has its own switch,** which is off on each device until the person turns it on. It does not turn
+  on showing others which game someone plays, or the other way round.
+- While it is on and a game has settings, the app compares the paths of running programs with the
+  places of just those games. It asks for nothing else of a program. While it is off, or no game has
+  settings, it does not look.
+- It tells neither the server nor anyone else. These settings stay on the device. The volumes of
+  people in them are erased with the account.
+- **A switch never opens the microphone.** If the person had to hold a key before and their voice
+  would open it now, the app mutes them first and says so. If muting fails, it does not switch. A
+  talk key that is down already counts only from the next press.
+- The switch waits while the person holds a key to talk or whisper, is deafened, or joins a call.
+- A talk key that is also a hotkey is left out, so that one press never does two things.
+- **On Wayland,** only volumes switch, because the desktop would ask about the keys each time.
 
 ## A status
 
