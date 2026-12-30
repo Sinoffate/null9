@@ -129,12 +129,14 @@ pub struct Answer {
 }
 
 /// Which questions wait for the person `$2` in the server `$1`. Those that can still be undone
-/// are left out.
+/// are left out, and those from people whom they blocked, who learn nothing of that.
 macro_rules! waiting {
     () => {
         "q.server_id = $1 AND q.user_id = $2 AND q.body IS NOT NULL
          AND q.asked_at <= now() - interval '10 seconds'
-         AND q.asked_at > now() - interval '30 days'"
+         AND q.asked_at > now() - interval '30 days'
+         AND NOT EXISTS (SELECT FROM whisper_blocks b
+                         WHERE b.user_id = q.user_id AND b.blocked_id = q.asked_by)"
     };
 }
 
@@ -541,19 +543,28 @@ fn tell_later(app: &App, user_id: Uuid, news: Personal) {
     });
 }
 
+/// Fails with `NotFound` if there is nothing to tell any more, or if it is from someone whom
+/// the person blocked.
 async fn still_there(db: &mut PgConnection, user_id: Uuid, news: Personal) -> Result<()> {
-    match news {
+    let by: Option<Uuid> = match news {
         Personal::Quoted { server_id, quote_id } => {
             let access = Access::load(db, server_id, user_id).await?;
-            find(db, &access, quote_id).await.map(|_| ())
+            Some(find(db, &access, quote_id).await?.saved_by)
         }
         Personal::QuoteQuestion { question_id, .. } => {
-            let query = "SELECT true FROM quote_questions WHERE id = $1 AND body IS NOT NULL";
-            sqlx::query_scalar::<_, bool>(query).bind(question_id).fetch_one(db).await?;
-            Ok(())
+            let query = "SELECT asked_by FROM quote_questions WHERE id = $1 AND body IS NOT NULL";
+            sqlx::query_scalar(query).bind(question_id).fetch_optional(&mut *db).await?
         }
-        _ => Ok(()),
-    }
+        _ => None,
+    };
+    let is_blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM whisper_blocks WHERE user_id = $1 AND blocked_id = $2)",
+    )
+    .bind(user_id)
+    .bind(by.ok_or(Error::NotFound)?)
+    .fetch_one(db)
+    .await?;
+    if is_blocked { Err(Error::NotFound) } else { Ok(()) }
 }
 
 /// Takes a quote out, or takes back a question about one. If the person quoted takes it out,

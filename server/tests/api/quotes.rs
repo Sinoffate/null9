@@ -558,6 +558,40 @@ async fn nobody_learns_of_a_no(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn someone_who_is_blocked_reaches_nobody(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cy = server.join(&ann, &id, "cy").await;
+    let before = ask(&cy, &id, &bob, "Before").await;
+    wait_out_undo(&db).await;
+    assert_eq!(asked(&bob, &id).await, ["Before"]);
+    let block = format!("/me/whispers/blocked/{}", cy.id);
+    bob.put(&block, json!({})).await.ok(204);
+    let mut live = connect(&bob).await;
+
+    // For cy, everything is as always, also the limit.
+    let question = ask(&cy, &id, &bob, "You smell").await;
+    ask(&cy, &id, &bob, "Really").await;
+    let fourth = json!({ "user_id": bob.id, "body": "Hello?" });
+    cy.post(&format!("/servers/{id}/quotes"), fourth).await.ok(409);
+    save(&cy, &bob.say(&channel, "Leave me alone").await).await;
+    live.next_of("message_created").await;
+    live.next_of("message_updated").await;
+    // The last thing said comes after all that could have reached bob.
+    let fine = ask(&ann, &id, &bob, "Fine").await;
+    assert_eq!(live.next_of("quote_question").await["question_id"], fine);
+    assert_eq!(asked(&bob, &id).await, ["Fine"]);
+    for question in [&before, &question] {
+        assert_eq!(answer(&bob, question, true).await, 404);
+    }
+    cy.delete(&format!("/quotes/{question}")).await.ok(204);
+    // They still find the quote from their message in the book, and can take it out.
+    assert_eq!(new_quotes(&bob, &id).await, 1);
+}
+
+#[sqlx::test]
 async fn a_question_ends_after_30_days(db: PgPool) {
     let server = TestServer::start(db.clone()).await;
     let ann = server.admin("ann").await;

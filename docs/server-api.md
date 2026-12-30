@@ -992,6 +992,8 @@ Each server has a quote book, for things that its members said.
   - A question ends after 30 days, when one of the two leaves the server, and when the person turns off being quoted.
   - Nobody can ask the same person more than three times in 24 hours, in all servers together, whatever the
     answers were. The next one answers `409`. One that is taken back within 10 seconds does not count.
+  - A question from someone whom the person [blocked](#whispers) never reaches them. Whoever asked gets the same
+    answers as always. If someone who is blocked saves a message of theirs, no `quoted` comes for it either.
 - **A quote** has `id`, `server_id`, `message_id` and `channel_id` (`null` for a typed one), `user_id`,
   `username` and `user_name` of who said it, `body`, `said_at`, `saved_by`, `saved_by_name`, `saved_at` and
   `is_new`. One from a message also has the `emoji` of the message, if it has any. If whoever saved it deleted their account, `saved_by` is
@@ -1362,7 +1364,8 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
   there listens to this device, or when the device is in that channel's call.
 - `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, a list of user
   ids. These hold for every server and every device of the person. A change reaches
-  running whispers within about a second. `blocked` also stops [pokes](#pokes).
+  running whispers within about a second. `blocked` also stops [pokes](#pokes),
+  and questions about [quotes](#quotes).
 - Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
   it looks as if the person were not there.
 - A whisper connection never shows in `presence`. It does not count as being in the call.
