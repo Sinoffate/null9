@@ -93,7 +93,8 @@ async fn ask(listed: &Listed) -> Option<Answer> {
         };
         match timeout(PATIENCE, answer).await {
             Ok(Ok(answer)) => return Some(answer),
-            Ok(Err(error)) => tracing::debug!(id = listed.id, %error, "no answer"),
+            // Only the kind: the rest can repeat what a stranger sent.
+            Ok(Err(error)) => tracing::debug!(id = listed.id, kind = %error.kind(), "no answer"),
             Err(_) => tracing::debug!(id = listed.id, "no answer in time"),
         }
     }

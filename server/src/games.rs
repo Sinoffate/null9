@@ -227,9 +227,11 @@ pub async fn choose(
     Path(server): Path<Uuid>,
     Json(body): Json<Chosen>,
 ) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    let access = may_choose(&mut db, caller, server).await?;
+    drop(db);
     let list = all(&app).await;
     let mut tx = app.db.begin().await?;
-    let access = may_choose(&mut tx, caller, server).await?;
     let Some((list, _)) = list else {
         return Err(Error::Conflict("Game servers are off on this server."));
     };
