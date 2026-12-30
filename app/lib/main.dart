@@ -18,6 +18,8 @@ import 'notifications/phone.dart';
 import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
+import 'interfaces/interface_frame.dart';
+import 'interfaces/scene_fonts.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
@@ -43,6 +45,7 @@ import 'whispers/saved_whisper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  watchInterfaces();
   LicenseRegistry.addLicense(() async* {
     for (final font in ['Next', 'Mono']) {
       yield LicenseEntryWithLineBreaks(
@@ -51,6 +54,7 @@ Future<void> main() async {
       );
     }
   });
+  SceneFont.registerLicences();
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();

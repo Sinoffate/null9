@@ -4,9 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../profiles/person_picture.dart';
+import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
-import '../theme/palette.dart';
 import 'call_moderation.dart';
 import 'models.dart';
 import 'names.dart';
@@ -33,91 +34,77 @@ List<Widget> personActions(
   // Only where these entries have a place to lead to.
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
-  return [
-    if (call != null && isBelow) ...callActions(context, session, userId, call),
-    if (isBelow &&
-        may('mute_members') &&
-        (member.joinSound != null || member.isJoinSoundOff))
-      MenuItemButton(
-        leadingIcon: Icon(
-          member.isJoinSoundOff
+  return menuGroups([
+    [
+      if (call != null && isBelow)
+        ...callActions(context, session, userId, call),
+    ],
+    [
+      if (isBelow &&
+          may('mute_members') &&
+          (member.joinSound != null || member.isJoinSoundOff))
+        MenuRow(
+          icon: member.isJoinSoundOff
               ? Icons.music_note_outlined
               : Icons.music_off_outlined,
-        ),
-        onPressed: () => attempt(
-          context,
-          session,
-          () => session.api.permissions.setJoinSoundOff(
-            server.id,
-            userId,
-            isOff: !member.isJoinSoundOff,
+          text: member.isJoinSoundOff
+              ? 'Allow join sound'
+              : 'Turn off join sound',
+          onPressed: () => attempt(
+            context,
+            session,
+            () => session.api.permissions.setJoinSoundOff(
+              server.id,
+              userId,
+              isOff: !member.isJoinSoundOff,
+            ),
           ),
         ),
-        child: Text(
-          member.isJoinSoundOff ? 'Allow join sound' : 'Turn off join sound',
+      if (isBelow && may('time_out_members'))
+        MenuRow(
+          icon: Icons.schedule,
+          text: 'Time out',
+          onPressed: () => showTimeoutDialog(context, session, userId),
         ),
-      ),
-    if (isBelow && may('time_out_members'))
-      MenuItemButton(
-        leadingIcon: const Icon(Icons.schedule),
-        onPressed: () => showTimeoutDialog(context, session, userId),
-        child: const Text('Time out'),
-      ),
-    if (may('manage_roles') && session.myRank > 1)
-      MenuItemButton(
-        leadingIcon: const Icon(Icons.shield_outlined),
-        onPressed: () => showRolesDialog(context, session, userId),
-        child: const Text('Roles'),
-      ),
-    if (canOpen &&
-        ServerNavigation.maybeOf(context) != null &&
-        session.mayOpen(WhyPlace(userId: userId)))
-      MenuItemButton(
-        leadingIcon: const Icon(Icons.help_outline),
-        onPressed: () => ServerNavigation.of(context)(WhyPlace(userId: userId)),
-        child: const Text('Why can they do this?'),
-      ),
-    if (isBelow && may('kick_members'))
-      _HarmfulItem(
-        icon: Icons.person_remove_outlined,
-        text: 'Remove from ${server.name}',
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (_) => _RemoveDialog(session: session, userId: userId),
+      if (may('manage_roles') && session.myRank > 1)
+        MenuRow(
+          icon: Icons.shield_outlined,
+          text: 'Roles',
+          onPressed: () => showRolesDialog(context, session, userId),
         ),
-      ),
-    if (isBelow && may('ban_members'))
-      _HarmfulItem(
-        icon: Icons.block,
-        text: 'Ban from ${server.name}',
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (_) => _BanDialog(session: session, userId: userId),
+      if (canOpen &&
+          ServerNavigation.maybeOf(context) != null &&
+          session.mayOpen(WhyPlace(userId: userId)))
+        MenuRow(
+          icon: Icons.help_outline,
+          text: 'Why can they do this?',
+          onPressed: () =>
+              ServerNavigation.of(context)(WhyPlace(userId: userId)),
         ),
-      ),
-  ];
-}
-
-class _HarmfulItem extends StatelessWidget {
-  const _HarmfulItem({
-    required this.icon,
-    required this.text,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String text;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colour = context.palette.danger;
-    return MenuItemButton(
-      leadingIcon: Icon(icon, color: colour),
-      onPressed: onPressed,
-      child: Text(text, style: TextStyle(color: colour)),
-    );
-  }
+    ],
+    [
+      if (isBelow && may('kick_members'))
+        MenuRow(
+          icon: Icons.person_remove_outlined,
+          text: 'Remove from ${server.name}',
+          isHarmful: true,
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => _RemoveDialog(session: session, userId: userId),
+          ),
+        ),
+      if (isBelow && may('ban_members'))
+        MenuRow(
+          icon: Icons.block,
+          text: 'Ban from ${server.name}',
+          isHarmful: true,
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => _BanDialog(session: session, userId: userId),
+          ),
+        ),
+    ],
+  ]);
 }
 
 /// A button with [personActions] behind it, or [child] with them. Without any, it shows
@@ -150,19 +137,27 @@ class PersonMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = [
-      ...before,
-      ...personActions(context, session, userId, call: call),
-    ];
+    final items = menuGroups([
+      before,
+      personActions(context, session, userId, call: call),
+    ]);
     if (items.isEmpty) return child ?? const SizedBox.shrink();
+    final name = session.nameOf(userId);
     return MenuAnchor(
       controller: controller,
-      menuChildren: items,
+      menuChildren: [
+        MenuHeading(
+          name,
+          leading: PersonPicture(id: userId, name: name, size: 22),
+        ),
+        const MenuLine(),
+        ...items,
+      ],
       child: child,
       builder: (context, menu, child) =>
           child ??
           IconButton(
-            tooltip: 'Options for ${session.nameOf(userId)}',
+            tooltip: 'Options for $name',
             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
             icon: const Icon(Icons.more_horiz),
           ),

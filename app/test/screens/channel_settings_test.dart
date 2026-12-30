@@ -17,7 +17,7 @@ void main() {
       buttons: kSecondaryButton,
     );
     await tester.pumpAndSettle();
-    await tapOn(tester, find.text('Settings for $name'));
+    await tapOn(tester, find.widgetWithText(MenuItemButton, 'Settings'));
   }
 
   Iterable<String> sent() =>

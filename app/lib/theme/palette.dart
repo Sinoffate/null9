@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'look.dart';
@@ -14,6 +15,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.look,
     required this.showsRoleColours,
     required this.showsChannelLooks,
+    required this.hasLines,
     required this.main,
     required this.panel,
     required this.code,
@@ -40,6 +42,7 @@ class Palette extends ThemeExtension<Palette> {
     Look look, {
     bool showsRoleColours = true,
     bool showsChannelLooks = true,
+    bool hasLines = false,
   }) {
     final main = look.background;
     final text = _readable(look.text, [main]);
@@ -63,6 +66,7 @@ class Palette extends ThemeExtension<Palette> {
       look: look,
       showsRoleColours: showsRoleColours,
       showsChannelLooks: showsChannelLooks,
+      hasLines: hasLines,
       main: main,
       panel: panel,
       code: code,
@@ -94,6 +98,13 @@ class Palette extends ThemeExtension<Palette> {
 
   /// Whether channels have the emoji and icon colour that someone chose for them.
   final bool showsChannelLooks;
+
+  /// Whether everything is lines of text, all letters of the same width, as in the command
+  /// line interface.
+  final bool hasLines;
+
+  /// The font of everything but code.
+  String get font => hasLines ? codeFont : textFont;
 
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
@@ -206,16 +217,17 @@ class Palette extends ThemeExtension<Palette> {
       borderRadius: corners,
       borderSide: BorderSide(color: muted),
     );
-    const buttonText = TextStyle(
-      fontFamily: textFont,
+    final buttonText = TextStyle(
+      fontFamily: font,
       fontSize: 16,
       fontWeight: FontWeight.bold,
       letterSpacing: 0,
     );
     const even = TextStyle(letterSpacing: 0);
+    final isTouch = defaultTargetPlatform == TargetPlatform.android;
     return ThemeData(
       colorScheme: scheme,
-      fontFamily: textFont,
+      fontFamily: font,
       textTheme: const TextTheme(
         bodyLarge: even,
         bodyMedium: even,
@@ -226,11 +238,45 @@ class Palette extends ThemeExtension<Palette> {
       scaffoldBackgroundColor: main,
       dividerColor: line,
       dialogTheme: DialogThemeData(backgroundColor: panel, shape: shape),
-      popupMenuTheme: PopupMenuThemeData(color: panel, shape: shape),
+      popupMenuTheme: PopupMenuThemeData(
+        color: panel,
+        surfaceTintColor: Colors.transparent,
+        elevation: _menuElevation,
+        shape: isRaised ? shape : shape.copyWith(side: BorderSide(color: line)),
+        menuPadding: _menuPadding,
+      ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(panel),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(_menuElevation),
           shape: WidgetStatePropertyAll(shape),
+          side: isRaised
+              ? null
+              : WidgetStatePropertyAll(BorderSide(color: line)),
+          padding: const WidgetStatePropertyAll(_menuPadding),
+          visualDensity: VisualDensity.standard,
+        ),
+        submenuIcon: WidgetStatePropertyAll(
+          Icon(Icons.chevron_right, size: 18, color: muted),
+        ),
+      ),
+      menuButtonTheme: MenuButtonThemeData(
+        style: MenuItemButton.styleFrom(
+          foregroundColor: text,
+          iconColor: muted,
+          iconSize: isTouch ? 20 : 18,
+          textStyle: TextStyle(
+            fontFamily: font,
+            fontSize: 15,
+            fontWeight: FontWeight.normal,
+            letterSpacing: 0,
+          ),
+          minimumSize: Size(200, isTouch ? 48 : 34),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          // Inside the corners of the menu.
+          shape: RoundedRectangleBorder(borderRadius: corners * 0.6),
+          visualDensity: VisualDensity.standard,
         ),
       ),
       inputDecorationTheme: InputDecorationThemeData(
@@ -263,6 +309,9 @@ class Palette extends ThemeExtension<Palette> {
       extensions: [this],
     );
   }
+
+  static const _menuElevation = 8.0;
+  static const _menuPadding = EdgeInsets.all(6);
 
   static const textFont = 'Atkinson Hyperlegible Next';
   static const codeFont = 'Atkinson Hyperlegible Mono';

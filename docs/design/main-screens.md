@@ -147,6 +147,9 @@ Screen readers have the same actions on each channel and heading.
   have the same rules, nothing is asked.
 - **After a move** a message says the new place and offers "Undo" for 10 seconds. It is
   missing when a channel gave up its own permissions, because they cannot be brought back.
+- **Each menu** has the name of what it is about at the top, an icon for every entry and a
+  line between groups of entries. The entries leave the name out. Screen readers, which offer
+  them without the menu, still say it, as in "Rename netcode".
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
@@ -156,7 +159,7 @@ Screen readers have the same actions on each channel and heading.
 
 Whoever manages a channel changes everything about it in one window: its name, what it is
 for, its [look](#the-look-of-a-channel), its group and, for a voice channel, its sound. It
-opens with "Settings for" in the channel's menu, with the button at the top of the open
+opens with "Settings" in the channel's menu, with the button at the top of the open
 channel, and from "Channel permissions" in the server's settings.
 
 - **Save** saves the name, topic, look and sound together, and is off until something
@@ -687,6 +690,72 @@ Nostalgia looks like the green game launchers of the early 2000s. It uses the "R
 corners, which are square and give buttons a light and a dark edge, as if they stand out.
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
+
+## Other interfaces
+
+An interface is another way to lay out the whole app. The normal view, which the rest of this
+page describes, stays the default. On a computer, people choose one under Look in the
+settings, from cards with a small picture and one line each. The choice is kept on the device
+and is not part of a theme. While there is none besides the normal view, the settings do not
+show the choice. A phone keeps its own layout.
+
+These rules hold for every interface, and the app keeps the first five itself:
+
+- "Normal view" stands above every interface, so the way back never depends on one.
+- Every notice and warning shows above it, such as a failed encryption check or a recording.
+- Settings, and pages that an interface does not draw itself, open in the normal view, with a
+  way back above them.
+- If an interface can't be drawn, or the window is too small for it, the normal view takes its
+  place and says why.
+- Changing the interface never touches the call. It joins nothing and opens no microphone.
+- Mute, deafen and leave are one action away in every state of it. Someone who talks has a
+  shape or a word as a sign, not only a colour.
+- It draws only what the app already has, and calls the same actions as the normal view.
+
+To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the list in
+`app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
+`app/test/interfaces/every_interface_test.dart` then run for it too.
+
+An interface that is a picture of something, such as the old radio, has fixed colours of its
+own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
+read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`).
+
+### Command line
+
+![Channels, messages and the call as lines of text, with a list of commands](desktop-command-line.png)
+
+One line at the bottom does everything. What starts with `/` is a command, and everything else
+is a message to the open channel. A list shows what can be done and changes with each letter.
+Enter does the marked line, Tab completes it, the arrow keys move and Escape empties the line.
+
+- A command is never sent as a message, also when there is none like it. To send a message that
+  starts with `/`, begin with a space.
+- `/mute` never unmutes. The other direction is `/unmute`, so nobody opens their microphone by
+  typing the same command twice.
+- Each channel keeps what was begun there, in the normal view too.
+- Joining a call leaves the text channel open. The call has a column of its own, with a bar for
+  how loud each person is. The bars of someone who talks stand taller, and "talking" is beside
+  their name. In a narrow window the call stands below the channels.
+- Everything can also be done with a press, on the same channels, menus and call buttons as in
+  the normal view.
+- It uses the colours of the person's theme.
+
+### Old radio
+
+![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
+
+- Rooms are stations on the dial. Drag the needle, click a room, or use the arrow keys to look
+  into one. That never joins a call. Only the "Join" key does, and it says first who records.
+- Each person in the room at the needle is a tube on top. It glows brighter while they talk,
+  with a sign of sound waves beside it. Mutes, recordings and warnings have the same signs as in
+  the list of channels. A click opens the usual menu about them.
+- When there are more people than places, whoever records or has a warning always gets one, then
+  whoever talks. "and 20 more" opens the usual page of the call.
+- The usual panel about the call stands on the loudspeaker, with the encryption, and the keys
+  below the dial are the usual four buttons.
+- Text channels are the keys below the paper. When there are many, unread ones get a key first,
+  and "All channels" lists the rest.
+- Nothing in it moves by itself.
 
 ## When something is missing or wrong
 

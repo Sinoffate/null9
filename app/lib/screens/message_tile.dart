@@ -18,6 +18,7 @@ import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
 import 'mentions.dart';
+import 'menu_parts.dart';
 import 'parts.dart';
 
 String timeOf(BuildContext context, DateTime time) =>
@@ -99,43 +100,60 @@ class _MessageTileState extends State<MessageTile> {
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
-    final items = <Widget>[
-      if (widget.mayReact && !message.isDeleted)
-        MenuItemButton(
-          onPressed: () => unawaited(_addReaction()),
-          child: const Text('Add a reaction'),
-        ),
-      if (message.reactions.isNotEmpty)
-        MenuItemButton(
-          onPressed: _showReactions,
-          child: const Text('See who reacted'),
-        ),
-      if (!widget.isInThread && !message.isDeleted)
-        MenuItemButton(
-          onPressed: () => session.openThread(message),
-          child: const Text('Reply in a thread'),
-        ),
-      if (message.body.isNotEmpty)
-        MenuItemButton(
-          onPressed: () => Clipboard.setData(
-            ClipboardData(text: readMentions(message.body, session.usernameOf)),
-          ),
-          child: const Text('Copy text'),
-        ),
-      if (widget.onEdit case final edit? when !message.isDeleted)
-        MenuItemButton(onPressed: edit, child: const Text('Edit')),
-      if (widget.onDelete case final delete? when !message.isDeleted)
-        MenuItemButton(onPressed: delete, child: const Text('Delete')),
-    ];
     final about = personActions(context, session, message.authorId);
-    if (about.isNotEmpty) {
-      items.add(
-        SubmenuButton(
-          menuChildren: about,
-          child: Text(session.nameOf(message.authorId)),
-        ),
-      );
-    }
+    final items = menuGroups([
+      [
+        if (widget.mayReact && !message.isDeleted)
+          MenuRow(
+            icon: Icons.add_reaction_outlined,
+            text: 'Add a reaction',
+            onPressed: () => unawaited(_addReaction()),
+          ),
+        if (message.reactions.isNotEmpty)
+          MenuRow(
+            icon: Icons.emoji_emotions_outlined,
+            text: 'See who reacted',
+            onPressed: _showReactions,
+          ),
+      ],
+      [
+        if (!widget.isInThread && !message.isDeleted)
+          MenuRow(
+            icon: Icons.forum_outlined,
+            text: 'Reply in a thread',
+            onPressed: () => session.openThread(message),
+          ),
+        if (message.body.isNotEmpty)
+          MenuRow(
+            icon: Icons.copy_outlined,
+            text: 'Copy text',
+            onPressed: () => Clipboard.setData(
+              ClipboardData(
+                text: readMentions(message.body, session.usernameOf),
+              ),
+            ),
+          ),
+        if (widget.onEdit case final edit? when !message.isDeleted)
+          MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
+      ],
+      [
+        if (about.isNotEmpty)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.person_outline),
+            menuChildren: about,
+            child: Text(session.nameOf(message.authorId)),
+          ),
+      ],
+      [
+        if (widget.onDelete case final delete? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.delete_outline,
+            text: 'Delete',
+            onPressed: delete,
+            isHarmful: true,
+          ),
+      ],
+    ]);
     final isTouch = defaultTargetPlatform == TargetPlatform.android;
     // Nothing hovers over a touch screen.
     final isShown = _isPointedAt || _menuFocus.hasFocus || isTouch;
@@ -144,7 +162,7 @@ class _MessageTileState extends State<MessageTile> {
       items.insert(
         0,
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Text('Sent at $time'),
         ),
       );
@@ -322,6 +340,7 @@ class MessageFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final small = TextStyle(fontSize: 13, color: palette.muted);
+    if (palette.hasLines) return _line(context, small);
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -381,6 +400,63 @@ class MessageFrame extends StatelessWidget {
             child: row,
           )
         : row;
+  }
+
+  /// The time, the name and what was written, in columns.
+  Widget _line(BuildContext context, TextStyle small) {
+    final palette = context.palette;
+    final scaler = MediaQuery.textScalerOf(context);
+    final when = timeOf(context, time);
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        SizedBox(
+          width: scaler.scale(66),
+          child: Padding(
+            // On the line of the name, whose letters are larger.
+            padding: const EdgeInsets.only(top: 3),
+            child: follows
+                ? null
+                : Text(when, maxLines: 1, softWrap: false, style: small),
+          ),
+        ),
+        SizedBox(
+          width: scaler.scale(96),
+          child: follows
+              ? null
+              : Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: authorId == deletedAccountId
+                        ? palette.muted
+                        : nameColour ?? palette.warning,
+                  ),
+                ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: palette.nameGap,
+            children: [
+              ...children,
+              if (detail case final detail?) Text(detail, style: small),
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    );
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: follows ? '$name, $when' : null,
+      child: row,
+    );
   }
 }
 

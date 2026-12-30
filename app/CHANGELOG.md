@@ -40,6 +40,8 @@ The first version of the app, for testing calls between a few people.
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
+- Find your way in menus faster: they are smaller, say at the top who or what they are about,
+  and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
@@ -82,6 +84,9 @@ The first version of the app, for testing calls between a few people.
   settings. It goes along when you share the theme. Older versions can not read such a theme.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
+- Turn the whole app into an old radio: turn the needle to look into voice channels, and people
+  glow as they talk. Pick it on a computer in Null9 settings, under Look. "Normal view" at the
+  top always leads back.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
@@ -164,8 +169,9 @@ The first version of the app, for testing calls between a few people.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
-- On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
-  Intel graphics. Choose the encoder and the NVENC preset in the share window.
+- On Windows, and on Linux with Wayland, your graphics card can encode what you share, with
+  NVIDIA NVENC or on AMD and Intel graphics. Choose the encoder and the NVENC preset in the
+  share window.
   Null9 then recommends 1080 lines at 60 frames per second for games, on ultrawide screens too.
 - On Windows, your graphics card can decode the streams you watch, when the person who shares
   encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
@@ -201,6 +207,9 @@ The first version of the app, for testing calls between a few people.
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On
   Windows and Linux, the strong noise removal rests while your microphone is closed.
+- Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
+  mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
+  brings you back.
 
 ### For people who run a server
 

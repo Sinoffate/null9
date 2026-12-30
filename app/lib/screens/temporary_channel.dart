@@ -9,6 +9,7 @@ import '../permissions/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
+import 'menu_parts.dart';
 import 'parts.dart';
 
 const _permission = 'make_temporary_channels';
@@ -321,7 +322,7 @@ class _MakeWindowState extends State<_MakeWindow> {
 
 /// What its maker, or someone who manages it, can change about a temporary channel. Empty for
 /// others and for other channels.
-List<(String, VoidCallback)> temporaryChanges(
+List<MenuAction> temporaryChanges(
   BuildContext context,
   Session session,
   Channel channel,
@@ -333,7 +334,8 @@ List<(String, VoidCallback)> temporaryChanges(
     return const [];
   }
   return [
-    (
+    MenuAction(
+      Icons.edit_outlined,
       'Rename',
       () => askName(
         context,
@@ -348,7 +350,8 @@ List<(String, VoidCallback)> temporaryChanges(
         },
       ),
     ),
-    (
+    MenuAction(
+      Icons.group_outlined,
       'How many people fit',
       () => showDialog<void>(
         context: context,
@@ -374,10 +377,7 @@ class TemporaryChannelMenu extends StatelessWidget {
     final changes = temporaryChanges(context, session, channel);
     if (changes.isEmpty) return const SizedBox.shrink();
     return MenuAnchor(
-      menuChildren: [
-        for (final (text, change) in changes)
-          MenuItemButton(onPressed: change, child: Text(text)),
-      ],
+      menuChildren: [for (final change in changes) MenuRow.of(change)],
       builder: (context, menu, _) => IconButton(
         tooltip: 'Options for ${channel.name}',
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),

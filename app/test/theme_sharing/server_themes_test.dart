@@ -31,7 +31,9 @@ void main() {
     await it.open(tester, size: size);
     await tapOn(tester, find.byTooltip('Null9 settings'));
     await tapOn(tester, find.text('Look'));
-    await tapOn(tester, find.text('Themes on nullHybrid'));
+    final themes = find.text('Themes on nullHybrid');
+    await findOnLook(tester, themes);
+    await tapOn(tester, themes);
   }
 
   final lava = Look.readyMade[2].copyWith(name: 'Lava');
