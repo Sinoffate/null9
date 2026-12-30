@@ -35,7 +35,7 @@ pub async fn set(app: State, caller: Caller, request: Request) -> Result<Json<Ac
     if samples.is_empty() || samples.len() % 2 != 0 {
         return invalid("That is not a sound this server accepts.");
     }
-    let mut change = Change::start(&app, caller).await?;
+    let mut change = Change::start(&app, caller.user_id).await?;
     sqlx::query(
         "INSERT INTO join_sounds (id, user_id, samples) VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO UPDATE SET id = excluded.id, samples = excluded.samples",
@@ -52,7 +52,7 @@ pub async fn set(app: State, caller: Caller, request: Request) -> Result<Json<Ac
 
 /// Also succeeds without a sound, so that an app can safely try again.
 pub async fn remove(app: State, caller: Caller) -> Result<Json<Account>> {
-    let mut change = Change::start(&app, caller).await?;
+    let mut change = Change::start(&app, caller.user_id).await?;
     let removed = sqlx::query("DELETE FROM join_sounds WHERE user_id = $1")
         .bind(caller.user_id)
         .execute(&mut *change.tx)

@@ -8,6 +8,7 @@ import '../profiles/profile_editor.dart';
 import '../sounds/join_sound_editor.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../two_factor/two_factor_section.dart';
 import 'delete_account.dart';
@@ -70,7 +71,9 @@ class _AccountPageState extends State<AccountPage> {
         : [
             const PageHeading('Your profile'),
             Text(
-              '${account.username} on ${widget.session.address}',
+              StreamerScope.hidesDetails(context)
+                  ? 'Streamer mode hides your username and the address.'
+                  : '${account.username} on ${widget.session.address}',
               style: muted,
             ),
             const SizedBox(height: 16),

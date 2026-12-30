@@ -524,11 +524,17 @@ class PermissionRow extends StatelessWidget {
     required this.control,
     this.detail,
     this.keepsBeside = false,
+    this.isOpen,
+    this.onOpen,
   });
 
   final String title;
   final String? detail;
-  final Widget control;
+  final Widget? control;
+
+  /// Whether what belongs to this row is shown below it. Null if there is nothing to show.
+  final bool? isOpen;
+  final VoidCallback? onOpen;
 
   /// For a control that is small enough to always fit.
   final bool keepsBeside;
@@ -545,6 +551,35 @@ class PermissionRow extends StatelessWidget {
         if (detail case final detail?) Muted(detail),
       ],
     );
+    final about = switch (isOpen) {
+      null => text,
+      final isOpen => Semantics(
+        button: true,
+        expanded: isOpen,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: context.palette.corners,
+            onTap: onOpen,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(
+                    isOpen ? Icons.expand_more : Icons.chevron_right,
+                    size: 20,
+                    color: context.palette.muted,
+                  ),
+                  Expanded(child: text),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    };
+    final control = this.control;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
       constraints: const BoxConstraints(minHeight: 56),
@@ -553,18 +588,20 @@ class PermissionRow extends StatelessWidget {
         border: Border(bottom: BorderSide(color: context.palette.line)),
       ),
       child: LayoutBuilder(
-        builder: (context, box) => keepsBeside || box.maxWidth >= 520
+        builder: (context, box) => control == null
+            ? about
+            : keepsBeside || box.maxWidth >= 520
             ? Row(
                 spacing: 16,
                 children: [
-                  Expanded(child: text),
+                  Expanded(child: about),
                   control,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 8,
-                children: [text, control],
+                children: [about, control],
               ),
       ),
     );
@@ -594,7 +631,9 @@ class SettingPicker extends StatelessWidget {
 
   /// The permission, for screen readers.
   final String about;
-  final Setting value;
+
+  /// Null when several permissions differ.
+  final Setting? value;
   final ValueChanged<Setting> onChanged;
 
   @override

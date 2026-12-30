@@ -610,6 +610,26 @@ not behind a menu.
 - **What went wrong** is said in words: no card, another card, a wrong PIN with how many tries
   are left, or a card that is locked.
 
+## Streamer mode
+
+**Asked for by the project owner, 2026-12-30:** a streamer mode while streaming.
+
+![Desktop window with the page about streamer mode](desktop-streamer-mode.png)
+
+- It turns on when the person starts to stream or share, and off when that ends. "Always" is
+  for streaming with another program, which Null9 does not notice. "Never" turns it off.
+- **A sign in the top bar,** a crossed-out eye, shows that it is on and opens the page.
+- What is hidden says so in its place, so that nobody looks for a fault. Buttons to copy still
+  work. Invites and codes have "Show anyway", and are hidden again for the next stream.
+- Notifications of messages are held back. The messages stay unread, and do not pop up later.
+- Pokes are held back too, also on the taskbar. The window about them opens once streamer mode
+  is off, and one that was open closes until then.
+- Hiding and holding back each have a switch. Both are on at first.
+- Other interfaces follow it too. Warnings always stay in sight.
+- [What it hides and what it can't](../security-model.md#streamer-mode) is in the security model.
+
+![Window with an invite that is hidden](desktop-streamer-invite.png)
+
 ## Look settings
 
 ![Settings with ready-made themes, colours, layout and a live preview](desktop-look-settings.png)

@@ -20,16 +20,17 @@ import '../interfaces/interface_host.dart';
 import '../interfaces/scene_theme.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
+import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
-import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
+import '../status/own_menu.dart';
 import '../sounds/tones.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
@@ -37,6 +38,7 @@ import '../state/line_writer.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
@@ -54,7 +56,6 @@ import 'call_places.dart';
 import 'channel_list.dart';
 import 'channel_settings.dart';
 import 'join_call.dart';
-import 'menu_parts.dart';
 import 'more_below.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
@@ -174,6 +175,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       unawaited(_openMessage(message));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -234,18 +237,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
+    // Others may hear a screen reader too.
+    if (_pokes.isHeldBack) return;
     _say(
       [
         '${poke.name} poked you',
         if (poke.message.isNotEmpty) poke.message,
       ].join(': '),
     );
-    if (_isPokedOpen) return;
+    _showPokes();
+  }
+
+  /// The window closes by itself when streamer mode turns on, and comes back after it.
+  void _onStreamerMode() {
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    if (mounted) _showPokes();
+  }
+
+  void _showPokes() {
+    if (_isPokedOpen || _pokes.people.isEmpty) return;
     _isPokedOpen = true;
     unawaited(
       showPokedWindow(context, _session, _pokes).whenComplete(() {
         _isPokedOpen = false;
-        if (!mounted) return;
+        if (!mounted || _pokes.isHeldBack) return;
         _pokes.clear();
         widget.notifications.pokesSeen();
       }),
@@ -293,6 +308,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromPokes.cancel());
+    widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
@@ -909,7 +925,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             if (channel.temporary != null)
               TemporaryChannelMenu(session: session, channel: channel)
-            else if (channel.may('manage_channels'))
+            else if (session.mayEdit(channel))
               IconButton(
                 tooltip: 'Channel settings',
                 onPressed: () => unawaited(
@@ -1138,6 +1154,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasGames: _session.games != null,
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
+                          hasStatuses: _session.showsStatuses,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -1207,6 +1224,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               app: widget.app,
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
+              onStreamerMode: () => _showSettings(streamerPage),
               onSearch: () => _show(_Pane.search),
               isPhone: true,
             )
@@ -1493,6 +1511,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasGames: _session.games != null,
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
+                      hasStatuses: _session.showsStatuses,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -1551,6 +1570,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSettings: _pane == _Pane.settings
               ? _closePane
               : () => _openSettings(isPhone: false),
+          onStreamerMode: () => _showSettings(streamerPage),
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
@@ -1802,6 +1822,7 @@ class _TopBar extends StatelessWidget {
     required this.app,
     required this.session,
     required this.onSettings,
+    required this.onStreamerMode,
     required this.onSearch,
     this.onServer,
     this.onPeople,
@@ -1813,6 +1834,9 @@ class _TopBar extends StatelessWidget {
   final AppModel app;
   final Session session;
   final VoidCallback onSettings;
+
+  /// Opens the page about streamer mode.
+  final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
 
   /// Called when a server is chosen.
@@ -1827,6 +1851,7 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final streamer = StreamerScope.maybeOf(context);
     return Material(
       color: palette.bar,
       child: Padding(
@@ -1862,6 +1887,13 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
+            if (streamer?.isOn ?? false)
+              IconButton(
+                tooltip: 'Streamer mode is on',
+                color: palette.listText,
+                onPressed: onStreamerMode,
+                icon: const Icon(Icons.visibility_off_outlined),
+              ),
             if (session.server != null) ...[
               IconButton(
                 tooltip: 'Search',
@@ -1887,35 +1919,7 @@ class _TopBar extends StatelessWidget {
               hasWord: !isPhone && !hasLargeText(context),
             ),
             const SizedBox(width: 4),
-            MenuAnchor(
-              menuChildren: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    '${session.account.displayName}\n'
-                    '${session.account.username} on ${session.address}',
-                  ),
-                ),
-                const MenuLine(),
-                MenuRow(
-                  icon: Icons.logout,
-                  text: 'Sign out',
-                  onPressed: app.signOut,
-                ),
-              ],
-              builder: (context, menu, _) => IconButton(
-                tooltip: 'You',
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                icon: PersonPicture(
-                  id: session.account.id,
-                  name: session.account.displayName,
-                  size: 28,
-                ),
-              ),
-            ),
+            OwnMenu(session: session, onSignOut: app.signOut, isPhone: isPhone),
           ],
         ),
       ),

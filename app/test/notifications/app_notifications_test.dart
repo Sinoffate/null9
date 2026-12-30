@@ -14,6 +14,7 @@ import 'package:null9/notifications/server_settings.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -86,6 +87,25 @@ void main() {
     await pumpEventQueue();
     return message;
   }
+
+  test('messages stay unread while this device shares its screen', () async {
+    await connect();
+    await arrive('<@ann> before');
+    expect(system.visible, hasLength(1));
+    calls.state.value = const CallState(
+      phase: CallPhase.inCall,
+      shares: [
+        CallShare(id: '1', name: 'Ann', isMine: true, isEncrypted: true),
+      ],
+    );
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+    await arrive('<@ann> meanwhile');
+    expect(system.visible, isEmpty);
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await arrive('<@ann> after');
+    expect(system.visible.values.single.body, contains('after'));
+  });
 
   group('a call that the app ended', () {
     Future<void> join() async {
@@ -256,6 +276,20 @@ void main() {
       isInFront = false;
       await connect();
       await hear('Raid time');
+      expect(window, isEmpty);
+      expect(system.visible, isEmpty);
+    });
+
+    test('does neither in streamer mode, which also clears it', () async {
+      isInFront = false;
+      await connect();
+      await hear('before');
+      expect(system.visible, isNotEmpty);
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      window.clear();
+      await hear('during');
       expect(window, isEmpty);
       expect(system.visible, isEmpty);
     });
