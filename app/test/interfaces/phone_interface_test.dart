@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/badges/badge_api.dart';
+import 'package:null9/badges/offer_notice.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/interfaces/edge_strip.dart';
@@ -21,6 +23,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
+import 'package:null9/screens/more_below.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/screens/watching_view.dart';
@@ -757,6 +760,57 @@ void main() {
           }
           semantics.dispose();
         });
+      }
+
+      for (final (size, scale) in [
+        (const Size(844, 390), 1.0),
+        (const Size(360, 640), 1.0),
+        (const Size(360, 640), 2.0),
+      ]) {
+        testWidgets(
+          'keeps the notice of a badge off the call at $size, $scale, '
+          'beside the keyboard',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            it.settings
+              ..isTestVersion = true
+              ..triesLater = true;
+            final badges = it.api.badges;
+            badges.putOn(
+              'ann',
+              badges.put('🧭', 'Lost again', isGiven: true),
+              state: BadgeState.waiting,
+            );
+            await it.open(tester, size: size);
+            await it.joinWorkshop(tester, {'mako': {}});
+            tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+            addTearDown(tester.view.resetViewInsets);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text('Look at it'), findsOne);
+            expect(
+              tester.getRect(find.byType(CallBar)).top,
+              greaterThanOrEqualTo(
+                tester
+                    .getRect(
+                      find.ancestor(
+                        of: find.byType(OfferNotice),
+                        matching: find.byType(MoreBelow),
+                      ),
+                    )
+                    .bottom,
+              ),
+            );
+            final semantics = tester.ensureSemantics();
+            for (final label in ['Mute', RegExp('^Deafen'), 'Leave call']) {
+              expect(find.bySemanticsLabel(label).hitTestable(), findsOne);
+            }
+            semantics.dispose();
+          },
+        );
       }
 
       for (final (size, scale) in [

@@ -188,7 +188,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     _offers = OfferedBadges(_session, widget.settings, onNew: _onOffer)
-      ..isHeldBack = widget.app.streamerMode.holdsBack;
+      ..isHeldBack = widget.app.streamerMode.holdsBack
+      ..addListener(_onOffers);
     _fromOffers = widget.notifications.badgeOpened.listen(_onOfferOpened);
     widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
@@ -287,17 +288,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Takes the notification away once there is nothing left to say.
+  void _onOffers() {
+    final offer = _newOffer;
+    if (offer == null || (_offers.isWaiting(offer) && !_offers.isSeen(offer))) {
+      return;
+    }
+    _newOffer = null;
+    widget.notifications.badgeSeen();
+  }
+
   /// The person clicked the notification of a badge.
   void _onOfferOpened(void _) {
     final offer = _newOffer;
-    if (!mounted || offer == null || !_offers.isWaiting(offer)) return;
+    if (!mounted || offer == null || _offers.isHeldBack) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _openOffer(offer);
   }
 
   void _openOffer(BadgeOffer offer) {
     _offers.see(offer);
-    widget.notifications.badgeSeen();
     unawaited(showOffer(context, _session, _offers, offer));
   }
 
@@ -883,6 +893,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   padding: context.palette.notice,
                   child: _OfflineNote(session: _session, retryAt: retryAt),
                 ),
+              OfferNotice(
+                session: _session,
+                offers: _offers,
+                onOpen: _openOffer,
+              ),
             ],
           ),
         ),
@@ -1732,22 +1747,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      _page(context),
-      Align(
-        alignment: AlignmentDirectional.topEnd,
-        child: OfferNotice(
-          session: _session,
-          offers: _offers,
-          onOpen: _openOffer,
-        ),
-      ),
-    ],
-  );
-
-  Widget _page(BuildContext context) {
+  Widget build(BuildContext context) {
     final palette = context.palette;
     _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(

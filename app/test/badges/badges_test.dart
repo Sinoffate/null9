@@ -1,8 +1,14 @@
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/badges/badge_api.dart';
+import 'package:null9/badges/offer_notice.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/recording_agreement.dart';
+import 'package:null9/recording/recording_parts.dart';
+import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/more_below.dart';
 import 'package:null9/screens/people_sidebar.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 
@@ -322,6 +328,101 @@ void main() {
       expect(FocusManager.instance.primaryFocus, focus);
     });
 
+    Future<void> join(WidgetTester tester) async {
+      await tapOn(tester, find.text('Staff room'));
+      it.calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [
+          for (final (id, name) in [('ann', 'Ann'), ('mako', 'Mako')])
+            CallPerson(
+              id: '$id:1',
+              name: name,
+              isMe: id == 'ann',
+              isMuted: false,
+              isEncrypted: true,
+            ),
+        ],
+        notPrivate: null,
+      );
+      it.calls.showRecordings(const [
+        RecordingSign(id: 'm1', personId: 'mako:1'),
+      ]);
+      await tester.pumpAndSettle();
+    }
+
+    for (final size in [desktop, phone]) {
+      testDesktop('covers nothing of a call at $size', (tester) async {
+        await it.open(tester, size: size);
+        await join(tester);
+        final call = [
+          for (final part in [
+            find.byType(CallBar),
+            find.descendant(
+              of: find.byType(RecordingNotes),
+              matching: find.byWidgetPredicate(
+                (one) => one is ButtonStyleButton,
+              ),
+            ),
+          ])
+            ...part.evaluate(),
+        ];
+        expect(call.length, greaterThan(1));
+        badges.putOn('ann', lost, state: BadgeState.waiting);
+        await hear(tester);
+        expect(tester.takeException(), isNull);
+        final notices = find.byType(OfferNotice);
+        final room = tester
+            .getRect(notices)
+            .intersect(
+              tester.getRect(
+                find.ancestor(of: notices, matching: find.byType(MoreBelow)),
+              ),
+            );
+        for (final one in call) {
+          final part = tester.getRect(find.byElementPredicate((e) => e == one));
+          final both = room.intersect(part);
+          expect(both.width <= 0 || both.height <= 0, isTrue, reason: '$one');
+        }
+      });
+    }
+
+    testDesktop('puts the buttons below large text on a phone', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await it.open(tester, size: phone);
+      badges.putOn('ann', lost, state: BadgeState.waiting);
+      await hear(tester);
+      expect(tester.takeException(), isNull);
+      final text = tester.getRect(find.text('Mako gave you a badge'));
+      expect(text.width, greaterThan(250));
+      expect(tester.getRect(notice).top, greaterThanOrEqualTo(text.bottom));
+      // The font of the tests is about twice as wide as the real one.
+      expect(tester.getSize(find.byType(OfferNotice)).height, lessThan(250));
+    });
+
+    testDesktop('stays while the pointer is on it', (tester) async {
+      await beGiven(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(notice));
+      await tester.pump(const Duration(seconds: 20));
+      expect(notice, findsOneWidget);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(seconds: 16));
+      expect(notice, findsNothing);
+    });
+
+    testDesktop('stays while the focus is in it', (tester) async {
+      await beGiven(tester);
+      Focus.of(tester.element(notice)).requestFocus();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 20));
+      expect(notice, findsOneWidget);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 16));
+      expect(notice, findsNothing);
+    });
+
     testDesktop('goes away by itself, until the next start', (tester) async {
       await beGiven(tester);
       await tester.pump(const Duration(seconds: 14));
@@ -386,6 +487,40 @@ void main() {
       expect(it.notices.visible, isEmpty);
     });
 
+    for (final (what, act) in <(String, Future<void> Function(WidgetTester))>[
+      (
+        'the notice was closed',
+        (tester) => tapOn(tester, find.byTooltip('Close this notice')),
+      ),
+      (
+        'it was answered elsewhere',
+        (tester) {
+          badges.given.clear();
+          return hear(tester);
+        },
+      ),
+      (
+        'the badge was deleted',
+        (tester) {
+          badges.given.clear();
+          it.live.event('server_updated', 101);
+          return tester.pumpAndSettle();
+        },
+      ),
+    ]) {
+      testDesktop('takes the notification away once $what', (tester) async {
+        await it.open(tester);
+        final binding = tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        badges.putOn('ann', lost, state: BadgeState.waiting);
+        await hear(tester);
+        expect(it.notices.visible, hasLength(1));
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await act(tester);
+        expect(it.notices.visible, isEmpty);
+      });
+    }
+
     testDesktop('closes once it was answered elsewhere', (tester) async {
       await beGiven(tester);
       await tapOn(tester, notice);
@@ -420,6 +555,17 @@ void main() {
       StreamerMode.setUse(it.settings, StreamerModeUse.never);
       await tester.pumpAndSettle();
       expect(notice, findsOneWidget);
+    });
+
+    testDesktop('closes the open question in streamer mode', (tester) async {
+      await beGiven(tester);
+      await tapOn(tester, notice);
+      await tapOn(tester, button('No, thanks…'));
+      expect(find.byType(AlertDialog), findsNWidgets(2));
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(it.api.log, isNot(contains('refuse b1')));
     });
 
     testDesktop('stays open with the reason if the answer fails', (

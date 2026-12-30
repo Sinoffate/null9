@@ -28,7 +28,7 @@ String serverOfOffer(Session session, BadgeOffer offer) =>
     'that server';
 
 /// Asks whether the person wants the badge of [offer] on their profile. Closes once it is
-/// answered, also on another device.
+/// answered, also on another device, and when streamer mode holds it back.
 Future<void> showOffer(
   BuildContext context,
   Session session,
@@ -39,37 +39,41 @@ Future<void> showOffer(
   builder: (_) => _OfferWindow(session: session, offers: offers, offer: offer),
 );
 
-/// Asks before a badge goes for good. True once it does.
+/// Asks before a badge goes for good. True once it does. [onOpen] gets the route of the question.
 Future<bool> askToRefuse(
   BuildContext context,
   Session session,
   GivenBadge badge,
-  Future<void> Function() refuse,
-) async {
+  Future<void> Function() refuse, {
+  void Function(Route<Object?>? route)? onOpen,
+}) async {
   final isWaiting = badge.state == BadgeState.waiting;
   return await showDialog<bool>(
         context: context,
-        builder: (_) => ActionDialog(
-          session: session,
-          title: isWaiting
-              ? 'Refuse "${badge.name}"?'
-              : 'Give "${badge.name}" back?',
-          cancel: 'Keep it',
-          action: isWaiting ? 'Refuse it' : 'Give it back',
-          isHarmful: true,
-          onAction: refuse,
-          children: [
-            Text(
-              [
-                'It leaves your profile for good.',
-                if (badge.givenByName case final name?
-                    when badge.givenBy != session.account.id)
-                  '$name is not told.',
-              ].join(' '),
-              style: const TextStyle(fontSize: 16),
-            ),
-          ],
-        ),
+        builder: (context) {
+          onOpen?.call(ModalRoute.of(context));
+          return ActionDialog(
+            session: session,
+            title: isWaiting
+                ? 'Refuse "${badge.name}"?'
+                : 'Give "${badge.name}" back?',
+            cancel: 'Keep it',
+            action: isWaiting ? 'Refuse it' : 'Give it back',
+            isHarmful: true,
+            onAction: refuse,
+            children: [
+              Text(
+                [
+                  'It leaves your profile for good.',
+                  if (badge.givenByName case final name?
+                      when badge.givenBy != session.account.id)
+                    '$name is not told.',
+                ].join(' '),
+                style: const TextStyle(fontSize: 16),
+              ),
+            ],
+          );
+        },
       ) ??
       false;
 }
@@ -93,6 +97,9 @@ class _OfferWindowState extends State<_OfferWindow> {
   bool _isBusy = false;
   String? _problem;
 
+  /// The question before a refusal, on top of this window.
+  Route<Object?>? _refusal;
+
   @override
   void initState() {
     super.initState();
@@ -106,10 +113,13 @@ class _OfferWindowState extends State<_OfferWindow> {
   }
 
   void _onChange() {
-    if (widget.offers.isWaiting(widget.offer)) return;
-    // Another window can be on top of this one.
-    if (ModalRoute.of(context) case final route? when route.isActive) {
-      Navigator.of(context).removeRoute(route);
+    final isHeldBack = widget.offers.isHeldBack;
+    if (widget.offers.isWaiting(widget.offer) && !isHeldBack) return;
+    // Another window can be on top of this one. After an answer the refusal closes by itself.
+    for (final route in [if (isHeldBack) _refusal, ModalRoute.of(context)]) {
+      if (route != null && route.isActive) {
+        Navigator.of(context).removeRoute(route);
+      }
     }
   }
 
@@ -171,6 +181,7 @@ class _OfferWindowState extends State<_OfferWindow> {
                     session,
                     badge,
                     () => offers.answer(widget.offer, isShown: false),
+                    onOpen: (route) => _refusal = route,
                   ),
                 ),
           child: const Text('No, thanks…'),

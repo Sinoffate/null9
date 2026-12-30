@@ -8,8 +8,8 @@ import 'badge_parts.dart';
 import 'offer_window.dart';
 import 'offered_badges.dart';
 
-/// Says that this person was given a badge, in a corner. It takes no focus and covers nothing
-/// of a call, and goes away by itself.
+/// Says that this person was given a badge. It takes no focus, covers nothing and goes away by
+/// itself.
 class OfferNotice extends StatefulWidget {
   const OfferNotice({
     super.key,
@@ -31,6 +31,10 @@ class _OfferNoticeState extends State<OfferNotice> with WidgetsBindingObserver {
 
   BadgeOffer? _offer;
   Timer? _timer;
+
+  /// Whether the pointer is on it, or the focus in it.
+  bool _hasPointer = false;
+  bool _hasFocus = false;
 
   @override
   void initState() {
@@ -61,16 +65,19 @@ class _OfferNoticeState extends State<OfferNotice> with WidgetsBindingObserver {
   void _onChange() {
     final old = _offer?.badge.id;
     setState(() => _offer = widget.offers.notice);
+    if (_offer == null) _hasPointer = _hasFocus = false;
     _count(isAgain: _offer?.badge.id != old);
   }
 
-  /// Only the time counts in which the person could see it.
+  /// Only the time counts in which the person could see it and is not using it.
   void _count({required bool isAgain}) {
     if (!isAgain) return;
     _timer?.cancel();
     final offer = _offer;
     final state = WidgetsBinding.instance.lifecycleState;
     if (offer == null ||
+        _hasPointer ||
+        _hasFocus ||
         !(ModalRoute.isCurrentOf(context) ?? true) ||
         (state != null && state != AppLifecycleState.resumed)) {
       return;
@@ -78,48 +85,81 @@ class _OfferNoticeState extends State<OfferNotice> with WidgetsBindingObserver {
     _timer = Timer(_time, () => widget.offers.miss(offer));
   }
 
+  void _use({bool? hasPointer, bool? hasFocus}) {
+    _hasPointer = hasPointer ?? _hasPointer;
+    _hasFocus = hasFocus ?? _hasFocus;
+    if (mounted) _count(isAgain: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final offer = _offer;
-    final size = MediaQuery.sizeOf(context);
     // An edge bar has no room for it. The badge waits on the profile.
-    if (offer == null || size.width < 300) return const SizedBox.shrink();
+    if (offer == null || MediaQuery.sizeOf(context).width < 300) {
+      return const SizedBox.shrink();
+    }
     final palette = context.palette;
-    return SafeArea(
-      child: Padding(
-        // Below the row with the servers, far from the buttons of a call.
-        padding: const EdgeInsets.fromLTRB(12, 56, 12, 12),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
+    final buttons = [
+      TextButton(
+        onPressed: () => widget.onOpen(offer),
+        child: const Text('Look at it'),
+      ),
+      IconButton(
+        tooltip: 'Close this notice',
+        onPressed: () => widget.offers.see(offer),
+        icon: const Icon(Icons.close),
+      ),
+    ];
+    final text = Row(
+      spacing: 8,
+      children: [
+        const Icon(badgeIcon),
+        Expanded(
+          child: Text(
+            offerTitle(widget.session, offer),
+            style: const TextStyle(fontSize: 16),
+          ),
+        ),
+      ],
+    );
+    return Padding(
+      padding: palette.notice,
+      child: MouseRegion(
+        onEnter: (_) => _use(hasPointer: true),
+        onExit: (_) => _use(hasPointer: false),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: (hasFocus) => _use(hasFocus: hasFocus),
           child: Material(
             color: palette.panel,
-            elevation: 6,
             shape: RoundedRectangleBorder(
               borderRadius: palette.corners,
               side: BorderSide(color: palette.line),
             ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-              child: Row(
-                spacing: 8,
-                children: [
-                  const Icon(badgeIcon),
-                  Expanded(
-                    child: Text(
-                      offerTitle(widget.session, offer),
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => widget.onOpen(offer),
-                    child: const Text('Look at it'),
-                  ),
-                  IconButton(
-                    tooltip: 'Close this notice',
-                    onPressed: () => widget.offers.see(offer),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, box) =>
+                    box.maxWidth < MediaQuery.textScalerOf(context).scale(320)
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          text,
+                          OverflowBar(
+                            alignment: MainAxisAlignment.end,
+                            overflowAlignment: OverflowBarAlignment.end,
+                            children: buttons,
+                          ),
+                        ],
+                      )
+                    : Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(child: text),
+                          ...buttons,
+                        ],
+                      ),
               ),
             ),
           ),

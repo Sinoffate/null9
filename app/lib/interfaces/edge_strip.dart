@@ -125,7 +125,10 @@ class _EdgeStripState extends State<EdgeStrip> {
       final each =
           EdgeFace.least + 12 + 18 * MediaQuery.textScalerOf(context).scale(1);
       final room = box.maxHeight ~/ each;
-      final shown = _places.pick(all, all.length > room ? room - 1 : room);
+      final shown = _places.pick(
+        all,
+        all.length > room ? max(0, room - 1) : room,
+      );
       final hidden = all.length - shown.length;
       final hidesWarning =
           all.where((one) => one.mustShow).length >

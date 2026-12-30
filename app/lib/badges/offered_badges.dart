@@ -63,6 +63,9 @@ class OfferedBadges extends ChangeNotifier {
   bool isWaiting(BadgeOffer offer) =>
       _waiting[offer.serverId]?.any((one) => one.id == offer.badge.id) ?? false;
 
+  /// Whether the person opened or closed the notice about [offer].
+  bool isSeen(BadgeOffer offer) => _seenIds.contains(offer.badge.id);
+
   bool _isHeldBack = false;
   bool get isHeldBack => _isHeldBack;
 
