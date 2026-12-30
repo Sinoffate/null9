@@ -277,8 +277,10 @@ Tokens on a map get their issue once the whiteboard is built.
 - **What it does:** a board in a voice channel, next to shares and cameras. Pen, lines, shapes, text,
   an eraser, a pointer that fades, and a picture as background, such as a map. People see each
   other draw. A board can be kept, and saved as a picture.
-- **Who may draw:** those who may write in that channel. Each person can undo their own strokes. Who
-  made the board, or someone with `manage_messages`, can clear it.
+- **Who may draw:** those who may write in that channel. Each person can undo and erase
+  their own strokes. Who made the board, or someone with `manage_messages`, can erase the others too, and
+  clear it.
+- **A board that nobody keeps** is deleted 10 minutes after the call is empty.
 - **The server keeps the board and can read it,** like messages in a channel. Otherwise nobody who
   comes later could see it. The app says so, and does not show "Encrypted" on it.
 - **Limits** on strokes, size and speed keep one person from slowing down everyone. The server
@@ -290,8 +292,11 @@ Tokens on a map get their issue once the whiteboard is built.
 ### Dice and tabletop
 
 - **What it does:** dice such as `2d6+3` that everyone sees fall, a list of whose turn it is, and
-  tokens on a whiteboard with a grid. One person can be the game master, with rolls that only they
-  see.
+  tokens on a whiteboard with a grid.
+- **The game master:** one person at a time can take this part, if they may write in the channel. It
+  needs no new permission, and everyone sees who it is. Only they see their hidden rolls. Others
+  don't learn that there was one.
+- **Rolls and the list of turns** are deleted 10 minutes after the call is empty.
 - **The server rolls,** so nobody can change their app to roll better. The host could.
 - **Left out:** character sheets, the rules of particular games, and hiding parts of the map.
 
@@ -299,6 +304,7 @@ Tokens on a map get their issue once the whiteboard is built.
 
 - **What it does:** a bracket for up to 32 people or teams, where the loser is out, or a table where
   everyone plays everyone. It says who plays next, and tells them.
+- **Who may start one:** anyone who may write in the channel.
 - **Results:** the person who runs it enters them, or lets players do that. A wrong one can be
   corrected until the next match has a result.
 - **Teams** can come from the [team splitter](#team-splitter).
