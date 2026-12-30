@@ -2,10 +2,8 @@
 
 **Status:** Proposals for the group "Every day", which comes after release 0.5.1. The project
 owner agreed to [what each feature does](https://github.com/Sinoffate/null9/pull/560) on 2026-12-30,
-and has not seen these screens yet. The
-[order](https://github.com/Sinoffate/null9/pull/562) also has features from the plan for
-calls and streams in this group. They are not here, because the project owner has not agreed to that
-plan. What the screens added is listed under [beyond the plan](#beyond-the-plan).
+and has been sent the first drawings. The features for calls and streams in the same group have [screens of
+their own](https://github.com/Sinoffate/null9/pull/663). What the screens added is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [messages and cameras](social-screens.md) hold here
 too.
@@ -25,9 +23,12 @@ too.
 | --- | --- | --- |
 | [Quick switcher](#quick-switcher) | Ctrl+K | The search button |
 | [Times](#times), [spoilers](#spoilers) | The plus in the message box, `/time` and `\|\|text\|\|` | The same |
-| [Files and links](#files-and-links) | The folder at the top of a channel, and the channel's menu | The same |
+| [Files and links](#files-and-links) | "Kept here", the pin at the top of a channel, and the channel's menu | The same |
 | [Catch up](#catch-up) | The tray at the top, beside the search, with the number of entries | The same |
-| [Favorites](#favorites) | The top of the channel list, below "Events" | The same |
+| [Favorites](#favorites) | Above the channels, below the pages and conversations | The same |
+
+The plus has its entries in groups, with a line between them: files, then what asks others something, then what
+goes into the text.
 
 "Catch up" and the switcher stand outside the channel list, because they are about all servers.
 
@@ -45,7 +46,7 @@ For [#605](https://github.com/Sinoffate/null9/issues/605).
   Ctrl+K closes it. The focus then goes back to where it was. Ctrl+K also works while writing a message, and what was
   typed stays.
 - **Finding it:** the tooltip of the search button and the list of hotkeys name Ctrl+K.
-- **"Search messages for…"** is always the last row. It opens the search with the words filled in. Nothing is sent
+- **"Search messages for…"** is always the last row once something is typed. It opens the search with the words filled in. Nothing is sent
   before that press.
 - **During a call** the box never covers the call panel, and mute, deafen and leave work while it is open.
 
@@ -108,26 +109,36 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 For [#608](https://github.com/Sinoffate/null9/issues/608).
 
-![Everything that was shared in a channel](desktop-channel-files.png)
+![Everything that was shared in a channel, beside it](desktop-channel-files.png)
 
-- **It takes the place of the channel,** as the search does, and closing it goes back to the same message.
+- **"Kept here"** is one button and one panel for what a channel collects. "Pins" and "Files" are its tabs, and the
+  [pinned messages](social-screens.md#pinned-messages) move into it. So the top of a channel gets no
+  button for each new thing. It opens on the tab that was used last in this channel.
+- **"Files"** has the links and voice messages too, and says so in its search and under "Kind".
 - **Newest first,** under "Today", "Yesterday", the month, and the year once it is another one. More loads while scrolling.
-- **"Show in chat"** goes to the message and marks it, as a search result does. The other button saves, opens or plays. A click on a row
+- **"Show in chat"** goes to the message and marks it, as a search result does. It is in the menu of each row, with saving and opening. A click on a row
   opens a picture large, a link in the browser, and plays a voice message in its place.
 - **A link** shows the words that it had in the message, if any, and always the site it goes to. Null9 opens none of them to get a title.
   The [rules for links](main-screens.md#text-channel) hold, so a misleading one asks first.
 - **The same link twice** stands there twice, because each has its own message.
 - **"From"** offers everyone who has sent something here, also those who have left, as "Deleted account".
 
-![Only pictures, two filters, nothing found, an empty channel, private messages, and not loaded](desktop-channel-files-states.png)
+![The same list with the room of the channel](desktop-channel-files-wide.png)
+
+- **"Make wider"** gives it the room of the channel, for looking through a lot. The kinds then stand in a row, and
+  each entry has its two buttons. "Make narrower" and closing go back to the same message in the channel.
+- **In a narrow window** the panel takes that room by itself, as a thread does.
+
+![Only pictures, two filters, nothing found, all tabs, an empty channel, not loaded, and private messages](desktop-channel-files-states.png)
 
 - **Pictures** alone stand in a grid. Under each kind, the days and months stay.
 - **A picture that is a spoiler** stays covered, and neither its name nor a small version shows. A
   link in a spoiler is "Link hidden as a spoiler", with its site left out.
 - **New files** while the page is open come in at the top if the person is there. Otherwise "1 new" stands above.
-- **In private messages** the page comes later, once the app can make it from what is on the device. It then says where that begins.
+- **Tasks, counters and notes** get a tab when they are built, and only in a channel that has one.
+- **In private messages** the list comes later, once the app can make it from what is on the device. It then says where that begins.
 
-![The page, only pictures, the menu of a file, and an empty channel on Android](android-channel-files.png)
+![The list, only pictures, the menu of a file, and an empty channel on Android](android-channel-files.png)
 
 | From | What |
 | --- | --- |
@@ -176,8 +187,8 @@ For [#620](https://github.com/Sinoffate/null9/issues/620).
 
 ![Favorites above the other channels, and the menu that adds one](desktop-favorites.png)
 
-- **Adding:** "Add to favorites" in the menu of a channel, or of a person anywhere. It goes to the end of the list. "Take out
-  of favorites" is in the same place.
+- **Adding:** "Add to favorites" is in the menu of a channel. For a person it is in the group "Only for you" of their
+  menu, which holds what nobody else learns of. It goes to the end of the list. "Take out of favorites" is in the same place.
 - **Without any favorite** the heading is not there. Nothing advertises it.
 - **A channel** looks and works as below, with its unread marks and the same menu. A voice channel says how many people
   are in it, and a press joins it, as anywhere in the list.
@@ -187,7 +198,7 @@ For [#620](https://github.com/Sinoffate/null9/issues/620).
   [channels](main-screens.md#arranging-channels), but needs no permission, because only this person's list changes. A channel dragged
   from below into the favorites is added, and stays where it was.
 
-![Dragging, closed, unread and offline, in a call, and the first person and channel that are added](desktop-favorites-states.png)
+![Dragging, closed, unread and offline, in a call, adding a person, and what is said the first time](desktop-favorites-states.png)
 
 - **The heading** closes the list like a [group of channels](https://github.com/Sinoffate/null9/pull/546).
 - **On this device only** is said once for people. Settings on all devices never have them.
@@ -240,7 +251,7 @@ For [#607](https://github.com/Sinoffate/null9/issues/607).
 ## In the other interfaces
 
 Ctrl+K, times and spoilers work in all of them, because they belong to the box and the messages that all share. "Catch up"
-joins the way to search and threads, with its number, and opens in the normal view. "Files and links" is in the menu of a channel. Favorites come
+joins the way to search and threads, with its number, and opens in the normal view. "Kept here" is in the menu of a channel. Favorites come
 first in the order of channels, and nothing else changes. The command line gets `/go`, `/catchup`, `/files` and `/time`.
 
 ## Beyond the plan
@@ -253,3 +264,4 @@ first in the order of channels, and nothing else changes. The command line gets 
 3. **Reading a message in its channel** takes it off Catch up.
 4. **A second Enter within 300 ms** doesn't join a voice channel, so that a double press is harmless.
 5. **Whoever wrote a spoiler** sees it covered too.
+6. **Files and links share a panel with the pins,** in place of a page and a button of their own.
