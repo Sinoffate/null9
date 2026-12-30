@@ -76,7 +76,10 @@ class PageHeader extends StatelessWidget {
         Expanded(
           child: Wrap(
             spacing: 14,
-            crossAxisAlignment: WrapCrossAlignment.end,
+            // What stands beside the title can be as high as a finger needs.
+            crossAxisAlignment: beside == null
+                ? WrapCrossAlignment.end
+                : WrapCrossAlignment.center,
             children: [
               Semantics(
                 header: true,

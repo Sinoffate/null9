@@ -102,7 +102,10 @@ class ChatLine extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(48, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(fontSize: 14),
+                textStyle: const TextStyle(
+                  fontFamily: Palette.textFont,
+                  fontSize: 14,
+                ),
               ),
               onPressed: onPressed,
               child: Text(button),
@@ -409,7 +412,7 @@ class _ChatMessageState extends State<ChatMessage> {
       child: CopiedLines(
         child: MessageFrame(
           authorId: message.authorId,
-          name: isMine ? 'You' : session.nameInChat(_chat, message.authorId),
+          name: session.nameInChat(_chat, message.authorId),
           time: message.at,
           detail: detail.isEmpty ? null : detail,
           follows: widget.follows,
@@ -483,7 +486,7 @@ class ChatOutgoing extends StatelessWidget {
     return CopiedLines(
       child: MessageFrame(
         authorId: session.account.id,
-        name: 'You',
+        name: session.account.displayName,
         time: message.createdAt,
         follows: follows,
         children: [
