@@ -106,7 +106,7 @@ Null9.
 
 - **What it does:** a panel with the group's own game servers: up or down, how many people play,
   the map if the game says it, and "Join".
-- **Which games:** the owner named five to start with. What each can tell comes from the protocols'
+- **Which games:** the owner named six to start with. What each can tell comes from the protocols'
   own pages and from [GameDig](https://github.com/gamedig/node-gamedig/blob/master/GAMES_LIST.md), an
   open source library for this. A trial has to confirm it.
 
@@ -114,10 +114,11 @@ Null9.
   | --- | --- | --- |
   | Minecraft Java | Yes | [Its status request](https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping) |
   | Rust, Killing Floor 2 | Yes | [Valve's server queries](https://developer.valvesoftware.com/wiki/Server_queries) |
-  | Valheim | Only if the server runs with `-public 1`, which also lists it publicly | The same |
+  | Valheim | Only if the server runs with `-public 1`, which also lists it publicly. With crossplay it always reports 0 | The same |
   | Factorio | Only for servers in its public list | [Factorio's own website](https://wiki.factorio.com/Matchmaking_API), so it is left out at first |
+  | Terraria | Only with the server add-on TShock | An interface of TShock that needs a token, so it is left out at first |
 
-- **Other games** often use Valve's queries too. For the rest, and for Factorio, the panel says
+- **Other games** often use Valve's queries too. For the rest, and for Factorio and Terraria, the panel says
   "running" or "stopped" if the [server room](#server-room) is on, because Docker knows that.
 - **"Join"** opens Steam at that server, for games that support
   [Steam's link](https://developer.valvesoftware.com/wiki/Steam_browser_protocol). The link needs a
