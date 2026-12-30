@@ -231,7 +231,7 @@ ones from last time:
 ```sh
 cd /mnt/user/appdata/null9/deploy
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ls -lh null9.backup null9-files.tar
 ```
@@ -487,7 +487,7 @@ Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 

@@ -9,7 +9,7 @@ async fn settings_follow_a_person_between_devices(db: PgPool) {
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     let phone = server.sign_in("bob").await;
-    let start = json!({ "do_not_disturb": false, "accepts_pokes": true, "servers": { &id: "mentions" }, "channels": {}, "stream_follows": [] });
+    let start = json!({ "do_not_disturb": false, "accepts_pokes": true, "servers": { &id: "mentions" }, "channels": {}, "muted_servers": [], "muted_channels": [], "stream_follows": [] });
     assert_eq!(phone.get("/me/notifications").await.ok(200), start);
 
     let mut live = phone.live(json!({})).await;
@@ -28,7 +28,7 @@ async fn settings_follow_a_person_between_devices(db: PgPool) {
     }
     let changed = json!({
         "do_not_disturb": true, "accepts_pokes": true, "servers": { &id: "nothing" }, "channels": { &channel: "all" },
-        "stream_follows": []
+        "muted_servers": [], "muted_channels": [], "stream_follows": []
     });
     assert_eq!(phone.get("/me/notifications").await.ok(200), changed);
 
@@ -39,6 +39,46 @@ async fn settings_follow_a_person_between_devices(db: PgPool) {
     assert_eq!(ann.get("/me/notifications").await.ok(200), start);
     ann.say(&channel, "hello").await;
     assert_eq!(other.next().await["kind"], "message_created");
+}
+
+#[sqlx::test]
+async fn a_mute_leaves_the_levels_for_afterwards(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mut live = server.sign_in("bob").await.live(json!({})).await;
+    live.next_of("ready").await;
+    let level = format!("/channels/{channel}/notifications");
+    let (one, all) = (format!("{level}/mute"), format!("/servers/{id}/notifications/mute"));
+    let kept = async || {
+        let now = bob.get("/me/notifications").await.ok(200);
+        (now["channels"].clone(), now["muted_channels"].clone(), now["muted_servers"].clone())
+    };
+
+    // A muted channel can follow its server, and its level can change meanwhile.
+    bob.put(&one, json!({ "on": true })).await.ok(204);
+    live.next_of("notifications_changed").await;
+    assert_eq!(kept().await, (json!({}), json!([&channel]), json!([])));
+    bob.put(&level, json!({ "level": "all" })).await.ok(204);
+    bob.put(&all, json!({ "on": true })).await.ok(204);
+    assert_eq!(kept().await, (json!({ &channel: "all" }), json!([&channel]), json!([&id])));
+
+    bob.put(&one, json!({ "on": false })).await.ok(204);
+    assert_eq!(kept().await, (json!({ &channel: "all" }), json!([]), json!([&id])));
+    bob.put(&one, json!({ "on": true })).await.ok(204);
+    bob.put(&level, json!({ "level": null })).await.ok(204);
+    bob.put(&all, json!({ "on": false })).await.ok(204);
+    assert_eq!(kept().await, (json!({}), json!([&channel]), json!([])));
+
+    // Only for whoever asked, and only where they are.
+    assert_eq!(ann.get("/me/notifications").await.ok(200)["muted_channels"], json!([]));
+    bob.put(&one, json!({})).await.ok(400);
+    bob.put(&all, json!({ "on": true })).await.ok(204);
+    bob.delete(&format!("/servers/{id}/members/{}", bob.id)).await.ok(204);
+    assert_eq!(kept().await, (json!({}), json!([]), json!([])));
+    bob.put(&one, json!({ "on": true })).await.ok(404);
+    bob.put(&all, json!({ "on": true })).await.ok(404);
 }
 
 #[sqlx::test]
@@ -75,6 +115,7 @@ async fn hidden_channels_and_unknown_levels_are_refused(db: PgPool) {
     let reply = ann.put(&format!("/channels/{channel}/overrides/{everyone}"), hide).await;
     assert!(reply.status < 300, "{}", reply.body);
     bob.put(&path, json!({ "level": "all" })).await.ok(404);
+    bob.put(&format!("{path}/mute"), json!({ "on": true })).await.ok(404);
     server.anyone().get("/me/notifications").await.ok(401);
     assert_eq!(ann.put(&path, Value::Null).await.status, 400);
 }

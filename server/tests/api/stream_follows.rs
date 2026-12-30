@@ -185,9 +185,17 @@ async fn only_followers_who_may_know_hear_of_a_stream(db: PgPool) {
     let level = json!({ "level": "nothing" });
     quiet.put(&format!("/channels/{}/notifications", s.lounge), level).await.ok(204);
 
+    let muted_one = s.follower("jan").await;
+    let mute = format!("/channels/{}/notifications/mute", s.lounge);
+    muted_one.put(&mute, json!({ "on": true })).await.ok(204);
+    let muted_all = s.follower("kim").await;
+    let mute = format!("/servers/{}/notifications/mute", s.id);
+    muted_all.put(&mute, json!({ "on": true })).await.ok(204);
+
     let mut bobs = connect(&s.bob).await;
     let mut others = Vec::new();
-    for person in [&not_following, &shut_out, &blocked, &blocks, &busy, &quiet, &s.ann] {
+    let silent = [&shut_out, &blocked, &blocks, &busy, &quiet, &muted_one, &muted_all];
+    for person in silent.into_iter().chain([&not_following, &s.ann]) {
         others.push(connect(person).await);
     }
     let gone = s.follower("ida").await;
