@@ -302,6 +302,10 @@ fn router(app: App) -> Router {
             put(voice::mute).delete(voice::unmute),
         )
         .route(
+            "/channels/{channel}/call/members/{user}/camera-stop",
+            put(voice::stop_camera).delete(voice::allow_camera),
+        )
+        .route(
             "/channels/{channel}/call/members/{user}/removal",
             put(voice::take_out).delete(voice::let_in),
         )

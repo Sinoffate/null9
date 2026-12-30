@@ -12,3 +12,7 @@ UPDATE overrides SET
 ALTER TABLE servers
     ADD COLUMN max_cameras integer NOT NULL DEFAULT 10 CHECK (max_cameras BETWEEN 0 AND 25),
     ADD COLUMN camera_max_height integer CHECK (camera_max_height BETWEEN 180 AND 2160);
+
+-- A moderator can stop someone's camera in a call. Like "muted", it lasts until someone ends it.
+ALTER TABLE call_limits DROP CONSTRAINT call_limits_kind_check,
+    ADD CONSTRAINT call_limits_kind_check CHECK (kind IN ('muted', 'removed', 'camera_stopped'));

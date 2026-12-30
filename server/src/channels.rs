@@ -78,6 +78,9 @@ pub struct Channel {
     /// A moderator muted this person here, until a moderator ends it.
     #[sqlx(skip)]
     muted: bool,
+    /// The same for their camera.
+    #[sqlx(skip)]
+    camera_stopped: bool,
     /// A moderator took this person out of the call here. They can come back once it has
     /// ended, or when a moderator lets them.
     #[sqlx(skip)]
@@ -199,6 +202,7 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
         channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
+        channel.camera_stopped = access.has_camera_stopped_in(channel.id);
         channel.removed = access.is_removed_from(channel.id);
     }
     Ok(channels)
@@ -373,6 +377,7 @@ pub async fn create(
         mentions: 0,
         permissions: access.channel(id),
         muted: false,
+        camera_stopped: false,
         removed: false,
         temporary,
     };
@@ -430,7 +435,7 @@ pub async fn update(
     }
     if changes_access {
         needed = needed | Permissions::CHANGE_CHANNEL_PERMISSIONS;
-        if !moved {
+        if new_overrides || !moved {
             // Following shows who can get into the group, so it takes more.
             needed = needed | Permissions::MANAGE_CHANNELS;
         }
@@ -445,9 +450,14 @@ pub async fn update(
     }
     // Also when it is already in the group: following shows who can get in there.
     if let Some(group_id) = group.filter(|_| moved || new_overrides) {
-        let permission =
-            if moved { Permissions::ARRANGE_CHANNELS } else { Permissions::MANAGE_CHANNELS };
-        let allowed = access.require_managing(group_id, permission);
+        let mut needed = Permissions::NONE;
+        if moved {
+            needed = needed | Permissions::ARRANGE_CHANNELS;
+        }
+        if new_overrides {
+            needed = needed | Permissions::MANAGE_CHANNELS;
+        }
+        let allowed = access.require_managing(group_id, needed);
         enter_group(&mut tx, &access, group_id, allowed).await?;
     }
     if new_overrides {

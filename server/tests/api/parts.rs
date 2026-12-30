@@ -344,3 +344,32 @@ async fn try_share_of(db: PgPool, half: usize) {
     }
     assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 46);
 }
+
+/// Following a group shows who can get in, so arranging channels is not enough for it.
+#[sqlx::test]
+async fn moving_a_channel_is_no_way_around_the_rule_for_following(db: PgPool) {
+    let s = Scene::start(db).await;
+    let body = json!({ "name": "Games" });
+    let made = s.ann.post(&format!("/servers/{}/groups", s.id), body).await.ok(201);
+    let group = text(&made["id"]);
+    let channel = format!("/channels/{}", s.new_channel().await);
+    let bob = s.server.join(&s.ann, &s.id, "bob").await;
+    let cat = s.server.join(&s.ann, &s.id, "cat").await;
+    s.allow(&bob, &["arrange_channels", "change_channel_permissions"]).await;
+    s.allow(&cat, &["arrange_channels", "change_channel_permissions", "manage_channels"]).await;
+
+    let follow = json!({ "group_id": group, "follows_group": true });
+    bob.patch(&format!("{channel}?dry_run=true"), follow.clone()).await.ok(403);
+    bob.patch(&channel, follow.clone()).await.ok(403);
+    bob.patch(&channel, json!({ "group_id": group })).await.ok(204);
+    bob.patch(&channel, json!({ "follows_group": true })).await.ok(403);
+    bob.patch(&channel, json!({ "group_id": null })).await.ok(204);
+
+    // It takes the permission in the group as well.
+    let role = json!({ "deny": ["manage_channels"], "knows_parts": true });
+    let rule = format!("/servers/{}/groups/{group}/overrides/{}", s.id, s.everyone);
+    s.ann.put(&rule, role).await.ok(204);
+    cat.patch(&channel, follow.clone()).await.ok(403);
+    s.ann.put(&rule, json!({ "knows_parts": true })).await.ok(204);
+    cat.patch(&channel, follow).await.ok(204);
+}

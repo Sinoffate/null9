@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::{
     common::{Client, TestServer, text},
+    permissions::claims,
     presence::{Media, device},
 };
 use serde_json::{Value, json};
@@ -260,4 +261,51 @@ async fn a_slow_media_server_does_not_hold_up_everything_else(db: PgPool) {
     s.mod_.post(&s.path(&s.bob, "move"), there).await.ok(503);
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     assert!(s.logged().await.is_empty());
+}
+
+#[sqlx::test]
+async fn a_stopped_camera_stays_off_until_a_moderator_allows_it(db: PgPool) {
+    let s = Scene::start(db).await;
+    let bobs = device(&s.bob, json!([{ "source": "CAMERA" }])).await;
+    s.media.set(json!({ (s.lounge.as_str()): [bobs] }));
+    let mut live = s.bob.live(json!({})).await;
+    live.next_of("ready").await;
+    let path = s.path(&s.bob, "camera-stop");
+    s.bob.put(&path, Value::Null).await.ok(403);
+    s.mod_.put(&s.path(&s.ann, "camera-stop"), Value::Null).await.ok(403);
+
+    s.mod_.put(&path, Value::Null).await.ok(204);
+    let news = live.next_of("call_camera_stopped").await;
+    assert_eq!((&news["channel_id"], &news["by"]), (&json!(s.lounge), &json!(s.mod_.id)));
+    let voice_and_screen = json!(["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
+    s.media.wait_for_permission(&s.lounge, &may_send(voice_and_screen)).await;
+    assert!(!s.may(&s.bob, "use_camera").await && s.may(&s.bob, "speak").await);
+    let seen = s.seen(&s.bob).await;
+    assert_eq!((&seen["camera_stopped"], &seen["muted"]), (&json!(true), &json!(false)));
+    let why = format!("/channels/{}/access/{}", s.lounge, s.bob.id);
+    let why = s.ann.get(&why).await.ok(200);
+    let camera = why["permissions"].as_array().unwrap();
+    let camera = camera.iter().find(|p| p["permission"] == "use_camera").unwrap();
+    assert_eq!(camera["decided_by"], "camera_stop");
+    let person = json!({ "sharing_screen": false, "has_camera_on": true, "camera_stopped": true,
+        "muted": false, "being_removed": false, "priority": false, "recording": false });
+    let calls = json!({ (s.lounge.as_str()): { (s.bob.id.as_str()): person } });
+    live.wait_for_presence(&s.id, &[&s.bob], calls).await;
+
+    // Neither he nor a new token gets around it.
+    s.bob.delete(&path).await.ok(403);
+    let call = s.bob.post(&format!("/channels/{}/call", s.lounge), Value::Null).await.ok(200);
+    let sources = json!(["microphone", "screen_share", "screen_share_audio"]);
+    assert_eq!(claims(&call)["video"]["canPublishSources"], sources);
+    let limits = format!("/channels/{}/call/limits", s.lounge);
+    let listed = s.mod_.get(&format!("{limits}?cameras=true")).await.ok(200);
+    assert_eq!(listed[0]["kind"], "camera_stopped");
+    // An app from before would show it as a mute.
+    assert_eq!(s.mod_.get(&limits).await.ok(200), json!([]));
+
+    s.mod_.delete(&path).await.ok(204);
+    assert_eq!(live.next_of("call_camera_allowed").await["by"], json!(s.mod_.id));
+    assert!(s.may(&s.bob, "use_camera").await);
+    s.mod_.delete(&path).await.ok(404);
+    assert_eq!(s.logged().await, ["member_camera_stopped", "member_camera_allowed"]);
 }

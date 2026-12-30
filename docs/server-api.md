@@ -324,8 +324,9 @@ call. Like a picture, the server can read it.
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
-`removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
+`camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
+camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
 counts leave out threads and stop at 100. `threads` says how many followed threads have
@@ -408,7 +409,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `member_banned` | `reason` |
 | `timeout_given` | `minutes`, `reason` |
-| `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
+| `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | None. Only when someone deletes another person's message |
 | `reaction_removed` | None. Only when someone removes another person's reaction |
@@ -536,8 +537,9 @@ it also covered has names of its own:
 - Only what differs counts. Sending the name that a channel has already takes no permission
   for the name, so an app can send all settings together. A request that changes nothing needs
   any one of these permissions.
-- Changing `follows_group` needs `change_channel_permissions`. When the channel stays in its
-  group, it needs `manage_channels` too, also in the group when it starts to follow.
+- Changing `follows_group` needs `change_channel_permissions` and `manage_channels`. To start
+  following, also by moving there, the group needs `manage_channels` as well, because it shows
+  who can get in.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
@@ -637,7 +639,7 @@ The server works through these in order, and a later step beats an earlier one:
 4. the override for the person
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
-timeout, a mute and being taken out of a call can only take permissions away.
+timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
   of its own. A new channel in a group follows it, unless it is created with
@@ -653,8 +655,9 @@ timeout, a mute and being taken out of a call can only take permissions away.
   `follows_group: true` together.
 - **Copying.** `copy` replaces the overrides for roles with those of another channel or group
   in the same server, all in one step. With `people` set to `true` it does the same with the
-  ones for people, and leaves out who has left the server. Otherwise those stay. It needs
-  `change_channel_permissions` in both places. The two are not linked afterwards.
+  ones for people. For someone who has left the server it can only take one away. Without
+  `people`, those for people stay. It needs `change_channel_permissions` in both places. The
+  two are not linked afterwards.
 - **Rank.** People cannot change an override for themselves, or for a role or person that
   is not below their own highest role. When following a group would change such an
   override, all of it is refused.
@@ -702,6 +705,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
+| `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |
 | `override_for_person` | The override for them |
@@ -994,8 +998,9 @@ what to share.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `GET /channels/{channel}/call/limits` | | `mute_members`, `move_members` or `take_out_members` |
+| `GET /channels/{channel}/call/limits?cameras=` | | `mute_members`, `move_members` or `take_out_members` |
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/mute` | | `mute_members` |
+| `PUT` or `DELETE /channels/{channel}/call/members/{user}/camera-stop` | | `mute_members` |
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `take_out_members` |
 | `POST /channels/{channel}/call/members/{user}/move` | `channel_id` | `move_members` in both channels |
 
@@ -1012,13 +1017,18 @@ They hold for every device of that person, and for the one voice channel.
 - **Move.** Works only if the person is in the call and may `connect` to the other
   channel. The server disconnects them, and their app joins the other call. They may go
   back. A mute stays with its channel and does not move along.
-- `limits` lists everyone who is muted or taken out, also when they are not in the call.
-  Each has `user_id`, `kind` (`muted` or `removed`), `set_by` and `created_at`.
-- A mute or removal takes effect within about a second, or once LiveKit can be reached.
+- **Stopping a camera** takes away `use_camera` in that channel until a moderator ends it, as a
+  mute does with `speak`. It leaves their voice alone.
+- `limits` lists everyone who is muted, has their camera stopped or is taken out, also when
+  they are not in the call. Stopped cameras are in it only with `cameras=true`, because older
+  apps would take them for mutes.
+  Each has `user_id`, `kind` (`muted`, `camera_stopped` or `removed`), `set_by` and `created_at`.
+- Each of these takes effect within about a second, or once LiveKit can be reached.
   A move is refused with `503` while it cannot.
 
-The server can stop a microphone but never turns one on. When a mute ends, or after a
-move, **the app must keep the microphone off until the person turns it on**.
+The server can stop a microphone or camera but never turns one on. When a mute or a stop ends,
+or after a move, **the app must keep the microphone and the camera off until the person turns
+them on**.
 
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
@@ -1134,6 +1144,7 @@ start from now. The server then sends:
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
+| `call_camera_stopped`, `call_camera_allowed` | The same for their camera | Say who did it. Keep the camera off |
 | `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
@@ -1185,7 +1196,8 @@ start from now. The server then sends:
   not. It is left out when there are none. Only `calls` says who is in the call.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
   left out when there is none.
-- `muted` means muted by a moderator.
+- `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
+  when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
