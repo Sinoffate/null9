@@ -315,7 +315,7 @@ shows the state of the call. The command line gets `/board`, `/roll 2d6+3`, `/tu
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` has not agreed yet.
+These points came up while drawing. `planner` agreed on 2026-12-30, and the plan says the same.
 
 1. **The eraser takes away one's own strokes only,** as undo does. Otherwise anyone could clear a
    board without the permission for it.
