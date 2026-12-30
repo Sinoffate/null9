@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -579,6 +580,37 @@ class HttpNull9Api implements Null9Api {
       _readAll('/emoji/$emojiId', maxEmojiBytes);
 
   @override
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {
+    try {
+      return await readAnswers(
+        _ask('GET', '/servers/$serverId/sound-packs'),
+        ServerSoundPack.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack) =>
+      readAnswer(
+        _send('POST', '/servers/$serverId/sound-packs', pack),
+        ServerSoundPack.fromJson,
+      );
+
+  @override
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  }) => _readAll('/servers/$serverId/sound-packs/$packId', limit);
+
+  @override
+  Future<void> removeServerSoundPack(String serverId, String packId) =>
+      _ask('DELETE', '/servers/$serverId/sound-packs/$packId');
+
+  @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
     _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
     (json) => {for (final id in json['ids'] as List) id as String},
@@ -851,6 +883,18 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<List<Pin>> pins(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/pins'),
+    (json) => listOf(json['pins'], Pin.fromJson),
+  );
+
+  @override
+  Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
+    _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
+    Message.fromJson,
+  );
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 
@@ -1033,6 +1077,17 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
       _ask(blocked ? 'PUT' : 'DELETE', '/me/whispers/blocked/$userId');
+
+  @override
+  Future<FriendLists> friends() =>
+      readAnswer(_ask('GET', '/me/friends'), FriendLists.fromJson);
+
+  @override
+  Future<void> addFriend(String userId) => _ask('PUT', '/me/friends/$userId');
+
+  @override
+  Future<void> removeFriend(String userId) =>
+      _ask('DELETE', '/me/friends/$userId');
 
   @override
   Future<WhisperGrant> whisperTo(String channelId) => readAnswer(

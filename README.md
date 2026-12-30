@@ -41,6 +41,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
+| Where each feature has its place in the app, and how much fits there | [Where things go](docs/design/where-things-go.md) |
 | How the photo wall, quotes, badges, celebrations and stats look | [Screens for memories](docs/design/memories-screens.md) |
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How game servers and "New on Plex" look | [Screens for the home server](docs/design/home-server-screens.md) |
@@ -51,6 +52,8 @@ permission to reuse it beyond what GitHub's terms allow.
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How name effects, sound packs, settings for each game and arranging the app look | [Screens to make Null9 yours](docs/design/make-it-yours-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
+| How tasks, screenshots, the welcome page, invites and moving in look | [Screens for tasks and newcomers](docs/design/tasks-and-newcomers-screens.md) |
+| How the health of the machine and what takes up space look | [Screens for the host](docs/design/host-screens.md) |
 | How the game shelf and shared saves look | [Screens for the game shelf and shared saves](docs/design/game-shelf-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |

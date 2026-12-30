@@ -7,6 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
@@ -202,6 +203,22 @@ run anything or contact anyone.
   It checks which parts the picture has, their order and the size in pixels, and never
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
+
+## Sound packs
+
+A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
+from others, so a pack must not be able to run anything, hurt anyone's ears or hide what the app
+has to say.
+
+- A pack holds only bare samples under fixed names, at most 3 seconds each. There is no audio
+  format to decode. The server and the app both refuse a file with any part they do not know.
+- The sound that says someone records and those of whispers can't be in a pack.
+- The app makes a sound quieter if it is louder than speech in a call. It does that itself,
+  whatever the server or the app that made the pack did.
+- The app refuses a pack if its sound for muting, unmuting, deafening, undeafening or "Still
+  there?" is almost silent, or so low or high that hardly anyone would hear it. It can't tell
+  whether a sound suits its name, so people should listen to a pack before they use it.
+- Only members of a server can load its packs, and a browser would save one and not open it.
 
 ## Deleting an account
 
@@ -472,9 +489,9 @@ No other company passes notifications on, so none can see them, or that there ar
 
 ## Planned, not built
 
-These have a security design. Nothing of them is built yet:
+These have a security design. Nothing of them is built yet, except where it says so:
 
-- [Guests](guests.md), who join one call for one evening without an account
+- [Guests](guests.md), who join one call for one evening without an account. The server part is built, the app is not
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into

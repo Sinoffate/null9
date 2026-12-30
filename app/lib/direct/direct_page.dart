@@ -26,7 +26,7 @@ class DirectPage extends StatelessWidget {
     ),
     WhoMayWrite.nobodyNew: (
       'Nobody new',
-      'Only people you already write with.',
+      'Only friends, and people you already write with.',
     ),
   };
 

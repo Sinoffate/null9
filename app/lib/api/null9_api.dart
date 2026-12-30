@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../files/file_source.dart';
 import '../notifications/notification_settings.dart';
@@ -147,6 +148,21 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<void> removeServerTheme(String serverId, String themeId);
 
+  /// The sound packs that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId);
+
+  /// Takes the file of a sound pack.
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  });
+  Future<void> removeServerSoundPack(String serverId, String packId);
+
   /// The emoji of a server. Null from a server that is too old to have any.
   Future<EmojiList?> serverEmoji(String serverId);
 
@@ -260,6 +276,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// The reactions to a message, with everyone who reacted.
   Future<List<Reaction>> reactions(String messageId);
+
+  /// What is pinned in a channel, the newest pin first.
+  Future<List<Pin>> pins(String channelId);
+
+  /// Pins a message to its channel, or takes that back. With as many pins as a channel can
+  /// have, one more gives [ApiProblem.conflict].
+  Future<Message> pin(String messageId, {required bool pinned});
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -288,6 +311,14 @@ abstract interface class Null9Api implements FileSource {
 
   /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
+  Future<FriendLists> friends();
+
+  /// Asks someone to be friends, or accepts their request.
+  Future<void> addFriend(String userId);
+
+  /// Ends a friendship, deletes a request or takes one back.
+  Future<void> removeFriend(String userId);
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);

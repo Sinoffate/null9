@@ -496,6 +496,16 @@ name, messages, files and reactions for everyone, and can't be undone.
 - Backups you made before still hold everything. Delete old ones when you no longer need
   them. If you restore one, the account is back, so delete it again.
 
+### Guests
+
+Members with the right to do so can let someone without an account into [one call](guests.md) for up to a day.
+To turn that off for the whole machine, and to end every open pass, put this line in `deploy/settings.env`,
+then run `docker compose up -d`:
+
+```sh
+NULL9_GUESTS=off
+```
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with

@@ -172,6 +172,7 @@ sealed class LiveUpdate {
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
+    'friends_changed' => const LiveFriendsChanged(),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -377,6 +378,11 @@ class LiveNotificationsChanged extends LiveUpdate {
 /// Another device of this person changed whose whispers they accept.
 class LiveWhispersChanged extends LiveUpdate {
   const LiveWhispersChanged();
+}
+
+/// A friend or a request came or went.
+class LiveFriendsChanged extends LiveUpdate {
+  const LiveFriendsChanged();
 }
 
 @immutable
