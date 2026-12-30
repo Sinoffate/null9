@@ -221,15 +221,18 @@ async fn only_the_host_reads_the_most_serious_reports(db: PgPool) {
     };
     assert_eq!(out(run(command(&["reports"]), "").await), "There are no reports for you.\n");
 
+    assert!(run(command(&["create-admin", "ann"]), PASSWORD).await.status.success());
     // Not valid as text, to see that it comes out unchanged.
     let picture = [0x89, b'P', 0xff, 0, b'\n'];
     let id = uuid::Uuid::from_u128(7);
     std::fs::create_dir_all(files.join("kept")).unwrap();
     std::fs::write(files.join("kept").join(id.to_string()), picture).unwrap();
     sqlx::raw_sql(
-        "INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
-             VALUES (gen_random_uuid(), 'AB23', true, 'message', 'eve', now(), '', '{}'),
-                 (gen_random_uuid(), 'CD45', false, 'message', NULL, NULL, '', '{}');
+        "INSERT INTO servers (id, name, owner_id) SELECT gen_random_uuid(), 'Home', id FROM users;
+         INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+             VALUES (gen_random_uuid(), 'AB23', true, 'message', 'eve', now(), '', '{}');
+         INSERT INTO reports (id, code, server_id, for_host, kind, body, excerpt)
+             SELECT gen_random_uuid(), 'CD45', id, false, 'message', '', '{}' FROM servers;
          INSERT INTO report_files (report_id, file_id, position, name, size)
              SELECT id, '00000000-0000-0000-0000-000000000007', 0, E'a\\x1b[2J.png', 5
              FROM reports WHERE code = 'AB23';",
