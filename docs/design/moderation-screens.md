@@ -1,0 +1,299 @@
+# Moderation screens
+
+**Status:** Proposals for the first two groups of the moderation tools
+([#513](https://github.com/Sinoffate/null9/issues/513)). The project owner approved the plan on
+2026-12-30 and has not seen these screens yet. They follow the security design in
+[#512](https://github.com/Sinoffate/null9/issues/512), and points marked "Open" still need an
+answer there. A person's history, automatic rules and the page for the host come later.
+
+The rules from [main screens](main-screens.md) and [permission screens](permission-screens.md)
+hold here too. Until 0.4.0 is out, all of this is behind the switch for 0.5.0.
+
+## Rules for these screens
+
+- **Say how much, before it happens.** Whatever can't be undone names its number on the button
+  itself, such as "Ban and delete 38 messages".
+- **Never name or count what the viewer can't see.** The sentence about other channels is always
+  there, so it gives nothing away.
+- **Say what happened, not what was asked.** After acting on several, the app tells what was done
+  and what was not.
+- **"Moderators" in these texts** means people who may delete other people's messages in that
+  channel. Lockdown and slow mode both go by that permission, so there is one rule to learn.
+- Questions start on "Cancel", and Escape cancels.
+
+## Lockdown
+
+For [#515](https://github.com/Sinoffate/null9/issues/515).
+
+### Starting it
+
+![The window that starts a lockdown](desktop-lockdown-start.png)
+
+"Start a lockdown…" is in the menu of the server's name at the top, and on the page "Lockdown" in
+the server's settings. Both are there only for people with the permission for it.
+
+- Joining is always paused. "Also stop writing" is ticked at first, because a raid is the usual
+  reason. Calls go on in either case.
+- It ends after 10 minutes, 30 minutes, 1 hour, 6 hours, 1 day or 3 days. 1 hour is chosen at
+  first. There is no "until I end it", so that nobody forgets it.
+- The window says how many invites stop working for now. Someone who may not see all invites
+  reads "Invites stay" without a number.
+
+### While it is on
+
+![The line above the server while it is on](desktop-lockdown-on.png)
+
+- A line above the server says until when, for everyone. Nobody can close it. Whoever may end it
+  also has "Who joined lately" and "End lockdown", which works at once and without a question.
+- If only joining is paused, the line says "Nobody new can join", and everyone writes as usual.
+- For someone who can't write, the message box is replaced by when it comes back. What they had
+  typed is kept. Replies in threads, files and polls stop too. Reading, reactions, calls and
+  reports go on.
+- "Change…" opens the first window again, with "Save", to make it longer or to let people write.
+- When it ends, the line goes away and a screen reader says "The lockdown is over".
+
+### Who joined lately
+
+![The page Lockdown, with three people selected](desktop-lockdown-joined.png)
+
+This list is on the page "Lockdown" all the time, also when none is on.
+
+- Newest first, with the invite each one used, for the last hour, day or week.
+- "Select everyone from Lou's invite" appears once someone from that invite is selected.
+- Someone who ranks at or above the viewer has no box, and the reason stands in its place.
+- [Acting on several people](#several-people-at-once) works from here.
+
+### On Android, and for someone who wants to join
+
+![Starting it, being unable to write, who joined, and an invite that has to wait](android-lockdown.png)
+
+Someone with an invite reads that the server takes nobody right now, and that the invite is not
+used up. The app does not say why or until when, because that would help whoever caused it. If
+they were making an account, what they typed is kept for "Try again", but not the password.
+
+| Needs | From the server |
+| --- | --- |
+| Whether it is on, until when, and what it stops | For every member, live. Who started it, only for those who may end it |
+| Starting, changing and ending it | A permission of its own. If two people press at once, the second sees the first one's |
+| A reason of its own for a refused join and a refused message | Also a sentence that an older app can show |
+| Who joined lately | Time and invite of each, in pages, under the same rules as the [log](permission-screens.md#log) |
+
+## Slow mode
+
+For [#517](https://github.com/Sinoffate/null9/issues/517).
+
+![Slow mode in the settings of a channel](desktop-slow-settings.png)
+
+It is one choice in the settings of a text channel: off, 5, 10 or 30 seconds, 1, 5 or 15 minutes, 1
+hour or 6 hours. "Other…" takes any time from 5 seconds to 6 hours. It is off at first.
+
+![Waiting to send the next message](desktop-slow-wait.png)
+
+![Waiting, and choosing the time, on Android](android-slow.png)
+
+- The top of the channel says "Slow mode, 30 seconds" to everyone, before they write.
+- After sending, people can go on typing. The button to send shows the seconds left, and the line
+  above says the same in words. Above a minute, both count in minutes.
+- Enter during the wait sends nothing and keeps the text. Nothing is sent by itself when the time
+  is over, because the talk may have moved on.
+- Threads of the channel share its wait. A file or a poll counts as a message.
+- Someone who is not slowed sees only the line at the top, with "You are not slowed" as its
+  tooltip.
+- If the server refuses because of another device, the text stays in the box and the countdown
+  starts from the server's answer.
+- A screen reader reads the wait once when it starts, and "You can send again" when it ends. It
+  never counts aloud. With reduced motion, the ring stands still and only the number changes.
+
+| Needs | From the server |
+| --- | --- |
+| The time for each channel | With the channel, live |
+| When this person can write again | After each message, on opening the channel, and with a refusal. As seconds left, so a wrong clock does no harm |
+| Whether this person is slowed | Its own answer |
+
+## Deleting many messages
+
+For [#514](https://github.com/Sinoffate/null9/issues/514).
+
+### Together with a ban, removal or timeout
+
+![Banning someone and deleting what they wrote in the last day](desktop-ban-delete.png)
+
+The windows for a ban, a removal and a timeout get one more choice, "Also delete what they wrote":
+nothing, or in the last hour, day or week.
+
+- **It starts at "Nothing"**, every time. The picture shows it after choosing.
+- The app then says how many messages and files that is. While it counts, the button can't be
+  pressed. With none, it says "They wrote nothing in this time", and the button stays "Ban".
+- The number is about the moment the window opened. What they write until the ban counts too, and
+  the message at the end has the final number.
+- Someone who may delete no messages anywhere doesn't get the choice.
+- "For how long" comes with [#459](https://github.com/Sinoffate/null9/issues/459). Until then, the
+  window is without it.
+
+### Selecting messages
+
+![The menu of a message, with "Select messages"](desktop-select-menu.png)
+
+![Four messages selected](desktop-select-messages.png)
+
+- "Select messages" starts with that message ticked. A click anywhere on a message ticks it, and
+  Shift with a click ticks all between.
+- Up to 100 at a time. At the limit, the line says "100 is the most at once".
+- The line takes the place of the message box, and typed text is kept. Escape stops selecting.
+- The last question says how many and from whom, and only then are they gone.
+- Messages that the viewer may not delete have no box.
+- If someone else deletes one meanwhile, it leaves the selection.
+
+### Several people at once
+
+![Banning three people and deleting what they wrote](desktop-ban-several.png)
+
+The pages "People" and "Lockdown" have a box beside each person. "Time out…", "Remove…" and
+"Ban…" open one window for all of them, with every name. Up to 100 people at a time.
+
+- If all of them came with the same invite, the window offers to delete it as well.
+- Afterwards, the app says "Banned 3 people and deleted 112 messages". If some could not be done,
+  it names them with the reason and keeps only those selected.
+
+### On Android
+
+![Banning, selecting, the question, and the result](android-delete-many.png)
+
+A long press opens the menu of a message, as today, and "Select messages" is in it. While
+selecting, a tap ticks. Back stops selecting.
+
+### Its progress, and what it needs
+
+- Deleting goes on if the window is closed. The messages disappear for everyone as they are
+  deleted. Above a few seconds, a line says "Deleting, 2,400 of 10,000".
+- The ban, removal or timeout comes first, and the deleting after it.
+
+| Needs | From the server |
+| --- | --- |
+| How many messages and files, for each time | Counted only where the viewer can see and may delete |
+| One request for many, safe to repeat after a lost answer | What was done, for each person, and the final number |
+| Everyone's open chat updating | One event for many messages, not one for each |
+
+**Open:** what holds back a stolen moderator's account, such as a limit for each day. When it is
+reached, the window says so and what can still be done.
+
+## Reporting something
+
+For [#171](https://github.com/Sinoffate/null9/issues/171), following the security design in its
+comments.
+
+![Reporting a message](desktop-report.png)
+
+"Report…" is in the menu of every message, file and person that isn't the viewer's own, for
+everyone, also during a timeout or a lockdown.
+
+- **No reason is chosen at first,** and the button waits for one. The words are optional, except for
+  "Something else" and for something said in a call. Nothing is recorded there, and the
+  window says so.
+- **It always says who will read it.** The box above the button changes with the choice:
+
+| What is reported | Who reads it |
+| --- | --- |
+| Most reasons | "Moderators of nullHybrid", and that they don't see who sent it |
+| Someone who is a moderator | "People who rank above Mako". If there are none, whoever runs the server |
+| Harm to a child, or an intimate image shared without consent | Whoever runs the server, and not the moderators |
+
+![A reason that goes to whoever runs the server](desktop-report-host.png)
+
+- For these two reasons, the window never shows the picture and never lets anyone add one. It gives
+  the name and contact of [whoever runs the server](../self-hosting.md#say-who-runs-it), in case
+  that is the person to report.
+- If nobody has filled those in, it says "This server doesn't say who runs it", and the
+  report can still be sent.
+- A report hides nothing by itself. After sending, the app offers what helps at once: muting the
+  person, or blocking them.
+- Reporting the same thing twice says "You already reported this", with its state.
+- Whoever sent too many reads when they can send the next one, and the contact of the host.
+
+![The menu, the window, a private message, and the reports someone sent](android-report.png)
+
+- **From private messages,** the person ticks what to send. The app says that only this is sent,
+  that the server can't check it, and that others could guess who sent it. For the two reasons
+  above, only a description goes out, and no message can be ticked.
+- **"Reports you sent"** is in the person's own settings, and says whether someone has looked at each.
+  It never says what was decided about someone else. One notification comes at the end, with
+  "Your report was looked at".
+- **Without an account,** the page for joining shows how to reach whoever runs the server, as it
+  does today.
+
+## Working through reports
+
+![The list, with one report open](desktop-reports.png)
+
+"Reports" is a page of the server's settings. A number beside it counts the new ones. The sign for
+"Settings" at the top gets a dot, and one notification says "There is a new report in nullHybrid",
+without a name or a reason.
+
+- **"Take it"** tells the others who works on it, so that two people don't act twice. It locks
+  nothing. "Let it go" gives it back.
+- **The copy** is from the moment of the report, so it stays when the author deletes or changes the
+  message. "Go to it" opens the place, if it is still there and the viewer can see the channel.
+- **"Hide"** takes it away from everyone at once, its author too, and can be taken back until the
+  report is closed. For others it looks like a deleted message.
+- **The other actions** open the same windows as elsewhere. Those the viewer may not use are left
+  out. The reason stays empty, so that nobody writes "reported by" into the log by habit.
+- **The code of a report** is four random letters and digits, not a running number. With a
+  running number, a gap would tell a moderator that there is a report they don't get to see.
+- For the same reason, the list always has the sentence about reports that are not listed, and the
+  log leaves out entries about those.
+- Moderators don't see how many people reported something. It stays one report.
+
+![Writing down the outcome](desktop-report-close.png)
+
+- A report ends with an outcome. If something is hidden, whoever closes the report also
+  chooses whether to delete it or to show it again.
+- The note is for other moderators. "Done" lists closed reports with outcome, note and who closed
+  them, and "Open it again" is there.
+
+![The list, a report, a covered picture, a private message, and the outcome](android-reports.png)
+
+- **From a private message,** the report says that the server can't check it, in a box above the
+  words. They stand in quotes, without the picture and time of a real message, so that nobody takes
+  them for proof.
+- **A reported picture or video is always covered,** also after opening it once before. It plays or
+  shows only after a press.
+- **"Pass it on to the host"** is for a picture that turns out to be one of the two severe reasons.
+  The report then leaves the list of every moderator, and the picture is hidden at once. The app
+  asks first, because the moderator can't get it back.
+
+| Needs | From the server |
+| --- | --- |
+| Sending a report | The id of the message, file or person, the reason and the words. The server makes the copy itself |
+| Who would read it, before it is sent | "Moderators", "above them" or "whoever runs the server", and never a list of names |
+| The list, live | Only what this viewer may see, so that a count or an empty page gives nothing away |
+| Taking, hiding, closing, passing on | One request each, refused with the newer state if someone was faster |
+| Whoever reported it | Its state in one word. Never sent to moderators, not even as an id |
+
+**Open**, for [#512](https://github.com/Sinoffate/null9/issues/512):
+
+- How long a closed report, its copy and its note stay. The page will say it, as the log does.
+- How whoever runs the server reads the reports that are only for them, before the page for the
+  host exists ([#521](https://github.com/Sinoffate/null9/issues/521)). The screens here only
+  promise that the report reaches them.
+- What moderators see of the copy. These screens show them the reported words, also after the author
+  deleted them. A copy of a file is only for whoever runs the server, so moderators read "The
+  author deleted this file" once the original is gone.
+- Whether the warning before reporting a private message is enough. Nobody is told who sent a
+  report, but the words themselves can give it away.
+- Which permission opens the list of reports.
+
+## Keyboard and screen reader
+
+- Lists with boxes: the arrow keys move, Space ticks, and Shift with an arrow key ticks on the way.
+  The number selected is announced when it stops changing.
+- A row reads as one sentence, such as "Threats or violence, message from Dax in off-topic, 6 minutes
+  ago, new".
+- The box that says who reads a report is announced when it changes.
+- When a report leaves the list, focus goes to the next one.
+- State never depends on color alone, and every target on a phone is at least 48 high.
+
+## In the other interfaces
+
+Each needs only ways in: "Report…" in its menus, the line for a lockdown, and the wait before
+sending. The windows open above any interface, and the pages in the normal view. The command
+line gets `/report`, `/lockdown` and `/slow 30s`, which open the window and never act at once.

@@ -368,6 +368,8 @@ shows a name on a dark and on a light theme. The role that everyone has cannot h
   person may not join the chosen one, the server refuses and nobody is moved.
 - Only someone who could give a timeout can end it.
 - Removing someone asks first.
+- Deleting what someone wrote, acting on several people, lockdown and reports are in
+  [moderation screens](moderation-screens.md).
 
 | Shows | Needs |
 | --- | --- |
