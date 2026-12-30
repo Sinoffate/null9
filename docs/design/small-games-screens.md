@@ -242,7 +242,7 @@ each of them.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to the first eight on 2026-12-30, and
+These points came up while drawing. `planner` agreed to all of them on 2026-12-30, and
 [pull request 684](https://github.com/Sinoffate/null9/pull/684) brings the plan in line.
 `security-engineer` agreed to the first three, on the condition that everyone can unmute at any moment. The
 last point is how this page does that.
