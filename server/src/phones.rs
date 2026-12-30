@@ -94,6 +94,9 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The answer of the AI to a question of this person. The text only says that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_ai_answer: bool,
 }
 
 pub async fn connect(
@@ -246,6 +249,7 @@ impl Phone {
         let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
+            && message.ai_answer.as_ref().is_none_or(|answer| answer.asked_by == Some(me))
             && !self.settings.silences()
             && match self.settings.level(server_id, message.channel_id) {
                 Level::All => true,
@@ -357,7 +361,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
-                     AND msg.deleted_at IS NULL AND msg.author_id <> $1
+                     AND msg.deleted_at IS NULL
+                     AND (msg.author_id <> $1 OR msg.kind = 'ai_answer' AND msg.by_id = $1)
                  ORDER BY msg.seq DESC LIMIT 1) found
              WHERE f.user_id = $1
              UNION ALL
@@ -370,14 +375,16 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
-             w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
+             w.channel_name, msg.thread_root_id, msg.seq,
+             coalesce(author.display_name, 'AI') AS author_name,
              left(msg.body, 500) AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
-             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             msg.kind = 'ai_answer' AS is_ai_answer
          FROM newest w JOIN messages msg ON msg.id = w.id
-         JOIN users author ON author.id = msg.author_id
+         LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )

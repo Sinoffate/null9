@@ -919,6 +919,7 @@ mod tests {
             update_dir: None,
             domain: None,
             machine: crate::health::Machine::real(None, None, None),
+            ai: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

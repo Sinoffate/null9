@@ -2,6 +2,7 @@
 
 mod accounts;
 mod activity;
+mod ai;
 mod away;
 mod badges;
 mod call_signs;

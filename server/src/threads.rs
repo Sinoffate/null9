@@ -86,7 +86,10 @@ macro_rules! followed {
                  SELECT count(*) AS count FROM (
                      SELECT FROM messages r
                      WHERE r.thread_root_id = root.id AND r.seq > f.seq
-                         AND r.deleted_at IS NULL AND r.author_id <> f.user_id
+                         AND r.deleted_at IS NULL
+                         AND (r.author_id <> f.user_id
+                             -- An answer of the AI is only for whoever asked.
+                             OR r.kind = 'ai_answer' AND r.by_id = f.user_id)
                      LIMIT 100) few) unread
              CROSS JOIN LATERAL (
                  SELECT count(*) AS count FROM mentions x
@@ -246,6 +249,19 @@ pub async fn follow_after_reply(
     follow(db, reply, author, people).await
 }
 
+/// Makes whoever asked the AI follow the thread that its answer started. They followed any other
+/// when they asked in it, and may have stopped since.
+pub async fn follow_after_answer(db: &mut PgConnection, answer: Reply, asker: Uuid) -> Result<()> {
+    let is_first: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT FROM messages r WHERE r.thread_root_id = $1 AND r.seq < $2)",
+    )
+    .bind(answer.root_id)
+    .bind(answer.seq)
+    .fetch_one(&mut *db)
+    .await?;
+    if is_first { start(db, asker, answer.root_id, answer.seq - 1).await } else { Ok(()) }
+}
+
 /// Makes people follow a thread because of a reply. What came before the reply counts
 /// as read for those who are new to it, and the reply itself for whoever wrote it.
 /// Leaves out anyone who cannot see the channel, so that they hear nothing about it.
@@ -271,19 +287,24 @@ pub async fn follow(
                 continue;
             }
         }
-        sqlx::query(
-            "INSERT INTO thread_follows (user_id, root_id, seq) VALUES ($1, $2, $3)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(user_id)
-        .bind(reply.root_id)
-        .bind(if is_author { reply.seq } else { reply.seq - 1 })
-        .execute(&mut *db)
-        .await?;
-        let change = Personal::ThreadFollowed { root_id: reply.root_id, following: true };
-        events::tell_person(db, user_id, change).await?;
+        let read = if is_author { reply.seq } else { reply.seq - 1 };
+        start(db, user_id, reply.root_id, read).await?;
     }
     Ok(())
+}
+
+/// `read` is the last reply that counts as read.
+async fn start(db: &mut PgConnection, user_id: Uuid, root_id: Uuid, read: i64) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO thread_follows (user_id, root_id, seq) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(root_id)
+    .bind(read)
+    .execute(&mut *db)
+    .await?;
+    events::tell_person(db, user_id, Personal::ThreadFollowed { root_id, following: true }).await
 }
 
 async fn find_root(db: &mut PgConnection, root_id: Uuid, user_id: Uuid) -> Result<Access> {

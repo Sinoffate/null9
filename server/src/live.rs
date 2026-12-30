@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::{
     App,
     access::Access,
-    activity,
+    activity, ai,
     auth::Caller,
     batches::Batch,
     counters,
@@ -110,6 +110,8 @@ enum ToApp {
     },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
+    /// The questions of a channel that wait for the AI, replacing what was sent before.
+    AiQuestions { server_id: Uuid, channel_id: Uuid, questions: Arc<Vec<ai::Waiting>> },
     /// What the people who run this machine should know, replacing what was sent before.
     Health { warnings: Arc<Vec<health::Warning>> },
     /// Someone wants this person's attention.
@@ -215,6 +217,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut counters = app.counters.subscribe();
+    let mut questions = app.ai.line.news.subscribe();
     let mut warnings = app.health.warnings.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
@@ -307,6 +310,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 news = counters.recv() => match news {
                     Ok(news) => feed.show_counters(news).await?,
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
+                news = questions.recv() => match news {
+                    Ok(news) => feed.show_questions(news).await?,
                     Err(RecvError::Lagged(_)) => feed.resync_all().await?,
                     Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                 },
@@ -548,12 +556,28 @@ impl Feed {
 
     async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {
         let counters::News { server_id, channel_id, counters } = news;
-        if !self.cursors.contains_key(&server_id) {
+        if !self.sees(server_id, channel_id).await? {
             return Ok(());
         }
-        let Some(access) = self.current_access(server_id).await? else { return Ok(()) };
-        if !access.can_view(channel_id) {
+        self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await
+    }
+
+    async fn show_questions(&mut self, news: ai::News) -> Result<(), End> {
+        let ai::News { server_id, channel_id, questions } = news;
+        if !self.sees(server_id, channel_id).await? {
             return Ok(());
+        }
+        self.wire.send(&ToApp::AiQuestions { server_id, channel_id, questions }).await
+    }
+
+    /// Whether the person sees this channel at this moment, for news that is not an event.
+    async fn sees(&self, server_id: Uuid, channel_id: Uuid) -> Result<bool, End> {
+        if !self.cursors.contains_key(&server_id) {
+            return Ok(false);
+        }
+        let Some(access) = self.current_access(server_id).await? else { return Ok(false) };
+        if !access.can_view(channel_id) {
+            return Ok(false);
         }
         // What closed a channel to someone goes with the channel. So if it is still there now,
         // that counted above.
@@ -562,10 +586,7 @@ impl Feed {
                 .bind(channel_id)
                 .fetch_one(&self.app.db)
                 .await?;
-        if !is_there {
-            return Ok(());
-        }
-        self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await
+        Ok(is_there)
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.

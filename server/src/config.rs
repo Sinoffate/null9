@@ -1,6 +1,6 @@
 use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
-use crate::{about::About, health::Machine, setup::Code};
+use crate::{about::About, ai, health::Machine, setup::Code};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -22,6 +22,8 @@ pub struct Config {
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
     pub machine: Machine,
+    /// The host's own AI. Empty without a model.
+    pub ai: Option<ai::Setup>,
 }
 
 #[derive(Clone)]
@@ -120,7 +122,22 @@ impl Config {
             update_dir,
             domain,
             machine,
+            ai: ai_setup()?,
         })
+    }
+}
+
+fn ai_setup() -> Result<Option<ai::Setup>> {
+    let is_on = match setting("NULL9_AI")?.as_deref() {
+        None | Some("on") => true,
+        Some("off") => false,
+        Some(_) => return Err("NULL9_AI must be on or off".into()),
+    };
+    let (words, key) = (setting("NULL9_AI_NAME")?, setting("NULL9_AI_KEY")?);
+    match (setting("NULL9_AI_URL")?, setting("NULL9_AI_MODEL")?) {
+        (Some(url), Some(model)) => ai::Setup::new(&url, &model, words, key, is_on).map(Some),
+        (None, None) => Ok(None),
+        _ => Err("Set both or none of NULL9_AI_URL and NULL9_AI_MODEL".into()),
     }
 }
 

@@ -38,6 +38,8 @@ pub enum Error {
     TooManyRequests,
     /// How many seconds the person still has to wait in this channel.
     SlowMode(i32),
+    /// How many seconds until the person can ask the AI again.
+    AskedTooMuch(i32),
     Unavailable(&'static str),
     Internal(String),
 }
@@ -99,6 +101,19 @@ impl IntoResponse for Error {
             Error::SlowMode(wait) => {
                 wait_seconds = Some(wait);
                 (StatusCode::TOO_MANY_REQUESTS, "slow_mode", slow_mode::message(wait))
+            }
+            Error::AskedTooMuch(wait) => {
+                wait_seconds = Some(wait);
+                let minutes = (wait + 59) / 60;
+                let unit = if minutes == 1 { "minute" } else { "minutes" };
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "ai_too_many",
+                    format!(
+                        "You have asked 20 questions in the last hour. You can ask again in \
+                         {minutes} {unit}."
+                    ),
+                )
             }
             Error::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.into()),
             Error::Internal(detail) => {

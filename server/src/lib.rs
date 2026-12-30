@@ -22,6 +22,7 @@ pub mod about;
 mod access;
 pub mod accounts;
 mod activity;
+pub mod ai;
 pub mod auth;
 mod away;
 mod badges;
@@ -136,6 +137,7 @@ pub struct Shared {
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
     health: health::Health,
+    ai: ai::Ai,
     started: Instant,
 }
 
@@ -169,6 +171,7 @@ impl App {
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
             health: health::Health::default(),
+            ai: ai::Ai::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -204,6 +207,8 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    // Before anyone can ask or read that it is allowed.
+    ai::settle(&app).await.map_err(|error| std::io::Error::other(format!("{error:?}")))?;
     let mut background = vec![
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
@@ -216,6 +221,7 @@ pub async fn serve(
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
+        tokio::spawn(ai::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -244,6 +250,8 @@ fn router(app: App) -> Router {
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
         .route("/health/history", get(health::history))
+        .route("/ai", get(ai::page))
+        .route("/ai/test", post(ai::test))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -401,6 +409,10 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/ai", get(ai::show).put(ai::switch))
+        .route("/channels/{channel}/ai/answers", post(ai::count_answers))
+        .route("/messages/{message}/ask", post(ai::ask_again).delete(ai::stop))
+        .route("/messages/{message}/given", get(ai::given))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))

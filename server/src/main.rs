@@ -261,7 +261,9 @@ fn explain(error: Error) -> String {
         | Error::SecurityKeyWrong
         | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
-        Error::TooManyRequests | Error::SlowMode(_) => "Too many requests.".into(),
+        Error::TooManyRequests | Error::SlowMode(_) | Error::AskedTooMuch(_) => {
+            "Too many requests.".into()
+        }
     }
 }
 

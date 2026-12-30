@@ -27,12 +27,14 @@ const NAME: &str = "zanzibar";
 /// it. **A new column has to be added here or to `OTHERS`,** or the test fails. When it
 /// goes here, also give the person something in it in `fill`.
 const ABOUT_PEOPLE: &[(&str, &str)] = &[
+    ("ai_answers.text", "goes with the row, if the AI was given anything they wrote"),
     ("bans.banned_by", "emptied"),
     ("bans.reason", "goes with the ban on them. A reason they gave for someone else stays"),
     ("bans.user_id", "goes with the row"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("channels.ai_allowed_by", "emptied"),
     ("counters.changed_by", "emptied"),
     ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
     ("conversation_people.user_id", "goes with the row"),
@@ -62,6 +64,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("members.user_id", "goes with the row"),
     ("mentions.user_id", "goes with the row"),
     ("messages.author_id", "emptied"),
+    ("messages.by_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
@@ -112,7 +115,11 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps slow_mode_seconds
+        emoji color sound_mode sound_kbps slow_mode_seconds ai_since_seq ai_since
+    ai_answers: message_id question_id cut_off
+    ai_given: answer_id message_id edited_at
+    ai_machine: is_only_row is_on setup setup_id words
+    ai_questions: message_id state
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
@@ -140,7 +147,7 @@ const OTHERS: &str = "
     members: server_id joined_at joined_seq notify notify_muted join_sound_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
-        emoji
+        emoji kind
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
     emoji: id server_id name image created_at
@@ -271,6 +278,24 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
+
+    // An answer of the AI that was given what they wrote.
+    sqlx::raw_sql(
+        "UPDATE channels c SET ai_allowed_by = m.author_id, ai_since = now(), ai_since_seq = 0
+         FROM messages m WHERE m.channel_id = c.id AND m.body = 'zanzibar again';
+         INSERT INTO messages
+                 (id, channel_id, seq, thread_root_id, kind, by_id, body, nonce)
+             SELECT gen_random_uuid(), channel_id, 1000000, thread_root_id, 'ai_answer', author_id,
+                 'An AI answered.', gen_random_uuid()
+             FROM messages WHERE body = 'zanzibar again';
+         INSERT INTO ai_answers (message_id, question_id, text, cut_off)
+             SELECT a.id, q.id, 'zanzibar asked', false FROM messages a, messages q
+             WHERE a.kind = 'ai_answer' AND q.body = 'zanzibar again';
+         INSERT INTO ai_given (answer_id, message_id) SELECT message_id, question_id FROM ai_answers",
+    )
+    .execute(&server.db)
+    .await
+    .unwrap();
 
     // One file in a message, and one that was not sent yet.
     let mut files = Vec::new();

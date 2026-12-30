@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::{
     App,
     access::{self, Access},
+    ai,
     auth::Caller,
     channels::Kind,
     counters, emoji,
@@ -67,6 +68,40 @@ pub struct Message {
     /// The counter that apps draw over the picture. Left out without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
+    /// Set for what the server itself wrote, which has no author: an answer of the AI, or a line
+    /// about where it is allowed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Left out for everything but an answer of the AI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_answer: Option<sqlx::types::Json<AiAnswer>>,
+    /// What became of a question to the AI. Left out for other messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_question: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AiAnswer {
+    /// Plain text. The body never has it, because older apps would show it as a person's.
+    text: String,
+    /// Whether it was longer.
+    cut_off: bool,
+    pub question_id: Uuid,
+    /// Empty if they deleted their account.
+    pub asked_by: Option<Uuid>,
+    asked_by_name: String,
+    /// How many messages the AI was given.
+    given: i64,
+    /// The last one of them that was changed since.
+    changed: Option<Changed>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Changed {
+    message_id: Uuid,
+    name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -76,7 +111,38 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.nonce, m.created_at,
+                 CASE m.kind WHEN 'message' THEN coalesce(u.display_name, 'Deleted account')
+                     WHEN 'ai_answer' THEN 'AI' ELSE 'Null9' END AS author_name,
+                 m.thread_root_id,
+                 CASE WHEN m.kind IN ('message', 'ai_answer') OR m.deleted_at IS NOT NULL
+                     THEN m.body
+                     ELSE replace(CASE m.kind
+                         WHEN 'ai_allowed' THEN '{by} allowed the AI here. Messages in threads '
+                             || 'from now on can be given to it when someone asks.'
+                         WHEN 'ai_turned_off' THEN '{by} turned the AI off here.'
+                         WHEN 'ai_host_off' THEN 'The host of this machine turned the AI off.'
+                         ELSE 'The AI is on again here. Messages in threads from now on can be '
+                             || 'given to it when someone asks.' END, '{by}',
+                         coalesce((SELECT display_name FROM users WHERE id = m.by_id), 'Someone'))
+                     END AS body,
+                 nullif(m.kind, 'message') AS kind,
+                 CASE WHEN m.kind = 'ai_answer' THEN (
+                     SELECT json_build_object('text', a.text, 'cut_off', a.cut_off,
+                         'question_id', a.question_id, 'asked_by', m.by_id,
+                         'asked_by_name', coalesce(
+                             (SELECT display_name FROM users WHERE id = m.by_id),
+                             'Deleted account'),
+                         'given', (SELECT count(*) FROM ai_given WHERE answer_id = m.id),
+                         'changed', (
+                             SELECT json_build_object('message_id', x.id, 'at', x.edited_at,
+                                 'name', coalesce(w.display_name, 'Deleted account'))
+                             FROM ai_given g JOIN messages x ON x.id = g.message_id
+                             LEFT JOIN users w ON w.id = x.author_id
+                             WHERE g.answer_id = m.id AND x.edited_at IS DISTINCT FROM g.edited_at
+                             ORDER BY x.edited_at DESC LIMIT 1))
+                     FROM ai_answers a WHERE a.message_id = m.id) END AS ai_answer,
+                 (SELECT q.state FROM ai_questions q WHERE q.message_id = m.id) AS ai_question,
+                 m.emoji, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
@@ -124,6 +190,10 @@ pub struct Create {
     /// Files uploaded to this channel beforehand.
     #[serde(default)]
     file_ids: Vec<Uuid>,
+    /// Asks the AI. Apps only set this after telling the person where the question goes, so
+    /// `@ai` alone asks nothing.
+    #[serde(default)]
+    ask_ai: bool,
 }
 
 #[derive(Deserialize)]
@@ -284,6 +354,9 @@ pub async fn create(
     app.limits.message(caller.user_id)?;
     text::message(&body.body, !body.file_ids.is_empty())?;
     text::at_most("The number of files", body.file_ids.len(), files::FILES_PER_MESSAGE)?;
+    if body.ask_ai && !text::asks_ai(&body.body) {
+        return invalid("A question to the AI has @ai in it, so that everyone sees it.");
+    }
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
@@ -334,7 +407,12 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(message)));
     }
 
-    // After looking for the nonce: sending again is not writing again.
+    // After looking for the nonce: sending again is not writing or asking again.
+    let place_in_line = if body.ask_ai {
+        Some(ai::reserve(&app, &mut tx, channel_id, caller.user_id).await?)
+    } else {
+        None
+    };
     slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
@@ -367,9 +445,21 @@ pub async fn create(
         let reply = threads::Reply { root_id, channel_id, seq };
         threads::follow_after_reply(&mut tx, reply, &access, mentioned).await?;
     }
+    if place_in_line.is_some() {
+        ai::note_question(&mut tx, id).await?;
+    }
     let message =
         by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
+    if let Some(place) = place_in_line {
+        place.fill(ai::Question {
+            id,
+            root_id: body.thread_root_id.unwrap_or(id),
+            channel_id,
+            server_id: access.server_id,
+            asker: caller.user_id,
+        });
+    }
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -417,6 +507,7 @@ pub async fn update(
     }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
     events::emit(&mut tx, access.server_id, event).await?;
+    ai::message_edited(&mut tx, access.server_id, message_id).await?;
     let message =
         by_ids(&mut tx, &[message_id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
@@ -432,7 +523,12 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
-    if message.author_id != caller.user_id {
+    if message.kind.is_some() && message.ai_answer.is_none() && !message.deleted {
+        return Err(Error::Forbidden("Nobody can delete what says where the AI is allowed."));
+    }
+    let asked_by = message.ai_answer.as_ref().and_then(|answer| answer.asked_by);
+    let is_own = asked_by.unwrap_or(message.author_id) == caller.user_id;
+    if !is_own {
         access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
     }
     if message.is_stream && message.stream_ended_at.is_none() {
@@ -458,20 +554,22 @@ pub async fn delete(
         pins::remove(&mut tx, message_id).await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
-        if message.author_id != caller.user_id {
+        if !is_own {
             // About the message, never what it said or what its files were called.
             Entry::new("message_deleted")
                 .place(Place::Channel(message.channel_id))
-                .person(message.author_id)
+                .person(Some(message.author_id).filter(|id| !id.is_nil()))
                 .detail("message_id", message_id)
                 .moment("sent_at", message.created_at)
                 .detail("files", message.files.len())
                 .detail("is_reply", message.thread_root_id.is_some())
+                .detail_if("by_ai", message.ai_answer.as_ref().map(|_| true))
                 .add(&mut tx, &access)
                 .await?;
         }
         tx.commit().await?;
         app.wake_file_removal();
+        app.ai.line.forget(|question| question.id == message_id);
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -524,6 +622,8 @@ pub async fn search(
     let mut messages: Vec<Message> = sqlx::query_as(select_messages!(
         "WHERE m.search @@ websearch_to_tsquery('simple', $1) AND m.channel_id = ANY($2)
              AND ($3::uuid IS NULL OR m.author_id = $3) AND m.seq < $4 AND m.deleted_at IS NULL
+             -- The body of an answer of the AI is always the same.
+             AND m.kind = 'message'
          ORDER BY m.seq DESC LIMIT $5"
     ))
     .bind(query)
