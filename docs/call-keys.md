@@ -398,8 +398,15 @@ The checks in the app do not cover this connection, so the share part does its o
 - Until the first picture was encrypted with the real key, it sends nothing else. It drops
   every frame while encryption is not ready. No frame ever leaves unencrypted, marked or
   not.
-- It checks which codec is really in use, and allows VP8 and H.264 only. It has no
-  backup codecs, no dynacast, and no more than one version of the picture.
+- It checks which codec is really in use. For pictures that the media library encodes, it allows
+  VP8 and H.264 only. For pictures that a graphics card or OBS encoded, it allows only the format
+  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs, no
+  dynacast, and no more than one version of the picture.
+- One connection never carries two formats. When the format changes, the share part goes to the
+  slot without a key, and the connection ends. The next one begins with every check.
+- H.264 stays the usual one. The app can't ask for H.265 or AV1 yet, and
+  `deploy/livekit.yaml` leaves them out. If the media server does not take one of them, the share
+  part goes on with H.264.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
 - It subscribes to nothing. Unlike the app, it does not take other codecs out of what the server
   offers, and relies on the list in `deploy/livekit.yaml` for that. If it ever has to receive

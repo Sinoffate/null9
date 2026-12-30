@@ -3,6 +3,7 @@
 What [step 5](step-5-social.md) adds, in the words that people will read in the app. Each pull
 request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagged.
 
+- Blocking someone now covers private messages as well as whispers and pokes.
 - Say how you are doing: choose Online, Away or Do not disturb in the menu behind your picture, and
   write a few words with an emoji. The words can go away by themselves. People who share a server
   with you see it in the list of people and in your profile.
@@ -20,3 +21,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Ask for films and series for the group's Plex server. If whoever runs your server connected Seerr,
+  open Requests on Plex above the channels, sign in with Plex, and search. You see what is there already and
+  how far your requests are. Null9 asks you first whether you trust that Seerr, because it gets access
+  to your Plex account.
+- If you run a server, enter the address of your Seerr in the server's settings.

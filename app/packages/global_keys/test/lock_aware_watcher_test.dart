@@ -73,6 +73,12 @@ void main() {
     reader.down = true;
     await settle();
     expect(changes, [true, false, true]);
+
+    // Another start can leave out a key that is down already.
+    await watcher.start(HoldKey.v, afterRelease: true);
+    await settle();
+    expect(changes, [true, false, true, false]);
+    expect(watcher.isHeld, isFalse);
   });
 
   test(

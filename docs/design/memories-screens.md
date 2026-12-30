@@ -162,7 +162,8 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
 - **A typed quote** that was refused or taken out can be typed again, because the server keeps nothing to
   compare it with. The person is asked again, and can turn off "Others may quote me".
 - **"Others may quote me"** is one switch for each server, on the page "Profile" in the settings. It is
-  on at first, and counts for both kinds of quotes. Turning it off also ends the questions that wait.
+  on at first, and counts for both kinds of quotes. Turning it off also ends the questions that wait,
+  and takes out the quotes of that person that others typed. Those from messages stay until the person takes them out.
 - **Whoever saved it,** and those who may manage messages, can remove a quote. That is not for good.
 - **If the person leaves the server,** quotes that others typed are removed, because the person could no
   longer see them. Those from messages stay, as the messages do.
@@ -336,7 +337,7 @@ random one.
 ## Beyond the plan
 
 These points came up while drawing and in the reviews. `planner` agreed to them on 2026-12-30, and the plan now says
-the same. `security-engineer` agreed to 2, 8 and what the stats keep, and has not said anything about the others.
+the same. `security-engineer` agreed to them on the same day, with conditions that are in here.
 
 1. **A picture that its poster took off** can only be put back by them. Without this, someone else
    could put it up again at once.
@@ -353,5 +354,6 @@ the same. `security-engineer` agreed to 2, 8 and what the stats keep, and has no
 8. **The hours of the group and of each game show from three people on,** and rounded, and nobody sees the hours of another person.
 9. **The hours of games stay** when someone leaves the stats, because the server keeps them without names
    and can't tell whose they were. The app says so before. They go after a year, like the rest.
+   The server keeps one running total for each game and month, and never a row for each person without the name.
 10. **A question about a typed quote** ends after 30 days, and nobody can ask the same person more than
     three times a day.

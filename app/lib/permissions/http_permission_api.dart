@@ -33,6 +33,7 @@ class HttpPermissionApi implements PermissionApi {
     bool? isRecordingAllowed,
     (Away?,)? away,
     int? maxViewers,
+    (String?,)? seerrAddress,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -42,6 +43,7 @@ class HttpPermissionApi implements PermissionApi {
       'recording_allowed': ?isRecordingAllowed,
       if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
+      if (seerrAddress case (final address,)?) 'seerr_address': address,
     },
   );
 
