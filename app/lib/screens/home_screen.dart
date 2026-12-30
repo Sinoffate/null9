@@ -38,6 +38,7 @@ import '../state/line_writer.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
@@ -174,6 +175,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       unawaited(_openMessage(message));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -234,18 +237,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
+    // Others may hear a screen reader too.
+    if (_pokes.isHeldBack) return;
     _say(
       [
         '${poke.name} poked you',
         if (poke.message.isNotEmpty) poke.message,
       ].join(': '),
     );
-    if (_isPokedOpen) return;
+    _showPokes();
+  }
+
+  /// The window closes by itself when streamer mode turns on, and comes back after it.
+  void _onStreamerMode() {
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    if (mounted) _showPokes();
+  }
+
+  void _showPokes() {
+    if (_isPokedOpen || _pokes.people.isEmpty) return;
     _isPokedOpen = true;
     unawaited(
       showPokedWindow(context, _session, _pokes).whenComplete(() {
         _isPokedOpen = false;
-        if (!mounted) return;
+        if (!mounted || _pokes.isHeldBack) return;
         _pokes.clear();
         widget.notifications.pokesSeen();
       }),
@@ -293,6 +308,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromPokes.cancel());
+    widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
@@ -1211,6 +1227,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               app: widget.app,
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
+              onStreamerMode: () => _showSettings(streamerPage),
               onSearch: () => _show(_Pane.search),
               isPhone: true,
             )
@@ -1556,6 +1573,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSettings: _pane == _Pane.settings
               ? _closePane
               : () => _openSettings(isPhone: false),
+          onStreamerMode: () => _showSettings(streamerPage),
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
@@ -1807,6 +1825,7 @@ class _TopBar extends StatelessWidget {
     required this.app,
     required this.session,
     required this.onSettings,
+    required this.onStreamerMode,
     required this.onSearch,
     this.onServer,
     this.onPeople,
@@ -1818,6 +1837,9 @@ class _TopBar extends StatelessWidget {
   final AppModel app;
   final Session session;
   final VoidCallback onSettings;
+
+  /// Opens the page about streamer mode.
+  final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
 
   /// Called when a server is chosen.
@@ -1832,6 +1854,7 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final streamer = StreamerScope.maybeOf(context);
     return Material(
       color: palette.bar,
       child: Padding(
@@ -1867,6 +1890,13 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
+            if (streamer?.isOn ?? false)
+              IconButton(
+                tooltip: 'Streamer mode is on',
+                color: palette.listText,
+                onPressed: onStreamerMode,
+                icon: const Icon(Icons.visibility_off_outlined),
+              ),
             if (session.server != null) ...[
               IconButton(
                 tooltip: 'Search',

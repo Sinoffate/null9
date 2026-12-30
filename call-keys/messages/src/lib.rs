@@ -1,0 +1,355 @@
+//! The private messages of one account on this device: the groups with their keys, the
+//! history, and what waits to be sent, all in one sealed file. What it must do, and why, is
+//! in `docs/direct-messages.md`, and the exact messages are in
+//! `docs/direct-message-interface.md`.
+//!
+//! Nothing here talks to a server. The app hands over what the server said, and sends what
+//! [`Messages::next`] gives it. For each conversation it goes like this:
+//!
+//! 1. [`Messages::join`], if there is a welcome with a higher number than
+//!    [`Messages::number`].
+//! 2. [`Messages::receive`] with the entries behind that number, and then
+//!    [`Messages::caught_up`]. Only now may the server hear that this device has them.
+//! 3. [`Messages::next`], and after sending, [`Messages::accepted`], [`Messages::stale`] or
+//!    [`Messages::refused`]. Then from the start again.
+
+mod content;
+mod conversation;
+mod error;
+mod groups;
+mod line;
+mod outbox;
+mod packages;
+mod store;
+mod trust;
+
+use std::{collections::HashSet, path::Path};
+
+use null9_call_keys::{Device, Identity, Person, direct::Kind};
+use openmls::prelude::tls_codec::Deserialize as _;
+use openmls_basic_credential::SignatureKeyPair;
+#[cfg(feature = "changed-app")]
+use serde_json::Value;
+use uuid::Uuid;
+
+pub use content::{Content, DeviceKey, File, Text, base64};
+pub use conversation::State;
+pub use error::{Error, Result};
+pub use groups::{Joining, NewGroup, Offered};
+pub use line::{Entry, EntryKind, Event};
+pub use outbox::{Next, Post, Wait, What};
+pub use packages::Packages;
+pub use trust::Standing;
+
+use store::{Change, Store};
+
+type Rule = null9_call_keys::Error;
+
+/// All private messages of one account on this device.
+pub struct Messages {
+    store: Store,
+    /// Conversations that were read to the end of their line since the program started. A
+    /// file from an older copy shows itself before anything is sent.
+    caught_up: HashSet<Uuid>,
+}
+
+impl Messages {
+    /// Opens the file, or makes a new one. `key` seals it and comes from the system's key
+    /// store, never from next to the file. `device` is what [`Device::save`] gave.
+    ///
+    /// With another sign-in than before, the history and the known devices stay, and every
+    /// conversation waits until this device is added again.
+    pub fn open(path: &Path, key: &[u8; 32], me: Identity, device: &[u8]) -> Result<Self> {
+        // Checks that both halves of the key belong together.
+        Device::load(me, device)?;
+        let signer = SignatureKeyPair::tls_deserialize_exact(device).map_err(|_| Rule::Invalid)?;
+        let me = Person { identity: me, device_key: signer.to_public_vec() };
+        Ok(Self { store: Store::open(path, key, me, signer)?, caught_up: HashSet::new() })
+    }
+
+    /// Deletes a closed file and everything that a crash may have left next to it. Delete its
+    /// key first.
+    pub fn delete(path: &Path) -> Result<()> {
+        store::delete(path)
+    }
+
+    fn change<T>(&mut self, work: impl FnOnce(&Change) -> Result<T>) -> Result<T> {
+        self.store.change(work)
+    }
+
+    /// The public half of this device's key.
+    pub fn device_key(&self) -> Vec<u8> {
+        self.store.me.device_key.clone()
+    }
+
+    /// The key packages to send when the server has `left` unused ones. The same ones again
+    /// until [`Messages::packages_kept`].
+    pub fn packages(&mut self, left: u32, now: i64) -> Result<Packages> {
+        self.change(|change| change.packages(left, now))
+    }
+
+    pub fn packages_kept(&mut self) -> Result<()> {
+        self.change(|change| change.packages_kept())
+    }
+
+    /// Call it once every welcome that the server had was used. After that, nobody who
+    /// takes over the device can open a welcome for an old last resort.
+    pub fn forget_old_packages(&mut self, now: i64) -> Result<()> {
+        self.change(|change| change.forget_old_packages(now))
+    }
+
+    /// Makes the group of a new conversation, with every device that the server named.
+    pub fn start(
+        &mut self,
+        kind: Kind,
+        offered: &[Offered],
+        server_key: [u8; 32],
+    ) -> Result<NewGroup> {
+        self.change(|change| change.start(kind, offered, server_key))
+    }
+
+    /// Makes a new group for a conversation whose group is lost.
+    pub fn start_again(
+        &mut self,
+        conversation: Uuid,
+        offered: &[Offered],
+        server_key: [u8; 32],
+    ) -> Result<NewGroup> {
+        self.change(|change| change.start_again(conversation, offered, server_key))
+    }
+
+    /// Takes the server's answer to a new group. `group_id` is the one that the conversation
+    /// has now, and `before` the last number of the line before this group.
+    pub fn started(
+        &mut self,
+        nonce: Uuid,
+        conversation: Uuid,
+        group_id: Uuid,
+        before: u64,
+    ) -> Result<()> {
+        self.caught_up.remove(&conversation);
+        self.change(|change| change.started(nonce, conversation, group_id, before))
+    }
+
+    /// The new groups that the server has not answered for. Send them again.
+    pub fn unanswered(&self) -> Result<Vec<NewGroup>> {
+        self.store.look(|change| change.unanswered())
+    }
+
+    /// The last entry that is safe in the file, or `None` for an unknown conversation.
+    pub fn number(&self, conversation: Uuid) -> Result<Option<u64>> {
+        self.store.look(|change| Ok(change.find(conversation)?.map(|found| found.number)))
+    }
+
+    pub fn state(&self, conversation: Uuid) -> Result<State> {
+        self.store.look(|change| Ok(change.conversation(conversation)?.state))
+    }
+
+    /// The person wants to go on after a server broke a rule. This device then asks to be
+    /// put back, like after a fault.
+    pub fn try_again(&mut self, conversation: Uuid) -> Result<()> {
+        self.change(|change| change.try_again(conversation))
+    }
+
+    /// Joins with a welcome. After an error the server has to put this device back.
+    pub fn join(&mut self, conversation: Uuid, kind: Kind, joining: &Joining) -> Result<()> {
+        self.caught_up.remove(&conversation);
+        self.change(|change| change.join(conversation, kind, joining))
+    }
+
+    /// Takes the next entries of a line. The keys of a message are gone once it was read, so
+    /// it is in the file by then.
+    pub fn receive(
+        &mut self,
+        conversation: Uuid,
+        entries: &[Entry],
+        now: i64,
+    ) -> Result<Vec<Event>> {
+        let done = self.change(|change| change.receive(conversation, entries, now));
+        if done.is_err() {
+            self.caught_up.remove(&conversation);
+        }
+        done
+    }
+
+    /// Says that the line ends at `last`. Nothing is sent before that is reached.
+    pub fn caught_up(&mut self, conversation: Uuid, last: u64) -> Result<()> {
+        if self.number(conversation)?.is_none_or(|number| number < last) {
+            self.caught_up.remove(&conversation);
+            return Err(Error::NotCaughtUp);
+        }
+        self.caught_up.insert(conversation);
+        Ok(())
+    }
+
+    /// What to send next. The same again until the server's answer was handed over. `tidy`
+    /// also makes the commit for a removal that is open, even if there is nothing to write.
+    pub fn next(&mut self, conversation: Uuid, now: i64, tidy: bool) -> Result<Next> {
+        let is_caught_up = self.caught_up.contains(&conversation);
+        self.change(|change| {
+            if let Some(wait) = Change::wait(&change.conversation(conversation)?) {
+                return Ok(Next::Wait(wait));
+            }
+            if !is_caught_up {
+                return Err(Error::NotCaughtUp);
+            }
+            change.next(conversation, now, tidy)
+        })
+    }
+
+    /// The server took it as entry `number`.
+    pub fn accepted(
+        &mut self,
+        conversation: Uuid,
+        nonce: Uuid,
+        number: u64,
+        sent_at: i64,
+    ) -> Result<()> {
+        if self.change(|change| change.accepted(conversation, nonce, number, sent_at))? {
+            self.caught_up.remove(&conversation);
+        }
+        Ok(())
+    }
+
+    /// The server answered `stale`. Read the line, and ask [`Messages::next`] again.
+    pub fn stale(&mut self, conversation: Uuid) -> Result<()> {
+        self.caught_up.remove(&conversation);
+        self.change(|change| change.stale(conversation))
+    }
+
+    /// The server answered that it will never take this.
+    pub fn refused(&mut self, conversation: Uuid, nonce: Uuid) -> Result<()> {
+        self.change(|change| change.refused(conversation, nonce))
+    }
+
+    /// Puts a message into the outbox, and returns its id. `now` is this device's clock.
+    pub fn write(&mut self, conversation: Uuid, content: &Content, now: i64) -> Result<Uuid> {
+        if content.is_about_devices() {
+            // Those have calls of their own, which check more.
+            return Err(Rule::NotAllowed.into());
+        }
+        self.change(|change| change.write(conversation, content, now))
+    }
+
+    /// Adds devices, with the key packages that the server just gave out for them.
+    pub fn add(&mut self, conversation: Uuid, offered: &[Offered]) -> Result<()> {
+        self.change(|change| change.add(conversation, offered))
+    }
+
+    /// Takes the person's own other devices out, by their sessions.
+    pub fn remove_own(&mut self, conversation: Uuid, sessions: &[Uuid]) -> Result<()> {
+        self.change(|change| change.remove_own(conversation, sessions))
+    }
+
+    /// Takes someone else out of a group, with all their devices.
+    pub fn take_out(&mut self, conversation: Uuid, user: Uuid) -> Result<()> {
+        self.change(|change| change.take_out(conversation, user))
+    }
+
+    /// Leaves, with all of the person's devices. What was not sent yet never is.
+    pub fn leave(&mut self, conversation: Uuid) -> Result<()> {
+        self.change(|change| change.leave(conversation))
+    }
+
+    /// Everyone who can read this conversation, from the group and not from the server.
+    pub fn members(&self, conversation: Uuid) -> Result<Vec<(Person, Standing)>> {
+        self.store.look(|change| change.members(conversation))
+    }
+
+    /// The code to compare with another device: twelve groups of five digits.
+    pub fn code(&self, conversation: Uuid, other: Identity) -> Result<[u32; 12]> {
+        self.store.look(|change| change.code(&change.open(conversation)?.1, other))
+    }
+
+    /// The person compared the codes and they were the same. `key` is the device key that
+    /// was shown with the code, in case the device changed since.
+    pub fn compared(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
+        self.change(|change| {
+            let (_, group) = change.open(conversation)?;
+            if change.member(&group, other)?.device_key != key {
+                return Err(Rule::NotInGroup.into());
+            }
+            change.verify(other.user, key)
+        })
+    }
+
+    /// Tells the person's other devices that this one is approved, after
+    /// [`Messages::compared`]. Only then may the server hear it too.
+    pub fn approve(&mut self, own: Uuid, other: Identity, now: i64) -> Result<()> {
+        self.change(|change| change.approve(own, other, now))
+    }
+
+    /// The person chose to send even though nobody vouched for this device.
+    pub fn send_anyway(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
+        self.change(|change| {
+            let (_, group) = change.open(conversation)?;
+            let person = change.member(&group, other)?;
+            if person.device_key != key {
+                return Err(Rule::NotInGroup.into());
+            }
+            change.allow(conversation, &person)
+        })
+    }
+
+    /// Everyone whom this person verified in calls. Replaces what was handed over before.
+    /// Their own devices are not taken from here.
+    pub fn set_verified(&mut self, all: &[(Uuid, Vec<u8>)]) -> Result<()> {
+        self.change(|change| change.set_verified(all))
+    }
+
+    /// The person ended the sign-in of a lost device. Tells everyone not to trust its key
+    /// any more. End the sign-in first, and then read the own line, `own`, to its end: what
+    /// the device did there before was still right. If the server doesn't let the app get
+    /// there, revoke with `even_if_behind`. A change by that device then counts as wrong.
+    ///
+    /// Returns the keys that only this device had approved. Ask the person about those too.
+    pub fn revoke(
+        &mut self,
+        own: Uuid,
+        key: &[u8],
+        now: i64,
+        even_if_behind: bool,
+    ) -> Result<Vec<Vec<u8>>> {
+        if !even_if_behind && !self.caught_up.contains(&own) {
+            return Err(Error::NotCaughtUp);
+        }
+        self.change(|change| change.revoke(key, now))
+    }
+}
+
+/// What an app does that someone changed. For tests only.
+#[cfg(feature = "changed-app")]
+impl Messages {
+    /// Sends anything at all.
+    pub fn write_raw(
+        &mut self,
+        conversation: Uuid,
+        kind: &str,
+        body: Value,
+        quiet: bool,
+        now: i64,
+    ) -> Result<Uuid> {
+        let Value::Object(mut body) = body else { return Err(Error::Internal) };
+        body.insert("kind".into(), kind.into());
+        let false_id = body.remove("id").and_then(|id| id.as_str()?.parse::<Uuid>().ok());
+        self.change(|change| {
+            let id = change.write_body(conversation, &body, quiet, true, &[], now)?;
+            if let Some(false_id) = false_id {
+                change.db.execute("UPDATE outbox SET id = ?2 WHERE id = ?1", [id, false_id])?;
+            }
+            Ok(id)
+        })
+    }
+
+    /// Takes a key for one of the person's own, without asking them.
+    pub fn trust_without_asking(&mut self, user: Uuid, key: &[u8]) {
+        self.change(|change| {
+            if key == change.me.device_key {
+                change.set_approved(true)
+            } else {
+                change.verify(user, key)
+            }
+        })
+        .expect("the file can be written");
+    }
+}

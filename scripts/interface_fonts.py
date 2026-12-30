@@ -68,6 +68,24 @@ WANTED = [
         "Null9 Masthead",
         "",
     ),
+    (
+        "dotgothic16",
+        "6.0.1",
+        "fa527a85591cd6a59dea0c84ff0298f5c4e643ef8864355b475172437a30255a",
+        400,
+        "DotGothic16-Regular.ttf",
+        None,
+        "",
+    ),
+    (
+        "zen-old-mincho",
+        "6.0.1",
+        "5ddcd11f3f8f6b0f7b84b4590989d1d10e9389bd66b6f7f72fa7cfcbb17e269b",
+        500,
+        "ZenOldMincho-Medium.ttf",
+        None,
+        "",
+    ),
 ]
 
 # Fonts with every weight in one file, which the packages above only have in pieces. Address
@@ -192,7 +210,7 @@ def main() -> None:
             rename(font, family)
         save(font, file)
         licence = files.extractfile("package/LICENSE").read()
-        (FONTS / f"OFL-{file.split('.')[0]}.txt").write_bytes(licence)
+        (FONTS / f"OFL-{file.split('.')[0].split('-')[0]}.txt").write_bytes(licence)
 
 
 if __name__ == "__main__":

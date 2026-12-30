@@ -16,12 +16,17 @@ enum SceneFont {
   grenzeGotisch('Grenze Gotisch', 'GrenzeGotisch'),
   masthead('Null9 Masthead', 'Null9Masthead'),
   oldStandard('Old Standard TT', 'OldStandardTT'),
-  oswald('Oswald', 'Oswald');
+  oswald('Oswald', 'Oswald'),
+  dotGothic16('DotGothic16', 'DotGothic16', '-Regular'),
+  zenOldMincho('Zen Old Mincho', 'ZenOldMincho', '-Medium');
 
-  const SceneFont(this.family, this._file);
+  const SceneFont(this.family, this._file, [this._weight = '']);
 
   final String family;
   final String _file;
+
+  /// At the end of the file's name, where it has only one weight.
+  final String _weight;
 
   static final _asked = <SceneFont>{};
 
@@ -35,7 +40,7 @@ enum SceneFont {
     if (!_asked.add(this)) return;
     try {
       final font = FontLoader(family)
-        ..addFont(rootBundle.load('fonts/$_file.ttf'));
+        ..addFont(rootBundle.load('fonts/$_file$_weight.ttf'));
       await font.load();
       _read.add(this);
     } on Object catch (error) {
