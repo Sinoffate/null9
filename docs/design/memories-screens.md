@@ -2,9 +2,9 @@
 
 **Status:** Proposals for release 0.5.3
 ([#571](https://github.com/Sinoffate/null9/issues/571)). The project owner has not seen them
-yet. What each part does comes from the plan in
-[pull request 549](https://github.com/Sinoffate/null9/pull/549), which is still in review. What
-the screens added to it is listed under [beyond the plan](#beyond-the-plan).
+yet. What each part does comes from the
+[plan for game nights](../plans/game-nights.md#053-memories). What the screens added to it is
+listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [game nights](game-night-screens.md) hold here
 too.
