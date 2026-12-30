@@ -36,10 +36,10 @@ index 87d4a30..7ab9190 100644
      "//third_party/boringssl:boringssl",
 diff --git a/include/rtc_encoded_video.h b/include/rtc_encoded_video.h
 new file mode 100644
-index 0000000..d6c7b9c
+index 0000000..fe535b9
 --- /dev/null
 +++ b/include/rtc_encoded_video.h
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,71 @@
 +#ifndef LIB_WEBRTC_RTC_ENCODED_VIDEO_HXX
 +#define LIB_WEBRTC_RTC_ENCODED_VIDEO_HXX
 +
@@ -62,9 +62,12 @@ index 0000000..d6c7b9c
 +  struct Frame {
 +    Codec codec = Codec::kVP8;
 +    bool is_key = false;
-+    // 0 where only the frame itself says it.
++    // 0 where only the frame itself says it. Can still be the old size on the key frame
++    // right after a change, so to be sure, read it from the frame.
 +    int width = 0;
 +    int height = 0;
++    // How far to turn it clockwise to show it: 0, 90, 180 or 270.
++    int rotation = 0;
 +    // How long from now until it is shown. Below 0 if it is late.
 +    int64_t ms_until_shown = 0;
 +    // Valid until OnFrame() returns.
@@ -110,10 +113,10 @@ index 0000000..d6c7b9c
 +#endif  // LIB_WEBRTC_RTC_ENCODED_VIDEO_HXX
 diff --git a/src/internal/encoded_video.cc b/src/internal/encoded_video.cc
 new file mode 100644
-index 0000000..adf8736
+index 0000000..64d7878
 --- /dev/null
 +++ b/src/internal/encoded_video.cc
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,91 @@
 +#include "include/rtc_encoded_video.h"
 +
 +#include <utility>
@@ -122,6 +125,7 @@ index 0000000..adf8736
 +#include "api/scoped_refptr.h"
 +#include "api/video/recordable_encoded_frame.h"
 +#include "api/video/video_codec_type.h"
++#include "api/video/video_rotation.h"
 +#include "api/video/video_sink_interface.h"
 +#include "rtc_base/time_utils.h"
 +#include "src/rtc_video_track_impl.h"
@@ -173,6 +177,8 @@ index 0000000..adf8736
 +    frame.is_key = encoded.is_key_frame();
 +    frame.width = static_cast<int>(encoded.resolution().width);
 +    frame.height = static_cast<int>(encoded.resolution().height);
++    frame.rotation = static_cast<int>(
++        encoded.video_rotation().value_or(webrtc::kVideoRotation_0));
 +    // Without a time, it is shown at once.
 +    if (const int64_t shown = encoded.render_time().ms(); shown > 0)
 +      frame.ms_until_shown = shown - webrtc::TimeMillis();

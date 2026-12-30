@@ -34,7 +34,8 @@ when no answer comes, and not at all while the picture stands still.
 - Call `WantsKeyFrame()` about every second, but not on the thread that brings the pictures. WebRTC
   would wait for that thread, and hang.
 - At the end, call `Stop()` first, and then take the opening away.
-- A stream can change its size or format in the middle. Each picture says what it is.
+- A stream can change its size or format in the middle. Each picture says what it is, but the
+  size can lag behind by one key frame, so whoever saves a clip reads it from the picture.
 
 ## Test it
 

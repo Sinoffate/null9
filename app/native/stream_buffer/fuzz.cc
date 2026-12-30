@@ -72,8 +72,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                                                  : choices.Below(20000);
         const auto format = static_cast<Format>(choices.Below(16) == 0 ? 1 : 0);
         const auto until = std::chrono::milliseconds(static_cast<int>(choices.Below(60000)) - 30000);
-        buffer.AddPicture(format, choices.Below(8) == 0, number, number + 1, until, bytes.data(),
-                          length_of_one, now);
+        buffer.AddPicture(format, choices.Below(8) == 0, number, number + 1, 0, until,
+                          bytes.data(), length_of_one, now);
         ++number;
         break;
       }
@@ -82,7 +82,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         const uint32_t count = choices.Below(2000);
         const uint32_t each = choices.Below(300);
         for (uint32_t i = 0; i < count; ++i, ++number) {
-          buffer.AddPicture(Format::kVp8, i == 0, number, number + 1, {}, bytes.data(), each, now);
+          buffer.AddPicture(Format::kVp8, i == 0, number, number + 1, 0, {}, bytes.data(), each,
+                            now);
         }
         break;
       }

@@ -22,9 +22,12 @@ enum class Format { kVp8, kH264, kH265, kAv1 };
 struct Picture {
   Format format = Format::kVp8;
   bool is_key = false;
-  // 0 where only the picture itself says it.
+  // 0 where only the picture itself says it. Can still be the old size on the key frame
+  // right after a change, so to be sure, read it from the picture.
   int width = 0;
   int height = 0;
+  // How far to turn it clockwise to show it, in degrees.
+  int rotation = 0;
   Time came_at;
   // Never before the picture in front of it.
   Time shown_at;
@@ -78,8 +81,8 @@ class StreamBuffer {
   StreamBuffer& operator=(const StreamBuffer&) = delete;
 
   // The next picture to decode, which is shown `until_shown` from now.
-  void AddPicture(Format format, bool is_key, int width, int height, Duration until_shown,
-                  const uint8_t* data, size_t size, Time now);
+  void AddPicture(Format format, bool is_key, int width, int height, int rotation,
+                  Duration until_shown, const uint8_t* data, size_t size, Time now);
 
   // The next piece of sound: `length` samples for each channel, in turns.
   void AddSound(const int16_t* samples, int rate, int channels, size_t length, Time now);

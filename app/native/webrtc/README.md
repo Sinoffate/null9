@@ -18,9 +18,9 @@ where the encryption is attached: AV1 frames get a few fixed bytes after they ar
 lose them before they are decrypted. Other video passes as it is, and sound never gets there. As long as the app
 gives no decoder, H.264 is decoded as before.
 
-`encoded_video.patch` hands over a frame after it was decrypted and given to the decoder, so the app gets
-nothing that it could not show. Only the app can start this, for one track at a time. Nothing in the
-app does yet.
+`encoded_video.patch` hands over a frame after it was decrypted and given to the decoder, also when
+the decoder refused it. So the app gets nothing that it had no key for, but a frame can be broken.
+Only the app can start this, for one track at a time. Nothing in the app does yet.
 
 Opus comes from Chromium's `third_party/opus`, at the commit that
 [webrtc-build.yml](../../../.github/workflows/webrtc-build.yml) names. That copy has the build file

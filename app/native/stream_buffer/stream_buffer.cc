@@ -36,7 +36,7 @@ Time EndOf(const Sound& sound) {
 StreamBuffer::StreamBuffer(Limits limits)
     : limits_(Allowed(limits)), chance_(std::random_device{}()) {}
 
-void StreamBuffer::AddPicture(Format format, bool is_key, int width, int height,
+void StreamBuffer::AddPicture(Format format, bool is_key, int width, int height, int rotation,
                               Duration until_shown, const uint8_t* data, size_t size, Time now) {
   const std::lock_guard<std::mutex> lock(mutex_);
   if (is_stopped_) return;
@@ -61,7 +61,7 @@ void StreamBuffer::AddPicture(Format format, bool is_key, int width, int height,
   }
   last_shown_ = std::max(last_shown_, now + until_shown);
   try {
-    Picture picture{format, is_key, width, height, now, last_shown_,
+    Picture picture{format, is_key, width, height, rotation, now, last_shown_,
                     std::make_shared<const std::vector<uint8_t>>(data, data + size)};
     if (is_key) groups_.emplace_back();
     groups_.back().pictures.push_back(std::move(picture));

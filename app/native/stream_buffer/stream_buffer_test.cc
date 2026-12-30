@@ -33,7 +33,7 @@ struct Stream {
 
   void Send(bool is_key, size_t size = 1000) {
     const std::vector<uint8_t> data(size, static_cast<uint8_t>(number++));
-    buffer.AddPicture(format, is_key, 1920, 1080, delay, data.data(), data.size(), now);
+    buffer.AddPicture(format, is_key, 1920, 1080, 90, delay, data.data(), data.size(), now);
   }
 
   void Hear() {
@@ -115,6 +115,7 @@ void TestLength() {
   const Picture& last = all.pictures.back();
   Expect(last.shown_at - last.came_at == stream.delay, "when a picture is shown");
   Expect(last.width == 1920 && last.height == 1080, "how large it is");
+  Expect(last.rotation == 90, "how far to turn it");
 }
 
 void TestKeyFrames() {
@@ -203,7 +204,7 @@ void TestLimits() {
   const std::vector<uint8_t> large(kLargestPicture);
   for (int i = 0; i < 40; ++i) {
     greedy.now += milliseconds(100);
-    greedy.buffer.AddPicture(Format::kH264, true, 0, 0, seconds(0), large.data(), large.size(),
+    greedy.buffer.AddPicture(Format::kH264, true, 0, 0, 0, seconds(0), large.data(), large.size(),
                              greedy.now);
     greedy.most = std::max(greedy.most, greedy.buffer.bytes());
   }
@@ -306,7 +307,7 @@ void TestThreads() {
   std::thread pictures([&] {
     const std::vector<uint8_t> data(5000, 1);
     for (int i = 0; !is_over; ++i) {
-      buffer.AddPicture(Format::kH264, i % 50 == 0, 0, 0, seconds(0), data.data(), data.size(),
+      buffer.AddPicture(Format::kH264, i % 50 == 0, 0, 0, 0, seconds(0), data.data(), data.size(),
                         Clock::now());
     }
   });
