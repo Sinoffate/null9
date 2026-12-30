@@ -19,6 +19,8 @@ says() {
     echo "ok: $what"
 }
 part() { docker compose ps -q "$1"; }
+# Arch Linux has no cmp until something installs it.
+same() { [ -s "$1" ] && [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
 # The files that the newest backup shares with the others.
 kept_file() { echo "$1/files/$(printf %s "$file" | tail -c 2)/$file"; }
 newest() { find "$1/backups" -mindepth 1 -maxdepth 1 -name '2*Z' | sort | tail -n 1; }
@@ -66,7 +68,7 @@ if ! echo "$inside" | grep -q 'TABLE DATA public messages ' || ! echo "$inside" 
     echo "$inside" | grep -q -e 'TABLE DATA public direct_' -e 'TABLE DATA public call_groups '; then
     backup_fail "a backup does not hold what one by hand does: $inside"
 fi
-cmp "$(kept_file nightly)" "$(kept_file .)" || backup_fail "the shared file is not in the backup"
+same "$(kept_file nightly)" "$(kept_file .)" || backup_fail "the shared file is not in the backup"
 if grep -rqF -e "$two_factor_key" -e "$signing_key" nightly; then backup_fail "a key is in the backup"; fi
 echo "ok: a backup is private, and holds the same as one by hand"
 
@@ -164,7 +166,7 @@ says "has the file again" yes 'it works' ./backups.sh test
 echo jello > "$(kept_file nightly)"
 says "a damaged file is noticed" no 'damaged' ./backups.sh test
 says "the next backup" yes 'made' ./backups.sh now
-cmp "$(kept_file nightly)" "$(kept_file .)" || backup_fail "a damaged file stays damaged"
+same "$(kept_file nightly)" "$(kept_file .)" || backup_fail "a damaged file stays damaged"
 docker compose stop backup-check 2>/dev/null
 says "a check that never answers is noticed" no 'did not answer' in_backup -e NULL9_BACKUP_WAIT=5 backup sh /backup.sh test
 docker compose start backup-check 2>/dev/null
@@ -183,7 +185,7 @@ fi
 says "a second folder on the same disk gets a warning" yes 'same disk' ./backups.sh on --copy-to "$copy"
 copy=$copy/null9-backups
 says "a backup goes to the second folder too" yes 'copied' ./backups.sh now
-if ! cmp "$(newest nightly)/database" "$(newest "$copy")/database" || ! cmp "$(kept_file "$copy")" "$(kept_file .)"; then
+if ! same "$(newest nightly)/database" "$(newest "$copy")/database" || ! same "$(kept_file "$copy")" "$(kept_file .)"; then
     backup_fail "the second folder has something else"
 fi
 private "$copy" || backup_fail "someone else could read the second folder: $(find "$copy" -ls)"
@@ -195,7 +197,7 @@ echo "ok: loses no shared files either"
 echo jello > "$(kept_file "$copy")"
 says "damage in the second folder is noticed" no 'second folder' ./backups.sh test
 says "and repaired" yes 'copied' ./backups.sh now
-cmp "$(kept_file "$copy")" "$(kept_file .)" || backup_fail "the second folder stays damaged"
+same "$(kept_file "$copy")" "$(kept_file .)" || backup_fail "the second folder stays damaged"
 mv "$copy/null9-backups" "$work/marker"
 says "a second folder that is not there is noticed" no 'second folder' ./backups.sh now
 [ "$(newest nightly | xargs basename)" != "$(newest "$copy" | xargs basename)" ] ||
