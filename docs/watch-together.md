@@ -90,6 +90,9 @@ server's time at which that was true, and a number that grows with each change.
 - **The token goes only to Plex, and to Plex servers that Plex itself lists for that account.** The
   Null9 server and other members send the id of a Plex server and of a film, never an address. So
   a member can't lead someone's token to a computer of their own.
+- **[Asking for films](media-requests.md#the-plex-sign-in) is the one exception.** It uses the same
+  sign-in, and sends the token to the group's Seerr after the person agreed to that address.
+  Watching together never does, and never needs Seerr.
 - **Someone without access** sees which person started the video and that they need access to
   that Plex server. They still have the page and the chat. Null9 never asks Plex to share a
   library.
