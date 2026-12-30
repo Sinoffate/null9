@@ -29,6 +29,7 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.comparesGames = true,
   });
 
   Account.fromJson(Json json)
@@ -41,7 +42,8 @@ class Account {
       joinSound = json['join_sound'] as String?,
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
-      hasStatuses = json.containsKey('status');
+      hasStatuses = json.containsKey('status'),
+      comparesGames = json.containsKey('shares_games');
 
   final String id;
   final String username;
@@ -68,6 +70,9 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// False for a server that is too old to compare games.
+  final bool comparesGames;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -79,6 +84,7 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    comparesGames: comparesGames,
   );
 }
 

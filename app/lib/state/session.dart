@@ -1153,6 +1153,9 @@ class Session extends ChangeNotifier {
   /// Whether the person sees and sets statuses. The server may be too old for them.
   bool get showsStatuses => triesNext && account.hasStatuses;
 
+  /// Whether the person can compare games with others. The server may be too old for that.
+  bool get comparesGames => triesNext && account.comparesGames;
+
   /// What someone on the server on screen says about themselves, as others see it.
   PersonStatus statusOf(String userId) {
     if (!triesNext) return const PersonStatus();

@@ -87,11 +87,14 @@ class ChannelList extends StatefulWidget {
     required this.onShown,
     required this.onThreads,
     required this.onStreams,
+    required this.onGames,
+    required this.onFindGame,
     required this.onSettings,
     this.onBeside,
     this.onPeople,
     this.isInThreads = false,
     this.isInStreams = false,
+    this.isInGames = false,
     this.showSelection = true,
   });
 
@@ -115,6 +118,12 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the games in common with the people of this person's call.
+  final VoidCallback onGames;
+
+  /// The same with the people in the call of a channel.
+  final void Function(Channel channel) onFindGame;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
@@ -125,6 +134,7 @@ class ChannelList extends StatefulWidget {
   final VoidCallback? onPeople;
   final bool isInThreads;
   final bool isInStreams;
+  final bool isInGames;
   final bool showSelection;
 
   @override
@@ -421,6 +431,15 @@ class _ChannelListState extends State<ChannelList> {
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (session.comparesGames && channel.kind == ChannelKind.voice)
+        [
+          MenuAction(
+            Icons.videogame_asset_outlined,
+            'Find a game',
+            spoken: 'Find a game for ${channel.name}',
+            () => widget.onFindGame(channel),
+          ),
+        ],
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
@@ -540,6 +559,7 @@ class _ChannelListState extends State<ChannelList> {
         widget.showSelection &&
         !widget.isInThreads &&
         !widget.isInStreams &&
+        !widget.isInGames &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
         widget.onBeside != null && channel.id != session.channel?.id;
@@ -854,6 +874,15 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.comparesGames)
+          ListButton(
+            icon: Icons.videogame_asset_outlined,
+            text: 'Games in common',
+            isBold: widget.isInGames,
+            isSelected: widget.isInGames,
+            colour: widget.isInGames ? palette.listText : palette.listMuted,
+            onTap: widget.onGames,
+          ),
         if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,

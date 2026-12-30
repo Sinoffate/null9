@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_page.dart';
 import '../files/file_settings.dart';
+import '../games_in_common/my_games_window.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../soundboard/soundboard_page.dart';
@@ -54,11 +55,16 @@ final streamerPage = SettingsPage(
   (settings, _, _) => StreamerPage(settings: settings),
 );
 
-/// Only where the app can see which games run.
-final activityPage = SettingsPage(
-  'Activity',
+/// Only where the app can see which games run, or the server can compare games.
+final gamesPage = SettingsPage(
+  'Games',
   Icons.sports_esports_outlined,
-  (_, session, _) => ActivityPage(games: session.games!),
+  (settings, session, _) => ActivityPage(
+    games: session.games,
+    above: session.comparesGames
+        ? MyGamesSection(session: session, settings: settings)
+        : null,
+  ),
 );
 
 /// Only where the window can hide in the tray.
@@ -141,7 +147,7 @@ final settingsPages = [
   streamerPage,
   hotkeysPage,
   whispersPage,
-  activityPage,
+  gamesPage,
   windowPage,
   verifiedPage,
   updatesPage,
@@ -192,7 +198,7 @@ class SettingsList extends StatelessWidget {
           if ((page != hotkeysPage || hasHotkeys) &&
               (page != whispersPage || hasWhispers) &&
               (page != soundboardPage || hasSoundboard) &&
-              (page != activityPage || hasGames) &&
+              (page != gamesPage || hasGames) &&
               (page != streamsPage || hasCardDecoding) &&
               (page != statusPage || hasStatuses) &&
               (page != windowPage || hasTray))

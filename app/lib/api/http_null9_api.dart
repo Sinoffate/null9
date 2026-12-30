@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../call/voice_sound.dart';
+import '../games_in_common/models.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
@@ -910,6 +911,44 @@ class HttpNull9Api implements Null9Api {
     _ask('PUT', '/me/status', body: status.toJson()),
     Account.fromJson,
   );
+
+  @override
+  Future<List<SharedGame>> myGames() => readAnswer(
+    _ask('GET', '/me/games'),
+    (json) => [
+      for (final game in json['games'] as List)
+        SharedGame.fromJson(game as Json),
+    ],
+  );
+
+  @override
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  }) => _ask(
+    'PATCH',
+    '/me/games',
+    body: {
+      'add': [for (final game in add) game.toJson()],
+      'remove': remove,
+    },
+  );
+
+  @override
+  Future<void> stopSharingGames() => _ask('DELETE', '/me/games');
+
+  @override
+  Future<GameComparison> compareGames(String serverId, Set<String> userIds) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/servers/$serverId/games/compare',
+          body: {
+            'user_ids': [...userIds],
+          },
+        ),
+        GameComparison.fromJson,
+      );
 
   @override
   Future<Account> setJoinSound(Uint8List sound) =>

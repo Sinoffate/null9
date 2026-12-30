@@ -7,6 +7,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/games_in_common/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -534,6 +535,7 @@ class FakeNull9Api implements Null9Api {
     hasJoinSounds: account.hasJoinSounds,
     status: status ?? account.status,
     hasStatuses: account.hasStatuses,
+    comparesGames: account.comparesGames,
   );
 
   /// Every status that was sent, in order.
@@ -544,6 +546,64 @@ class FakeNull9Api implements Null9Api {
     _check('set status');
     statuses.add(status);
     return _changeMe(picture: account.picture, status: status);
+  }
+
+  /// What each person shares, by their id. Someone without any shares nothing.
+  final Map<String, List<SharedGame>> gamesOf = {};
+
+  @override
+  Future<List<SharedGame>> myGames() async {
+    _check('my games');
+    return [...?gamesOf[account.id]];
+  }
+
+  @override
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  }) async {
+    final (names, removed) = (add.map((game) => game.name), remove);
+    _check('share games +${names.join(',')} -${removed.join(',')}');
+    gamesOf[account.id] = [
+      for (final game in gamesOf[account.id] ?? const <SharedGame>[])
+        if (!remove.contains(game.name)) game,
+      ...add,
+    ];
+  }
+
+  @override
+  Future<void> stopSharingGames() async {
+    _check('stop sharing games');
+    gamesOf.remove(account.id);
+  }
+
+  @override
+  Future<GameComparison> compareGames(
+    String serverId,
+    Set<String> userIds,
+  ) async {
+    _check('compare games with ${userIds.join(',')} on $serverId');
+    final people = {account.id, ...userIds};
+    bool shares(String id) => gamesOf[id]?.isNotEmpty ?? false;
+    if (!shares(account.id)) {
+      throw const ApiException(
+        ApiProblem.conflict,
+        'Share your own games first.',
+      );
+    }
+    final owners = <String, Set<String>>{};
+    for (final id in people) {
+      for (final game in gamesOf[id] ?? const <SharedGame>[]) {
+        (owners[game.name] ??= {}).add(id);
+      }
+    }
+    return GameComparison(
+      games: [
+        for (final MapEntry(key: name, value: userIds) in owners.entries)
+          if (userIds.length > 1) (name: name, userIds: userIds),
+      ],
+      notSharing: {...people.where((id) => !shares(id))},
+    );
   }
 
   @override

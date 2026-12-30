@@ -8,15 +8,18 @@ import 'game_activity.dart';
 import 'game_sharing.dart';
 import 'installed_games.dart';
 
-/// Whether others see which game the person plays, and for which games.
+/// Whether others see which game the person plays, and for which games. Has [above] too.
 class ActivityPage extends StatelessWidget {
   const ActivityPage({
     super.key,
     required this.games,
+    this.above,
     this.pickProgram = _pick,
   });
 
-  final GameSharing games;
+  /// Null where the app can't see which games run.
+  final GameSharing? games;
+  final Widget? above;
 
   /// Answers with the path of a program, or null if the person closed the window.
   final Future<String?> Function() pickProgram;
@@ -24,7 +27,7 @@ class ActivityPage extends StatelessWidget {
   static Future<String?> _pick() async =>
       (await openFile(confirmButtonText: 'Choose this game'))?.path;
 
-  Future<void> _add(BuildContext context) async {
+  Future<void> _add(BuildContext context, GameSharing games) async {
     final path = await pickProgram();
     if (path == null || !context.mounted) return;
     final name = await showDialog<String>(
@@ -41,15 +44,21 @@ class ActivityPage extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 640),
       child: Material(
         type: MaterialType.transparency,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([games, games.settings]),
-          builder: _content,
-        ),
+        child: switch (games) {
+          final games? => ListenableBuilder(
+            listenable: Listenable.merge([games, games.settings]),
+            builder: (context, _) => _content(context, games),
+          ),
+          null => ListView(
+            padding: context.palette.page(top: 12),
+            children: [?above],
+          ),
+        },
       ),
     ),
   );
 
-  Widget _content(BuildContext context, Widget? _) {
+  Widget _content(BuildContext context, GameSharing games) {
     final muted = TextStyle(fontSize: 16, color: context.palette.muted);
     final found = games.games;
     return CustomScrollView(
@@ -60,6 +69,10 @@ class ActivityPage extends StatelessWidget {
             slivers: [
               SliverList.list(
                 children: [
+                  if (above case final above?) ...[
+                    above,
+                    const SizedBox(height: 28),
+                  ],
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show others which game you play'),
@@ -110,7 +123,7 @@ class ActivityPage extends StatelessWidget {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: OutlinedButton(
-                        onPressed: () => _add(context),
+                        onPressed: () => _add(context, games),
                         child: const Text('Add a game'),
                       ),
                     ),

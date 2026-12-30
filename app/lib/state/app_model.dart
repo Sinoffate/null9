@@ -13,6 +13,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../games_in_common/my_games.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
@@ -255,6 +256,7 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);
+        MyGames.forget(settings, session.account.id);
       }
     }
     unawaited(

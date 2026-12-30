@@ -79,7 +79,7 @@ void main() {
     it.games = computer.sharing(it.settings);
     await it.open(tester);
     await tapOn(tester, find.byTooltip('Null9 settings'));
-    await tapOn(tester, find.text('Activity'));
+    await tapOn(tester, find.text('Games'));
     expect(find.text('Pick the games to show'), findsNothing);
     expect(computer.looks, 0);
 
@@ -127,7 +127,7 @@ void main() {
     await it.open(tester, size: phone);
     await tapOn(tester, find.byTooltip('Null9 settings'));
     expect(find.text('Account'), findsOneWidget);
-    expect(find.text('Activity'), findsNothing);
+    expect(find.text('Games'), findsNothing);
   });
 
   test('says how long', () {
