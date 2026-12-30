@@ -48,12 +48,19 @@ target_link_libraries(hw_share PRIVATE
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_executable(hw-share-test hw_share_test.cc)
-  target_compile_definitions(hw-share-test PRIVATE NOMINMAX UNICODE _UNICODE)
-  target_compile_options(hw-share-test PRIVATE /W4 /WX /EHsc)
-  target_link_libraries(hw-share-test PRIVATE
-    hw_share d3d11.lib d3dcompiler.lib dxgi.lib mfplat.lib mfuuid.lib ole32.lib pdh.lib
-    winmm.lib wmcodecdspuuid.lib)
+  # TRIAL ONLY, for issue 627.
+  add_executable(two-sizes-test hw_share_test.cc)
+  target_compile_definitions(two-sizes-test PRIVATE TWO_SIZES)
+  # It leaves out some of the functions of the other test.
+  target_compile_options(two-sizes-test PRIVATE /wd4505)
+  foreach(test hw-share-test two-sizes-test)
+    target_compile_definitions(${test} PRIVATE NOMINMAX UNICODE _UNICODE)
+    target_compile_options(${test} PRIVATE /W4 /WX /EHsc)
+    target_link_libraries(${test} PRIVATE
+      hw_share d3d11.lib d3dcompiler.lib dxgi.lib mfplat.lib mfuuid.lib ole32.lib pdh.lib
+      winmm.lib wmcodecdspuuid.lib)
+  endforeach()
   # So that it also runs on a computer without Microsoft's runtime.
-  set_target_properties(hw_share hw-share-test PROPERTIES
+  set_target_properties(hw_share hw-share-test two-sizes-test PROPERTIES
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()

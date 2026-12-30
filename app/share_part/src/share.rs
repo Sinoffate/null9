@@ -845,6 +845,10 @@ fn limit(sender: &RtpSender, limits: Limits, is_encoded: bool) {
         };
         encoding.max_bitrate = Some(u64::from(kbps.min(MOST_KBPS)) * 1000);
         encoding.max_framerate = Some(most_frames(limits, is_encoded, has_light));
+        // Below this, WebRTC stops the larger of two sizes. Without it, a size that drops frames
+        // is given less and less, although there is room.
+        let is_large = has_light && encoding.rid != LIGHT;
+        encoding.min_bitrate = is_large.then_some(u64::from(kbps) * 1000 * 3 / 8);
     }
     // It can only fail when the connection is on its way out.
     let _ = sender.set_parameters(parameters);
@@ -914,8 +918,23 @@ fn trial_stats(stats: &[RtcStats]) {
         return;
     };
     for stats in stats {
+        let at = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs_f64();
+        if let RtcStats::CandidatePair(pair) = stats {
+            let pair = &pair.candidate_pair;
+            if pair.available_outgoing_bitrate > 0.0 {
+                let _ = writeln!(
+                    file,
+                    "{}",
+                    serde_json::json!({
+                        "at": at,
+                        "pair": true,
+                        "estimate": pair.available_outgoing_bitrate,
+                        "rtt": pair.current_round_trip_time,
+                    })
+                );
+            }
+        }
         if let RtcStats::OutboundRtp(out) = stats {
-            let at = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs_f64();
             let _ = writeln!(
                 file,
                 "{}",
@@ -930,6 +949,8 @@ fn trial_stats(stats: &[RtcStats]) {
                     "encode_s": out.outbound.total_encode_time,
                     "target": out.outbound.target_bitrate,
                     "active": out.outbound.active,
+                    "qp": out.outbound.qp_sum,
+                    "why": format!("{:?}", out.outbound.quality_limitation_reason),
                 })
             );
         }

@@ -142,6 +142,11 @@ class Scene {
     to_nv12_.Convert(view_.Get(), to, width_, height_);
   }
 
+  // The same picture as the last Draw(), in another size.
+  void DrawAgain(ID3D11Texture2D* to, int width, int height) {
+    to_nv12_.Convert(view_.Get(), to, width, height);
+  }
+
   // The brightness of every pixel, as the encoder gets it.
   std::vector<uint8_t> Read(ID3D11Texture2D* nv12) {
     D3D11_TEXTURE2D_DESC about;
@@ -548,6 +553,91 @@ void Measure(ID3D11Device* device, const Open& open, const Wanted& wanted, bool 
   Expect(busy > 0, "Windows has to see the card's video part at work");
 }
 
+#ifdef TWO_SIZES
+// TRIAL ONLY, for issue 627: what a second, smaller size of the same share costs the card.
+// Both get a key frame every two seconds, as after a change of size.
+void MeasureSizes(ID3D11Device* device, const Open& open, const Wanted& sharp, int light_height,
+                  int light_kbps, bool is_on_card) {
+  constexpr int kSeconds = 5;
+  Scene scene(device, sharp.width, sharp.height);
+  struct Size {
+    Wanted wanted;
+    std::unique_ptr<Encoder> encoder;
+    std::vector<Frame> frames;
+    size_t sent = 0;
+  };
+  std::vector<Size> sizes;
+  sizes.push_back({sharp, MustOpen(open, device, sharp), {}, 0});
+  if (light_height) {
+    Wanted light = sharp;
+    light.width = sharp.width * light_height / sharp.height / 2 * 2;
+    light.height = light_height;
+    light.kbps = light_kbps;
+    sizes.push_back({light, MustOpen(open, device, light), {}, 0});
+  }
+  VideoPart video;
+  const int count = sharp.frame_rate * kSeconds;
+  const auto start = Clock::now();
+  const int64_t processor = ProcessorMicroseconds();
+  for (int i = 0; i < count; ++i) {
+    std::this_thread::sleep_until(start + std::chrono::microseconds(1'000'000LL * i /
+                                                                   sharp.frame_rate));
+    std::vector<ID3D11Texture2D*> targets;
+    bool is_ready = true;
+    for (Size& size : sizes) {
+      Frame frame;
+      while (size.encoder->Take(&frame, {})) size.frames.push_back(std::move(frame));
+      targets.push_back(size.encoder->Target());
+      is_ready &= targets.back() != nullptr;
+    }
+    // Both or none, as the share part does it.
+    if (!is_ready) continue;
+    scene.Draw(i, targets[0]);
+    if (sizes.size() > 1) {
+      scene.DrawAgain(targets[1], sizes[1].wanted.width, sizes[1].wanted.height);
+    }
+    for (Size& size : sizes) {
+      size.encoder->Send(1'000'000LL * i / sharp.frame_rate, i % (sharp.frame_rate * 2) == 0);
+      ++size.sent;
+    }
+  }
+  const double busy = video.Busy();
+  const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+  const double used = static_cast<double>(ProcessorMicroseconds() - processor) / 1e6;
+  for (Size& size : sizes) TakeRest(size.encoder.get(), size.sent, &size.frames);
+  std::printf("  %dx%d at %d", sharp.width, sharp.height, sharp.frame_rate);
+  if (light_height) {
+    std::printf(" and %d lines", light_height);
+  } else {
+    std::printf(" alone");
+  }
+  std::printf(": video part %.0f%% busy, processor %.0f%% of one core\n", busy,
+              used / seconds * 100);
+  for (const Size& size : sizes) {
+    std::vector<int64_t> took;
+    double bits = 0;
+    for (const Frame& frame : size.frames) {
+      took.push_back(frame.took_us);
+      bits += static_cast<double>(frame.data.size()) * 8;
+    }
+    std::sort(took.begin(), took.end());
+    const auto at = [&](double part) {
+      return took.empty() ? 0
+                          : static_cast<double>(took[static_cast<size_t>(
+                                part * static_cast<double>(took.size() - 1))]) / 1000;
+    };
+    std::printf("    %4d lines: %zu of %d pictures, %.1f ms each (slowest 1%%: %.1f), %.0f kbps\n",
+                size.wanted.height, size.frames.size(), count, at(0.5), at(0.99),
+                bits / kSeconds / 1000);
+    if (is_on_card && size.wanted.height <= 1080 && sharp.height <= 1080) {
+      Expect(size.frames.size() >= static_cast<size_t>(count) * 95 / 100,
+             "too many frames were left out");
+    }
+  }
+  std::fflush(stdout);
+}
+#endif
+
 ComPtr<ID3D11Device> MakeDevice(IDXGIAdapter1* adapter) {
   ComPtr<ID3D11Device> device;
   Check(D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP,
@@ -663,6 +753,59 @@ void TestCard(IDXGIAdapter1* adapter, const char* what, const Open& open, bool i
   }
 }
 
+#ifdef TWO_SIZES
+void TestSizes(IDXGIAdapter1* adapter, const char* what, const Open& open, bool is_on_card) {
+  std::printf(" %s\n", what);
+  constexpr struct {
+    int height, kbps;
+  } kLights[] = {{0, 0}, {540, 1200}, {720, 2000}};
+  constexpr Wanted kSharp[] = {
+      {1920, 1080, 60, 12000}, {2560, 1440, 60, 20000}, {3840, 2160, 60, 40000}};
+  for (const Wanted& sharp : kSharp) {
+    if (!is_on_card && sharp.height > 1080) break;
+    for (const auto& light : kLights) {
+      Try("the measurement", [&] {
+        MeasureSizes(MakeDevice(adapter).Get(), open, sharp, light.height, light.kbps,
+                     is_on_card);
+      });
+    }
+  }
+}
+
+int Run() {
+  Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
+  timeBeginPeriod(1);
+  std::printf("What a second, smaller size of a stream costs. This takes about 2 minutes.\n");
+  ComPtr<IDXGIFactory1> factory;
+  Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
+  int working = 0;
+  ComPtr<IDXGIAdapter1> adapter;
+  for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
+    DXGI_ADAPTER_DESC1 about;
+    Check(adapter->GetDesc1(&about), "GetDesc1");
+    constexpr UINT kMicrosoft = 0x1414;
+    if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE || about.VendorId == kMicrosoft) continue;
+    std::printf("Graphics card: %ls\n", about.Description);
+    Try("this card", [&] {
+      if (IsThere(adapter.Get(), "NVENC", Nvenc(hw_share::kBestPreset))) {
+        ++working;
+        TestSizes(adapter.Get(), "NVIDIA's own way", Nvenc(hw_share::kBestPreset), true);
+      }
+      if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
+        ++working;
+        TestSizes(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, true);
+      }
+    });
+  }
+  if (!working) TestSizes(nullptr, "No card here, so on the processor", OpenProcessor, false);
+  if (problems) {
+    std::printf("%d things are wrong.\n", problems);
+  } else {
+    std::printf("Done.\n");
+  }
+  return problems ? 1 : 0;
+}
+#else
 int Run() {
   Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
   timeBeginPeriod(1);
@@ -731,6 +874,7 @@ int Run() {
   }
   return problems ? 1 : 0;
 }
+#endif
 
 }  // namespace
 

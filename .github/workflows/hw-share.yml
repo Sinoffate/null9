@@ -36,6 +36,15 @@ jobs:
           path: out/Release/hw-share-test.exe
           if-no-files-found: error
           retention-days: 90
+      # TRIAL ONLY, for issue 627.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: two-sizes-test
+          path: out/Release/two-sizes-test.exe
+          if-no-files-found: error
+          retention-days: 90
+      - name: Test two sizes
+        run: out/Release/two-sizes-test.exe
       # This machine has no graphics card, so it tests with Windows' own encoder.
       - name: Test
         run: out/Release/hw-share-test.exe
