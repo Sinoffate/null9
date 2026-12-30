@@ -275,10 +275,17 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
               style: TextStyle(fontSize: 16),
             ),
           ),
+        if (version != null && !version.isReleased && newer.isNotEmpty)
+          const Text(
+            'This server was built by hand, so Null9 cannot tell how new it is. '
+            'It may already have this version.',
+            style: TextStyle(fontSize: 16),
+          ),
         if (needsUpdate && update == null)
           const Text(
             'You update it on the machine that it runs on. That ends calls in '
-            'progress, so pick a quiet moment, and make a backup first.',
+            'progress, so pick a quiet moment, and make a backup first. The '
+            'guide also says how to turn on updates from here.',
             style: TextStyle(fontSize: 16),
           ),
         Wrap(

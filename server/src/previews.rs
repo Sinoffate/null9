@@ -3,6 +3,8 @@
 //!
 //! Nothing here may name or count a channel that the person asking cannot see.
 
+use std::collections::{BTreeMap, HashMap};
+
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -21,6 +23,7 @@ use crate::{
     layers::{Layer, Layers},
     overrides::{self, Override, Place},
     permissions::Permissions,
+    role_limits::{Limit, Limits},
     roles,
 };
 
@@ -44,6 +47,17 @@ pub struct Explained {
     /// Set when the overrides are those of the channel's group.
     group_id: Option<Uuid>,
     permissions: Vec<Explanation>,
+    /// Those of their roles, which are the same in every channel.
+    limits: Vec<ExplainedLimit>,
+}
+
+/// The most that someone may do of one thing, and the roles that settle it.
+#[derive(Serialize)]
+pub struct ExplainedLimit {
+    limit: &'static str,
+    /// None means that only the server's own limit applies.
+    most: Option<i64>,
+    role_ids: Vec<Uuid>,
 }
 
 /// Why someone may or may not do each thing in a channel.
@@ -99,7 +113,12 @@ pub async fn explain(
             Explanation { permission: name, allowed, decided_by, role_ids }
         })
         .collect();
-    Ok(Json(Explained { group_id, permissions }))
+    let limits = Limit::ALL.iter().map(|&limit| ExplainedLimit {
+        limit: limit.name(),
+        most: person.limits.get(limit),
+        role_ids: person.limited_by(limit),
+    });
+    Ok(Json(Explained { group_id, permissions, limits: limits.collect() }))
 }
 
 #[derive(Deserialize)]
@@ -111,6 +130,7 @@ pub struct Whom {
 #[derive(Serialize)]
 pub struct Seen {
     permissions: Permissions,
+    limits: Limits,
     channels: Vec<SeenChannel>,
 }
 
@@ -149,7 +169,7 @@ pub async fn see_as(
         .filter(|id| other.can_view(*id))
         .map(|id| SeenChannel { id, permissions: other.channel(id) })
         .collect();
-    Ok(Json(Seen { permissions: other.server, channels }))
+    Ok(Json(Seen { permissions: other.server, limits: other.limits, channels }))
 }
 
 /// Everything read in it is from the same moment.
@@ -211,6 +231,62 @@ pub async fn finish(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Like `Trial`, for a change to a role.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleTrial {
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// What a change to a role does for the people who have it, in the server as a whole.
+#[derive(Serialize)]
+pub struct RoleEffect {
+    people: Vec<RolePerson>,
+    more_people: bool,
+}
+
+#[derive(Serialize)]
+struct RolePerson {
+    user_id: Uuid,
+    gained: Permissions,
+    lost: Permissions,
+    /// The limits that change, of those that count for this person.
+    old_limits: Changed,
+    new_limits: Changed,
+}
+
+/// Limits by their name, also those that are not set.
+type Changed = BTreeMap<&'static str, Option<i64>>;
+
+/// `before` and `after` are the same people. Leaves out those for whom nothing changes, and
+/// timeouts, because the change will still be there when they end.
+pub fn role_effect(before: &HashMap<Uuid, Access>, after: &HashMap<Uuid, Access>) -> RoleEffect {
+    let mut people: Vec<RolePerson> = before
+        .iter()
+        .filter_map(|(id, old)| {
+            let new = after.get(id)?;
+            let (had, has) = (old.lasting(), new.lasting());
+            let changed = |of: &Access| -> Changed {
+                let differ = |l: &&Limit| old.limits.get(**l) != new.limits.get(**l);
+                let changed = Limit::ALL.iter().filter(differ);
+                changed.map(|l| (l.name(), of.limits.get(*l))).collect()
+            };
+            (had != has || old.limits != new.limits).then(|| RolePerson {
+                user_id: *id,
+                gained: has & !had,
+                lost: had & !has,
+                old_limits: changed(old),
+                new_limits: changed(new),
+            })
+        })
+        .collect();
+    people.sort_by_key(|person| person.user_id);
+    let more_people = people.len() > PEOPLE;
+    people.truncate(PEOPLE);
+    RoleEffect { people, more_people }
 }
 
 async fn effect(

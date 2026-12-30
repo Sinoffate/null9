@@ -117,6 +117,8 @@ The first version of the app, for testing calls between a few people.
   reading. "Normal view" at the top brings you back.
 - Or read your server as a newspaper, in the same place. The newest message is the headline,
   and other channels are the stories beside it. It comes as a light and a dark edition.
+- All of these also come to Android, drawn for a phone. "Edge bar" is a strip at the right there:
+  the people in the call, how much is new, and mute, deafen and leave, beside whatever you read.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
@@ -194,6 +196,8 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- The share window starts with the settings you used last, for shares and streams alike. You only
+  pick the screen or window again.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
@@ -255,6 +259,13 @@ The first version of the app, for testing calls between a few people.
 - Update the server from there with one button, once you turned that on. It backs up the
   database first, and goes back by itself if the new version does not start. "Update from
   the app" in the guide for running your own server says how.
+- A server that you built by hand hears about new test versions too, instead of "No newer
+  version is out".
+- Updating from the app no longer tries to install an older version on a server that you built by
+  hand, if its machine is set to a time zone west of Greenwich. To get this, update by hand and
+  turn updates from the app on again.
+- The setup scripts stop when you run them in a second copy of the server's folder, and name
+  the right one.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 

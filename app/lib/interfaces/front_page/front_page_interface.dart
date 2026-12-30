@@ -12,6 +12,12 @@ final frontPageInterface = AppInterface(
       'headline.',
   picture: (_) => const _Picture(),
   build: (_, host) => FrontPageView(host: host),
+  phone: PhoneInterface(
+    build: (_, host) => FrontPageView(host: host, isPhone: true),
+    // Light on dark in both editions, as on a computer.
+    call: (_) => Paper.night.palette,
+    page: (settings) => Paper.of(settings).palette,
+  ),
 );
 
 /// The page from far away.

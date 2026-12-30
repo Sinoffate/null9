@@ -8,12 +8,13 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
-    error::{Error, Result},
+    error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
     log::Entry,
     overrides,
     permissions::Permissions,
+    role_limits::Limit,
     statuses::Status,
     text,
 };
@@ -21,6 +22,8 @@ use crate::{
 type State = axum::extract::State<App>;
 
 const PAGE: i64 = 200;
+/// Ten years.
+pub const MAX_BAN_MINUTES: i64 = 10 * 365 * 24 * 60;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Member {
@@ -51,12 +54,17 @@ pub struct Ban {
     banned_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    /// When it ends by itself. Empty means never.
+    #[serde(with = "time::serde::rfc3339::option")]
+    until: Option<OffsetDateTime>,
 }
 
 #[derive(Deserialize)]
 pub struct CreateBan {
     #[serde(default)]
     reason: String,
+    /// How long it lasts. Left out: until someone undoes it.
+    minutes: Option<i64>,
 }
 
 /// Up to 200 members, ordered by id. Ask again with `after` for the next ones.
@@ -125,9 +133,10 @@ pub async fn bans(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     access.require(Permissions::VIEW_BANS)?;
     let bans = sqlx::query_as(
-        "SELECT b.user_id, u.username, b.reason, b.banned_by, b.created_at
+        "SELECT b.user_id, u.username, b.reason, b.banned_by, b.created_at, b.until
          FROM bans b JOIN users u ON u.id = b.user_id
-         WHERE b.server_id = $1 ORDER BY b.created_at DESC",
+         WHERE b.server_id = $1 AND (b.until IS NULL OR b.until > now())
+         ORDER BY b.created_at DESC",
     )
     .bind(server_id)
     .fetch_all(&mut *db)
@@ -142,6 +151,9 @@ pub async fn ban(
     Json(body): Json<CreateBan>,
 ) -> Result<StatusCode> {
     let reason = text::line("The reason", &body.reason, 200)?;
+    if body.minutes.is_some_and(|minutes| !(1..=MAX_BAN_MINUTES).contains(&minutes)) {
+        return invalid("A ban lasts from 1 minute to 10 years, or for good.");
+    }
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, server_id).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
@@ -149,32 +161,52 @@ pub async fn ban(
     if user_id == caller.user_id {
         return Err(Error::Conflict("You cannot ban yourself."));
     }
+    let refusal = "That is longer than your roles let you ban someone. Choose when the ban ends.";
+    // One without an end is longer than any limit.
+    access.limits.require(Limit::BanMinutes, body.minutes.unwrap_or(i64::MAX), refusal)?;
     access.require_above_member(&mut tx, user_id).await?;
-    let old_reason: Option<String> =
-        sqlx::query_scalar("SELECT reason FROM bans WHERE server_id = $1 AND user_id = $2")
-            .bind(server_id)
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let banned = sqlx::query(
-        "INSERT INTO bans (server_id, user_id, banned_by, reason)
-         SELECT $1, id, $3, $4 FROM users WHERE id = $2
+    let old: Option<(String, Option<OffsetDateTime>)> = sqlx::query_as(
+        "SELECT reason, until FROM bans WHERE server_id = $1 AND user_id = $2
+             AND (until IS NULL OR until > now())",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let until: Option<Option<OffsetDateTime>> = sqlx::query_scalar(
+        "INSERT INTO bans (server_id, user_id, banned_by, reason, until)
+         SELECT $1, id, $3, $4, now() + make_interval(mins => $5::int) FROM users WHERE id = $2
          ON CONFLICT (server_id, user_id) DO UPDATE
-             SET reason = excluded.reason, banned_by = excluded.banned_by",
+             SET reason = excluded.reason, banned_by = excluded.banned_by, until = excluded.until,
+                 created_at = CASE WHEN bans.until <= now() THEN excluded.created_at
+                     ELSE bans.created_at END
+         RETURNING until",
     )
     .bind(server_id)
     .bind(user_id)
     .bind(caller.user_id)
     .bind(&reason)
-    .execute(&mut *tx)
+    .bind(body.minutes)
+    .fetch_optional(&mut *tx)
     .await?;
-    if banned.rows_affected() == 0 {
-        return Err(Error::NotFound);
+    let until = until.ok_or(Error::NotFound)?;
+    let (old_reason, old_until) = old.unzip();
+    let ends_sooner = match (old_until, until) {
+        (Some(None), Some(_)) => true,
+        (Some(Some(old)), Some(new)) => new < old,
+        _ => false,
+    };
+    if ends_sooner {
+        // Otherwise a ban of a minute would be a way to undo one for good.
+        access.require(Permissions::UNDO_BANS)?;
     }
     let had = remove_member(&mut tx, server_id, user_id).await?;
     let mut entry = Entry::new("member_banned")
         .person(user_id)
         .detail("reason", reason)
+        .detail_if("minutes", body.minutes)
+        .moment("until", until)
+        .moment("old_until", old_until.flatten())
         .detail("was_member", had.is_some())
         .detail_if("old_reason", old_reason);
     if let Some(had) = had {
@@ -193,8 +225,10 @@ pub async fn unban(
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     access.require(Permissions::UNDO_BANS)?;
-    let (reason, banned_at): (String, OffsetDateTime) = sqlx::query_as(
-        "DELETE FROM bans WHERE server_id = $1 AND user_id = $2 RETURNING reason, created_at",
+    // `NotFound` when there is none, or it is over.
+    let (reason, banned_at, until): (String, OffsetDateTime, Option<_>) = sqlx::query_as(
+        "DELETE FROM bans WHERE server_id = $1 AND user_id = $2
+             AND (until IS NULL OR until > now()) RETURNING reason, created_at, until",
     )
     .bind(server_id)
     .bind(user_id)
@@ -204,6 +238,7 @@ pub async fn unban(
         .person(user_id)
         .detail("reason", reason)
         .moment("banned_at", banned_at)
+        .moment("until", until)
         .add(&mut tx, &access)
         .await?;
     tx.commit().await?;

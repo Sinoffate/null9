@@ -9,6 +9,7 @@ import '../../theme/backdrop.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../interface_host.dart';
+import '../shrinking_text.dart';
 import '../scene_channel.dart';
 import '../scene_fonts.dart';
 import '../scene_motion.dart';
@@ -29,14 +30,29 @@ final campfireInterface = AppInterface(
     fonts: const [SceneFont.grandstander],
     child: CampfireInterface(host: host),
   ),
+  phone: PhoneInterface(
+    build: (_, host) => SceneFonts(
+      fonts: const [SceneFont.grandstander],
+      child: CampfireInterface(host: host, isPhone: true),
+    ),
+    call: (_) => CampfireLook.night,
+    page: (_) => CampfireLook.night,
+  ),
 );
 
 /// The app as a night outside: the people in the call sit around the fire, the other voice
 /// channels are fires far away, and text channels are lanterns.
 class CampfireInterface extends StatefulWidget {
-  const CampfireInterface({super.key, required this.host});
+  const CampfireInterface({
+    super.key,
+    required this.host,
+    this.isPhone = false,
+  });
 
   final InterfaceHost host;
+
+  /// Then the call and the letters are not on it, because the app shows those itself.
+  final bool isPhone;
 
   @override
   State<CampfireInterface> createState() => _CampfireInterfaceState();
@@ -60,18 +76,127 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
     style: CampfireLook.label.copyWith(fontSize: 16),
     child: ListenableBuilder(
       listenable: Listenable.merge([host.session.talking, host.recordings]),
-      builder: (context, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      builder: (context, _) => widget.isPhone
+          ? LayoutBuilder(builder: _small)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: LayoutBuilder(builder: _night)),
+                CallDock(
+                  host: host,
+                  leaveWord: 'Leave the fire',
+                  style: CampfireLook.label,
+                ),
+              ],
+            ),
+    ),
+  );
+
+  /// For a phone: the lanterns, the fire, and the other fires below it, in one scroll.
+  Widget _small(BuildContext context, BoxConstraints box) {
+    final call = host.session.callChannel;
+    final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+    final rooms = [
+      for (final room in host.session.voiceChannels)
+        if (room.id != call?.id) room,
+    ];
+    // The first of the other fires show, so that everyone sees that there are more.
+    final below = min(rooms.length * 76 * text, box.maxHeight * 0.3);
+    // Then the lanterns are only their names, so that the people show without scrolling.
+    final isLow = box.maxHeight < 430;
+    final height = max(
+      isLow ? 210 + 60 * text : 300 + 150 * text,
+      box.maxHeight - below,
+    );
+    return ColoredBox(
+      color: CampfireLook.ground,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  IgnorePointer(
+                    child: StillScene(
+                      size: Size(box.maxWidth, height),
+                      pixelRatio: MediaQuery.devicePixelRatioOf(context),
+                      ground: CampfireLook.skyTop,
+                      painter: NightPainter(isLit: call != null, beside: 0),
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, right: 10),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (isLow)
+                              Expanded(
+                                child: _slidingLanterns(text, isLow: true),
+                              ),
+                            _pages(),
+                          ],
+                        ),
+                      ),
+                      if (!isLow) _slidingLanterns(text, isLow: false),
+                      const SizedBox(height: 8),
+                      Expanded(child: _circle(call)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            for (final room in rooms) _FireRow(host: host, room: room),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// All of them, those with something new first.
+  Widget _slidingLanterns(double text, {required bool isLow}) {
+    final all = textChannels(host.session);
+    return SizedBox(
+      height: isLow ? 24 + 24 * text : 84 + 40 * text,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        // Clear of the tree, which is as dark as the names.
+        padding: EdgeInsets.only(
+          left: MediaQuery.widthOf(context) * 0.1,
+          right: 8,
+        ),
         children: [
-          Expanded(child: LayoutBuilder(builder: _night)),
-          CallDock(
-            host: host,
-            leaveWord: 'Leave the fire',
-            style: CampfireLook.label,
-          ),
+          for (final channel in [
+            ...all.where((one) => one.unread > 0),
+            ...all.where((one) => one.unread == 0),
+          ])
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: isLow ? 48 : 108,
+                maxWidth: 170 * text,
+              ),
+              child: _LanternOf(
+                channel,
+                isOpen: false,
+                hasLantern: !isLow,
+                onTap: () => host.open(channel),
+              ),
+            ),
         ],
       ),
-    ),
+    );
+  }
+
+  Widget _pages() => ScenePages(
+    host: host,
+    colour: CampfireLook.ink,
+    style: CampfireLook.label.copyWith(fontSize: 16),
   );
 
   Widget _night(BuildContext context, BoxConstraints box) {
@@ -162,11 +287,7 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
                     style: CampfireLook.title.copyWith(fontSize: 26),
                   ),
                 ),
-              ScenePages(
-                host: host,
-                colour: CampfireLook.ink,
-                style: CampfireLook.label.copyWith(fontSize: 16),
-              ),
+              _pages(),
             ],
           ),
         ),
@@ -248,8 +369,13 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
           final fire = min(box.maxWidth * 0.26, box.maxHeight * 0.72);
           final side = (box.maxWidth - fire) / 2;
           // Three on each side, and more only behind them.
-          final front = (side / 112).floor().clamp(1, 3);
-          final hasBack = all.length > front * 2 && box.maxHeight > 360;
+          final front = (side / (widget.isPhone ? 58 : 112)).floor().clamp(
+            1,
+            3,
+          );
+          final hasBack =
+              all.length > front * 2 &&
+              box.maxHeight > (widget.isPhone ? 280 : 360);
           final back = hasBack ? (side / 96).floor().clamp(1, 5) : 0;
           final room = (front + back) * 2;
           final hasMore = all.length > room;
@@ -313,7 +439,8 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
               if (caller.isTalking)
                 index < left || index >= sitting && index < behindLeft,
           ];
-          return Row(
+          final more = hasMore ? all.length - shown.length : 0;
+          final circle = Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               half(isLeft: true),
@@ -323,7 +450,8 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
                   host: host,
                   call: call,
                   isAlone: all.isEmpty,
-                  more: hasMore ? all.length - shown.length : 0,
+                  more: more,
+                  hasWords: !widget.isPhone,
                   // Straight with several, so that it says nothing wrong.
                   lean: talkers.length != 1
                       ? 0
@@ -333,6 +461,21 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
                 ),
               ),
               half(isLeft: false),
+            ],
+          );
+          if (!widget.isPhone) return circle;
+          // A phone is too narrow for words between the people.
+          return Column(
+            children: [
+              Expanded(child: circle),
+              const SizedBox(height: 4),
+              _FireWords(
+                host: host,
+                call: call,
+                isAlone: all.isEmpty,
+                more: more,
+              ),
+              const SizedBox(height: 8),
             ],
           );
         },
@@ -490,8 +633,6 @@ class _FarFireOf extends StatelessWidget {
   Widget build(BuildContext context) {
     final callers = sceneCallers(host, room);
     final recorders = recordersInWords(host, room, callers);
-    final door = RoomDoor.of(host, room);
-    final isGold = door == RoomDoor.canJoin;
     final plate = Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       padding: const EdgeInsets.fromLTRB(10, 6, 8, 8),
@@ -542,32 +683,7 @@ class _FarFireOf extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 5),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: isGold ? CampfireLook.gold : CampfireLook.lamp,
-              foregroundColor: isGold ? CampfireLook.face : CampfireLook.ink,
-              disabledBackgroundColor: CampfireLook.lamp,
-              disabledForegroundColor: CampfireLook.ink,
-              minimumSize: const Size(48, 34),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: const StadiumBorder(),
-            ),
-            onPressed: door.actionOn(host, room),
-            child: Text(
-              switch (door) {
-                RoomDoor.joining => 'Walking…',
-                RoomDoor.inside => 'You are here',
-                RoomDoor.canJoin => 'Walk over',
-                RoomDoor.shut => 'Look',
-              },
-              semanticsLabel: door.spoken(room),
-              style: CampfireLook.label.copyWith(
-                fontSize: 16,
-                color: isGold ? CampfireLook.face : CampfireLook.ink,
-              ),
-            ),
-          ),
+          _WayIn(host: host, room: room, height: 34),
         ],
       ),
     );
@@ -582,6 +698,126 @@ class _FarFireOf extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A voice channel on a phone: its fire, who is there and the way in, in one line.
+class _FireRow extends StatelessWidget {
+  const _FireRow({required this.host, required this.room});
+
+  final InterfaceHost host;
+  final Channel room;
+
+  @override
+  Widget build(BuildContext context) {
+    final callers = sceneCallers(host, room);
+    final recorders = recordersInWords(host, room, callers);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(6, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: CampfireLook.plate,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          spacing: 8,
+          children: [
+            ExcludeSemantics(
+              child: FarFire(isLit: callers.isNotEmpty, scale: 0.7),
+            ),
+            Expanded(
+              // The usual page of the channel, without joining it.
+              child: MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  child: InkWell(
+                    onTap: () => host.open(room),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          room.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: CampfireLook.title.copyWith(fontSize: 18),
+                        ),
+                        Text(
+                          callers.isEmpty
+                              ? 'No fire yet'
+                              : countInWords(host, room),
+                          style: CampfireLook.label.copyWith(fontSize: 15),
+                        ),
+                        if (recorders != null)
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                const WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Icon(
+                                    recordingIcon,
+                                    size: 16,
+                                    color: CampfireLook.gold,
+                                  ),
+                                ),
+                                TextSpan(text: ' $recorders'),
+                              ],
+                            ),
+                            style: CampfireLook.label.copyWith(fontSize: 14),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _WayIn(host: host, room: room, height: 48),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The button to a fire.
+class _WayIn extends StatelessWidget {
+  const _WayIn({required this.host, required this.room, required this.height});
+
+  final InterfaceHost host;
+  final Channel room;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final door = RoomDoor.of(host, room);
+    final isGold = door == RoomDoor.canJoin;
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: isGold ? CampfireLook.gold : CampfireLook.lamp,
+        foregroundColor: isGold ? CampfireLook.face : CampfireLook.ink,
+        disabledBackgroundColor: CampfireLook.lamp,
+        disabledForegroundColor: CampfireLook.ink,
+        minimumSize: Size(48, height),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const StadiumBorder(),
+      ),
+      onPressed: door.actionOn(host, room),
+      child: Text(
+        switch (door) {
+          RoomDoor.joining => 'Walking…',
+          RoomDoor.inside => 'You are here',
+          RoomDoor.canJoin => 'Walk over',
+          RoomDoor.shut => 'Look',
+        },
+        semanticsLabel: door.spoken(room),
+        style: CampfireLook.label.copyWith(
+          fontSize: 16,
+          color: isGold ? CampfireLook.face : CampfireLook.ink,
+        ),
+      ),
     );
   }
 }
@@ -625,8 +861,11 @@ class _FirePlace extends StatelessWidget {
     required this.call,
     required this.isAlone,
     required this.more,
+    required this.hasWords,
     required this.lean,
   });
+
+  final bool hasWords;
 
   final InterfaceHost host;
   final Channel? call;
@@ -641,9 +880,6 @@ class _FirePlace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final call = this.call;
-    final recorders = call == null
-        ? null
-        : recordersInWords(host, call, sceneCallers(host, call));
     final isLively =
         call != null &&
         host.session
@@ -651,7 +887,85 @@ class _FirePlace extends StatelessWidget {
             .keys
             .any((id) => host.session.isTalkingIn(call.id, id));
     final isStill = MediaQuery.disableAnimationsOf(context);
-    final words = Column(
+    final words = _FireWords(
+      host: host,
+      call: call,
+      isAlone: isAlone,
+      more: more,
+    );
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          // The words come first where there is not room for both.
+          if (box.maxHeight > (hasWords ? 200 : 60))
+            Expanded(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AnimatedRotation(
+                      turns: lean * 9 / 360,
+                      alignment: const Alignment(0, 0.72),
+                      duration: isStill
+                          ? Duration.zero
+                          : const Duration(milliseconds: 400),
+                      child: AspectRatio(
+                        aspectRatio: FirePainter.size.aspectRatio,
+                        child: SceneMotion(
+                          isLively: isLively,
+                          builder: (_, time) => RepaintBoundary(
+                            child: CustomPaint(
+                              painter: FirePainter(
+                                time: time,
+                                isLit: call != null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (hasWords)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: box.maxHeight > 200
+                    ? box.maxHeight * 0.5
+                    : box.maxHeight - 6,
+              ),
+              child: SingleChildScrollView(child: words),
+            ),
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+  }
+}
+
+/// Which fire this is, who records at it, and how many have no place.
+class _FireWords extends StatelessWidget {
+  const _FireWords({
+    required this.host,
+    required this.call,
+    required this.isAlone,
+    required this.more,
+  });
+
+  final InterfaceHost host;
+  final Channel? call;
+  final bool isAlone;
+  final int more;
+
+  @override
+  Widget build(BuildContext context) {
+    final call = this.call;
+    final recorders = call == null
+        ? null
+        : recordersInWords(host, call, sceneCallers(host, call));
+    return Column(
       children: [
         _Plate(
           child: Column(
@@ -701,54 +1015,6 @@ class _FirePlace extends StatelessWidget {
             ),
           ),
       ],
-    );
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          // The words come first where there is not room for both.
-          if (box.maxHeight > 200)
-            Expanded(
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: AnimatedRotation(
-                      turns: lean * 9 / 360,
-                      alignment: const Alignment(0, 0.72),
-                      duration: isStill
-                          ? Duration.zero
-                          : const Duration(milliseconds: 400),
-                      child: AspectRatio(
-                        aspectRatio: FirePainter.size.aspectRatio,
-                        child: SceneMotion(
-                          isLively: isLively,
-                          builder: (_, time) => RepaintBoundary(
-                            child: CustomPaint(
-                              painter: FirePainter(
-                                time: time,
-                                isLit: call != null,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: box.maxHeight > 200
-                  ? box.maxHeight * 0.5
-                  : box.maxHeight - 6,
-            ),
-            child: SingleChildScrollView(child: words),
-          ),
-          const SizedBox(height: 6),
-        ],
-      ),
     );
   }
 }
@@ -884,7 +1150,10 @@ class _Sitting extends StatelessWidget {
               Positioned(bottom: 4, child: CallerSigns(caller)),
               if (caller.isTalking)
                 Positioned(
-                  top: Camper.size.height * scale * (1 - near),
+                  // Above the head of a small one, so that its face shows.
+                  top:
+                      Camper.size.height * scale * (1 - near) -
+                      (scale < 0.6 ? 18 : 0),
                   right: -8,
                   child: const TalkingSign(
                     colour: CampfireLook.gold,
@@ -896,12 +1165,10 @@ class _Sitting extends StatelessWidget {
         ),
         SizedBox(height: 15 * MediaQuery.textScalerOf(context).scale(1)),
         _Plate(
-          child: Text(
+          child: ShrinkingText(
             caller.volume == 1
                 ? caller.name
                 : '${caller.name}, ${(caller.volume * 100).round()}%',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: CampfireLook.label.copyWith(fontSize: 15),
           ),
         ),

@@ -63,8 +63,20 @@ echo "${compose#v}" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && $2 >= 24)) }' ||
 
 cd "$(dirname "$0")"
 umask 077
+# The folder of the server that this machine has already, if that is not this one. Someone who
+# unpacked an update in the wrong folder has two.
+elsewhere() {
+    from=$(docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-null9}" \
+        --filter label=com.docker.compose.service=server \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}' 2> /dev/null | head -n 1)
+    if [ -z "$from" ] || [ ! -d "$from" ] || [ "$(cd "$from" && pwd -P)" = "$(pwd -P)" ]; then return 1; fi
+}
 is_new=true
 [ ! -s secrets/livekit-keys.yaml ] || is_new=false
+# New keys and passwords here would lock that server out of its own database.
+if [ "$is_new" = true ] && elsewhere; then
+    fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
+fi
 mkdir -p secrets files update/request update/status
 # The Null9 server looks through the first and reads the second, whoever made them.
 chmod 755 update update/status
