@@ -238,7 +238,9 @@ is on purpose.
 - **Without another device,** the [locked backup](#the-locked-backup) brings older messages back. Without that too, they are
   gone. The app says this before signing out of the last device.
 
-Copying is a part of its own and can be built after the rest.
+The app does this in `app/lib/direct/history_copies.dart`. The new device reads every line first, so that a welcome
+from before the copy isn't passed over. A conversation that ended before the new device was there is only in
+the copy. The app shows it as closed, with the people who wrote in it.
 
 ### The locked backup
 

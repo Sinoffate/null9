@@ -147,6 +147,18 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   final letIn = <String, List<OwnDevice>>{};
 
   @override
+  List<DirectCopy> copies = const [];
+
+  @override
+  Future<void> copyTo(OwnDevice device) => did('copy to ${device.sessionId}');
+
+  @override
+  Future<void> closeCopy(DirectCopy copy) async {
+    await did('close copy ${copy.sessionId}');
+    change(() => copies = [...copies]..remove(copy));
+  }
+
+  @override
   Future<void> startOver({required String password, Proof? proof}) =>
       did('start over with $password');
 

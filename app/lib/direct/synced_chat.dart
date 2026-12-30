@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -637,7 +638,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   void markRead() {
     final (id, stored) = (line?.id, _stored);
     if (id == null || stored == null || stored.unread == 0) return;
-    _direct.readUpTo(id, stored.number);
+    // In one that only came with a copy, this device has read nothing itself.
+    _direct.readUpTo(id, max(stored.number, _newestShown));
   }
 
   // Who is in it.
