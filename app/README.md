@@ -212,6 +212,10 @@ first.
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
   check who someone is, use the plain `Avatar`, because anyone can copy a picture.
+- `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
+  sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
+  stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
+  switch for 0.5.0 off, nothing about private messages shows.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
@@ -243,7 +247,9 @@ first.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
-- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+- `lib/notifications/` decides what to notify about. `notifier.dart` alone
+  decides whether one may show. A notification about a private message
+  never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for

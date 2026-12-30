@@ -501,6 +501,7 @@ review.
   has those with something unread and the three used last. "All conversations" has the rest,
   with a search. The heading can be folded, and then shows the number of unread messages.
 - **Unread** is a number for every message, not only for mentions.
+- In another interface, a button with an envelope in the bar at the top leads there.
 - A conversation can stand [beside a channel](main-screens.md#two-channels-side-by-side).
 
 ### Starting one
@@ -571,9 +572,13 @@ itself:
   [#494](https://github.com/Sinoffate/null9/issues/494). It gets the question in the second
   picture, and a line that shows how far it is.
 - **"A device that you don't know can read this conversation"** is about a device under the person's
-  own name. It stands in place of the message box in each conversation it is in, and a sign at the
-  person's own picture leads there. Nothing is sent before "Remove it", or before both devices
-  showed the same code.
+  own name. It stands in place of the message box in each conversation it is in, and a note at the top
+  of every page leads there with "Look". Nothing is sent before "Remove it", or before both
+  devices showed the same code.
+- **When a device is ended,** the app names the devices that only that one had let in, and offers
+  to end those too.
+- **"This conversation is not private any more"** stands there when its list of people or devices
+  broke a rule. "Go on here" has this device put back. A group also has "Start a new one".
 - **Signing out of the last device** warns first, with the button in coral. On any other device,
   the question says that the messages stay on the others.
 - **Without a safe place for keys** on a computer, "Direct messages" says what to install, in place

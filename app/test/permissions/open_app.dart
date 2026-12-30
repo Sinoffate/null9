@@ -20,6 +20,7 @@ import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
+import '../direct/fake_direct.dart';
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -195,6 +196,10 @@ class OpenApp {
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
+
+  /// Private conversations. Null as in an app that has none, unless a test sets it before it
+  /// opens the app.
+  FakeDirect? direct;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -247,6 +252,7 @@ class OpenApp {
       games: games,
       plex: plex,
       seerr: seerr,
+      makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

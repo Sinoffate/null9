@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_page.dart';
+import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
@@ -108,6 +109,13 @@ final whispersPage = SettingsPage(
   (_, session, _) => WhispersPage(session: session),
 );
 
+/// Only with private conversations, which are coming in 0.5.0.
+final directPage = SettingsPage(
+  'Direct messages',
+  Icons.mail_outline,
+  (_, session, _) => DirectPage(session: session),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -138,6 +146,7 @@ final settingsPages = [
       },
     ),
   ),
+  directPage,
   SettingsPage(
     'Files',
     Icons.image_outlined,
@@ -166,6 +175,7 @@ class SettingsList extends StatelessWidget {
     required this.hasGames,
     required this.hasCardDecoding,
     required this.hasTray,
+    required this.hasDirect,
     required this.hasStatuses,
     this.selected,
   });
@@ -176,6 +186,7 @@ class SettingsList extends StatelessWidget {
   final bool hasGames;
   final bool hasCardDecoding;
   final bool hasTray;
+  final bool hasDirect;
   final bool hasStatuses;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
@@ -203,7 +214,8 @@ class SettingsList extends StatelessWidget {
               (page != activityPage || hasGames) &&
               (page != streamsPage || hasCardDecoding) &&
               (page != statusPage || hasStatuses) &&
-              (page != windowPage || hasTray))
+              (page != windowPage || hasTray) &&
+              (page != directPage || hasDirect))
             ListButton(
               icon: page.icon,
               text: page.title,
