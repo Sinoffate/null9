@@ -18,12 +18,12 @@ without any setup by the game or the person. How the app knows the window in fro
 yet, and it decides whether this can be built. See below.
 
 **The delay is far below what a person can notice.** Measured on 2026-12-30 on GitHub's machines,
-with 1000 presses in each of the three systems, twice:
+with 1000 presses in each of the three systems, three times:
 
 | From sending a message, in ms | Middle | 99 of 100 | Worst |
 | --- | --- | --- | --- |
 | Until Linux hands it to a waiting program | 0.06 to 0.20 | up to 0.56 | 0.63 |
-| Until SDL shows it, asked all the time | 0.03 to 0.15 | up to 0.41 | 0.55 |
+| Until SDL shows it, asked all the time | 0.03 to 0.15 | up to 0.41 | 2.83, and 0.55 without that one press |
 | Until SDL shows it, asked 60 times a second, as a game does | 8.0 to 8.9 | up to 16.7 | 17.0 |
 
 The last row is the game's own rhythm, which a gamepad on a cable has to wait for as well.

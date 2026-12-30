@@ -38,6 +38,19 @@
 			header_up X-Forwarded-For {client_ip}
 		}
 	}
+	# What an invite's link or picture code opens. The invite itself stays in the browser.
+	# The hashes are those of the page's style and script, and test_invite.py checks them.
+	handle /invite {
+		header {
+			Content-Security-Policy "default-src 'none'; style-src 'sha256-rtaj3rNQ2PstYIU/GnBvH084hpq1Jy35Ul8XMtjBKG0='; script-src 'sha256-cluXRRTcdBPd/E0LLU6oU+pcCkBtzF+5SWdbj9jGU0M='; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+			Cache-Control no-cache
+		}
+		root /srv
+		rewrite /invite.html
+		file_server
+	}
 	handle / {
 		respond "This is a Null9 server."
 	}

@@ -29,6 +29,7 @@ LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
     "app/packages/soundboard/rust": COMPUTERS,
+    "app/packages/speech/rust": COMPUTERS,
     "app/packages/call_recorder/rust": COMPUTERS,
     "app/packages/voice_messages/rust": COMPUTERS + PHONES,
     "app/share_part": COMPUTERS,
