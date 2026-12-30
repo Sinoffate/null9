@@ -6,6 +6,13 @@ import '../api/models.dart';
 import '../call/voice_sound.dart';
 import '../theme/theme_file.dart';
 
+/// How much someone may do, by the server's name for it. Those that this version of the app
+/// does not know stay in it.
+Map<String, int> limitsIn(Object? json) => {
+  for (final MapEntry(:key, :value) in (json as Json? ?? const {}).entries)
+    key: value as int,
+};
+
 /// Permissions stay the names that the server uses, so that one this version of
 /// the app does not know survives a change to the others.
 Set<String> permissionsIn(Object? json) => {
@@ -20,6 +27,7 @@ class Role {
     required this.position,
     this.permissions = const {},
     this.color,
+    this.limits = const {},
   });
 
   Role.fromJson(Json json)
@@ -30,7 +38,8 @@ class Role {
       color = switch (json['color']) {
         final String code => readColour(code),
         _ => null,
-      };
+      },
+      limits = limitsIn(json['limits']);
 
   final String id;
   final String name;
@@ -41,6 +50,9 @@ class Role {
 
   /// The colour that names have, as it was picked. `Palette` makes it readable.
   final Color? color;
+
+  /// The most that it lets its people do. Only those that are set.
+  final Map<String, int> limits;
 
   bool get isEveryone => position == 0;
 }
@@ -234,22 +246,46 @@ class Reason {
   final List<String> roleIds;
 }
 
+/// The most that one person may do of something, and the roles that say so.
+class LimitReason {
+  const LimitReason({required this.limit, this.most, this.roleIds = const []});
+
+  LimitReason.fromJson(Json json)
+    : limit = json['limit'] as String,
+      most = json['most'] as int?,
+      roleIds = [for (final id in json['role_ids'] as List) id as String];
+
+  final String limit;
+
+  /// Null when only the server's own limit counts.
+  final int? most;
+  final List<String> roleIds;
+}
+
 /// What one person can do in a channel.
 class Reasons {
-  const Reasons(this.all, {this.groupId});
+  const Reasons(this.all, {this.groupId, this.limits = const []});
 
   Reasons.fromJson(Json json)
     : groupId = json['group_id'] as String?,
-      all = listOf(json['permissions'], Reason.fromJson);
+      all = listOf(json['permissions'], Reason.fromJson),
+      limits = listOf(json['limits'] ?? const [], LimitReason.fromJson);
 
   /// Set when the channel follows this group.
   final String? groupId;
   final List<Reason> all;
+
+  /// The same in every channel. Empty on an older server.
+  final List<LimitReason> limits;
 }
 
 /// What a role or person can see and do.
 class Preview {
-  const Preview({this.permissions = const {}, this.channels = const {}});
+  const Preview({
+    this.permissions = const {},
+    this.channels = const {},
+    this.limits = const {},
+  });
 
   Preview.fromJson(Json json)
     : permissions = permissionsIn(json['permissions']),
@@ -258,7 +294,8 @@ class Preview {
           (channel as Json)['id'] as String: permissionsIn(
             channel['permissions'],
           ),
-      };
+      },
+      limits = limitsIn(json['limits']);
 
   /// In the server as a whole.
   final Set<String> permissions;
@@ -266,6 +303,7 @@ class Preview {
   /// The channels they can see that the viewer can see too, and what they may do
   /// in each.
   final Map<String, Set<String>> channels;
+  final Map<String, int> limits;
 }
 
 /// A new spacer, or an edit to one. What is left out stays as it is.
@@ -413,6 +451,7 @@ class Ban {
     required this.createdAt,
     this.reason = '',
     this.bannedBy,
+    this.until,
   });
 
   Ban.fromJson(Json json)
@@ -420,13 +459,17 @@ class Ban {
       username = json['username'] as String,
       createdAt = _time(json['created_at']),
       reason = json['reason'] as String,
-      bannedBy = json['banned_by'] as String?;
+      bannedBy = json['banned_by'] as String?,
+      until = json['until'] == null ? null : _time(json['until']);
 
   final String userId;
   final String username;
   final DateTime createdAt;
   final String reason;
   final String? bannedBy;
+
+  /// When it ends by itself, or null if it doesn't.
+  final DateTime? until;
 }
 
 class Invite {

@@ -270,7 +270,7 @@ New, [#460](https://github.com/Sinoffate/null9/issues/460).
 
 ### Limits
 
-New, [#459](https://github.com/Sinoffate/null9/issues/459). A limit is in the row of the
+Built in [#459](https://github.com/Sinoffate/null9/issues/459). A limit is in the row of the
 permission it belongs to, and the closed row names it, such as "1 hour at most".
 
 | Row | Limits |
@@ -291,6 +291,9 @@ permission it belongs to, and the closed row names it, such as "1 hour at most".
   sets a limit without allowing it.
 - Under the limits for a share: "Each app applies this by itself, because the server can't
   look inside encrypted video".
+- When someone with a limit of their own allows something, the role gets that same limit at
+  once, because the server refuses more. "Copy from…" copies limits too, except those above
+  the viewer's own.
 - Whoever reaches a limit is told at the place where it happens. The windows for a timeout, a
   ban or an invite offer only what is possible and say "Your roles allow 1 hour at most".
   Banning gets "For how long", which starts at "For good" when the person's roles allow that,

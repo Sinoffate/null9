@@ -157,7 +157,7 @@ String? limitsInWords(ScreenLimits limits, {bool isStream = false}) {
   ];
   return all.isEmpty
       ? null
-      : 'This server allows at most ${all.join(', ')}. Anything above that '
+      : 'You may send at most ${all.join(', ')}. Anything above that '
             '${isStream ? 'ends the stream' : 'is lowered'}.';
 }
 
