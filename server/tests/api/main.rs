@@ -8,6 +8,7 @@ mod certificates;
 mod common;
 mod counters;
 mod deletion;
+mod direct;
 mod emoji;
 mod files;
 mod friends;

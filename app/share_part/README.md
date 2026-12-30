@@ -27,8 +27,8 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/obs/h264.rs` | Rebuilds each frame from the parts that may leave |
 | `src/obs/sound.rs` | Decodes the sound from OBS, and gives it on without a pause |
 | `src/obs/measure.rs` | Finds out whether a stream is more than the server allows |
-| `patches/` | Our small changes to LiveKit's Rust kit and to `str0m-rust-crypto` |
-| `prepare_kit.py` | Gets both and WebRTC, checks their hashes, and applies the changes |
+| `patches/` | Our small changes to LiveKit's Rust kit, to its part `webrtc-sys`, and to `str0m-rust-crypto` |
+| `prepare_kit.py` | Gets them and WebRTC, checks their hashes, and applies the changes |
 
 ## Look for new versions
 
@@ -42,7 +42,7 @@ cargo update --dry-run --verbose
 ```
 
 "Updating" lines are new versions that fit, and `cargo update` takes them. "Unchanged" lines with
-"available" need a change in `Cargo.toml`, or in a part that uses them. The two patched crates
+"available" need a change in `Cargo.toml`, or in a part that uses them. The three patched crates
 are not in the list. See their entries in [docs/dependencies.md](../../docs/dependencies.md).
 
 ## Build and test it
@@ -126,7 +126,7 @@ do both steps, and fail without the program.
 
 ## A new version of the kit
 
-The same goes for `str0m-rust-crypto`.
+The same goes for `webrtc-sys` and `str0m-rust-crypto`.
 
 1. Change the version in `Cargo.toml`, and the version and hashes in `prepare_kit.py`.
    `WEBRTC_TAG` in the crate `webrtc-sys-build` names the WebRTC version.
