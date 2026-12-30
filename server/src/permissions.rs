@@ -181,6 +181,7 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::MAKE_TEMPORARY_CHANNELS.0
             | Self::MANAGE_ROLES.0
+            | Self::GIVE_ROLES.0
             | Self::CHANGE_CHANNEL_PERMISSIONS.0
             | Self::EXPLAIN_ACCESS.0
             | Self::INVITE_GUESTS.0
@@ -194,6 +195,28 @@ impl Permissions {
             | Self::DELETE_CHANNELS.0
             | Self::ARRANGE_CHANNELS.0
             | Self::CHANGE_CHANNEL_SOUND.0,
+    );
+
+    /// The ready-made roles for one channel or group. Each has what the one before it has.
+    pub const VOICE: Self =
+        Self(Self::VIEW_CHANNEL.0 | Self::SEND_MESSAGES.0 | Self::CONNECT.0 | Self::SPEAK.0);
+    pub const OPERATOR: Self = Self(
+        Self::VOICE.0
+            | Self::MANAGE_MESSAGES.0
+            | Self::REMOVE_REACTIONS.0
+            | Self::PIN_MESSAGES.0
+            | Self::MUTE_MEMBERS.0
+            | Self::MOVE_MEMBERS.0
+            | Self::TAKE_OUT_MEMBERS.0
+            | Self::JOIN_FULL_CHANNELS.0,
+    );
+    pub const CHANNEL_ADMIN: Self = Self(
+        Self::OPERATOR.0
+            | Self::MANAGE_CHANNELS.0
+            | Self::CHANGE_CHANNEL_SOUND.0
+            | Self::GIVE_ROLES.0
+            | Self::CHANGE_CHANNEL_PERMISSIONS.0
+            | Self::EXPLAIN_ACCESS.0,
     );
 
     /// All that is left to someone during a timeout.
@@ -381,7 +404,7 @@ mod tests {
     #[test]
     fn an_older_app_sets_a_channel_only_to_what_fits_there() {
         let (broad, part) = (Permissions::MANAGE_ROLES, Permissions::EXPLAIN_ACCESS);
-        let here = part | Permissions::CHANGE_CHANNEL_PERMISSIONS;
+        let here = part | Permissions::CHANGE_CHANNEL_PERMISSIONS | Permissions::GIVE_ROLES;
         let deny = |deny| Rules { deny, ..Rules::default() };
         let save = |stored: Rules, sent: Rules| sent.read_older_app(stored, Permissions::CHANNEL);
         assert_eq!(save(deny(broad | here), allow(broad | here)), allow(broad | here));

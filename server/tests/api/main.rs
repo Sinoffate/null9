@@ -34,6 +34,7 @@ mod parts;
 mod permissions;
 mod phones;
 mod pins;
+mod place_roles;
 mod planned;
 mod pokes;
 mod polls;

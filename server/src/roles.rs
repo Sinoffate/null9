@@ -18,6 +18,7 @@ use crate::{
     extract::{Json, Path, Query, present},
     log::Entry,
     permissions::{Permissions, Rules},
+    place_roles,
     previews::{self, RoleTrial},
     role_limits::{Changes, Limits, limit_columns, require_settable},
     text,
@@ -332,7 +333,10 @@ pub async fn update(
     }
     let allow = body.permissions.map(|sent| wanted(sent, body.knows_parts, role.permissions));
     let says = Says::of(&role).change(allow, body.always, body.never)?;
-    Says::of(&role).require_change(&access, says)?;
+    let now = Says::of(&role);
+    now.require_change(&access, says)?;
+    let changed = (now.allow ^ says.allow) | (now.never ^ says.never);
+    place_roles::require_everywhere_held(&mut tx, &access, role_id, changed).await?;
     (role.permissions, role.always, role.never) = (says.allow, says.always, says.never);
     role.limits = body.limits.change(role.limits)?;
     require_settable(
@@ -420,10 +424,15 @@ pub async fn delete(
         return invalid("The role that everyone has cannot be deleted.");
     }
     require_control(&mut tx, &access, &role).await?;
-    let people: i64 = sqlx::query_scalar("SELECT count(*) FROM member_roles WHERE role_id = $1")
-        .bind(role_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let says = role.permissions | role.never;
+    place_roles::require_everywhere_held(&mut tx, &access, role_id, says).await?;
+    let (people, held_in_places): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM member_roles WHERE role_id = $1),
+             (SELECT count(*) FROM place_roles WHERE role_id = $1)",
+    )
+    .bind(role_id)
+    .fetch_one(&mut *tx)
+    .await?;
     let before = limited_holders(&mut tx, &access, &role).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(role_id).execute(&mut *tx).await?;
     access.require_nobody_lifted(&before, &again(&mut tx, server_id, &before).await?)?;
@@ -440,6 +449,7 @@ pub async fn delete(
         .detail_if("never", some(role.never))
         .detail("position", role.position)
         .detail("people", people)
+        .detail_if("held_in_places", (held_in_places > 0).then_some(held_in_places))
         .detail_if("color", role.color)
         .detail_if("limits", role.limits.set())
         .add(&mut tx, &access)
@@ -532,8 +542,13 @@ pub struct ReadyMade {
 }
 
 /// Roles an app can offer as a starting point. Adding one is an ordinary `create`.
-pub async fn ready_made(_caller: Caller) -> Json<[ReadyMade; 1]> {
-    Json([ReadyMade { name: "Moderator", permissions: Permissions::MODERATOR }])
+pub async fn ready_made(_caller: Caller) -> Json<[ReadyMade; 4]> {
+    Json([
+        ReadyMade { name: "Moderator", permissions: Permissions::MODERATOR },
+        ReadyMade { name: "Channel Admin", permissions: Permissions::CHANNEL_ADMIN },
+        ReadyMade { name: "Operator", permissions: Permissions::OPERATOR },
+        ReadyMade { name: "Voice", permissions: Permissions::VOICE },
+    ])
 }
 
 /// Whether this person could give the role to someone now.
@@ -569,7 +584,7 @@ pub async fn require_for_newcomers(
     access.require_nobody_lifted(&newcomer(everyone).await?, &newcomer(role.id).await?)
 }
 
-/// Everyone who has this role, as they are now.
+/// Everyone who has this role, also in one place only, as they are now.
 async fn holders(
     db: &mut PgConnection,
     server_id: Uuid,
@@ -578,7 +593,8 @@ async fn holders(
     let query = if role.position == 0 {
         "SELECT user_id FROM members WHERE server_id = $1 AND $2::uuid IS NOT NULL"
     } else {
-        "SELECT user_id FROM member_roles WHERE server_id = $1 AND role_id = $2"
+        "SELECT user_id FROM member_roles WHERE server_id = $1 AND role_id = $2
+         UNION SELECT user_id FROM place_roles WHERE server_id = $1 AND role_id = $2"
     };
     let people: Vec<Uuid> =
         sqlx::query_scalar(query).bind(server_id).bind(role.id).fetch_all(&mut *db).await?;

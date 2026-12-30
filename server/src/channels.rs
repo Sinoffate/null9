@@ -16,6 +16,7 @@ use crate::{
     order,
     overrides::{self, Override, Place},
     permissions::Permissions,
+    place_roles::{self, Settings},
     previews::{self, Trial},
     slow_mode,
     sound::Sound,
@@ -393,6 +394,9 @@ pub async fn create(
         entry = entry.detail("temporary", true);
     }
     entry.add(&mut tx, &access).await?;
+    if temporary.is_some() {
+        place_roles::give_to_maker(&mut tx, server_id, id, caller.user_id).await?;
+    }
     // It starts with what the group says. So lifting any of that takes an override, which is
     // checked like any other.
     if own {
@@ -462,7 +466,7 @@ pub async fn update(
     let emoji = emoji.unwrap_or_else(|| old_emoji.clone());
     let color = body.color.unwrap_or(old_color);
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
-    let before = overrides::in_force(&mut tx, channel_id).await?;
+    let before = Settings::of_channel(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
     // A move alone never changes who can get in: the channel keeps what it had.
@@ -585,7 +589,7 @@ pub async fn update(
     if new_overrides {
         events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
     }
-    let after = overrides::in_force(&mut tx, channel_id).await?;
+    let after = Settings::of_channel(&mut tx, channel_id).await?;
     previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
 }
 
@@ -655,6 +659,15 @@ async fn kind_and_sound(db: &mut PgConnection, channel_id: Uuid) -> Result<(Kind
             .fetch_one(db)
             .await?;
     Ok((row.kind, row.sound))
+}
+
+/// The server that a channel is in. It never changes.
+pub async fn server_of(app: &App, channel_id: Uuid) -> Result<Uuid> {
+    let id = sqlx::query_scalar("SELECT server_id FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&app.db)
+        .await?;
+    Ok(id)
 }
 
 pub async fn name(db: &mut PgConnection, channel_id: Uuid) -> Result<String> {

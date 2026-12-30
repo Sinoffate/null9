@@ -14,10 +14,12 @@ pub enum Layer {
     Everyone,
     /// The person's other roles together, where an allow beats a deny.
     Roles,
+    /// Roles that the person holds only here. These say what they allow, and deny nothing.
+    HeldHere,
     Person,
 }
 
-const ORDER: [Layer; 3] = [Layer::Everyone, Layer::Roles, Layer::Person];
+const ORDER: [Layer; 4] = [Layer::Everyone, Layer::Roles, Layer::HeldHere, Layer::Person];
 
 /// What settles a permission before the person's roles are asked what they allow.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,7 +36,7 @@ pub enum Settled {
 /// say about always and never. Leave those two out for the owner and administrators.
 #[derive(Clone, Copy, Default)]
 pub struct Layers {
-    overrides: [(Permissions, Permissions); 3],
+    overrides: [(Permissions, Permissions); 4],
     always: Permissions,
     never: Permissions,
 }
@@ -49,6 +51,18 @@ impl Layers {
         let (allowed, denied) = &mut self.overrides[layer as usize];
         *allowed = *allowed | allow;
         *denied = *denied | deny;
+    }
+
+    /// Adds a role that the person holds only here. Only what can be set for a channel counts.
+    pub fn add_role(&mut self, allow: Permissions, always: Permissions, never: Permissions) {
+        self.add(Layer::HeldHere, allow & Permissions::CHANNEL, Permissions::NONE);
+        self.always = self.always | (always & Permissions::CHANNEL);
+        self.never = self.never | (never & Permissions::CHANNEL);
+    }
+
+    /// What no override can deny here.
+    pub fn always(&self) -> Permissions {
+        self.always & !self.never
     }
 
     /// What someone may do here whose roles allow `held`.
@@ -91,14 +105,15 @@ mod tests {
     fn the_reason_always_matches_the_decision() {
         let (view, speak) = (Permissions::VIEW_CHANNEL, Permissions::SPEAK);
         // Two bits for the roles, an allow and a deny for each layer and permission, and last an
-        // always and a never for each permission.
-        for case in 0..1u32 << 18 {
+        // always and a never for each permission. A role held only here denies nothing itself, but
+        // nothing depends on that.
+        for case in 0..1u32 << 22 {
             let pick = |bit: u32, permission| {
                 if case >> bit & 1 == 1 { permission } else { Permissions::NONE }
             };
             let held = pick(0, view) | pick(1, speak);
-            let always = pick(14, view) | pick(15, speak);
-            let never = pick(16, view) | pick(17, speak);
+            let always = pick(18, view) | pick(19, speak);
+            let never = pick(20, view) | pick(21, speak);
             let mut layers = Layers::new(always, never);
             for (i, layer) in ORDER.into_iter().enumerate() {
                 let bit = 2 + 4 * i as u32;
