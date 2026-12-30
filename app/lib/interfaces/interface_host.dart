@@ -50,6 +50,10 @@ class InterfaceHost {
     required this.channelPart,
     required this.callBar,
     required this.notifications,
+    required this.bar,
+    required this.notices,
+    required this.board,
+    required this.giveUp,
   });
 
   final Session session;
@@ -128,4 +132,18 @@ class InterfaceHost {
     }
     return join(channel);
   }
+
+  /// The settings and the other servers, for an edge bar, which has its own way back. Above
+  /// every other interface the app shows this and [notices] itself.
+  final Widget bar;
+
+  /// Every warning, such as about a recording or the encryption. It has no height while there
+  /// is none.
+  final Widget notices;
+
+  /// The soundboard while it is open. Only an edge bar has to find a place for it.
+  final Widget? board;
+
+  /// Shows the normal view instead, with the reason in words.
+  final void Function(String why) giveUp;
 }

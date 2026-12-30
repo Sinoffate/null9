@@ -86,20 +86,22 @@ class Avatar extends StatelessWidget {
     Color(0xFFFFB0C8),
   ];
 
+  /// The same person gets the same colour on every device.
+  static Color colourOf(String id) {
+    final sum = id.codeUnits.fold(0, (sum, unit) => sum * 31 + unit & 0xFFFFFF);
+    return _colours[sum % _colours.length];
+  }
+
   @override
   Widget build(BuildContext context) {
     final isGone = id == deletedAccountId;
-    // The same person gets the same colour on every device.
-    final sum = id.codeUnits.fold(0, (sum, unit) => sum * 31 + unit & 0xFFFFFF);
     return ExcludeSemantics(
       child: Container(
         width: size,
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isGone
-              ? context.palette.line
-              : _colours[sum % _colours.length],
+          color: isGone ? context.palette.line : colourOf(id),
           borderRadius: cornersOf(context, size),
         ),
         child: Text(

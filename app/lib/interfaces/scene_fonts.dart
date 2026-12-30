@@ -11,6 +11,8 @@ enum SceneFont {
   josefinSans('Josefin Sans', 'JosefinSans'),
   baloo2('Baloo 2', 'Baloo2'),
   pixelifySans('Pixelify Sans', 'PixelifySans'),
+  grenze('Grenze', 'Grenze'),
+  grenzeGotisch('Grenze Gotisch', 'GrenzeGotisch'),
   masthead('Null9 Masthead', 'Null9Masthead'),
   oldStandard('Old Standard TT', 'OldStandardTT'),
   oswald('Oswald', 'Oswald');
@@ -22,6 +24,11 @@ enum SceneFont {
 
   static final _asked = <SceneFont>{};
 
+  static final _read = <SceneFont>{};
+
+  /// Whether it can be used, for text that is laid out without a widget.
+  bool get isHere => _read.contains(this);
+
   /// Reads it, unless that was asked before.
   Future<void> load() async {
     if (!_asked.add(this)) return;
@@ -29,6 +36,7 @@ enum SceneFont {
       final font = FontLoader(family)
         ..addFont(rootBundle.load('fonts/$_file.ttf'));
       await font.load();
+      _read.add(this);
     } on Object catch (error) {
       // The app's own font stands in for it.
       debugPrint('No font $family: $error');

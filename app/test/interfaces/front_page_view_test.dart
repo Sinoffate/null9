@@ -337,6 +337,14 @@ void main() {
       expect(find.text('Muted by a moderator'), findsWidgets);
       expect(find.widgetWithText(OutlinedButton, 'Mute'), findsNothing);
       expect(find.widgetWithText(OutlinedButton, 'Unmute'), findsNothing);
+      final muted = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Muted'),
+      );
+      // Not as if the person had muted themselves.
+      expect(
+        muted.style!.foregroundColor!.resolve({WidgetState.disabled}),
+        Paper.night.red,
+      );
       await tester.tap(find.widgetWithText(OutlinedButton, 'Muted'));
       await tester.pumpAndSettle();
       expect(it.calls.state.value.isMuted, isTrue);

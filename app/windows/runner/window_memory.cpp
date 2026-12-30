@@ -55,17 +55,47 @@ void WindowMemory::Restore(HWND window) {
     EnumDisplayMonitors(nullptr, nullptr, AddMonitor,
                         reinterpret_cast<LPARAM>(&screens));
     rect = window_place::Fit(rect, screens);
-    // Twice, because Windows changes the size when a window comes to a monitor
-    // with another scale.
-    for (int i = 0; i < 2; i++) {
-      SetWindowPos(window, nullptr, rect.left, rect.top, rect.width,
-                   rect.height, SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    Move(window, rect);
     start_.is_maximized = place.is_maximized != 0;
   }
   const int32_t is_maximized = start_.is_maximized;
   start_ = Read(window);
   start_.is_maximized = is_maximized;
+  is_ready_ = true;
+}
+
+void WindowMemory::Move(HWND window, const Rect& rect) {
+  // Twice, because Windows changes the size when a window comes to a monitor
+  // with another scale.
+  for (int i = 0; i < 2; i++) {
+    SetWindowPos(window, nullptr, rect.left, rect.top, rect.width, rect.height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+}
+
+void WindowMemory::Pause(HWND window) {
+  if (!is_ready_) return;
+  if (IsIconic(window)) {
+    WINDOWPLACEMENT placement = {sizeof(placement)};
+    GetWindowPlacement(window, &placement);
+    before_ = Read(window);
+    before_.rect = ToRect(placement.rcNormalPosition);
+    before_.is_maximized = (placement.flags & WPF_RESTORETOMAXIMIZED) != 0;
+  } else {
+    before_ = Read(window);
+    // It is not maximized before it is shown for the first time.
+    if (before_.rect == start_.rect) before_.is_maximized = start_.is_maximized;
+    Save(window);
+  }
+  is_ready_ = false;
+}
+
+void WindowMemory::Resume(HWND window) {
+  if (is_ready_) return;
+  Move(window, before_.rect);
+  if (before_.is_maximized && IsWindowVisible(window) && !IsIconic(window)) {
+    ShowWindow(window, SW_MAXIMIZE);
+  }
   is_ready_ = true;
 }
 

@@ -347,13 +347,20 @@ class _OnAirState extends State<_OnAir> {
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: one.isOn ? paper.sheet : paper.ink,
-                      disabledForegroundColor: paper.faded,
+                      disabledForegroundColor: one.isTaken
+                          ? paper.red
+                          : paper.faded,
+                      disabledBackgroundColor: Colors.transparent,
                       iconColor: one.isOn ? paper.sheet : paper.ink,
-                      disabledIconColor: paper.faded,
+                      disabledIconColor: one.isTaken ? paper.red : paper.faded,
                       backgroundColor: one.isOn ? paper.ink : null,
                       side: BorderSide(
                         width: 2,
-                        color: one.onTap == null ? paper.faded : paper.ink,
+                        color: one.isTaken
+                            ? paper.red
+                            : one.onTap == null
+                            ? paper.faded
+                            : paper.ink,
                       ),
                       shape: const RoundedRectangleBorder(),
                       minimumSize: const Size(0, 42),
