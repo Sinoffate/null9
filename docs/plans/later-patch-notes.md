@@ -10,6 +10,7 @@ without the switch "Try what comes after 0.5.0", which
 
 - Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
   Arrow keys choose, and Enter goes there. On Android, the search button opens it.
+  "Jump to a channel or person" on the search page opens it without the key.
 - Before you type, it lists where you were last and what is unread.
 - A voice channel first shows who is there and whether your microphone will be on. A second press
   joins.

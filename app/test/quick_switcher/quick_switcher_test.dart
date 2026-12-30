@@ -4,7 +4,10 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/profiles/profile_window.dart';
 import 'package:null9/screens/call_bar.dart';
@@ -14,11 +17,24 @@ import 'package:null9/screens/stream_view.dart';
 
 import '../hotkeys/fake_held_keys_watcher.dart';
 import '../hotkeys/fake_hotkey_watcher.dart';
+import '../interfaces/fake_edge.dart';
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
 
+const _jump = 'Jump to a channel or person';
 final _box = find.bySemanticsLabel('Quick switcher');
 final _field = find.descendant(of: _box, matching: find.byType(TextField));
+
+/// What can be pressed and says [word] first. Not by what a screen reader says now, because
+/// that is only the box while it is open.
+Finder _saying(String word) => find.byWidgetPredicate((widget) {
+  final words = switch (widget) {
+    Text(:final data, :final semanticsLabel) => semanticsLabel ?? data,
+    Semantics(:final properties) => properties.label,
+    _ => null,
+  };
+  return words != null && RegExp('^$word\\b').hasMatch(words);
+}).hitTestable();
 
 ServerDetails _friday({
   Set<String> held = all,
@@ -50,7 +66,15 @@ ServerDetails _friday({
   ],
 );
 
+bool _hasFocus(WidgetTester tester) =>
+    Focus.of(tester.element(find.text(_jump))).hasPrimaryFocus;
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // A font that arrives while a test ends would count as an animation left running.
+  setUpAll(
+    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+  );
   late OpenApp it;
   setUp(() {
     it = OpenApp()..api.serverList = [serverWith(), _friday()];
@@ -137,6 +161,7 @@ void main() {
     await ctrlK(tester);
     expect(_box, findsNothing);
     expect(find.byType(SearchView), findsOneWidget);
+    expect(find.text(_jump), findsNothing);
     expect(it.settings.choicesWith('switcher.'), isEmpty);
   });
 
@@ -327,6 +352,36 @@ void main() {
     expect(it.session.channel?.id, 'room');
   });
 
+  for (final one in interfaces) {
+    for (final size in {
+      one.isEdgeBar ? const Size(1024, 640) : one.leastSize,
+      desktop,
+      const Size(3440, 1440),
+    }) {
+      testDesktop('${one.name} keeps the call in reach at $size', (
+        tester,
+      ) async {
+        if (one.isEdgeBar) FakeEdge();
+        it.settings.interface = one.id;
+        await open(tester, size: size);
+        await it.session.joinCall(it.session.channelHere('room')!);
+        it.calls.state.value = const CallState(phase: CallPhase.inCall);
+        await tester.pumpAndSettle();
+        await ctrlK(tester);
+        expect(_box, findsOneWidget);
+        for (final label in ['Deafen', 'Leave']) {
+          expect(_saying(label), findsWidgets, reason: label);
+        }
+        await tester.tap(_saying('Mute').first);
+        await tester.pumpAndSettle();
+        expect(it.calls.state.value.isMuted, isTrue);
+        expect(_box, findsOneWidget);
+        expect(_field.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   testDesktop('a person opens as their profile, on their server', (
     tester,
   ) async {
@@ -453,6 +508,64 @@ void main() {
     it.live.event('channel_deleted', 101, server: 's2');
     await tester.pumpAndSettle();
     expect(rows(tester).where((row) => row.startsWith('new-maps')), isEmpty);
+  });
+
+  testDesktop('the visited places go with a deleted account', (tester) async {
+    await open(tester);
+    expect(it.settings.choicesWith('switcher.'), isNotEmpty);
+    await it.session.deleteAccount('long enough');
+    await tester.pumpAndSettle();
+    expect(it.app.session, isNull);
+    expect(it.settings.choicesWith('switcher.'), isEmpty);
+  });
+
+  testDesktop('the search page opens it too, also without a key', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pumpAndSettle();
+    final line = find.ancestor(
+      of: find.text(_jump),
+      matching: find.byType(InkWell),
+    );
+    final key = find.descendant(of: line, matching: find.text('Ctrl + K'));
+    expect(key, findsOneWidget);
+    await tester.tap(line);
+    await tester.pumpAndSettle();
+    expect(_box, findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+
+    await it.hotkeys!.change(
+      it.hotkeys!.choices.having(HotkeyAction.search, null),
+    );
+    // Someone comes back to the page from the settings.
+    it.settings.triesNext = !it.settings.triesNext;
+    await tester.pumpAndSettle();
+    expect(line, findsOneWidget);
+    expect(key, findsNothing);
+
+    // From the field, with the keyboard only.
+    Focus.of(tester.element(find.text('Search').last)).requestFocus();
+    for (var n = 0; n < 60 && !_hasFocus(tester); n++) {
+      await press(tester, LogicalKeyboardKey.tab);
+    }
+    expect(_hasFocus(tester), isTrue);
+    await enter(tester);
+    expect(_box, findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+
+    // It makes room for what someone looks for.
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SearchView),
+        matching: find.byType(TextField),
+      ),
+      'hello',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text(_jump), findsNothing);
   });
 
   testDesktop('it closes when the person is signed out', (tester) async {

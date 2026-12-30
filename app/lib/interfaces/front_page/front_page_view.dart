@@ -7,6 +7,7 @@ import '../../api/models.dart';
 import '../../files/file_settings.dart';
 import '../../files/shared_picture.dart';
 import '../../profiles/person_picture.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/call_bar.dart' show callControls;
 import '../../screens/caller_menu.dart';
@@ -621,64 +622,68 @@ class _OnAirState extends State<_OnAir> {
     ];
   }
 
-  Widget _controls(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
-    child: LayoutBuilder(
-      builder: (context, box) => Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final one in callControls(
-            host.call,
-            host.session,
-            host.session.callChannel!,
-          ))
-            SizedBox(
-              width: (box.maxWidth - 6) / 2 - 0.1,
-              child: Tooltip(
-                message: one.label ?? one.text,
-                excludeFromSemantics: true,
-                child: Semantics(
-                  button: true,
-                  enabled: one.onTap != null,
-                  label: one.label ?? one.text,
-                  excludeSemantics: true,
-                  onTap: one.onTap,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: one.isOn ? paper.sheet : paper.ink,
-                      disabledForegroundColor: one.isTaken
-                          ? paper.red
-                          : paper.faded,
-                      disabledBackgroundColor: Colors.transparent,
-                      iconColor: one.isOn ? paper.sheet : paper.ink,
-                      disabledIconColor: one.isTaken ? paper.red : paper.faded,
-                      backgroundColor: one.isOn ? paper.ink : null,
-                      side: BorderSide(
-                        width: 2,
-                        color: one.isTaken
+  Widget _controls(BuildContext context) => CallSpot(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
+      child: LayoutBuilder(
+        builder: (context, box) => Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final one in callControls(
+              host.call,
+              host.session,
+              host.session.callChannel!,
+            ))
+              SizedBox(
+                width: (box.maxWidth - 6) / 2 - 0.1,
+                child: Tooltip(
+                  message: one.label ?? one.text,
+                  excludeFromSemantics: true,
+                  child: Semantics(
+                    button: true,
+                    enabled: one.onTap != null,
+                    label: one.label ?? one.text,
+                    excludeSemantics: true,
+                    onTap: one.onTap,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: one.isOn ? paper.sheet : paper.ink,
+                        disabledForegroundColor: one.isTaken
                             ? paper.red
-                            : one.onTap == null
-                            ? paper.faded
-                            : paper.ink,
+                            : paper.faded,
+                        disabledBackgroundColor: Colors.transparent,
+                        iconColor: one.isOn ? paper.sheet : paper.ink,
+                        disabledIconColor: one.isTaken
+                            ? paper.red
+                            : paper.faded,
+                        backgroundColor: one.isOn ? paper.ink : null,
+                        side: BorderSide(
+                          width: 2,
+                          color: one.isTaken
+                              ? paper.red
+                              : one.onTap == null
+                              ? paper.faded
+                              : paper.ink,
+                        ),
+                        shape: const RoundedRectangleBorder(),
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        textStyle: labelText(16, paper.ink),
                       ),
-                      shape: const RoundedRectangleBorder(),
-                      minimumSize: const Size(0, 42),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      textStyle: labelText(16, paper.ink),
-                    ),
-                    onPressed: one.onTap,
-                    icon: Icon(one.icon, size: 18),
-                    label: Text(
-                      one.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      onPressed: one.onTap,
+                      icon: Icon(one.icon, size: 18),
+                      label: Text(
+                        one.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     ),
   );

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../quick_switcher/visited.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
@@ -255,6 +256,7 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);
+        VisitedPlaces.forget(settings, session.account.id);
       }
     }
     unawaited(

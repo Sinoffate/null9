@@ -486,6 +486,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.search;
   });
 
+  /// Null without a switcher, and for someone who took its key away.
+  String? get _switcherKey => widget.settings.triesLater
+      ? _hotkeys?.choices[HotkeyAction.search]?.label
+      : null;
+
   Future<void> _openSwitcher() async {
     if (_switcher != null || _session.servers.isEmpty) return;
     // An edge bar has no room for it.
@@ -1205,6 +1210,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           session: _session,
           onOpen: _openMessage,
           words: _searchWords,
+          onJump: widget.settings.triesLater ? _openSwitcher : null,
+          jumpKey: _switcherKey,
         ),
       ),
       _Pane.settings when page != null => (
@@ -1745,9 +1752,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _search(isQuick: false),
           // The button looks for messages, and the key for places.
-          switcherKey: widget.settings.triesLater
-              ? _hotkeys?.choices[HotkeyAction.search]?.label
-              : null,
+          switcherKey: _switcherKey,
           onServer: _closePane,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)

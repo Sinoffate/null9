@@ -182,6 +182,7 @@ class _SwitcherState extends State<_Switcher> {
     // On a touchscreen it would only look like a choice that is made already.
     _showsMark = defaultTargetPlatform != TargetPlatform.android;
     _field.addListener(_onText);
+    _session.addListener(_onSession);
     WidgetsBinding.instance.addPostFrameCallback(_measure);
   }
 
@@ -189,6 +190,7 @@ class _SwitcherState extends State<_Switcher> {
   void dispose() {
     _pause?.cancel();
     _still?.cancel();
+    _session.removeListener(_onSession);
     _field.dispose();
     _focus.dispose();
     super.dispose();
@@ -203,10 +205,17 @@ class _SwitcherState extends State<_Switcher> {
     WidgetsBinding.instance.addPostFrameCallback(_measure);
   }
 
+  /// Kept until the session or the text changes, because a call changes all the time.
+  List<Place>? _all;
+  List<FoundPlace>? _found;
+
+  void _onSession() => _all = _found = null;
+
   void _onText() {
     // Also tells about the cursor.
     if (_field.text == _textBefore) return;
     _textBefore = _field.text;
+    _found = null;
     setState(() {
       _marked = null;
       _expanded = null;
@@ -546,7 +555,7 @@ class _SwitcherState extends State<_Switcher> {
   List<Widget> _parts(BuildContext context) {
     final palette = context.palette;
     final query = PlaceFinder.queryOf(_field.text);
-    final all = placesOf(_session);
+    final all = _all ??= placesOf(_session);
     final stops = <_Stop>[];
     final parts = <Widget>[];
     // What Enter presses must be known before the rows are made.
@@ -644,7 +653,7 @@ class _SwitcherState extends State<_Switcher> {
         words(const _Words('Type a few letters of a name.'));
       }
     } else {
-      final found = _finder.find(
+      final found = _found ??= _finder.find(
         query,
         all,
         visited: widget.route.visited.keys,
@@ -930,7 +939,7 @@ class _Row extends StatelessWidget {
                 ),
                 if (mentions > 0) CountBadge(mentions),
                 if (isMarked && showsEnter && !_isTouch)
-                  const _Key(name: 'Enter'),
+                  const KeySign(name: 'Enter'),
               ],
             ),
           ),
@@ -1139,11 +1148,14 @@ class _Keys extends StatelessWidget {
       children: [
         for (final (keys, words) in const [
           (
-            [_Key(icon: Icons.arrow_upward), _Key(icon: Icons.arrow_downward)],
+            [
+              KeySign(icon: Icons.arrow_upward),
+              KeySign(icon: Icons.arrow_downward),
+            ],
             'choose',
           ),
-          ([_Key(name: 'Enter')], 'go there'),
-          ([_Key(name: 'Esc')], 'close'),
+          ([KeySign(name: 'Enter')], 'go there'),
+          ([KeySign(name: 'Esc')], 'close'),
         ])
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -1161,8 +1173,9 @@ class _Keys extends StatelessWidget {
   );
 }
 
-class _Key extends StatelessWidget {
-  const _Key({this.name, this.icon});
+/// A key of the keyboard, as it stands in a hint.
+class KeySign extends StatelessWidget {
+  const KeySign({super.key, this.name, this.icon});
 
   final String? name;
 

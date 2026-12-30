@@ -32,7 +32,13 @@ class VisitedPlaces {
   /// someone searches.
   static const _most = 20;
 
-  String get _name => 'switcher.visited.${_session.account.id}';
+  static String _nameFor(String accountId) => 'switcher.visited.$accountId';
+
+  String get _name => _nameFor(_session.account.id);
+
+  /// Removes what was kept for an account that is gone.
+  static void forget(Settings settings, String accountId) =>
+      settings.setChoice(_nameFor(accountId), null);
 
   /// The [Place.key] of each place, the last one first.
   List<String> get keys =>

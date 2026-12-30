@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
 import '../../call/call_service.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../screens/caller_menu.dart';
 import '../../screens/call_bar.dart' show callControls;
 import '../../screens/channel_list.dart' show channelSections;
@@ -570,7 +571,7 @@ class _GameViewState extends State<GameView> {
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               color: GameColours.innerFrame,
             ),
-            _Grid(_callOptions()),
+            CallSpot(child: _Grid(_callOptions())),
           ],
         ),
       ),
