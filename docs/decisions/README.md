@@ -26,3 +26,9 @@ decision, and what follows from it.
 | [0016](0016-direct-messages-with-mls.md) | Encrypt direct messages with MLS, one line for each conversation | Proposed |
 | [0017](0017-direct-connections.md) | Connect two people directly for calls, messages and files | Proposed |
 | [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
+| [0021](0021-guests-without-an-account.md) | Keep guests apart from accounts | Proposed |
+| [0022](0022-spare-server-with-one-in-charge.md) | Follow with spare servers, and keep one in charge | Proposed |
+| [0023](0023-linked-servers-with-signed-statements.md) | Link servers with signed statements that the visitor's app carries | Proposed |
+| [0024](0024-own-login-through-the-null9-server.md) | Let the Null9 server speak to the host's login service | Proposed |
+| [0025](0025-own-ai-that-only-answers.md) | Let an AI only answer, where all of its readers already read | Proposed |
+| [0026](0026-evening-server-trusted-by-fingerprint.md) | Trust an evening's server by the fingerprint in its invite | Proposed |

@@ -23,7 +23,7 @@ use crate::{
     permissions::Permissions,
     pins,
     reactions::{self, Reaction},
-    streams, text, threads,
+    slow_mode, streams, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -308,10 +308,11 @@ pub async fn create(
     if !body.file_ids.is_empty() {
         access.require_in(channel_id, Permissions::ATTACH_FILES)?;
     }
-    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (kind, slow_mode_seconds): (Kind, i32) =
+        sqlx::query_as("SELECT kind, slow_mode_seconds FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(&mut *tx)
+            .await?;
     // Only streams start a thread in a voice channel.
     if kind != Kind::Text && body.thread_root_id.is_none() {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
@@ -350,6 +351,8 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(message)));
     }
 
+    // After looking for the nonce: sending again is not writing again.
+    slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };

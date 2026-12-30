@@ -262,6 +262,11 @@ void main() {
     await api.setMutedInCall('c1', 'u1', isMuted: true);
     expect(requests.last.$1, 'PUT');
     expect(requests.last.$2, '/channels/c1/call/members/u1/mute');
+    for (final (isStopped, method) in [(true, 'PUT'), (false, 'DELETE')]) {
+      await api.setCameraStopped('c1', 'u1', isStopped: isStopped);
+      expect(requests.last.$1, method);
+      expect(requests.last.$2, '/channels/c1/call/members/u1/camera-stop');
+    }
     await api.setTakenOut('c1', 'u1', isTakenOut: false);
     expect(requests.last.$1, 'DELETE');
     expect(requests.last.$2, '/channels/c1/call/members/u1/removal');
@@ -280,6 +285,8 @@ void main() {
     );
     await api.updateServer('s1', away: (null,));
     await api.updateServer('s1', maxViewers: 0);
+    await api.updateServer('s1', seerrAddress: ('https://a.example',));
+    await api.updateServer('s1', seerrAddress: (null,));
     expect(requests.map((one) => (one.$1, one.$2)).toSet(), {
       ('PATCH', '/servers/s1'),
     });
@@ -294,6 +301,8 @@ void main() {
       },
       {'away': null},
       {'max_viewers': 0},
+      {'seerr_address': 'https://a.example'},
+      {'seerr_address': null},
     ]);
   });
 

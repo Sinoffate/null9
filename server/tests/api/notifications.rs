@@ -9,7 +9,7 @@ async fn settings_follow_a_person_between_devices(db: PgPool) {
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     let phone = server.sign_in("bob").await;
-    let start = json!({ "do_not_disturb": false, "accepts_pokes": true, "event_reminders": true, "servers": { &id: "mentions" }, "channels": {}, "muted_servers": [], "muted_channels": [] });
+    let start = json!({ "do_not_disturb": false, "accepts_pokes": true, "event_reminders": true, "servers": { &id: "mentions" }, "channels": {}, "muted_servers": [], "muted_channels": [], "stream_follows": [] });
     assert_eq!(phone.get("/me/notifications").await.ok(200), start);
 
     let mut live = phone.live(json!({})).await;
@@ -28,7 +28,7 @@ async fn settings_follow_a_person_between_devices(db: PgPool) {
     }
     let changed = json!({
         "do_not_disturb": true, "accepts_pokes": true, "event_reminders": true, "servers": { &id: "nothing" }, "channels": { &channel: "all" },
-        "muted_servers": [], "muted_channels": []
+        "muted_servers": [], "muted_channels": [], "stream_follows": []
     });
     assert_eq!(phone.get("/me/notifications").await.ok(200), changed);
 

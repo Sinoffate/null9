@@ -462,8 +462,9 @@ NULL9_PRIVACY_URL="https://example.org/privacy"
 ### Let people ask for films and series
 
 If you run [Seerr](https://docs.seerr.dev/) with a Plex server, a Null9 server can tell its members
-where it is, so that they can [ask for films and series](media-requests.md) in the app. **The app
-part is not built yet.** What it will need:
+where it is, so that they can [ask for films and series](media-requests.md) in the app. Until 0.5.0,
+only test versions of the app have this, behind the switch "Try what is coming in 0.5.0". Enter the
+address in the server's settings, under "Server". What it needs:
 
 - **An HTTPS address for Seerr that members can reach,** without a path, such as
   `https://requests.example.com`.
@@ -571,6 +572,8 @@ nobody can send traffic to other machines through it. The exact versions of all 
 are fixed in [compose.yaml](../deploy/compose.yaml).
 
 ## Test a change to the packaging
+
+`deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports

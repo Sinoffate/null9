@@ -17,6 +17,9 @@ enum Null9Encoder : int32_t {
   kSmall = 4,
 };
 
+// The numbers are the same in number_of in ../mod.rs.
+enum Null9Format : int32_t { kH264 = 0, kH265 = 1, kAv1 = 2 };
+
 struct Null9Source {
   // An HWND, or 0 for a screen.
   intptr_t window;
@@ -40,6 +43,8 @@ struct Null9Wanted {
   // next calls, and only while the graphics card encodes.
   int32_t small_width;
   int32_t small_height;
+  // If no encoder makes this one, it is H.264.
+  Null9Format format;
 };
 
 struct Null9Picture {
@@ -55,6 +60,10 @@ struct Null9Picture {
   size_t length;
   const uint8_t* planes[3];
   int32_t strides[3];
+  // What a graphics card made, and its size.
+  Null9Format format;
+  int32_t encoded_width;
+  int32_t encoded_height;
 };
 
 enum Null9State : int32_t {
@@ -74,6 +83,6 @@ Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, 
                               void* context);
 void null9_capture_close(Null9Capture* capture);
 
-// Whether an encoder works on any graphics card of this computer.
-bool null9_encoder_works(Null9Encoder encoder);
+// Whether an encoder works on any graphics card of this computer, and makes this format.
+bool null9_encoder_works(Null9Encoder encoder, Null9Format format);
 }
