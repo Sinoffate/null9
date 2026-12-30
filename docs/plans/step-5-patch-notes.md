@@ -21,6 +21,13 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Turn on your camera in a call. You see your own picture first, and nobody else does until you say
+  so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
+  in the menu of its tray icon.
+- Make a camera large with a click, hide one or all of them, and choose in the settings how good
+  your own picture is. On a phone, cameras wait on mobile data until you ask for them.
+- Cameras are encrypted like voices: the server passes them on and can't see them. Roles decide who
+  may use one, moderators can stop a camera, and a server can set how many may be on at once.
 - Ask for films and series for the group's Plex server. If whoever runs your server connected Seerr,
   open Requests on Plex above the channels, sign in with Plex, and search. You see what is there already and
   how far your requests are. Null9 asks you first whether you trust that Seerr, because it gets access
