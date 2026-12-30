@@ -26,7 +26,7 @@ async fn a_poke_reaches_every_device_of_one_person(db: PgPool) {
 
     ann.post(&path(&id, &bob), json!({ "message": "  Raid time " })).await.ok(204);
     let expected = json!({
-        "type": "poke", "server_id": id, "user_id": ann.id, "user_name": "ann",
+        "type": "poke", "server_id": id, "user_id": ann.id, "user_name": "ann", "username": "ann",
         "message": "Raid time"
     });
     for live in &mut bobs {

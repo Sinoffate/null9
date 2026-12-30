@@ -153,6 +153,7 @@ sealed class LiveUpdate {
       serverId: json['server_id'] as String,
       userId: json['user_id'] as String,
       name: json['user_name'] as String,
+      username: json['username'] as String?,
       message: json['message'] as String,
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
@@ -317,6 +318,7 @@ class LivePoke extends LiveUpdate {
     required this.serverId,
     required this.userId,
     required this.name,
+    this.username,
     this.message = '',
   });
 
@@ -324,6 +326,9 @@ class LivePoke extends LiveUpdate {
   final String serverId;
   final String userId;
   final String name;
+
+  /// Nobody else can take this one, unlike the name. Null from an older server.
+  final String? username;
 
   /// What they added, or nothing.
   final String message;

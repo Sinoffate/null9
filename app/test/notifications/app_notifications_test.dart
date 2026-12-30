@@ -230,6 +230,7 @@ void main() {
         'server_id': 's1',
         'user_id': 'bob',
         'user_name': 'Bob',
+        'username': 'bob',
         'message': message,
       });
       await pumpEventQueue();
