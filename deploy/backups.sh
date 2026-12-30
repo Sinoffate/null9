@@ -51,6 +51,8 @@ case $1 in
         # Only the database of a test could be in there, if one was going on.
         docker volume rm "${COMPOSE_PROJECT_NAME:-null9}_backup-test" > /dev/null 2>&1 || true
         set_line COMPOSE_PROFILES
+        # Tells the Null9 server that no backups are to be expected.
+        rm -f nightly/status/on
         echo "Off. The backups that you have stay in deploy/nightly."
         exit 0
         ;;

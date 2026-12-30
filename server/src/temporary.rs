@@ -390,7 +390,7 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
-            machine: crate::health::Machine::real(None, None, None),
+            machine: crate::health::Machine::real(None, None, None, None),
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {
