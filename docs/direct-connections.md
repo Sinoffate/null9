@@ -166,6 +166,8 @@ the server.
 - An entry whose contents travel directly has `data: null`, `sha256` and `size`. One that ended has the kind `ended`.
 - `direct_signal` on `/live` carries `conversation_id`, `from`: a session id, `connection` and `data`. It is never stored. `POST` answers
   `204` whether or not it was passed on, so it says nothing about blocks or who is there.
+- A signal can also go to another device of the same person in that conversation, because a message goes directly only if every device
+  is connected.
 - The server passes a signal on only in a pair that is open, that both accepted, and where both have `connect_directly` on. Both
   devices must be approved. The app checks the same. At most 60, then 2 a second.
 - A conversation has `direct`: whether the server would pass signals on. It is `false` in the same way for a block, a closed pair and either

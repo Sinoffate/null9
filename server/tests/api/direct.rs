@@ -1569,6 +1569,7 @@ async fn devices_can_only_find_each_other_when_both_people_want_it(db: PgPool) {
     let bob = server.join(&ann, &place, "bob").await;
     let bobs = Device::first(bob.clone()).await;
     let mut desk = Device::first(ann.clone()).await;
+    let laptop = desk.approve(server.sign_in("ann").await).await;
     let mut hers = Device::first(tess.clone()).await;
     let id = desk.pair_with(&tess).await;
     let group = text(&desk.write_to("group", &[&tess]).await.ok(201)["id"]);
@@ -1611,13 +1612,18 @@ async fn devices_can_only_find_each_other_when_both_people_want_it(db: PgPool) {
     accept(&hers, &group).await;
     assert_eq!(desk.show(&id).await["direct"], true);
     signal(&mut live, &id, &desk, &hers, true).await;
-    // Not in a group, not to a device that waits, and not to someone else's or one's own.
+    // One's own devices too, because a message goes directly only if it reaches all of them.
+    let mut own = laptop.client.live(json!({})).await;
+    next_of(&mut own, "direct").await;
+    signal(&mut own, &id, &desk, &laptop, true).await;
+    signal(&mut own, &id, &laptop, &laptop, false).await;
+    signal(&mut own, &group, &desk, &laptop, false).await;
+    // Not in a group, not to a device that waits, and not to someone else's.
     assert_eq!(desk.show(&group).await["direct"], false);
     signal(&mut live, &group, &desk, &hers, false).await;
     signal(&mut news, &id, &desk, &new, false).await;
     signal(&mut news, &id, &new, &desk, false).await;
     signal(&mut live, &id, &desk, &bobs, false).await;
-    signal(&mut live, &id, &desk, &desk, false).await;
     // Someone who is not in the conversation learns nothing about it.
     let body = json!({ "to": hers.me.session, "connection": Uuid::new_v4(), "data": "x" });
     let path = format!("/conversations/{id}/signal");
@@ -1634,6 +1640,7 @@ async fn devices_can_only_find_each_other_when_both_people_want_it(db: PgPool) {
     let off = desk.show(&id).await;
     assert_eq!((&off["direct"], &off["state"]), (&json!(false), &json!("open")));
     signal(&mut live, &id, &desk, &hers, false).await;
+    signal(&mut own, &id, &desk, &laptop, false).await;
     connect_directly(&tess, true).await;
     connect_directly(&ann, false).await;
     assert_eq!(desk.show(&id).await, off);

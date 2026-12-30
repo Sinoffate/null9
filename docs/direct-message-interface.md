@@ -255,7 +255,8 @@ How two devices use these is in [direct-connections.md](direct-connections.md).
 | `PUT /conversations/{id}/entries/{number}/message` | The sealed bytes themselves, not JSON | `204`, or `409` with `stale` when the place has ended |
 | `POST /files/{file}/have` | | `204`. This device has the file, or doesn't want it |
 
-- **A signal** goes only to the device in `to`, if it is connected, and is never stored. Both devices must be approved, and `direct`
+- **A signal** can go to any other device in the conversation, also to one of the same person, because a message goes directly only if
+  it reaches all of them. It goes only to the device in `to`, if it is connected, and is never stored. Both devices must be approved, and `direct`
   must be `true`. The answer is `404` only to someone who isn't in the conversation.
 - **A place** is an entry without contents: `data` is `null`, and it has `sha256` and `size`. While `direct` is `false`, the answer is
   `409` with `stale`: load the conversation again, and send the message itself.

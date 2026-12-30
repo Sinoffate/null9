@@ -41,7 +41,8 @@ pub struct Send {
     data: String,
 }
 
-/// Answers the same whether or not it was passed on. Otherwise it would say who has blocked
+/// To any other device in the conversation, also one of the same person: a message goes directly
+/// only if it reaches all of them. Answers the same whether or not it was passed on. Otherwise it would say who has blocked
 /// someone, and who is there.
 pub async fn send(
     app: State,
@@ -60,8 +61,8 @@ pub async fn send(
           AND EXISTS (SELECT FROM direct_devices d
              JOIN sessions s ON s.id = d.session_id AND s.expires_at > now()
              JOIN conversation_people other ON other.user_id = d.user_id
-             WHERE d.session_id = $4 AND d.state = 'approved'
-                 AND other.conversation_id = c.id AND other.user_id <> $2)
+             WHERE d.session_id = $4 AND d.session_id <> $3 AND d.state = 'approved'
+                 AND other.conversation_id = c.id)
          FROM conversations c JOIN conversation_people me ON me.conversation_id = c.id
          WHERE c.id = $1 AND me.user_id = $2 AND NOT me.declined"
     ))
