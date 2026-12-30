@@ -88,8 +88,10 @@ server's information. We read "group" as one Null9 server.
   roles.
 - **A closed section** shows neither its title nor that it exists. The server never sends it to
   the app of someone without the role. No number, gap, search or notification gives it away.
-- **Who may edit:** a new permission. Earlier versions are kept for 30 days, so that a mistake can be
-  taken back. Someone who may not see a section can't see its earlier versions.
+- **Who may edit:** a new permission. Whoever has it can read every section, so that none ends up with
+  nobody who can repair it. The app says so where the permission is given.
+- **Earlier versions are kept for 30 days,** so that a mistake can be taken back. So are sections and games
+  that were taken off. Someone who may not see a section can't see its earlier versions.
 - **The panel of game servers from the first plan** follows the shelf, because it would otherwise
   give away the address. For someone who may not see a linked section:
   - The Null9 server leaves that game server out. Their app gets no name, address, map or player count,
@@ -129,7 +131,8 @@ server's information. We read "group" as one Null9 server.
 
 - **First three:** four in a row for two, a quiz with questions that people write themselves, and
   draw and guess. The last one uses the whiteboard.
-- **Others in the channel can watch.** Someone who leaves loses their place after a minute.
+- **Others in the channel can watch.** Someone who leaves loses their place after a minute, and in four
+  in a row someone else can take it.
 - **Each game is a part of Null9.** Games from others would mean running strangers' code.
 - **Questions** come from the group, so we need no list with a licence.
 - **Left out:** scores over time, playing for anything, and playing against the computer.
@@ -145,8 +148,11 @@ server's information. We read "group" as one Null9 server.
   Each person sees that the game muted them.
 - **Everyone agrees first.** People press "Join the game" and are told that it can mute them. Leaving
   the game ends that at once. Those who did not join are never muted by it.
-- **When the night ends,** nobody's microphone opens by itself. Each person is as they were before,
-  and someone who had muted themselves stays muted. A mute by a moderator stays too.
+- **It cuts off all their sound,** also the soundboard, whispers and the sound of a shared screen.
+- **Whoever leads doesn't play,** isn't muted, and sees every role and what was picked, because Null9
+  doesn't know the rules of the games. People are told so before they join.
+- **When the night ends,** nobody's microphone opens by itself. Everyone who was muted stays muted until
+  they unmute themselves. A mute by a moderator stays too.
 - **If the leader's app is gone for 30 seconds,** or the night lasts longer than 5 minutes, it ends.
 - **The night's choices** are made by pressing a name, so nobody has to speak.
 - **Left out:** the rules of particular games, and secret voice talks at night. Whispers can follow
