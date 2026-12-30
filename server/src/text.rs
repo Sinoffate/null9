@@ -30,15 +30,19 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
 
 /// What someone says about themselves: a few lines, or nothing.
 pub fn about(value: &str) -> Result<String> {
-    const FIELD: &str = "The text about you";
+    lines("The text about you", value, 300, 10)
+}
+
+/// Like `line`, but with line breaks.
+pub fn lines(field: &str, value: &str, max: usize, max_lines: usize) -> Result<String> {
     let lines: Vec<&str> = value.trim().lines().map(str::trim_end).collect();
     if lines.iter().any(|line| hides_something(line)) {
-        return invalid(format!("{FIELD} contains characters that are not allowed."));
+        return invalid(format!("{field} contains characters that are not allowed."));
     }
     let value = lines.join("\n");
-    at_most(FIELD, value.chars().count(), 300)?;
-    if lines.len() > 10 {
-        return invalid(format!("{FIELD} has more than 10 lines."));
+    at_most(field, value.chars().count(), max)?;
+    if lines.len() > max_lines {
+        return invalid(format!("{field} has more than {max_lines} lines."));
     }
     Ok(value)
 }

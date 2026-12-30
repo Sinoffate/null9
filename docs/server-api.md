@@ -455,6 +455,42 @@ A server can have emoji of its own, for messages and reactions there.
 - `emoji_changed` announces every change. Load the list again.
 - Servers from before this answer `404`.
 
+### Welcome page and message of the day
+
+The welcome page is for people who have just joined. The message of the day is a short
+announcement that each person sees once. Neither shows a notification.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/welcome` | | Membership |
+| `PUT /servers/{server}/welcome` | `is_on`, `text`, `channel_ids` | `edit_welcome` |
+| `PUT /servers/{server}/welcome/done` | | Membership |
+| `PUT /servers/{server}/daily-message` | `heading`, `text`?, `ends_at`? | `edit_welcome` |
+| `DELETE /servers/{server}/daily-message` | | `edit_welcome` |
+| `PUT /servers/{server}/daily-message/seen` | `id` | Membership |
+
+`GET` answers with `page`, `is_due` and `message`. Servers from before this answer `404`.
+
+- **`page`** has what `PUT` sends, or is `null`. One that is off is there only for people with
+  `edit_welcome`. `text` has up to 1000 characters and 20 lines. `channel_ids` are up to 10
+  channels to start with, in their order.
+- **Hidden channels** are left out of the answer, and naming one is refused like a missing
+  channel. When someone saves the page, those that are hidden from them stay on it, at the end.
+- **`is_due`** says whether the app should open the page by itself. That is so for someone who
+  joined while the page was on, until one of their devices sends `done`. The app sends that when
+  they finish the page or skip it. Everyone can still open the page later.
+- **`message`** has `id`, `heading` (up to 100 characters), `text` (up to 2000 characters and 40
+  lines), `author_id`, `author_name`, `created_at`, `ends_at` and `is_new`, or is `null`. It is
+  gone after `ends_at`. Without one it stays until someone replaces or deletes it.
+- **`is_new`** is `true` until one of the person's devices sends `seen` with the `id`. Sending an
+  older `id` changes nothing. An app doesn't show a new message during a call.
+- Another heading or text makes a new message, which everyone sees again. Another `ends_at` alone
+  does not.
+- `welcome_changed` announces every change. `welcome_seen` tells a person's devices that one of
+  them sent `done` or `seen`. Load both again.
+- The server keeps the last message that each member saw, and whether the page is due. It forgets
+  both when they leave. The message goes with its author's account.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
@@ -494,6 +530,8 @@ or name of a person.
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
+| `welcome_updated` | Changed: `is_on`, `text`, `channels`. The last two only say that it happened |
+| `daily_message_set`, `daily_message_removed` | `ends_at` if it has one. Never the words |
 | `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color`, `limits` |
@@ -563,7 +601,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji`, `edit_welcome` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -591,7 +629,7 @@ it also covered has names of its own:
 | --- | --- | --- |
 | `manage_channels` | Name, topic, emoji and color | `make_channels`, `delete_channels`, `arrange_channels` (order, groups and spacers), `change_channel_sound` |
 | `manage_roles` | Making, changing and deleting roles | `give_roles`, `change_channel_permissions`, `explain_access` |
-| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji` |
+| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji`, `edit_welcome` |
 | `ban_members` | Banning | `view_bans`, `undo_bans` |
 | `mute_members` | Muting in calls | `turn_off_join_sounds` |
 | `move_members` | Moving to another call | `take_out_members`, `join_full_channels` |
@@ -1365,6 +1403,7 @@ start from now. The server then sends:
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `welcome_seen` | The person saw the message of the day in `server_id`, or finished its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |
@@ -1374,6 +1413,7 @@ start from now. The server then sends:
 | `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
+| `welcome_changed` | | Load the [welcome page and message of the day](#welcome-page-and-message-of-the-day) again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.

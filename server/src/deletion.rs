@@ -232,6 +232,7 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM daily_messages WHERE author_id = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -283,12 +284,13 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         .bind(server_id)
         .execute(&mut *tx)
         .await?;
-        // With the reactions that others made with them.
-        sqlx::query("DELETE FROM emoji WHERE added_by = $1 AND server_id = $2")
-            .bind(user_id)
-            .bind(server_id)
-            .execute(&mut *tx)
-            .await?;
+        for query in [
+            // With the reactions that others made with them.
+            "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            "DELETE FROM daily_messages WHERE author_id = $1 AND server_id = $2",
+        ] {
+            sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
+        }
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;

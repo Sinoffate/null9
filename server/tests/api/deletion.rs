@@ -55,6 +55,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("daily_messages.author_id", "goes with the row"),
+    ("daily_messages.body", "goes with the row"),
+    ("daily_messages.heading", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
@@ -95,6 +98,7 @@ const OTHERS: &str = "
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps
+    daily_messages: server_id id created_at ends_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     friend_requests: created_at declined withdrawn
@@ -104,7 +108,8 @@ const OTHERS: &str = "
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify join_sound_off
+    members: server_id joined_at joined_seq notify join_sound_off welcome_due
+        seen_daily_message
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
@@ -134,6 +139,8 @@ const OTHERS: &str = "
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes
+    welcome: server_id is_on words
+    welcome_channels: server_id channel_id position
 ";
 
 fn others() -> Vec<String> {
@@ -214,6 +221,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
+    let daily = json!({ "heading": "Zanzibar's day", "text": "zanzibar says hi" });
+    zan.put(&format!("/servers/{id}/daily-message"), daily).await.ok(204);
     let voice = ann.voice_channel(id).await;
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);

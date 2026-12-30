@@ -68,6 +68,7 @@ permissions! {
     PIN_MESSAGES = 46, "pin_messages";
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
+    EDIT_WELCOME = 55, "edit_welcome";
 }
 
 impl Permissions {
@@ -96,7 +97,8 @@ impl Permissions {
                     | Self::SWITCH_RECORDING.0
                     | Self::SET_AWAY_CHANNEL.0
                     | Self::MANAGE_INVITES.0
-                    | Self::MANAGE_EMOJI.0,
+                    | Self::MANAGE_EMOJI.0
+                    | Self::EDIT_WELCOME.0,
             ),
         ),
         (Self::BAN_MEMBERS, Self(Self::VIEW_BANS.0 | Self::UNDO_BANS.0)),
@@ -308,7 +310,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 49);
+        assert_eq!(Permissions::ALL.each().count(), 50);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND

@@ -51,4 +51,5 @@ mod version;
 mod voice;
 mod voice_state;
 mod watch;
+mod welcome;
 mod whispers;

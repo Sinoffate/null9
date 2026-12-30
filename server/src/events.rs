@@ -82,6 +82,10 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person saw the message of the day of this server, or is done with its welcome page.
+    WelcomeSeen {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -92,6 +96,8 @@ pub enum Event {
     ChannelsChanged,
     /// Emoji were added, renamed or removed.
     EmojiChanged,
+    /// The welcome page or the message of the day.
+    WelcomeChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, picture, join sound, status or text about themselves.
@@ -115,6 +121,7 @@ impl Event {
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
             Event::EmojiChanged => ("emoji_changed", None, None),
+            Event::WelcomeChanged => ("welcome_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -255,6 +262,8 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM daily_messages WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM daily_messages WHERE ends_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL

@@ -86,6 +86,7 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod welcome;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -279,6 +280,13 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
+        .route("/servers/{server}/welcome", get(welcome::show).put(welcome::set))
+        .route("/servers/{server}/welcome/done", put(welcome::done))
+        .route(
+            "/servers/{server}/daily-message",
+            put(welcome::set_message).delete(welcome::remove_message),
+        )
+        .route("/servers/{server}/daily-message/seen", put(welcome::see_message))
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
         .route("/servers/{server}/timeouts", get(timeouts::list))
