@@ -718,8 +718,8 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
 read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`). What
-moves in a drawn scene does so through `SceneBeat`, which rests while Null9 is not in front and
-for people who want less motion.
+moves in a drawn scene does so through `SceneMotion`, or step by step through `SceneBeat`. Both
+rest while Null9 is not in front and for people who want less motion.
 
 ### Command line
 
@@ -757,6 +757,22 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
 - Text channels are the keys below the paper. When there are many, unread ones get a key first,
   and "All channels" lists the rest.
 - Nothing in it moves by itself.
+
+### Dive
+
+![Layers of water with fish and a yellow submarine, bottles on the surface, and an open letter](desktop-dive.png)
+
+- Each voice channel is a layer of water, deeper and deeper. This person is the submarine, and
+  everyone else a fish. The account decides which fish, so it is the same for everybody.
+- Only "Dive in" joins a call. The water and the fish never do, so that a stray click opens no
+  microphone. Above the button stands who records.
+- Whoever talks has a sign of sound waves. Mutes, recordings and warnings have the usual signs,
+  and a click on a fish opens the usual menu. In a full call the places go as on the old radio.
+- Text channels are bottles on the surface. Those with something new shine and come first. A
+  press opens the letter, and another one puts it back.
+- The usual panel about the call and the four buttons stand below the water. "Surface" leaves.
+- The fish move only while someone in the call talks, the window is in front and the system
+  does not ask for less motion.
 
 ### Role-playing game
 

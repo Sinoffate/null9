@@ -105,6 +105,31 @@ List<SceneCaller> sceneCallers(InterfaceHost host, Channel channel) =>
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
 
+/// The same number for the same id, on every device and after every start.
+int steadyNumber(String id) {
+  var number = 7;
+  for (final unit in id.codeUnits) {
+    number = (number * 31 + unit) & 0x3FFFFFFF;
+  }
+  return number;
+}
+
+/// One of [most] colours for each of [ids]: the same one for the same person, unless
+/// someone else in the room has it already.
+Map<String, int> coloursOf(Iterable<String> ids, int most) {
+  final free = <int>{};
+  final colours = <String, int>{};
+  for (final id in ids.toList()..sort()) {
+    if (free.isEmpty) free.addAll([for (var n = 0; n < most; n++) n]);
+    var colour = steadyNumber(id) % most;
+    while (!free.remove(colour)) {
+      colour = (colour + 1) % most;
+    }
+    colours[id] = colour;
+  }
+  return colours;
+}
+
 /// Picks who gets a place where there is not room for everyone.
 ///
 /// Whoever talks gets one, and keeps it until someone else needs it, so that nobody jumps

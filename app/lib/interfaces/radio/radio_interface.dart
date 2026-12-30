@@ -618,46 +618,49 @@ class _Paper extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Expanded(
-              child: SceneTheme(
-                palette: RadioLook.paper,
-                child: Material(
-                  color: RadioLook.paper.main,
-                  borderRadius: BorderRadius.circular(4),
-                  clipBehavior: Clip.antiAlias,
-                  child: switch (host.textChannel) {
-                    final channel? => SceneChannel(
-                      host: host,
-                      channel: channel,
-                    ),
-                    null => const Center(
-                      child: Text('There is no text channel here.'),
-                    ),
-                  },
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Expanded(
+                child: SceneTheme(
+                  palette: RadioLook.paper,
+                  child: Material(
+                    color: RadioLook.paper.main,
+                    borderRadius: BorderRadius.circular(4),
+                    clipBehavior: Clip.antiAlias,
+                    child: switch (host.textChannel) {
+                      final channel? => SceneChannel(
+                        host: host,
+                        channel: channel,
+                      ),
+                      null => const Center(
+                        child: Text('There is no text channel here.'),
+                      ),
+                    },
+                  ),
                 ),
               ),
-            ),
-            TextChannelKeys(
-              host: host,
-              most: 6,
-              style: _nameStyle,
-              padding: 16,
-              builder: (channel, onTap) => _Key(
-                onTap: onTap,
-                isDown: channel.id == host.textChannel?.id,
-                colour: channel.id == host.textChannel?.id
-                    ? const Color(0xFFFFFFFF)
-                    : channel.unread > 0
-                    ? RadioLook.keyDown
-                    : RadioLook.keyRead,
-                child: ChannelName(channel, style: _nameStyle),
+              TextChannelKeys(
+                host: host,
+                // Where warnings take the room, messages come before keys.
+                most: box.maxHeight < 260 ? 0 : 6,
+                style: _nameStyle,
+                padding: 16,
+                builder: (channel, onTap) => _Key(
+                  onTap: onTap,
+                  isDown: channel.id == host.textChannel?.id,
+                  colour: channel.id == host.textChannel?.id
+                      ? const Color(0xFFFFFFFF)
+                      : channel.unread > 0
+                      ? RadioLook.keyDown
+                      : RadioLook.keyRead,
+                  child: ChannelName(channel, style: _nameStyle),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
