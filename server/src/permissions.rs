@@ -68,6 +68,7 @@ permissions! {
     PIN_MESSAGES = 46, "pin_messages";
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
+    TURN_OFF_BANNERS = 53, "turn_off_banners";
 }
 
 impl Permissions {
@@ -105,7 +106,12 @@ impl Permissions {
         (Self::SHARE_SCREEN, Self(Self::START_STREAMS.0 | Self::SHARE_SOUND.0)),
         (
             Self::MANAGE_MESSAGES,
-            Self(Self::REMOVE_REACTIONS.0 | Self::REMOVE_THEMES.0 | Self::PIN_MESSAGES.0),
+            Self(
+                Self::REMOVE_REACTIONS.0
+                    | Self::REMOVE_THEMES.0
+                    | Self::PIN_MESSAGES.0
+                    | Self::TURN_OFF_BANNERS.0,
+            ),
         ),
         (Self::ATTACH_FILES, Self::SHARE_THEMES),
     ];
@@ -136,6 +142,7 @@ impl Permissions {
             | Self::REMOVE_REACTIONS.0
             | Self::PIN_MESSAGES.0
             | Self::REMOVE_THEMES.0
+            | Self::TURN_OFF_BANNERS.0
             | Self::MUTE_MEMBERS.0
             | Self::TURN_OFF_JOIN_SOUNDS.0
             | Self::MOVE_MEMBERS.0
@@ -308,7 +315,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 49);
+        assert_eq!(Permissions::ALL.each().count(), 50);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND

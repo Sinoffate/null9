@@ -229,6 +229,12 @@ impl Scene {
                 assert_eq!(who.delete(&path).await.status, off.status);
                 off
             }
+            "turn_off_banners" => {
+                let path = format!("{server}/members/{}/banner/off", dan.id);
+                let off = who.put(&path, Value::Null).await;
+                assert_eq!(who.delete(&path).await.status, off.status);
+                off
+            }
             "use_join_sound" => {
                 let sound = text(&who.set_join_sound(vec![1, 2]).await.ok(200)["join_sound"]);
                 let members = dan.get(&format!("{server}/members")).await.ok(200);
@@ -353,7 +359,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 49);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 50);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

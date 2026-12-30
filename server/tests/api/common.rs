@@ -313,6 +313,11 @@ impl Client {
         Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
     }
 
+    pub async fn set_banner(&self, image: Vec<u8>) -> Reply {
+        let response = self.raw(Method::PUT, "/me/banner").body(image).send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
     pub async fn set_join_sound(&self, samples: Vec<u8>) -> Reply {
         let request = self.raw(Method::PUT, "/me/join-sound").body(samples);
         let response = request.send().await.unwrap();

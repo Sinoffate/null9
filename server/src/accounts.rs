@@ -12,6 +12,7 @@ use crate::{
     events,
     extract::{Json, Path},
     invites,
+    looks::{Frame, NameEffect},
     statuses::Status,
     text,
     two_factor::{self, Proof, Step},
@@ -29,6 +30,9 @@ pub struct Account {
     /// What the person says about themselves.
     pub about: String,
     pub picture: Option<Uuid>,
+    pub name_effect: Option<NameEffect>,
+    pub frame: Option<Frame>,
+    pub banner: Option<Uuid>,
     pub join_sound: Option<Uuid>,
     pub status: Option<sqlx::types::Json<Status>>,
 }
@@ -90,6 +94,9 @@ pub async fn insert(
         is_admin,
         about: String::new(),
         picture: None,
+        name_effect: None,
+        frame: None,
+        banner: None,
         join_sound: None,
         status: None,
     };
@@ -191,9 +198,10 @@ pub async fn me(app: State, caller: Caller) -> Result<Json<Account>> {
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
-             s.id AS join_sound, st.status
+             u.name_effect, u.frame, b.id AS banner, s.id AS join_sound, st.status
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
          LEFT JOIN shown_statuses st ON st.user_id = u.id
+         LEFT JOIN banners b ON b.user_id = u.id
          LEFT JOIN join_sounds s ON s.user_id = u.id WHERE u.id = $1",
     )
     .bind(user_id)
