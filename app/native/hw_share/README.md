@@ -2,8 +2,8 @@
 
 Encodes H.264 with the graphics card, so that a share leaves the processor to the game or work
 that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
-[share part](../../share_part/README.md) uses it on Windows. **It does not use the Linux part
-yet**, so there shares are encoded as VP8 on the processor.
+[share part](../../share_part/README.md) uses it, on Linux only under Wayland so far. Under
+X11, shares are encoded as VP8 on the processor.
 
 ## On Windows
 
@@ -63,6 +63,8 @@ is better, and about 1 can just be seen.
 - The presets P1 to P7 differ by about 0.5 dB at most, and tuning for quality changes nothing.
 - NVENC kept 60 frames a second up to 4K, with at most 3% of one processor core. Windows' own
   encoder on the processor took 34 to 51% of a core for 1080p.
+- Under Linux (WSL 2, 2026-12-29), NVENC on the same card also kept 60 at 1080p and 4K, with 7 and
+  11% of one core, and stayed within 1% of the bitrate before and after it was halved.
 - The graphics inside an AMD processor kept 60 at 1080p and 1440p, and reached 47 to 52 at 4K.
 
 ## Try it on a real graphics card
