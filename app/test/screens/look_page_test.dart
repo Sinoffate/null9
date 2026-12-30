@@ -13,6 +13,7 @@ import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_settings_store.dart';
+import '../permissions/open_app.dart' show findOnLook;
 
 class _FakeFiles implements ThemeFiles {
   List<int>? picked;
@@ -79,6 +80,10 @@ void main() {
   }
 
   Future<void> tapOn(WidgetTester tester, Finder finder) async {
+    if (find.byType(LookPage).evaluate().isNotEmpty &&
+        find.byType(Dialog).evaluate().isEmpty) {
+      await findOnLook(tester, finder);
+    }
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
@@ -323,8 +328,8 @@ void main() {
   ) async {
     files.canSave = false;
     await open(tester);
+    await findOnLook(tester, find.text('Copy as text'));
     expect(find.text('Share as a file'), findsNothing);
-    expect(find.text('Copy as text'), findsOneWidget);
   });
 
   testWidgets('deletes a theme of your own, and can undo it', (tester) async {

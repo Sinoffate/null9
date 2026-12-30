@@ -17,6 +17,7 @@ import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/interface_frame.dart';
 import '../interfaces/interface_host.dart';
+import '../interfaces/scene_theme.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
@@ -52,6 +53,7 @@ import 'channel_list.dart';
 import 'channel_settings.dart';
 import 'join_call.dart';
 import 'menu_parts.dart';
+import 'more_below.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'people_sidebar.dart';
@@ -600,6 +602,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The call at the bottom of the screen.
   Widget _callBar({
     bool isPhone = false,
+    bool isTyping = false,
     bool isCallOpen = true,
     bool isStreamOpen = false,
     bool hasButtons = true,
@@ -614,6 +617,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     onSoundboard: _board == null ? null : _toggleBoard,
     soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
     isPhone: isPhone,
+    isTyping: isTyping,
     isCallOpen: isCallOpen,
     isStreamOpen: isStreamOpen,
     hasButtons: hasButtons,
@@ -674,111 +678,116 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.35,
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            // The first one, so that no other message can push it out of sight.
-            RecordingNotes(
-              recordings: _recordings,
-              calls: _session.calls,
-              onMute: () => CallActions(
-                context,
-                _session,
-                widget.settings,
-                _priority,
-              ).mute,
-              onLeave: () => unawaited(
-                CallActions(
+      child: MoreBelow(
+        background: context.palette.main,
+        hasButton: true,
+        builder: (scroll) => SingleChildScrollView(
+          controller: scroll,
+          child: Column(
+            children: [
+              // The first one, so that no other message can push it out of sight.
+              RecordingNotes(
+                recordings: _recordings,
+                calls: _session.calls,
+                onMute: () => CallActions(
                   context,
                   _session,
                   widget.settings,
                   _priority,
-                ).leave(),
+                ).mute,
+                onLeave: () => unawaited(
+                  CallActions(
+                    context,
+                    _session,
+                    widget.settings,
+                    _priority,
+                  ).leave(),
+                ),
               ),
-            ),
-            if (_whispers case final whispers?)
-              WhisperNotes(whispers: whispers),
-            for (final (notice, onDismiss) in [
-              (widget.app.notice, widget.app.dismissNotice),
-              (_session.voice.notice, _session.voice.dismissNotice),
-            ])
-              if (notice != null)
+              if (_whispers case final whispers?)
+                WhisperNotes(whispers: whispers),
+              for (final (notice, onDismiss) in [
+                (widget.app.notice, widget.app.dismissNotice),
+                (_session.voice.notice, _session.voice.dismissNotice),
+              ])
+                if (notice != null)
+                  Padding(
+                    padding: context.palette.notice,
+                    child: Note(
+                      text: notice,
+                      action: OutlinedButton(
+                        onPressed: onDismiss,
+                        child: const Text('OK'),
+                      ),
+                    ),
+                  ),
+              if (_session.callNotice != null)
+                Padding(
+                  padding: context.palette.notice,
+                  child: CallEnded(session: _session, onGoBack: _goBackToCall),
+                ),
+              MovedAwayNote(session: _session),
+              ViewerQuestion(session: _session),
+              // Beside the picture it says so in place of it.
+              if (_pane != _Pane.watching)
+                for (final share in _watching.state.value.watched)
+                  if (share.phase == WatchPhase.ended &&
+                      (share.streamId == null ||
+                          share.streamId != _shownStream?.id))
+                    if (noteOf(
+                          share,
+                          isInCall: _session.callChannel?.id == share.channelId,
+                        )
+                        case final note?)
+                      Padding(
+                        padding: context.palette.notice,
+                        child: Note(
+                          icon: Icons.monitor,
+                          text: ['${screenOf(share)}: ', note.title].join(),
+                          action: OutlinedButton(
+                            onPressed: () => _watching.close(share),
+                            child: const Text('Close'),
+                          ),
+                        ),
+                      ),
+              BlockedNotes(session: _session),
+              TrustNote(checks: _session.codeChecks),
+              PriorityNote(
+                priority: _priority,
+                onSettings: () => _showSettings(soundPage),
+              ),
+              if (widget.updates.hasNews)
                 Padding(
                   padding: context.palette.notice,
                   child: Note(
-                    text: notice,
-                    action: OutlinedButton(
-                      onPressed: onDismiss,
-                      child: const Text('OK'),
-                    ),
-                  ),
-                ),
-            if (_session.callNotice != null)
-              Padding(
-                padding: context.palette.notice,
-                child: CallEnded(session: _session, onGoBack: _goBackToCall),
-              ),
-            MovedAwayNote(session: _session),
-            ViewerQuestion(session: _session),
-            // Beside the picture it says so in place of it.
-            if (_pane != _Pane.watching)
-              for (final share in _watching.state.value.watched)
-                if (share.phase == WatchPhase.ended &&
-                    (share.streamId == null ||
-                        share.streamId != _shownStream?.id))
-                  if (noteOf(
-                        share,
-                        isInCall: _session.callChannel?.id == share.channelId,
-                      )
-                      case final note?)
-                    Padding(
-                      padding: context.palette.notice,
-                      child: Note(
-                        icon: Icons.monitor,
-                        text: ['${screenOf(share)}: ', note.title].join(),
-                        action: OutlinedButton(
-                          onPressed: () => _watching.close(share),
-                          child: const Text('Close'),
+                    icon: Icons.system_update_outlined,
+                    text: 'Null9 ${widget.updates.found.first.version} is out.',
+                    action: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _showUpdate,
+                          child: const Text('See'),
                         ),
-                      ),
+                        IconButton(
+                          tooltip: 'Not now',
+                          onPressed: widget.updates.dismiss,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
                     ),
-            BlockedNotes(session: _session),
-            TrustNote(checks: _session.codeChecks),
-            PriorityNote(
-              priority: _priority,
-              onSettings: () => _showSettings(soundPage),
-            ),
-            if (widget.updates.hasNews)
-              Padding(
-                padding: context.palette.notice,
-                child: Note(
-                  icon: Icons.system_update_outlined,
-                  text: 'Null9 ${widget.updates.found.first.version} is out.',
-                  action: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      OutlinedButton(
-                        onPressed: _showUpdate,
-                        child: const Text('See'),
-                      ),
-                      IconButton(
-                        tooltip: 'Not now',
-                        onPressed: widget.updates.dismiss,
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
                   ),
                 ),
-              ),
-            if (_session.liveStatus.value
-                case LiveStatus(isConnected: false, :final retryAt?)
-                when _session.problem == null)
-              Padding(
-                padding: context.palette.notice,
-                child: _OfflineNote(session: _session, retryAt: retryAt),
-              ),
-          ],
+              if (_session.liveStatus.value
+                  case LiveStatus(isConnected: false, :final retryAt?)
+                  when _session.problem == null)
+                Padding(
+                  padding: context.palette.notice,
+                  child: _OfflineNote(session: _session, retryAt: retryAt),
+                ),
+            ],
+          ),
         ),
       ),
     ),
@@ -1054,10 +1063,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _phone(Palette palette) {
+  /// Whether the keyboard of a phone takes a part of the screen. The [Scaffold] hides that
+  /// from everything in it.
+  bool _isKeyboardOpen = false;
+
+  /// With [interface] in place of the list of channels, and in its colours. Null for the
+  /// normal view.
+  Widget _phone(Palette palette, [AppInterface? interface]) {
+    final phone = interface?.phone;
     final hasThread = _session.thread != null;
     final isList = !_isChannelOpen && _pane == _Pane.channel;
-    final Widget page;
+    final scene =
+        phone != null &&
+            (isList ||
+                phone.showsText &&
+                    _pane == _Pane.channel &&
+                    !hasThread &&
+                    _session.channel?.kind == ChannelKind.text) &&
+            _session.server != null &&
+            _session.problem == null
+        ? phone
+        : null;
+    Widget page;
     if (_pane != _Pane.channel) {
       page =
           _paneView(isPhone: true) ??
@@ -1089,6 +1116,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ],
             ),
           );
+    } else if (scene != null) {
+      page = InterfaceGuard(
+        key: ValueKey(interface!.id),
+        onBroken: () => _isBroken(interface),
+        child: Builder(
+          builder: (context) =>
+              scene.build(context, _hostFor(interface, isPhone: true)),
+        ),
+      );
     } else if (!_isChannelOpen) {
       page = ColoredBox(
         color: palette.list,
@@ -1097,25 +1133,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 color: palette.main,
                 child: _channelView(isPhone: true),
               )
-            : ChannelList(
-                session: _session,
-                recordings: _recordings,
-                whispers: _whispers,
-                volumes: _volumes,
-                onSelected: _choose,
-                onShown: _open,
-                onThreads: () => _show(_Pane.threads),
-                onStreams: _showStreams,
-                onSettings: () => _openServerSettings(isPhone: true),
-                onPeople: _showPeople,
-                showSelection: false,
-              ),
+            : _channels(hasRoomBeside: false, isPhone: true),
       );
     } else {
       page = hasThread
           ? _threadView(isPhone: true)
           : _channelView(isPhone: true);
+      if (phone != null) {
+        page = SceneTheme(
+          palette: phone.page(widget.settings),
+          child: ColoredBox(
+            color: phone.page(widget.settings).main,
+            child: page,
+          ),
+        );
+      }
     }
+    final callBar = _callBar(
+      isPhone: true,
+      isTyping: _isKeyboardOpen,
+      isStreamOpen: !isList && _shownStream != null,
+      isCallOpen:
+          !isList &&
+          _pane == _Pane.channel &&
+          !hasThread &&
+          _session.channel?.id == _session.callChannel?.id,
+    );
     return PopScope(
       canPop: isList,
       onPopInvokedWithResult: (didPop, _) {
@@ -1123,7 +1166,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       child: Column(
         children: [
-          if (isList)
+          if (scene != null && isList)
+            InterfaceBar(
+              session: _session,
+              onSettings: () => _openSettings(isPhone: true),
+              onNormal: () => widget.settings.interface = null,
+              isPhone: true,
+            )
+          else if (isList)
             _TopBar(
               app: widget.app,
               session: _session,
@@ -1133,8 +1183,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
-          _notices(),
-          Expanded(child: Backdrop(child: page)),
+          if (isList && phone == null)
+            if (chosenInterface(widget.settings) case final chosen?
+                when chosen == _broken)
+              NormalForNow(
+                interface: chosen,
+                problem: _whyBroken,
+                fits: true,
+                onBack: _backToInterface,
+              ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                children: [
+                  // They scroll rather than push the buttons of the call off the screen.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: box.maxHeight),
+                    child: _notices(),
+                  ),
+                  Expanded(
+                    // Pages such as the settings keep the person's own theme.
+                    child: phone == null || _pane != _Pane.channel
+                        ? Backdrop(child: page)
+                        : page,
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (_boardCard() case final card?)
             ConstrainedBox(
               constraints: BoxConstraints(
@@ -1142,15 +1218,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               child: Padding(padding: const EdgeInsets.all(8), child: card),
             ),
-          _callBar(
-            isPhone: true,
-            isStreamOpen: !isList && _shownStream != null,
-            isCallOpen:
-                !isList &&
-                _pane == _Pane.channel &&
-                !hasThread &&
-                _session.channel?.id == _session.callChannel?.id,
-          ),
+          // Not a part of the scene, so that nothing drawn there can hide it.
+          if (phone == null)
+            callBar
+          else
+            SceneTheme(palette: phone.call(widget.settings), child: callBar),
           ColoredBox(
             color: palette.main,
             child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
@@ -1192,6 +1264,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _whyBroken = why;
   });
 
+  void _isBroken(AppInterface interface) => _giveUp(
+    interface,
+    '${interface.name} could not be shown, so this is the normal view.',
+  );
+
   /// Leaves whatever was open in the normal view.
   void _backToInterface() {
     if (_session.thread != null) _session.closeThread();
@@ -1216,7 +1293,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             .firstOrNull;
   }
 
-  Widget _interface(Palette palette, AppInterface interface, Size size) {
+  InterfaceHost _hostFor(AppInterface interface, {bool isPhone = false}) {
     void normally(VoidCallback open) {
       _isNormalForNow = !interface.showsPages;
       open();
@@ -1233,7 +1310,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return true;
     }
 
-    final host = InterfaceHost(
+    return InterfaceHost(
       session: _session,
       settings: widget.settings,
       volumes: _volumes,
@@ -1252,25 +1329,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.search => _show(_Pane.search),
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
-        InterfacePage.settings => _openSettings(isPhone: false),
-        InterfacePage.serverSettings => _openServerSettings(isPhone: false),
+        InterfacePage.settings => _openSettings(isPhone: isPhone),
+        InterfacePage.serverSettings => _openServerSettings(isPhone: isPhone),
         InterfacePage.people => _showPeople(of: _peopleChannel),
       },
       closePage: _closePane,
       toggleSoundboard: _board == null ? null : _toggleBoard,
       pick: _pick,
+      isChannelOpen: !isPhone || _isChannelOpen,
       middle: ({writer}) =>
-          _paneView(isPhone: false) ??
+          _paneView(isPhone: isPhone) ??
           (_session.thread != null && !_session.hasRoomForThread
-              ? _threadView(isPhone: false)
-              : _channelView(isPhone: false, writer: writer)),
+              ? _threadView(isPhone: isPhone)
+              : _channelView(isPhone: isPhone, writer: writer)),
       threadBeside: () =>
           _session.thread != null &&
               _session.hasRoomForThread &&
-              _paneView(isPhone: false) == null
-          ? _threadView(isPhone: false)
+              _paneView(isPhone: isPhone) == null
+          ? _threadView(isPhone: isPhone)
           : null,
-      channels: _channels,
+      channels: ({required onSelected, required hasRoomBeside}) => _channels(
+        onSelected: onSelected,
+        hasRoomBeside: hasRoomBeside,
+        isPhone: isPhone,
+      ),
       channelPart: (channel, {onClose, hasTopic = true}) => _channelPart(
         _session.server!,
         channel,
@@ -1278,9 +1360,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         hasTopic: hasTopic,
       ),
       callBar: _callBar,
+      notifications: widget.notifications.store,
       bar: InterfaceBar(
         session: _session,
-        onSettings: () => _openSettings(isPhone: false),
+        onSettings: () => _openSettings(isPhone: isPhone),
         onNormal: interface.isEdgeBar
             ? null
             : () => widget.settings.interface = null,
@@ -1289,12 +1372,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       board: _boardCard(),
       giveUp: (why) => _giveUp(interface, why),
     );
+  }
+
+  Widget _interface(Palette palette, AppInterface interface, Size size) {
+    final host = _hostFor(interface);
     final view = InterfaceGuard(
       key: ValueKey(interface.id),
-      onBroken: () => _giveUp(
-        interface,
-        '${interface.name} could not be shown, so this is the normal view.',
-      ),
+      onBroken: () => _isBroken(interface),
       child: Builder(builder: (context) => interface.build(context, host)),
     );
     if (interface.isEdgeBar) return view;
@@ -1311,6 +1395,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _channels({
     required bool hasRoomBeside,
     void Function(Channel channel)? onSelected,
+    bool isPhone = false,
   }) => ChannelList(
     session: _session,
     recordings: _recordings,
@@ -1323,7 +1408,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     isInThreads: _pane == _Pane.threads,
     onStreams: _showStreams,
     isInStreams: _pane == _Pane.streams || _shownStream != null,
-    onSettings: () => _openServerSettings(isPhone: false),
+    onSettings: () => _openServerSettings(isPhone: isPhone),
+    onPeople: isPhone ? _showPeople : null,
+    showSelection: !isPhone,
   );
 
   Widget _desktop(Palette palette, double width) {
@@ -1500,6 +1587,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       body: ListenableBuilder(
         listenable: Listenable.merge([_session, widget.settings]),
@@ -1531,6 +1619,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     key: _inside,
                     builder: (context, box) {
                       _session.hasRoomForThread = box.maxWidth >= 1040;
+                      final isNarrow = box.maxWidth < phoneWidth;
+                      if (usesPhoneInterfaces) {
+                        final chosen = chosenInterface(widget.settings);
+                        if (chosen != null && chosen != _broken) {
+                          final isInSettings =
+                              _pane == _Pane.settings || _pane == _Pane.server;
+                          // On a tablet the settings stay as they are, also while someone
+                          // tries one interface after the other in them.
+                          return isInSettings && !isNarrow
+                              ? _desktop(palette, box.maxWidth)
+                              : _phone(palette, chosen);
+                        }
+                      }
                       final (shown, chosen) = _interfaceFor(box.biggest);
                       if (shown != null) {
                         _isEdgeBack = shown.isEdgeBar;
@@ -1542,7 +1643,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         );
                       }
                       _isEdgeBack = false;
-                      if (box.maxWidth < phoneWidth) return _phone(palette);
+                      if (isNarrow) return _phone(palette);
                       final normal = _desktop(palette, box.maxWidth);
                       // While a server loads or can't be reached, it says so itself.
                       if (chosen == null ||

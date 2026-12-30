@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../api/models.dart';
+import '../notifications/notification_settings.dart';
 import '../recording/recordings.dart';
 import '../screens/beside.dart';
 import '../screens/call_bar.dart';
@@ -43,11 +44,13 @@ class InterfaceHost {
     required this.closePage,
     required this.toggleSoundboard,
     required this.pick,
+    required this.isChannelOpen,
     required this.middle,
     required this.threadBeside,
     required this.channels,
     required this.channelPart,
     required this.callBar,
+    required this.notifications,
     required this.bar,
     required this.notices,
     required this.board,
@@ -89,6 +92,9 @@ class InterfaceHost {
   /// Runs [CallActions.share], unless its window is open already.
   final Future<void> Function(Future<void> Function() share) pick;
 
+  /// Whether a channel is on screen. On a phone, false while the list stands in its place.
+  final bool isChannelOpen;
+
   /// What the normal view has in its middle: the open channel, or the page, stream or shared
   /// screen that is open in its place. With a [LineWriter], messages are written there instead.
   /// Only for an interface that shows those itself, as is [threadBeside].
@@ -113,6 +119,23 @@ class InterfaceHost {
   /// The call as the normal view has it, with every sign and warning about it. An interface
   /// that shows the buttons in its own way, from [callControls], leaves those out here.
   final Widget Function({bool hasButtons}) callBar;
+
+  /// What the person wants to be told about, with news of its own.
+  final NotificationSettingsStore notifications;
+
+  /// What choosing a voice channel does: it joins the call, or shows the channel if they are
+  /// in it already or may not join. The normal page says why. Answers whether they joined.
+  Future<bool> enter(Channel channel) async {
+    if (channel.id == session.callChannel?.id) {
+      openCall();
+      return false;
+    }
+    if (!session.canJoin(channel)) {
+      open(channel);
+      return false;
+    }
+    return join(channel);
+  }
 
   /// The settings and the other servers, for an edge bar, which has its own way back. Above
   /// every other interface the app shows this and [notices] itself.

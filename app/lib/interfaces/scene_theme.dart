@@ -17,9 +17,15 @@ class SceneTheme extends StatelessWidget {
   final TextStyle? style;
   final Widget child;
 
+  /// Made once for each palette, because a new one makes every button fade.
+  static ThemeData themeOf(Palette palette) =>
+      _themes[palette] ??= palette.theme;
+
+  static final _themes = Expando<ThemeData>();
+
   @override
   Widget build(BuildContext context) {
-    final theme = palette.theme;
+    final theme = themeOf(palette);
     // The app sets this one from its theme, high above everything here.
     return Theme(
       data: theme,

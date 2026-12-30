@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../theme/people_look.dart';
 import 'profile_pictures.dart';
 import 'profile_window.dart';
 
@@ -94,7 +95,7 @@ class _PersonPictureState extends State<PersonPicture> {
         onEnter: (_) => setState(() => _isPointedAt = true),
         onExit: (_) => setState(() => _isPointedAt = false),
         child: ClipRRect(
-          borderRadius: Avatar.cornersOf(size),
+          borderRadius: Avatar.cornersOf(context, size),
           child: Image(
             image: ProfileImage(
               session.pictures,
@@ -119,13 +120,14 @@ class _PersonPictureState extends State<PersonPicture> {
         ),
       );
     }
+    if (PeopleLook.of(context) != null) result = BlackAndWhite(child: result);
     if (context.dependOnInheritedWidgetOfExactType<PictureShade>()
         case final shade?) {
       result = DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           color: shade.colour,
-          borderRadius: Avatar.cornersOf(size),
+          borderRadius: Avatar.cornersOf(context, size),
         ),
         child: result,
       );
@@ -148,7 +150,7 @@ class _PersonPictureState extends State<PersonPicture> {
               type: MaterialType.transparency,
               child: InkWell(
                 canRequestFocus: widget.takesFocus,
-                borderRadius: Avatar.cornersOf(size),
+                borderRadius: Avatar.cornersOf(context, size),
                 onTap: open,
               ),
             ),

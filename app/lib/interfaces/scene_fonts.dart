@@ -14,6 +14,9 @@ enum SceneFont {
   pixelifySans('Pixelify Sans', 'PixelifySans'),
   grenze('Grenze', 'Grenze'),
   grenzeGotisch('Grenze Gotisch', 'GrenzeGotisch'),
+  masthead('Null9 Masthead', 'Null9Masthead'),
+  oldStandard('Old Standard TT', 'OldStandardTT'),
+  oswald('Oswald', 'Oswald'),
   dotGothic16('DotGothic16', 'DotGothic16', '-Regular'),
   zenOldMincho('Zen Old Mincho', 'ZenOldMincho', '-Medium');
 

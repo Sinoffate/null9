@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../state/settings.dart';
@@ -17,26 +19,35 @@ class InterfacePicker extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            _Card(
-              name: 'Normal view',
-              about: 'Channels, messages and people beside each other.',
-              picture: (_) => const _NormalPicture(),
-              isChosen: chosen == null,
-              onTap: () => settings.interface = null,
-            ),
-            for (final one in interfaces)
-              _Card(
-                name: one.name,
-                about: one.about,
-                picture: one.picture,
-                isChosen: one == chosen,
-                onTap: () => settings.interface = one.id,
-              ),
-          ],
+        LayoutBuilder(
+          builder: (context, box) {
+            const gap = 10.0;
+            // Two beside each other on a phone.
+            final width = min(200.0, (box.maxWidth - gap) / 2);
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                _Card(
+                  name: 'Normal view',
+                  about: 'Channels, messages and people beside each other.',
+                  picture: (_) => const _NormalPicture(),
+                  width: width,
+                  isChosen: chosen == null,
+                  onTap: () => settings.interface = null,
+                ),
+                for (final one in offeredInterfaces)
+                  _Card(
+                    name: one.name,
+                    about: one.about,
+                    picture: one.picture,
+                    width: width,
+                    isChosen: one == chosen,
+                    onTap: () => settings.interface = one.id,
+                  ),
+              ],
+            );
+          },
         ),
         Text(
           'You see it once you close the settings. "Normal view" at the top '
@@ -53,6 +64,7 @@ class _Card extends StatelessWidget {
     required this.name,
     required this.about,
     required this.picture,
+    required this.width,
     required this.isChosen,
     required this.onTap,
   });
@@ -60,6 +72,7 @@ class _Card extends StatelessWidget {
   final String name;
   final String about;
   final WidgetBuilder picture;
+  final double width;
   final bool isChosen;
   final VoidCallback onTap;
 
@@ -73,7 +86,7 @@ class _Card extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: SizedBox(
-        width: 200,
+        width: width,
         child: Material(
           color: palette.panel,
           shape: RoundedRectangleBorder(

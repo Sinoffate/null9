@@ -361,6 +361,7 @@ class CallBar extends StatelessWidget {
     this.soundboardKey,
     this.whispers,
     this.isPhone = false,
+    this.isTyping = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
@@ -386,6 +387,10 @@ class CallBar extends StatelessWidget {
   /// Shows what this person watches.
   final VoidCallback onWatch;
   final bool isPhone;
+
+  /// Whether the keyboard of the phone is open. Then only one line stays, with the
+  /// encryption, the buttons and whatever is wrong.
+  final bool isTyping;
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
@@ -461,7 +466,7 @@ class CallBar extends StatelessWidget {
               channel,
               hasShare: !isPhone,
             ))
-              CallButton(control),
+              CallButton(control, isIconOnly: isTyping),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -514,7 +519,21 @@ class CallBar extends StatelessWidget {
           ),
         );
         // Beside the title it would leave no room for the words.
-        final isMoreBelow = isPhone || hasLargeText(context);
+        final isLarge = hasLargeText(context);
+        // On a phone it stands above the buttons too, where it has the whole width.
+        final isTitleAbove = isPhone && !isLarge;
+        final microphone = opens(
+          maySpeak
+              ? MicrophoneSign(
+                  voice: session.voice,
+                  state: state,
+                  isCallOpen: isCallOpen,
+                )
+              : Text(
+                  session.muteReason(channel),
+                  style: TextStyle(fontSize: 14, color: palette.listText),
+                ),
+        );
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -530,11 +549,20 @@ class CallBar extends StatelessWidget {
                       child: name,
                     ),
                   ),
-                  if (!isMoreBelow) ?more,
+                  if (!isLarge) ?more,
                 ],
               )
-            else
-              name,
+            else if (!isTitleAbove)
+              // Below the title where both don't fit, but before the signs.
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [name, if (isPhone) ?more],
+                ),
+              ),
             Wrap(
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -553,19 +581,7 @@ class CallBar extends StatelessWidget {
                 WhoSign(checks: session.codeChecks),
               ],
             ),
-            if (isIn)
-              opens(
-                maySpeak
-                    ? MicrophoneSign(
-                        voice: session.voice,
-                        state: state,
-                        isCallOpen: isCallOpen,
-                      )
-                    : Text(
-                        session.muteReason(channel),
-                        style: TextStyle(fontSize: 14, color: palette.listText),
-                      ),
-              ),
+            if (isIn) microphone,
             if (isIn && state.isForMusic)
               opens(
                 Row(
@@ -591,7 +607,7 @@ class CallBar extends StatelessWidget {
                 'You are a priority speaker',
                 colour: palette.listAccent,
               ),
-            if (isMoreBelow) ?more,
+            if (isLarge && !isPhone) ?more,
           ],
         );
         final recorded = recordings.isShown
@@ -616,72 +632,128 @@ class CallBar extends StatelessWidget {
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
+        if (isTyping) {
+          return _CallPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?recorded,
+                if (calls.streaming.state.value.isOn)
+                  StreamingPanel(session: session),
+                Row(
+                  spacing: 4,
+                  children: [
+                    Expanded(
+                      child: EncryptionSign(
+                        state: state,
+                        onTap: () => showWhoIsHere(context),
+                      ),
+                    ),
+                    for (final button in buttons)
+                      SizedBox(width: 48, child: button),
+                  ],
+                ),
+                WhoSign(checks: session.codeChecks),
+                if (isIn &&
+                    (!maySpeak ||
+                        state.microphoneProblem != null ||
+                        MicrophoneSign.isSilent(state)))
+                  microphone,
+                if (isIn) opens(HeardByViewers(session: session)),
+                ArrivalNews(checks: session.codeChecks),
+              ],
+            ),
+          );
+        }
         final perRow = palette.hasLines ? 2 : buttons.length;
-        return Semantics(
-          container: true,
-          explicitChildNodes: true,
-          label: 'Your call',
-          child: Material(
-            color: palette.bar,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              // Beside the buttons, large text would get one word to a line.
-              child: isPhone && !hasLargeText(context)
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 10,
+        return _CallPanel(
+          padding: const EdgeInsets.all(14),
+          // Beside the buttons, large text would get one word to a line.
+          child: isTitleAbove
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 10,
+                  children: [
+                    ?recorded,
+                    ...shares,
+                    Column(
                       children: [
-                        ?recorded,
-                        ...shares,
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(child: name),
+                            ?more,
+                          ],
+                        ),
                         Row(
                           spacing: 8,
                           children: [
                             Expanded(child: about),
                             for (final button in buttons)
-                              SizedBox(width: 66, child: button),
+                              SizedBox(
+                                // "/deafen" is longer than "Deafen".
+                                width: palette.hasLines ? 70 : 66,
+                                child: button,
+                              ),
                           ],
                         ),
                       ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 12,
-                      children: [
-                        if (isPhone)
-                          // The channel above needs some of the screen too.
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight:
-                                  MediaQuery.sizeOf(context).height * 0.22,
-                            ),
-                            child: SingleChildScrollView(child: about),
-                          )
-                        else
-                          about,
-                        if (whispers case final whispers?
-                            when whispers.held != null)
-                          WhisperPanel(whispers: whispers, session: session),
-                        ?recorded,
-                        ...shares,
-                        // Two in a row leave room for the words of commands.
-                        if (hasButtons)
-                          for (var at = 0; at < buttons.length; at += perRow)
-                            Row(
-                              spacing: 6,
-                              children: [
-                                for (final button
-                                    in buttons.skip(at).take(perRow))
-                                  Expanded(child: button),
-                              ],
-                            ),
-                      ],
                     ),
-            ),
-          ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    if (isPhone)
+                      // The channel above needs some of the screen too.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.22,
+                        ),
+                        child: SingleChildScrollView(child: about),
+                      )
+                    else
+                      about,
+                    if (whispers case final whispers?
+                        when whispers.held != null)
+                      WhisperPanel(whispers: whispers, session: session),
+                    ?recorded,
+                    ...shares,
+                    // Two in a row leave room for the words of commands.
+                    for (var at = 0; at < buttons.length; at += perRow)
+                      Row(
+                        spacing: 6,
+                        children: [
+                          for (final button in buttons.skip(at).take(perRow))
+                            Expanded(child: button),
+                        ],
+                      ),
+                  ],
+                ),
         );
       },
     );
   }
+}
+
+class _CallPanel extends StatelessWidget {
+  const _CallPanel({required this.padding, required this.child});
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: 'Your call',
+    child: Material(
+      color: context.palette.bar,
+      child: Padding(padding: padding, child: child),
+    ),
+  );
 }
 
 /// Everything else to do in a call. What this person can't use is left out.
@@ -784,7 +856,7 @@ class MicrophoneSign extends StatelessWidget {
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
-    if (_isSilent) return noSound;
+    if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;
     if (settings.mode == VoiceMode.voiceActivation) {
@@ -803,7 +875,7 @@ class MicrophoneSign extends StatelessWidget {
     };
   }
 
-  bool get _isSilent =>
+  static bool isSilent(CallState state) =>
       state.people.any((person) => person.isMe && person.isSilent);
 
   @override
@@ -813,7 +885,7 @@ class MicrophoneSign extends StatelessWidget {
       final now = _line(
         context,
         words,
-        isOpen: state.isMicrophoneOpen && !state.isMuted && !_isSilent,
+        isOpen: state.isMicrophoneOpen && !state.isMuted && !isSilent(state),
       );
       if (!voice.usesButton) return now;
       // Keeps the room of the longest, or the button to talk would move under the finger
@@ -883,7 +955,7 @@ class CallButton extends StatelessWidget {
             ? palette.listDanger
             : palette.listMuted,
         side: onTap == null ? BorderSide(color: palette.selection) : null,
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
         minimumSize: isIconOnly ? const Size(44, 44) : const Size(48, 52),
       ),
       onPressed: onTap,
