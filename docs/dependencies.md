@@ -101,6 +101,7 @@ would warn us.
 | hyper, hyper-util, http-body-util | 1.13.1, 0.1.22, 0.1.5 | MIT | None found | Speak HTTP with the [host's own AI](own-ai.md), over a connection that the server made itself to the address it checked. By the makers of axum, which already uses all three |
 | tokio-rustls, webpki-roots | 0.26.6, 1.0.12 | MIT or Apache 2.0, CDLA Permissive 2.0 | None found | Encrypt that connection, and the list of companies whose certificates count. Both by the Rustls project. `sqlx` already uses `rustls`, `ring` and the list. Only `tokio-rustls` is new |
 | rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
+| unicode-properties | 0.1.5 | MIT or Apache 2.0, and Unicode 3.0 | None found | Says what kind of character something is, to refuse invisible and control characters in names and messages and to take them out of the AI's answers. By the unicode-rs project, like `unicode-security` |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
