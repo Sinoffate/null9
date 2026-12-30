@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
 
@@ -192,7 +193,9 @@ class _DeleteAccountState extends State<DeleteAccount> {
           const PageHeading('Delete your account', takesFocus: true),
           _Said([
             'This deletes your account on ',
-            '${_session.address}',
+            StreamerScope.hidesDetails(context)
+                ? 'this server'
+                : '${_session.address}',
             ' and in every server there. It cannot be undone.',
           ]),
           const _Said([

@@ -35,6 +35,7 @@ import '../state/line_writer.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
@@ -1178,6 +1179,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               app: widget.app,
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
+              onStreamerMode: () => _showSettings(streamerPage),
               onSearch: () => _show(_Pane.search),
               isPhone: true,
             )
@@ -1522,6 +1524,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSettings: _pane == _Pane.settings
               ? _closePane
               : () => _openSettings(isPhone: false),
+          onStreamerMode: () => _showSettings(streamerPage),
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
@@ -1773,6 +1776,7 @@ class _TopBar extends StatelessWidget {
     required this.app,
     required this.session,
     required this.onSettings,
+    required this.onStreamerMode,
     required this.onSearch,
     this.onServer,
     this.onPeople,
@@ -1784,6 +1788,9 @@ class _TopBar extends StatelessWidget {
   final AppModel app;
   final Session session;
   final VoidCallback onSettings;
+
+  /// Opens the page about streamer mode.
+  final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
 
   /// Called when a server is chosen.
@@ -1798,6 +1805,7 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final streamer = StreamerScope.maybeOf(context);
     return Material(
       color: palette.bar,
       child: Padding(
@@ -1833,6 +1841,13 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
+            if (streamer?.isOn ?? false)
+              IconButton(
+                tooltip: 'Streamer mode is on',
+                color: palette.listText,
+                onPressed: onStreamerMode,
+                icon: const Icon(Icons.visibility_off_outlined),
+              ),
             if (session.server != null) ...[
               IconButton(
                 tooltip: 'Search',
@@ -1866,8 +1881,13 @@ class _TopBar extends StatelessWidget {
                     vertical: 6,
                   ),
                   child: Text(
-                    '${session.account.displayName}\n'
-                    '${session.account.username} on ${session.address}',
+                    [
+                      session.account.displayName,
+                      if (streamer?.hidesDetails ?? false)
+                        'Streamer mode hides the rest'
+                      else
+                        '${session.account.username} on ${session.address}',
+                    ].join('\n'),
                   ),
                 ),
                 const MenuLine(),

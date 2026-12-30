@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../permissions/ranks.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'person_picture.dart';
 
@@ -123,7 +124,9 @@ class _ProfileWindowState extends State<ProfileWindow> {
                           ),
                         ),
                         // Nobody else can have it, unlike the name and the picture.
-                        if (username != null) Text('@$username', style: muted),
+                        if (username != null &&
+                            !(isMe && StreamerScope.hidesDetails(context)))
+                          Text('@$username', style: muted),
                       ],
                     ),
                   ),

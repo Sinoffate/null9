@@ -7,6 +7,7 @@ import '../notifications/notifications_page.dart';
 import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_page.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
 import '../whispers/whispers_page.dart';
@@ -44,6 +45,12 @@ final streamsPage = SettingsPage(
   'Streams',
   Icons.live_tv_outlined,
   (settings, _, _) => StreamsPage(settings: settings),
+);
+
+final streamerPage = SettingsPage(
+  'Streamer mode',
+  Icons.visibility_off_outlined,
+  (settings, _, _) => StreamerPage(settings: settings),
 );
 
 /// Only where the app can see which games run.
@@ -122,6 +129,7 @@ final settingsPages = [
   soundPage,
   soundboardPage,
   streamsPage,
+  streamerPage,
   hotkeysPage,
   whispersPage,
   activityPage,

@@ -198,6 +198,25 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Streamer mode
+
+While a device shares or streams a screen through Null9, the app there hides what a viewer
+could misuse, and shows no notifications of messages. A person can also keep this on, for
+streaming with another program, or turn it off.
+
+- **Hidden:** the server's address and the host's contact, the person's own username in their
+  account and profile, invites, the QR code and key of an authenticator app, recovery codes,
+  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+- **In messages,** the app takes out invites and the address of this server. That is a help and
+  no guarantee: a picture, a file, the title of a stream or an address written in another way
+  still shows. So does what the person types.
+- **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
+  Someone who asks to watch, and a call that the app ended, still make a notification. Those
+  name nobody.
+- **The sign-in screen** hides only passwords, because people have to see which server they
+  type in.
+- It changes nothing for anyone else, and the server is not told.
+
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until

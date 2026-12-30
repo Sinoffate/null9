@@ -17,6 +17,7 @@ import '../../screens/more_below.dart';
 import '../../screens/person_in_call.dart';
 import '../../screens/watch_parts.dart';
 import '../../state/timeline.dart';
+import '../../streamer_mode/streamer_mode.dart';
 import '../../theme/palette.dart';
 import '../../theme/people_look.dart';
 import '../interface_host.dart';
@@ -545,8 +546,13 @@ bool _isQuiet(InterfaceHost host, Channel channel) =>
 String _byline(BuildContext context, Message message) =>
     '${message.authorName}, ${timeOf(context, message.createdAt)}';
 
-String _headline(InterfaceHost host, Message message) =>
-    headlineOf(message, host.session.nameOf);
+String _headline(BuildContext context, InterfaceHost host, Message message) {
+  final headline = headlineOf(message, host.session.nameOf);
+  final streamer = StreamerScope.maybeOf(context);
+  return streamer?.hidesDetails ?? false
+      ? streamer!.withoutInvites(headline)
+      : headline;
+}
 
 /// The middle: the newest message in large letters, and below it the channel as it is
 /// everywhere in the app. Only that marks messages as read.
@@ -597,7 +603,7 @@ class _Lead extends StatelessWidget {
     final messages = timeline.hasNewer ? const <Message>[] : timeline.messages;
     final newest = newestIn(messages);
     if (newest == null || roomForHeadline < 70) return const SizedBox.shrink();
-    final headline = _headline(host, newest);
+    final headline = _headline(context, host, newest);
     final picture = FileSettings.loadsPictures(context)
         ? pictureIn(messages)
         : null;
@@ -908,7 +914,7 @@ class _Story extends StatelessWidget {
                     _Kicker(channel: channel, paper: paper),
                     if (newest != null) ...[
                       Text(
-                        _headline(host, newest),
+                        _headline(context, host, newest),
                         maxLines: 4,
                         overflow: TextOverflow.ellipsis,
                         style: headlineText(21, paper.ink),

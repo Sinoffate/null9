@@ -86,6 +86,25 @@ void main() {
     return message;
   }
 
+  test('messages stay unread while this device shares its screen', () async {
+    await connect();
+    await arrive('<@ann> before');
+    expect(system.visible, hasLength(1));
+    calls.state.value = const CallState(
+      phase: CallPhase.inCall,
+      shares: [
+        CallShare(id: '1', name: 'Ann', isMine: true, isEncrypted: true),
+      ],
+    );
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+    await arrive('<@ann> meanwhile');
+    expect(system.visible, isEmpty);
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await arrive('<@ann> after');
+    expect(system.visible.values.single.body, contains('after'));
+  });
+
   group('a call that the app ended', () {
     Future<void> join() async {
       await connect();

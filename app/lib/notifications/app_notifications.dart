@@ -42,6 +42,7 @@ class AppNotifications {
           arrival.message.body,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
+        isHeldBack: () => _app.streamerMode.holdsBack,
       );
       unawaited(_notifier!.start());
       if (_phone case final phone?) {
@@ -56,6 +57,7 @@ class AppNotifications {
       }
     }
     _app.addListener(_onApp);
+    _app.streamerMode.addListener(_onStreamerMode);
     _onApp();
   }
 
@@ -144,6 +146,10 @@ class AppNotifications {
     ];
   }
 
+  void _onStreamerMode() {
+    if (_app.streamerMode.holdsBack) unawaited(_notifier?.hold());
+  }
+
   /// Tells someone who is looking at another app that nobody hears them any more.
   void _onCall() {
     final failed = _session?.failedCall;
@@ -208,6 +214,7 @@ class AppNotifications {
 
   void dispose() {
     _app.removeListener(_onApp);
+    _app.streamerMode.removeListener(_onStreamerMode);
     _session?.removeListener(_onCall);
     _session?.calls.watching.state.removeListener(_onWatching);
     for (final subscription in _listening) {

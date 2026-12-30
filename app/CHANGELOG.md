@@ -203,6 +203,9 @@ The first version of the app, for testing calls between a few people.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
   share. Only you see it. It is sharp and smooth, with up to 30 pictures a second, also in a
   window of its own.
+- Streamer mode turns on by itself while you stream or share your screen. It hides the server's
+  address, invites and sign-in codes, and holds message notifications back. For streaming to
+  another site, turn it on for good in Null9 settings, under "Streamer mode".
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.

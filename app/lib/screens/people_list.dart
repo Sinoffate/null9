@@ -10,6 +10,7 @@ import '../profiles/profile_window.dart';
 import '../state/channel_people.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 
 /// Who is on the server on screen, or who of them can see [channel]: first who is online,
@@ -287,7 +288,8 @@ class _Person extends StatelessWidget {
     final name = isMe ? '${member.displayName} (you)' : member.displayName;
     final username = '@${member.username}';
     // Says the role in words too, for whoever cannot tell the colours apart.
-    final about = [username, ?role?.name].join(', ');
+    final hidesUsername = isMe && StreamerScope.hidesDetails(context);
+    final about = [if (!hidesUsername) username, ?role?.name].join(', ');
     final big = TextStyle(fontSize: 16, color: colour);
     final small = TextStyle(
       fontSize: 13,
@@ -335,8 +337,9 @@ class _Person extends StatelessWidget {
                                       Flexible(flex: 3, child: line(name, big)),
                                       // Someone could take the name of another person,
                                       // but not their username.
-                                      if (member.displayName.toLowerCase() !=
-                                          member.username.toLowerCase())
+                                      if (!hidesUsername &&
+                                          member.displayName.toLowerCase() !=
+                                              member.username.toLowerCase())
                                         Flexible(
                                           flex: 2,
                                           child: line(username, small),
@@ -360,7 +363,7 @@ class _Person extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(name, style: big),
-                            Text(about, style: small),
+                            if (about.isNotEmpty) Text(about, style: small),
                             ?game,
                           ],
                         ),

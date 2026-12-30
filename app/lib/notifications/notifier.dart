@@ -27,6 +27,7 @@ class Notifier {
     required this._isOnScreen,
     required this._open,
     required this._textOf,
+    this._isHeldBack = _never,
     this._now = DateTime.now,
   });
 
@@ -41,7 +42,12 @@ class Notifier {
 
   /// The message as plain text, with names in place of user ids.
   final String Function(ArrivedMessage arrival) _textOf;
+
+  /// Whether messages may not show now, because others can see the screen.
+  final bool Function() _isHeldBack;
   final DateTime Function() _now;
+
+  static bool _never() => false;
 
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
@@ -62,6 +68,7 @@ class Notifier {
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
     if (!_wanted(arrival) || !_isNews(arrival)) return Future.value();
+    if (_isHeldBack()) return _skip(arrival);
     return _show(arrival);
   }
 
@@ -72,6 +79,10 @@ class Notifier {
   /// read marks are not looked at. [known] has the newest event that the app saw in each
   /// server: it decided about messages up to there by itself.
   Future<void> replace(List<ArrivedMessage> wanted, Map<String, int> known) {
+    if (_isHeldBack()) {
+      wanted.forEach(_skip);
+      return hold();
+    }
     final conversations = {
       for (final arrival in wanted) arrival.conversationId,
     };
@@ -88,6 +99,17 @@ class Notifier {
     if (shown == null) return _isNews(arrival) && arrival.message.seq > known;
     return shown.id != arrival.message.id;
   }
+
+  /// Leaves the message as unread. It does not pop up later either, when it is old.
+  Future<void> _skip(ArrivedMessage arrival) {
+    if (_isNews(arrival)) {
+      _alerted[arrival.conversationId] = arrival.message.seq;
+    }
+    return Future.value();
+  }
+
+  /// Takes every message off the screen. The other notices name nobody, and stay.
+  Future<void> hold() => _clearWhere((_) => true);
 
   Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
