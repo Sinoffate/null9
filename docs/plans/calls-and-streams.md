@@ -79,8 +79,8 @@ tell someone about their microphone, and a friend can knock and be let in.
 - **What it does:** a button and a hotkey. The person's name shows "Back soon" and for how many
   minutes, in the call and in the channel list.
 - **It mutes the microphone,** so that nobody hears an empty room. The sound of the call stays on.
-- **It ends** when the person unmutes, presses their talk key or leaves the call. The app never
-  unmutes by itself.
+- **It ends** when the person presses "I'm back", unmutes, uses their talk key or a whisper key, or leaves the
+  call. The app never unmutes by itself. If a camera or a share is still on, the app asks about it.
 - **It is not the same as [being away](../server-api.md#using-no-device),** which the app notices by itself and
   which never says since when. Here the person chose to show it. The channel for people who are away works as before.
 - **The server keeps it in memory only.** It sends how long it has been, so a wrong clock on a device
@@ -109,13 +109,16 @@ tell someone about their microphone, and a friend can knock and be let in.
 
 - **What it does:** someone who may see a voice channel but can't come in presses "Knock", with a
   few words if they like. The people inside hear a knock and see who it is, with "Let in" and
-  "Not now". The one who knocked joins by pressing "Join" when they are let in.
+  "Not now". The one who knocked joins by pressing "Join" when they are let in. They never hear about
+  "Not now": it looks the same as when nobody answers.
 - **A full temporary channel:** letting someone in makes room for that one person. Anyone inside may
   do it.
 - **A private channel:** this is a channel where the person lacks `connect`. Letting them in gives
   them more than their roles do, so whoever manages the channel must first turn on "People inside
   can let others in" for it. It starts off.
-- **What being let in gives:** joining that one call, until the person leaves it or it ends. It
+- **What being let in gives:** joining that one call, until the person leaves it, it ends, or the switch is turned
+  off. It also ends when nobody is left who may be there by their own roles. Then the call changes its keys, so
+  that the person can't decode anything that comes after. The call marks who was let in, and by whom. It
   gives no reading of messages and no right to let others in. Someone who was
   [taken out](../server-api.md#moderating-a-call), timed out or banned can't knock.
 - **A channel that someone can't see** stays invisible. There is no knocking there.
@@ -308,6 +311,8 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
   If not, there is one size, as today. The sharp picture never gets worse for the light one.
 - **Today a share must have one size only.** The app and the share part both check that and end a share that has more.
   The checks have to allow exactly two, with one encryptor for both, so that nothing is ever encrypted twice in the same way.
+- **The light size runs all the time.** Stopping it while nobody needs it would save upload, but starting it again
+  could repeat a number that the encryption may use only once. `security-engineer` allows it only if that can't happen.
 - **Someone in a call who watches elsewhere** has two connections, and the media server doesn't know that they
   share one line. So the app asks for the light picture when the voice suffers. Today it
   [pauses the picture](../watch-keys.md#the-connection), which stays as the next step.
@@ -336,6 +341,10 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
   commands are sealed between the person's own devices, with the "own group" of
   [direct messages](../direct-messages.md#your-own-devices), where each device was approved by comparing a
   code. That is why this waits for private messages.
+- **The phone sees the computer's state,** such as muted or live, and an answer to each press. These are sealed in
+  the same way, so the server can neither read nor fake them.
+- **Two switches on the computer start off:** unmuting from the phone, and starting or uncovering a stream from it. Turning
+  the first on is what the person does for the microphone on that device. Without it, the phone can mute but not unmute.
 - **Old presses don't count.** The computer drops a command that is more than 3 seconds old or comes
   twice, so the server can't keep an "unmute" for later.
 - **Off until the person turns it on, on the computer.** The computer shows that a phone is
@@ -350,14 +359,17 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
 
 - **What it does:** Null9 for the couch, with large text and one clear thing selected at a time, for a
   gamepad. The first version has: the list of voice channels, joining and leaving, who
-  talks, mute, volumes, and watching streams in full screen. Everything else stays in the normal view.
+  talks, mute, volumes, and watching streams in full screen, also without joining voice. Everything else stays in
+  the normal view.
 - **It is one of the [interfaces](../design/main-screens.md#other-interfaces),** and can also start by itself on a device where the
   person wants that. Those only draw the main screen today, so pages and questions, such as the one about
   someone's code, need a large version too. No warning may be out of reach of a gamepad.
 - **Gamepad:** [gamepads](https://pub.dev/packages/gamepads) has the MIT licence and covers Windows, Linux and Android. On Windows it hears
-  the gamepad only while Null9 is in front, which is what we want. On Linux it gives plain
+  the gamepad only while Null9 is in front, which is what we want. On Linux the app has to ignore presses while another
+  program is in front, so that a press in a game never opens the microphone. It also gives plain
   numbers for the buttons, so we need a table of the common ones.
-- **Typing:** short ready answers, and Steam's own keyboard when Null9 runs from Steam. The rest follows if
+- **Signing in on a TV** needs a large page of its own, because there is no other way in.
+- **Typing:** short ready answers for the chat of a stream, and Steam's own keyboard when Null9 runs from Steam. The rest follows if
   people miss it.
 - **A trial first, on real devices:** whether Null9 starts and gets the gamepad in the Steam Deck's
   gaming mode, whether voice goes on behind a game, and whether text can be read from the couch.
@@ -433,8 +445,8 @@ card ([#632](https://github.com/Sinoffate/null9/issues/632)), reactions ([#633](
 
 From `security-engineer`:
 
-1. [Knock](#knock): may someone inside let a person into a channel that their roles don't open, if whoever
-   manages the channel allowed it, and only for that call?
+1. [Knock](#knock): **answered, yes,** on 30 December 2026, for the design above. The server has to enforce it, and the
+   keys of the call change whenever a visit ends.
 2. [Step aside](#step-aside): is a whisper that stays on without a held key acceptable, if every fault leaves the
    person muted?
 3. [Take the call with you](#take-the-call-with-you): may the new device open its microphone after one press there, and what
@@ -445,9 +457,9 @@ From `security-engineer`:
 6. [Your camera in your stream](#your-camera-in-your-stream): is it enough that the app takes a stopped camera out of the picture?
 7. [Cast a stream](#cast-a-stream): what may a device without Null9 receive? Is an open stream inside the home network
    acceptable after a warning, or only an encrypted one? Does the host get a say, or at least a sign that a viewer casts?
-8. [A lighter picture](#a-lighter-picture-for-slow-connections): may a share go out in two sizes with one key and one encryptor, as cameras do? May
-   the media server ask for the light size to stop while nobody needs it? That saves upload, but it is part of
-   what we [keep off](../call-keys.md) today.
+8. [A lighter picture](#a-lighter-picture-for-slow-connections): **answered, yes,** on 30 December 2026, for exactly two
+   sizes under the conditions for cameras: one encryptor for the track, a number of its own for each size, no dynacast and no
+   backup codecs. The light size may not stop and start again.
 
 Not known yet: **nothing was tried.** The facts about our own code come from reading it on 30
 December 2026, and those about other projects from their own pages.

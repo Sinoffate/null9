@@ -31,8 +31,9 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
 
 - **What it does:** "Leave the call at a set time" or "when I have been quiet for a while", chosen in the
   call, on the computer and on the phone.
+- **Being muted counts as being quiet,** because the app must not listen to a closed microphone.
 - **A minute before,** the app shows a sign, without a sound. A press or a spoken word keeps the
-  person in the call.
+  person in the call. Someone who is muted can only press.
 - **It leaves like any other person,** and stops the streams that the person watches. If they
   share something themselves, that ends too, and the app says so when the timer is set.
 - **Nothing is sent about it.** Being quiet is decided on the device. Someone who snores into an open microphone isn't
@@ -109,9 +110,10 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
   [refreshes a widget every 30 minutes at best](https://developer.android.com/develop/ui/views/appwidgets/advanced). But Null9 already holds
   the [quiet connection](../server-api.md#the-quiet-connection-for-phones). If the phone asks for it, the server also sends who is
   in the chosen channels, at most once a minute. Without a widget, nothing is added.
-- **Without that connection,** because the person turned it off or the network is gone, the widget says how old it is. It never shows old
-  names as if they were new.
-- **Others can read a home screen,** so the widget can show numbers instead of names. In the app's settings, that is one switch.
+- **Without that connection,** because the person turned it off or the network is gone, the widget says how old it is. After 30 minutes the
+  names go away, so that it never shows old ones as if they were new.
+- **Others can read a home screen,** so the widget can show numbers instead of names. In the app's settings, that is one switch. Streamer mode
+  always shows numbers.
 - **The server** checks for each message what the person may see. It learns which channels are on the widget. The connection still doesn't make
   someone online.
 - **Done when:** the widget is right within a minute after someone joins, and a night with it costs at most one percent of battery more than
