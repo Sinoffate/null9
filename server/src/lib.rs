@@ -271,9 +271,11 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
+        .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
         .route("/channels/{channel}/overrides/members/{user}", put(overrides::set_channel_member))
         .route("/servers/{server}/groups/{group}/overrides", get(overrides::list_for_group))
+        .route("/servers/{server}/groups/{group}/overrides/copy", post(overrides::copy_to_group))
         .route("/servers/{server}/groups/{group}/overrides/{role}", put(overrides::set_group_role))
         .route(
             "/servers/{server}/groups/{group}/overrides/members/{user}",

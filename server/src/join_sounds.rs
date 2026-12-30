@@ -64,13 +64,15 @@ pub async fn remove(app: State, caller: Caller) -> Result<Json<Account>> {
     Ok(Json(account))
 }
 
-/// Only for people who share a server with them where no moderator turned it off.
+/// Only for people who share a server with them where they may use one and no moderator turned it
+/// off.
 pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Response> {
     let samples: Vec<u8> = sqlx::query_scalar(
         "SELECT s.samples FROM join_sounds s
          WHERE s.id = $1 AND (s.user_id = $2 OR EXISTS (
              SELECT FROM members a JOIN members b USING (server_id)
-             WHERE a.user_id = s.user_id AND b.user_id = $2 AND NOT a.join_sound_off))",
+             WHERE a.user_id = s.user_id AND b.user_id = $2 AND NOT a.join_sound_off
+                 AND may_use_join_sound(a)))",
     )
     .bind(id)
     .bind(caller.user_id)
@@ -98,7 +100,7 @@ async fn switch(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
-    access.require(Permissions::MUTE_MEMBERS)?;
+    access.require(Permissions::TURN_OFF_JOIN_SOUNDS)?;
     access.require_above_member(&mut tx, user_id).await?;
     Access::load(&mut tx, server_id, user_id).await?;
     let changed = sqlx::query(

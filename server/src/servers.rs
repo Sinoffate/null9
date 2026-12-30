@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{
     App,
-    access::Access,
+    access::{Access, require_changes},
     auth::Caller,
     away::{self, Away},
     channels::{self, Channel, Group, Listed},
@@ -43,7 +43,7 @@ const MOST_VIEWERS: i32 = 99;
 /// The most that people should send when sharing a screen, to spare the owner's
 /// connection. Empty means no limit. The app applies these: the media server passes
 /// video on without being able to see inside it.
-#[derive(Default, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Default, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
 #[serde(default)]
 pub struct ScreenLimits {
     #[sqlx(rename = "screen_max_height")]
@@ -90,6 +90,9 @@ pub struct Details {
     threads: threads::Summary,
     /// The largest file that can be shared, or null when file sharing is off.
     max_file_bytes: Option<i64>,
+    /// So that an app can tell this server from an older one, where a broad permission still
+    /// includes what are its parts here.
+    has_permission_parts: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -205,6 +208,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         spacers,
         threads,
         max_file_bytes,
+        has_permission_parts: true,
         away,
     })
 }
@@ -225,13 +229,41 @@ pub async fn update(
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
-    access.require(Permissions::MANAGE_SERVER)?;
-    let (old_name, old_recording): (String, bool) =
-        sqlx::query_as("SELECT name, recording_allowed FROM servers WHERE id = $1")
+    let (old_name, old_recording, old_viewers): (String, bool, i32) =
+        sqlx::query_as("SELECT name, recording_allowed, max_viewers FROM servers WHERE id = $1")
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_limits: ScreenLimits = sqlx::query_as(
+        "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
     let recording = body.recording_allowed.unwrap_or(old_recording);
+
+    let mut needed = Permissions::NONE;
+    if name.as_ref().is_some_and(|name| *name != old_name) {
+        needed = needed | Permissions::MANAGE_SERVER;
+    }
+    if body.screen_limits.as_ref().is_some_and(|limits| *limits != old_limits)
+        || body.max_viewers.is_some_and(|most| most != old_viewers)
+    {
+        needed = needed | Permissions::LIMIT_SHARES;
+    }
+    if recording != old_recording {
+        needed = needed | Permissions::SWITCH_RECORDING;
+    }
+    // Also when it stays the same: the answer would tell about a channel that is hidden.
+    if body.away.is_some() {
+        needed = needed | Permissions::SET_AWAY_CHANNEL;
+    }
+    let any = Permissions::MANAGE_SERVER
+        | Permissions::LIMIT_SHARES
+        | Permissions::SWITCH_RECORDING
+        | Permissions::SET_AWAY_CHANNEL;
+    require_changes(access.server, needed, any)?;
+
     let mut entry = Entry::new("server_updated")
         .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
         .change("recording_allowed", old_recording, recording);
@@ -244,13 +276,7 @@ pub async fn update(
     .execute(&mut *tx)
     .await?;
     if let Some(limits) = body.screen_limits {
-        let old: ScreenLimits = sqlx::query_as(
-            "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        entry = entry.change("screen_limits", old, &limits);
+        entry = entry.change("screen_limits", old_limits, &limits);
         sqlx::query(
             "UPDATE servers SET screen_max_height = $2, screen_max_fps = $3, screen_max_kbps = $4
              WHERE id = $1",
@@ -263,11 +289,7 @@ pub async fn update(
         .await?;
     }
     if let Some(max_viewers) = body.max_viewers {
-        let old: i32 = sqlx::query_scalar("SELECT max_viewers FROM servers WHERE id = $1")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-        entry = entry.change("max_viewers", old, max_viewers);
+        entry = entry.change("max_viewers", old_viewers, max_viewers);
         sqlx::query("UPDATE servers SET max_viewers = $2 WHERE id = $1")
             .bind(id)
             .bind(max_viewers)
