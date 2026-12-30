@@ -1282,6 +1282,65 @@ void main() {
       expect(calls.state.value.isMuted, isFalse);
     });
 
+    _testDesktop('say that this person is hard to hear, and help', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('You are hard to hear'), findsNothing);
+      calls.findTrouble(MicrophoneTrouble.tooQuiet);
+      await tester.pumpAndSettle();
+      expect(find.text('You are hard to hear'), findsOneWidget);
+      expect(find.text('Your microphone is very quiet.'), findsOneWidget);
+      await tapOn(tester, button('Close'));
+      expect(find.text('You are hard to hear'), findsNothing);
+      expect(calls.microphoneTrouble, isNull);
+
+      calls.findTrouble(MicrophoneTrouble.distorted);
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+      await tapOn(tester, button('Look at it'));
+      expect(calls.microphoneTrouble, isNull);
+      expect(find.text('Even out voices'), findsOneWidget);
+    });
+
+    _testDesktop('put a problem with encryption before the microphone', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls
+        ..findTrouble(MicrophoneTrouble.distorted)
+        ..findOverdue({'me'});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsNothing);
+      calls.findOverdue({});
+      await tester.pumpAndSettle();
+      expect(find.text('Your voice is distorted'), findsOneWidget);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('say on a phone what is wrong, text times $scale', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await open(tester, size: _phone);
+        await join(tester);
+        calls.findTrouble(MicrophoneTrouble.tooQuiet);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('You are hard to hear'), findsOneWidget);
+        // The buttons of the call stay in view.
+        expect(button('Mute').hitTestable(), findsOneWidget);
+        expect(button('Leave').hitTestable(), findsOneWidget);
+        await tester.ensureVisible(button('Look at it'));
+        await tapOn(tester, button('Look at it'));
+        expect(find.text('Voice and sound'), findsOneWidget);
+        expect(find.text('You are hard to hear'), findsNothing);
+      });
+    }
+
     _testDesktop('say that there is no microphone', (tester) async {
       calls.microphoneProblem = MicrophoneProblem.missing;
       await open(tester);

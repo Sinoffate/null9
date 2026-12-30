@@ -616,6 +616,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openVerified() => _showSettings(verifiedPage);
+  void _openSound() => _showSettings(soundPage);
 
   void _showSettings(SettingsPage page) => setState(() {
     _pane = _Pane.settings;
@@ -1746,6 +1747,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   settings: widget.settings,
                   openCall: _openCall,
                   openVerified: _openVerified,
+                  openSound: _openSound,
                   watch: _watch,
                   openWatched: _openWatched,
                   openStream: (id) {

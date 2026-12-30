@@ -35,6 +35,7 @@ import 'priority_parts.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'streaming_panel.dart';
+import 'trouble_note.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
@@ -716,12 +717,15 @@ class CallBar extends StatelessWidget {
             ),
           );
         }
+        final trouble = TroubleNote.of(calls);
         final perRow = palette.hasLines ? 2 : buttons.length;
         final panels = [
           if (whispers case final whispers? when whispers.held != null)
             WhisperPanel(whispers: whispers, session: session),
           ?recorded,
           ...shares,
+          // On a phone, large text leaves no room outside of what scrolls.
+          if (!isPhone) ?trouble,
         ];
         return _CallPanel(
           padding: const EdgeInsets.all(14),
@@ -733,6 +737,7 @@ class CallBar extends StatelessWidget {
                   children: [
                     ?recorded,
                     ...shares,
+                    ?trouble,
                     Column(
                       children: [
                         Row(
@@ -768,7 +773,13 @@ class CallBar extends StatelessWidget {
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.sizeOf(context).height * 0.22,
                         ),
-                        child: SingleChildScrollView(child: about),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 12,
+                            children: [?trouble, about],
+                          ),
+                        ),
                       ),
                       ...panels,
                     ] else if (MediaQuery.sizeOf(context).height < 480)

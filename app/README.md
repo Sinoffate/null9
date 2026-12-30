@@ -220,6 +220,11 @@ first.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
   open. Everything that comes out of the microphone is silence meanwhile. A `GatedMicrophone`
   wakes it by itself. Anything else that opens a microphone has to do so first.
+- `lib/call/even_voices.dart` brings loud and quiet voices closer together, and
+  `lib/call/microphone_trouble.dart` notices a microphone that is too quiet or distorted. Both
+  only count, as [voice settings](../docs/voice-settings.md#even-voices) describes. The second
+  gets its numbers from `packages/voice_cleaner/`, which listens only while `MicrophoneUse`
+  knows of an open microphone.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
@@ -371,7 +376,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Seven tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+These tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -403,6 +408,16 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
+- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
+  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+  so build it first:
+
+  ```sh
+  flutter build linux --debug -t integration_test/even_voices_test.dart
+  cp -r build/linux/x64/debug/bundle /tmp/talker
+  export NULL9_TEST_PROGRAM=/tmp/talker/null9
+  ```
+
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 

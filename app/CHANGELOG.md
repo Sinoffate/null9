@@ -171,6 +171,12 @@ The first version of the app, for testing calls between a few people.
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
   on them on a phone.
+- Even out voices: quiet and loud people come closer to the same volume, only for you. It is off
+  until you turn it on in Null9 settings, under Voice and sound. The volume you set for a
+  person still counts.
+- Null9 tells you once in a call when you are hard to hear, or when your voice is distorted. It
+  checks that on your device, and never while you are muted. You can turn it off in the same
+  place. On Android it only notices when you are hard to hear.
 - Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
   quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
   get for you is in Null9 settings, under Voice and sound. This needs the newest server.

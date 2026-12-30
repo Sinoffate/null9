@@ -221,6 +221,18 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Trouble with the microphone
+
+The app tells someone when they are hard to hear or distorted, as
+[voice settings](voice-settings.md#trouble-with-the-microphone) describes. For that it listens to their
+own microphone, on their device.
+
+- It hears nothing of a closed or muted microphone. The microphone's own track starts and stops
+  it, so no part of the app can open one without the other knowing.
+- Only three counts leave the part that listens. They are not sent, saved or logged, and nobody
+  else learns of the hint.
+- It never opens the microphone or changes how loud it is.
+
 ## Invites as links
 
 An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A

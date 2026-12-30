@@ -22,6 +22,8 @@ class VoiceSettings {
     this.sounds = true,
     this.tones = const {},
     this.joinSounds = 0.5,
+    this.evenVoices = false,
+    this.microphoneAlerts = true,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -57,6 +59,8 @@ class VoiceSettings {
       joinSounds: joinSounds is num && joinSounds >= 0 && joinSounds <= 1
           ? joinSounds.toDouble()
           : defaults.joinSounds,
+      evenVoices: json['evenVoices'] == true,
+      microphoneAlerts: json['microphoneAlerts'] != false,
     );
   }
 
@@ -91,6 +95,12 @@ class VoiceSettings {
   /// which is off, to 1.
   final double joinSounds;
 
+  /// Whether to bring loud and quiet people closer to the same volume.
+  final bool evenVoices;
+
+  /// Whether to say so when others may hear this person badly.
+  final bool microphoneAlerts;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
@@ -102,6 +112,10 @@ class VoiceSettings {
   VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
   VoiceSettings withTones(Map<Tone, ToneChoice> tones) => _copy(tones: tones);
   VoiceSettings withJoinSounds(double volume) => _copy(joinSounds: volume);
+  VoiceSettings withEvenVoices(bool evenVoices) =>
+      _copy(evenVoices: evenVoices);
+  VoiceSettings withMicrophoneAlerts(bool alerts) =>
+      _copy(microphoneAlerts: alerts);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
@@ -115,6 +129,8 @@ class VoiceSettings {
     bool? sounds,
     Map<Tone, ToneChoice>? tones,
     double? joinSounds,
+    bool? evenVoices,
+    bool? microphoneAlerts,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
@@ -126,6 +142,8 @@ class VoiceSettings {
     sounds: sounds ?? this.sounds,
     tones: tones ?? this.tones,
     joinSounds: joinSounds ?? this.joinSounds,
+    evenVoices: evenVoices ?? this.evenVoices,
+    microphoneAlerts: microphoneAlerts ?? this.microphoneAlerts,
   );
 
   Map<String, Object?> toJson() => {
@@ -142,5 +160,7 @@ class VoiceSettings {
         key.name: value.toJson(),
     },
     'joinSounds': joinSounds,
+    'evenVoices': evenVoices,
+    'microphoneAlerts': microphoneAlerts,
   };
 }

@@ -20,6 +20,7 @@ class CallPlaces extends InheritedWidget {
     required this.settings,
     required this.openCall,
     required this.openVerified,
+    required this.openSound,
     required this.watch,
     required this.openWatched,
     required this.openStream,
@@ -39,6 +40,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows everyone that the person verified.
   final VoidCallback openVerified;
+
+  /// Shows the settings of the microphone.
+  final VoidCallback openSound;
 
   /// Shows what someone shares in a channel, and starts to watch it if needed.
   final void Function(String channelId, String userId) watch;
@@ -80,6 +84,7 @@ Future<void> showCallWindow(
       settings: places.settings,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
+      openSound: () => leave(places.openSound),
       watch: (channelId, userId) =>
           leave(() => places.watch(channelId, userId)),
       openWatched: () => leave(places.openWatched),
