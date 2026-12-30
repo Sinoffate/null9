@@ -1,7 +1,7 @@
 # Better calls and streams
 
-Fourteen features that the project owner asked for on 30 December 2026, in four groups. They picked
-thirteen from a list, and casting is their own idea. **Nothing of
+Seventeen features that the project owner asked for on 30 December 2026, in four groups. They picked
+sixteen from a list, and casting is their own idea. **Nothing of
 it is built, and the owner has not approved this plan yet.** It says what each feature does, what it
 needs, and what we left out. Where these groups go among the other plans is not decided here.
 
@@ -12,21 +12,24 @@ needs a design or a trial of its own first.
 | --- | --- | --- | --- |
 | **Everyday calls** | [Even out voices](#even-out-voices) | Small | |
 | | [Raise your hand](#raise-your-hand) | Small | |
+| | [Be right back](#be-right-back) | Small | |
 | | [Microphone trouble alerts](#microphone-trouble-alerts) | Medium | A trial for echo |
 | | [Knock](#knock) | Medium | `security-engineer` agrees who may let someone in |
 | **More ways to talk** | [Type to talk](#type-to-talk) | Medium | A trial of voices on Linux |
 | | [Take the call with you](#take-the-call-with-you) | Medium | |
 | | [Step aside](#step-aside) | Medium | |
 | **Livelier streams** | [Reactions on a stream](#reactions-on-a-stream) | Small | [Custom emoji](https://github.com/Sinoffate/null9/pull/501), for a server's own |
+| | [Tell me when they go live](#tell-me-when-they-go-live) | Medium | |
 | | [Pause card](#pause-card) | Medium | |
 | | [Your camera in your stream](#your-camera-in-your-stream) | Large | Pause card, [cameras](https://github.com/Sinoffate/null9/pull/535) |
 | | [Rewind a stream](#rewind-a-stream) | Large | The buffer of instant clips |
+| | [A lighter picture for slow connections](#a-lighter-picture-for-slow-connections) | Large | [Cameras](https://github.com/Sinoffate/null9/pull/535), an answer from `security-engineer`, a trial |
 | **Phone and couch** | [Your phone as a control pad](#your-phone-as-a-control-pad) | Medium | [Private messages](https://github.com/Sinoffate/null9/pull/532) |
 | | [Big screen mode](#big-screen-mode) | Large | A trial on a Steam Deck and a TV |
 | | [Cast a stream](#cast-a-stream) | Large | The opening for frames from [rewind](#rewind-a-stream), an answer from `security-engineer`, a trial with real devices |
 
-Five sizes are larger than on the list that the owner picked from. Microphone alerts, knock and the
-pause card were small there. Your camera in your stream and rewind were medium.
+Six sizes are larger than on the list that the owner picked from. Microphone alerts, knock, the
+pause card and telling people about a stream were small there. Your camera in your stream and rewind were medium.
 
 ## Rules for all of them
 
@@ -70,6 +73,21 @@ tell someone about their microphone, and a friend can knock and be let in.
   muted people.
 - **Done when:** three hands show in the same order for everyone, also for someone who joins later.
 - **Left out:** muting everyone but the first in line. A moderator can mute already.
+
+### Be right back
+
+- **What it does:** a button and a hotkey. The person's name shows "Back soon" and for how many
+  minutes, in the call and in the channel list.
+- **It mutes the microphone,** so that nobody hears an empty room. The sound of the call stays on.
+- **It ends** when the person unmutes, presses their talk key or leaves the call. The app never
+  unmutes by itself.
+- **It is not the same as [being away](../server-api.md#using-no-device),** which the app notices by itself and
+  which never says since when. Here the person chose to show it. The channel for people who are away works as before.
+- **The server keeps it in memory only.** It sends how long it has been, so a wrong clock on a device
+  doesn't matter. Everyone who can see the channel sees it, as with muted people.
+- **Done when:** someone who joins later sees the same minutes as the others, and it is gone as soon as the
+  person can be heard.
+- **Left out:** a time when the person will be back. The words of a [status](../server-api.md#status) can say that.
 
 ### Microphone trouble alerts
 
@@ -191,6 +209,28 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
 - **Done when:** 25 viewers who press as fast as they can don't slow the picture down.
 - **Left out:** sounds, and reactions on cameras.
 
+### Tell me when they go live
+
+- **What it does:** "Tell me when they go live" in the menu of a person. When they start a stream, a
+  notification names them and the title, and a click opens the stream.
+- **It gives nobody new access.** The server tells only people who can see the channel at that moment.
+  Someone who blocked the follower, or was blocked by them, sets off nothing.
+- **The one who streams decides too:** "Tell people who follow me" stands in the window for starting. It is
+  on for a stream from the streams page, and off for a share in a call, which is often
+  meant only for the people there.
+- **It is quiet when it should be:** not in do not disturb, not for a channel that is set to
+  nothing, and at most once in 10 minutes for each person, so that a stream that breaks and starts
+  again doesn't ring twice. In streamer mode it follows the rules for other notifications.
+- **The server has to keep the list,** because it is the same on all devices, and a phone in the background
+  only hears [that something waits](../server-api.md#the-quiet-connection-for-phones).
+  Only the follower can see it in the app, but whoever runs the server can read it. It is deleted with either account,
+  and joins the table in [children's privacy](../childrens-privacy.md).
+- **The followed person isn't told** who follows them, as with every other notification setting.
+- **Medium, not small:** it needs a list in the server, the app, and the quiet connection.
+- **Done when:** a test shows that someone who can't see the channel, or is blocked, never hears of the stream.
+- **Left out:** e-mail, and telling people about a planned stream. [Events](https://github.com/Sinoffate/null9/issues/552)
+  do that.
+
 ### Pause card
 
 - **What it does:** a hotkey and a button cover the stream with a card: a few words, a color or a
@@ -252,6 +292,34 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
 - **Done when:** going back shows a picture within half a second, "Live" returns without a gap, and
   the live picture for others is as smooth as before.
 - **Left out:** slow motion, and going back to before the person began to watch.
+
+### A lighter picture for slow connections
+
+- **What it does:** a viewer with a slow connection gets a smaller picture, and everyone else keeps the
+  sharp one. It goes back up by itself. Viewers can also choose: automatic, sharp or light.
+- **The server can't make a picture smaller,** because it can't look inside the encrypted video, and that stays so. Instead
+  the one who streams sends two sizes, both encrypted. The media server
+  [passes on the one that fits each viewer's connection](https://docs.livekit.io/transport/media/advanced),
+  which needs only the amount of data and not what is in it. [Cameras](https://github.com/Sinoffate/null9/pull/535) are built
+  this way.
+- **Two sizes at first,** the one that the host chose and one of 540 or 720 lines. The trial picks it.
+- **What the host pays:** the upload of the second size on top, probably 1 to 2 Mbps, and a second
+  picture to encode. So the check that [recommends settings](../roadmap.md) decides whether the computer and the upload can carry it.
+  If not, there is one size, as today. The sharp picture never gets worse for the light one.
+- **Today a share must have one size only.** The app and the share part both check that and end a share that has more.
+  The checks have to allow exactly two, with one encryptor for both, so that nothing is ever encrypted twice in the same way.
+- **Someone in a call who watches elsewhere** has two connections, and the media server doesn't know that they
+  share one line. So the app asks for the light picture when the voice suffers. Today it
+  [pauses the picture](../watch-keys.md#the-connection), which stays as the next step.
+- **What the server learns:** which viewer gets which size, and so whose connection is slow. It can see how much
+  data each one gets already.
+- **The trial has to show:** what the second size costs a game's frame rate, on each kind of graphics card. How long a
+  change takes, because it needs a key frame, and whether other viewers notice it. That H.264 works, and then H.265 and AV1.
+- **It touches rewind and casting:** the buffer must cope with a change of size. For a first Chromecast, the
+  light picture may be the one that it can play.
+- **Done when:** with one of three viewers slowed down to 3 Mbps, that one watches without stops, and the
+  other two get the same picture as before.
+- **Left out:** streams from OBS, which sends one size, and a size of its own for every viewer.
 
 ## Phone and couch
 
@@ -342,16 +410,18 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
 
 ## In which order
 
-- **Everyday calls** can start at any time. The four don't need each other. Even voices and raise your
+- **Everyday calls** can start at any time. The five don't need each other. Even voices and raise your
   hand are the quickest to finish.
 - **More ways to talk:** step aside and take the call with you both change who hears the
   microphone, so they are built one after the other.
 - **Livelier streams:** the pause card comes before the camera, which uses its drawing step. Rewind comes after
   the buffer for instant clips.
+  Telling people about a stream needs none of the others. The lighter picture comes after cameras and the pause card,
+  because it changes the same part of sending as both.
 - **Phone and couch:** the control pad waits for private messages. Its button for the pause card can follow later.
   Casting to a TV comes after rewind, because both need the same opening in the media library.
 - **Trials can run early,** next to other work: echo, voices on Linux, the camera's cost for a
-  game, key frames, the Steam Deck, and casting to a real device.
+  game, a second size of a stream, key frames, the Steam Deck, and casting to a real device.
 
 ## What needs an answer first
 
@@ -369,6 +439,9 @@ From `security-engineer`:
 6. [Your camera in your stream](#your-camera-in-your-stream): is it enough that the app takes a stopped camera out of the picture?
 7. [Cast a stream](#cast-a-stream): what may a device without Null9 receive? Is an open stream inside the home network
    acceptable after a warning, or only an encrypted one? Does the host get a say, or at least a sign that a viewer casts?
+8. [A lighter picture](#a-lighter-picture-for-slow-connections): may a share go out in two sizes with one key and one encryptor, as cameras do? May
+   the media server ask for the light size to stop while nobody needs it? That saves upload, but it is part of
+   what we [keep off](../call-keys.md) today.
 
 Not known yet: **nothing was tried.** The facts about our own code come from reading it on 30
 December 2026, and those about other projects from their own pages.
