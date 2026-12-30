@@ -1044,6 +1044,7 @@ or name of a person.
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `link_previews`, `seerr_address`, `temporary_role_id` |
 | `game_servers_chosen` | `game_servers`, the ids that the server shows |
+| `game_server_restarted` | `game_server`, its id. Someone asked for a restart. Whether it worked is not in the log |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 | `shelf_game_added` | `name`, `roles` |
@@ -1225,26 +1226,35 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 The host can list the group's game servers [on the machine](self-hosting.md#show-your-game-servers).
 Where that is off, `on` is false, `asked_at` is `null` and the lists are empty.
 
-- `GET /servers/{server}/game-servers` gives members `on`, `asked_at` and `game_servers`, in the
-  host's order. The answers are up to 30 seconds old, and there is no live update about them. So ask again every 30
+- `GET /servers/{server}/game-servers` gives members `on`, `asked_at`, `now` (this server's clock) and
+  `game_servers`, in the host's order. The answers can be 45 seconds old if a game server is silent, and there is no live update about them. So ask again every 30
   seconds, and only while they are on the screen.
 - `GET /servers/{server}/game-servers/choices` gives `on` and everything in the host's list as `id`,
-  `name` and `chosen`.
+  `name`, `game` and `chosen`. `is_asked` says whether anything asks it how many people play, and `can_restart`
+  whether the host lets the app restart it.
 - `PUT /servers/{server}/game-servers/choices` with `{ "ids": ["friends-world"] }` replaces what the
   server shows. `409` where this is off. Both take `manage_server` and an account that can create servers.
+- `POST /servers/{server}/game-servers/{id}/restart` asks for a restart, with `restart_game_servers`. It
+  answers `204` at once, and the restart begins within seconds. `409` if it does not run, was restarted less than 10
+  minutes ago, or the host does not allow it. If nothing came of it, ask again after a minute. Say how many people play before you send this.
 
 | Field | Meaning |
 | --- | --- |
 | `id` | Up to 32 small letters, digits and hyphens. The host chose it |
 | `name` | Up to 60 characters |
 | `game` | Which game it is in the host's words, up to 60 characters, or `null` |
-| `protocol` | `minecraft` (Java) or `valve`. More can come |
+| `protocol` | `minecraft` (Java), `valve`, or `null` if nothing asks it. More can come |
 | `join` | A name or numeric address with a port, or `null` |
-| `state` | `up`, `down` if it gave no answer, or `unknown` when nobody has asked for 2 minutes. More can come |
+| `state` | `up`, `down` if it gave no answer, or `unknown` when nobody has asked for 2 minutes. Without a `protocol` it says whether the container runs. More can come |
 | `last_answer_at` | When it last answered, or `null` if not since the program that asks started |
 | `players`, `most_players` | Numbers, or `null` if it is not up, the game does not say, or the host hides them |
 | `map` | Up to 60 characters, or `null` |
 | `player_names` | `null` unless the host shows them. Can be shorter than `players` says, and at most 100 |
+| `container` | `running`, `stopped`, `missing` if there is none, `restarting`, or `unknown` when the program that restarts went silent. `null` if the app can't restart it |
+| `restart_again_at` | When it can be restarted again, or `null` if that is now |
+| `last_restart` | `null`, or `at`, `ended` (`worked`, `failed`, or `null` while it goes on or if nobody knows) and `by` (`id` and `name`). `by` is `null` if someone in another server asked for it. Only restarts from the app count |
+
+A deleted account is the nil id with the name "Deleted account".
 
 The game server itself chose `map` and `player_names`. Show them as plain text.
 
@@ -1286,7 +1296,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events`, `edit_shelf`, `open_incidents` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `save_copies`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events`, `restart_game_servers`, `edit_shelf`, `open_incidents` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `save_copies`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -1476,7 +1486,7 @@ it also covered has names of its own:
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
-  `make_events`, `invite_guests`, `lock_down` and `save_copies` belong to none either, but any app can
+  `make_events`, `restart_game_servers`, `invite_guests`, `lock_down` and `save_copies` belong to none either, but any app can
   change them.
   `edit_shelf` belongs to none, and older apps can't change it.
 

@@ -49,8 +49,11 @@ services:
       # Which machine is in charge, if there ever was another one. The server stays shut if it
       # can't read that. Outside the database, so that no copy or backup sets it back.
       - {type: bind, source: ./spare/takeover, target: /spare/takeover, bind: *existing}
-      # What the program of game-servers.sh found out. This server asks no game server itself.
+      # What the programs of game-servers.sh found out, and how this server asks for a restart.
+      # It contacts no game server itself.
       - {type: bind, source: ./games/players, target: /games/players, read_only: true, bind: *existing}
+      - {type: bind, source: ./games/request, target: /games/request, bind: *existing}
+      - {type: bind, source: ./games/running, target: /games/running, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}

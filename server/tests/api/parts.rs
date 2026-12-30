@@ -217,6 +217,11 @@ impl Scene {
                 ann.delete(&path).await;
                 banned
             }
+            "restart_game_servers" => {
+                // There is none, which only someone who may do it learns.
+                let path = format!("{server}/game-servers/none/restart");
+                return who.post(&path, Value::Null).await.status == 404;
+            }
             "view_bans" => who.get(&format!("{server}/bans")).await,
             "undo_bans" => {
                 let path = format!("{server}/bans/{}", eve.id);
@@ -417,7 +422,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 58);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 59);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

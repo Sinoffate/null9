@@ -1,27 +1,34 @@
-//! Shows members the game servers that the host listed on the machine.
+//! Shows members the game servers that the host listed on the machine, and lets some of them
+//! restart one.
 //!
 //! This server contacts none of them. A program of its own asks them, `ask`, and leaves the
-//! answers in a file that this one reads. `docs/decisions/0020` says why.
+//! answers in a file that this one reads. Another one restarts them, see `restart`.
+//! `docs/decisions/0020` says why.
 
 pub mod ask;
 pub mod list;
 mod minecraft;
+pub mod restart;
 mod valve;
 
 use std::{
     collections::HashSet,
     fmt::{self, Display, Formatter},
+    path::Path as FilePath,
     time::{Duration, SystemTime},
 };
 
 use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use tokio::{fs::OpenOptions, io::AsyncReadExt};
 use uuid::Uuid;
 
-use self::list::Protocol;
+use self::{
+    list::Protocol,
+    restart::{Container, LastRestart},
+};
 use crate::{
     App,
     access::Access,
@@ -29,7 +36,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     extract::{Json, Path},
-    log::Entry,
+    log,
     permissions::Permissions,
     text,
 };
@@ -60,7 +67,8 @@ pub struct Shown {
     name: String,
     /// Which game it is, in the host's words.
     game: Option<String>,
-    protocol: Protocol,
+    /// `None` if nobody asks it, and only its container is known.
+    protocol: Option<Protocol>,
     join: Option<String>,
     state: Health,
     /// `None` if it never answered since the program started.
@@ -106,6 +114,9 @@ impl Shown {
 impl Display for Shown {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "{} [{}]: ", self.name, self.id)?;
+        if self.protocol.is_none() {
+            return f.write_str("not asked");
+        }
         if self.state != Health::Up {
             return f.write_str("no answer");
         }
@@ -129,6 +140,18 @@ impl Display for Shown {
 /// The host's list with the newest answers, and when they came. `None` where this is off.
 async fn all(app: &App) -> Option<(Vec<Shown>, OffsetDateTime)> {
     let file = app.config.games_dir.as_deref()?.join("players/game-servers.json");
+    let (list, written, is_old) = read::<Vec<Shown>>(&file, SILENCE).await?;
+    let list = list.into_iter().filter(|game| list::is_id(&game.id)).map(Shown::tidy);
+    let list = list.map(|game| if is_old { game.forget() } else { game }).collect();
+    Some((list, written.into()))
+}
+
+/// What another program left in this file, when that was, and whether it is older than it
+/// should be.
+async fn read<T: DeserializeOwned>(
+    file: &FilePath,
+    silence: Duration,
+) -> Option<(T, SystemTime, bool)> {
     // The program that writes it is not trusted: opening a pipe would wait for good.
     let file = OpenOptions::new()
         .read(true)
@@ -143,12 +166,10 @@ async fn all(app: &App) -> Option<(Vec<Shown>, OffsetDateTime)> {
     let written = about.modified().ok()?;
     let mut content = Vec::new();
     file.take(MOST_BYTES).read_to_end(&mut content).await.ok()?;
-    let list: Vec<Shown> = serde_json::from_slice(&content).ok()?;
+    let content = serde_json::from_slice(&content).ok()?;
     // A time in the future is no reason to think that it stopped.
-    let is_old = SystemTime::now().duration_since(written).unwrap_or_default() > SILENCE;
-    let list = list.into_iter().filter(|game| list::is_id(&game.id)).map(Shown::tidy);
-    let list = list.map(|game| if is_old { game.forget() } else { game }).collect();
-    Some((list, written.into()))
+    let is_old = SystemTime::now().duration_since(written).unwrap_or_default() > silence;
+    Some((content, written, is_old))
 }
 
 /// The ids that this person may see in this server. Whatever hides a game server from
@@ -168,27 +189,70 @@ pub struct Panel {
     /// When the program last asked, by this server's clock.
     #[serde(with = "time::serde::rfc3339::option")]
     asked_at: Option<OffsetDateTime>,
-    game_servers: Vec<Shown>,
+    /// This server's clock, because the other times come from it and a device's can be wrong.
+    #[serde(with = "time::serde::rfc3339")]
+    now: OffsetDateTime,
+    game_servers: Vec<Entry>,
+}
+
+#[derive(Serialize)]
+pub struct Entry {
+    #[serde(flatten)]
+    shown: Shown,
+    /// `None` where the host does not let the app restart it.
+    container: Option<Container>,
+    /// When it can be restarted again, if not now.
+    #[serde(with = "time::serde::rfc3339::option")]
+    restart_again_at: Option<OffsetDateTime>,
+    last_restart: Option<LastRestart>,
 }
 
 pub async fn show(app: State, caller: Caller, Path(server): Path<Uuid>) -> Result<Json<Panel>> {
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server, caller.user_id).await?;
     let visible = visible_to(&mut db, &access).await?;
+    let asked = restart::asked(&mut db, access.server_id).await?;
     drop(db);
-    let (mut game_servers, asked_at) = all(&app).await.unzip();
-    if let Some(list) = &mut game_servers {
-        list.retain(|game| visible.contains(&game.id));
-    }
-    let on = game_servers.is_some();
-    Ok(Json(Panel { on, asked_at, game_servers: game_servers.unwrap_or_default() }))
+    let (list, asked_at) = all(&app).await.unzip();
+    let on = list.is_some();
+    let reported = restart::reported(&app).await;
+    let list = list.unwrap_or_default().into_iter().filter(|game| visible.contains(&game.id));
+    let game_servers = list.map(|mut shown| {
+        let reported = reported.get(&shown.id);
+        let container = reported.map(|reported| reported.container);
+        if shown.protocol.is_none() {
+            shown.state = match container {
+                Some(Container::Running) => Health::Up,
+                Some(Container::Stopped | Container::Missing) => Health::Down,
+                Some(Container::Restarting | Container::Unknown) | None => Health::Unknown,
+            };
+        }
+        Entry {
+            container,
+            restart_again_at: reported.and_then(|reported| reported.again_at()),
+            last_restart: reported
+                .and_then(|reported| LastRestart::new(reported, asked.get(&shown.id))),
+            shown,
+        }
+    });
+    Ok(Json(Panel {
+        on,
+        asked_at,
+        now: OffsetDateTime::now_utc(),
+        game_servers: game_servers.collect(),
+    }))
 }
 
 #[derive(Serialize)]
 pub struct Choice {
     id: String,
     name: String,
+    game: Option<String>,
     chosen: bool,
+    /// Whether something asks it how many people play.
+    is_asked: bool,
+    /// Whether the host lets the app restart it.
+    can_restart: bool,
 }
 
 #[derive(Serialize)]
@@ -209,11 +273,17 @@ pub async fn choices(
     drop(db);
     let list = all(&app).await;
     let on = list.is_some();
+    let reported = restart::reported(&app).await;
     let game_servers = list.map(|(list, _)| list).unwrap_or_default().into_iter();
-    let game_servers = game_servers
-        .map(|Shown { id, name, .. }| Choice { chosen: chosen.contains(&id), id, name })
-        .collect();
-    Ok(Json(Choices { on, game_servers }))
+    let game_servers = game_servers.map(|Shown { id, name, game, protocol, .. }| Choice {
+        chosen: chosen.contains(&id),
+        is_asked: protocol.is_some(),
+        can_restart: reported.contains_key(&id),
+        id,
+        name,
+        game,
+    });
+    Ok(Json(Choices { on, game_servers: game_servers.collect() }))
 }
 
 #[derive(Deserialize)]
@@ -257,7 +327,7 @@ pub async fn choose(
     .execute(&mut *tx)
     .await?;
     let after = chosen(&mut tx, server).await?;
-    Entry::new("game_servers_chosen")
+    log::Entry::new("game_servers_chosen")
         .change("game_servers", before, after)
         .add_if_changed(&mut tx, &access)
         .await?;

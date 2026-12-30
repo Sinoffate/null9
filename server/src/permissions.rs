@@ -69,6 +69,7 @@ permissions! {
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
     HANDLE_REPORTS = 49, "handle_reports";
+    RESTART_GAME_SERVERS = 50, "restart_game_servers";
     MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
@@ -298,6 +299,7 @@ impl Rules {
         let later = Permissions::POKE
             | Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
+            | Permissions::RESTART_GAME_SERVERS
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS
             | Permissions::LOCK_DOWN
@@ -378,7 +380,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 58);
+        assert_eq!(Permissions::ALL.each().count(), 59);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -390,6 +392,7 @@ mod tests {
         let nobody = Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
             | Permissions::EDIT_SHELF
+            | Permissions::RESTART_GAME_SERVERS
             | Permissions::INVITE_GUESTS
             | Permissions::LOCK_DOWN
             | Permissions::OPEN_INCIDENTS

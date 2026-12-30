@@ -118,6 +118,8 @@ The spare does these in this order. If one fails, the door stays shut and the ne
 6. It ends sign-ins if the copy is old.
 7. It starts every count of days for a [stand-in](stepping-in.md#counting-days) anew.
 
+**Game servers are off after a takeover,** planned or not. The list and its programs stay on the machine that had them, because the containers are there. They come back once the host copies `game-servers.conf` to the spare and runs `./game-servers.sh on` there.
+
 In a planned change nothing is lost, so only steps 1 to 3 and 7 are needed.
 
 **An app also remembers under which record it got its numbers.** If the record is another one now, it loads everything again, whatever the numbers say. That covers two spares that both gave out the same new numbers.

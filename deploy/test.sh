@@ -37,6 +37,8 @@ clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     ./game-servers.sh off >/dev/null 2>&1 || true
     [ -z "${games:-}" ] || kill "$games" || true
+    docker rm -f null9-test-game >/dev/null 2>&1 || true
+    docker image rm null9-test-game-servers-restart >/dev/null 2>&1 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
     rm -rf .env secrets files nightly spare settings.env games game-servers.conf "$work"
@@ -443,6 +445,11 @@ if ! grep -qx 'Ours \[ours\]: answers, 3 playing of 20' "$work/games" ||
     cat "$work/games" >&2
     exit 1
 fi
+# Without a container in the list, nothing gets Docker's socket.
+if docker inspect null9-test-game-servers-restart-1 >/dev/null 2>&1; then
+    echo "FAIL: the program that restarts runs without anything to restart" >&2
+    exit 1
+fi
 if docker inspect null9-test-game-servers-ask-1 | grep -Eq 'docker.sock|secrets|postgresql'; then
     echo "FAIL: the program that asks game servers gets more than it needs" >&2
     exit 1
@@ -454,6 +461,74 @@ until [ "$(api GET "/servers/$server/game-servers" state '')" = up ]; do
     [ "$tries" -lt 20 ] || { echo "FAIL: the server does not show the game server" >&2; exit 1; }
     sleep 1
 done
+
+# One that saves when it is told to stop, as a game does.
+docker run -d --name null9-test-game --entrypoint sh "$(sed -n 's/^FROM //p' game-servers.Dockerfile)" \
+    -c 'trap "echo saved; exit" TERM; echo started; while :; do sleep 1; done' >/dev/null
+list() { printf '[%s]\nname = %s\ncontainer = %s\n' ours Ours "$1" > game-servers.conf; }
+part=$(docker inspect --format '{{.Id}}' null9-test-game | cut -c 1-12)
+for wrong in null9-test-server-1 "$part" null9-test-nothing; do
+    list "$wrong"
+    if ./game-servers.sh on > "$work/games" 2>&1 || ! grep -q 'nothing changed. For \[ours\]' "$work/games"; then
+        echo "FAIL: game-servers.sh accepted the container $wrong:" >&2
+        cat "$work/games" >&2
+        exit 1
+    fi
+done
+list null9-test-game
+./game-servers.sh on > "$work/games" 2>&1 || { cat "$work/games" >&2; exit 1; }
+wait_for() {
+    tries=0
+    until [ "$(api GET "/servers/$server/game-servers" "$1" '')" = "$2" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || {
+            echo "FAIL: the $1 of the game server never was $2" >&2
+            docker logs null9-test-game-servers-restart-1 >&2
+            exit 1
+        }
+        sleep 1
+    done
+}
+wait_for container running
+docker inspect --format '{{.HostConfig.NetworkMode}} {{json .Mounts}}' null9-test-game-servers-restart-1 > "$work/games"
+if ! grep -q '^none ' "$work/games" || grep -Eq 'secrets|postgresql' "$work/games"; then
+    echo "FAIL: the program that restarts gets more than it needs" >&2
+    exit 1
+fi
+# What someone could leave there who took over the Null9 server. None of it does anything.
+mkdir games/request/null9-test-server-1 games/request/ours
+touch games/request/null9-test-database-1 "games/request/\$(reboot)" games/request/ours/x
+sleep 5
+[ "$(docker logs null9-test-game)" = started ] || { echo "FAIL: a folder restarted the game server" >&2; exit 1; }
+rm games/request/ours/x
+rmdir games/request/ours
+api POST "/servers/$server/game-servers/ours/restart" id '' >/dev/null
+wait_for ended worked
+wait_for container running
+printf 'started\nsaved\nstarted\n' > "$work/expected"
+restarts_are() {
+    docker logs null9-test-game > "$work/games"
+    [ "$(cat "$work/games")" = "$(cat "$work/expected")" ] || { echo "FAIL: $1" >&2; cat "$work/games" >&2; exit 1; }
+}
+restarts_are "the game server was not restarted once, with time to save"
+# Not again within 10 minutes, whatever the Null9 server says, and also after it starts anew.
+docker restart null9-test-game-servers-restart-1 >/dev/null
+sleep 3
+ln -s /etc/passwd games/request/ours
+tries=0
+while [ -L games/request/ours ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || { echo "FAIL: nothing answers the requests" >&2; exit 1; }
+    sleep 1
+done
+sleep 2
+restarts_are "a game server was restarted twice within 10 minutes"
+for part in server database caddy livekit; do
+    [ "$(docker inspect --format '{{.RestartCount}} {{.State.Running}}' "null9-test-$part-1")" = "0 true" ] ||
+        { echo "FAIL: $part of Null9 was touched" >&2; exit 1; }
+done
+echo "ok: someone in the app can restart a listed game server, and nothing else"
+
 ./game-servers.sh off >/dev/null 2>&1
 if [ -n "$(api GET "/servers/$server/game-servers" state '')" ]; then
     echo "FAIL: game servers still show after turning them off" >&2
