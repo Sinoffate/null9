@@ -30,6 +30,7 @@ import '../soundboard/soundboard_scope.dart';
 import '../sounds/tones.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
+import '../state/line_writer.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -779,7 +780,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ),
   );
 
-  Widget _channelView({required bool isPhone, bool hasRoomBeside = false}) {
+  Widget _channelView({
+    required bool isPhone,
+    bool hasRoomBeside = false,
+    LineWriter? writer,
+  }) {
     final session = _session;
     final server = session.server;
     if (session.problem case final problem?) {
@@ -819,6 +824,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       server,
       channel,
       isPhone: isPhone,
+      writer: writer,
       actions: [
         if (hasRoomBeside) BesideButton(session: session, beside: _beside),
       ],
@@ -832,6 +838,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isPhone = false,
     VoidCallback? onClose,
     List<Widget> actions = const [],
+    LineWriter? writer,
     bool hasTopic = true,
   }) {
     final session = _session;
@@ -891,6 +898,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   session: session,
                   timeline: session.timelineOf(channel),
                   channel: channel,
+                  writer: writer,
                   whenEmpty:
                       session.memberCount == 1 &&
                           server.permissions.contains('create_invites')
@@ -1235,9 +1243,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       closePage: _closePane,
       toggleSoundboard: _board == null ? null : _toggleBoard,
       pick: _pick,
-      page: () => _paneView(isPhone: false),
-      isThreadBeside: _session.hasRoomForThread,
-      thread: () => _threadView(isPhone: false),
+      middle: ({writer}) =>
+          _paneView(isPhone: false) ??
+          (_session.thread != null && !_session.hasRoomForThread
+              ? _threadView(isPhone: false)
+              : _channelView(isPhone: false, writer: writer)),
+      threadBeside: () =>
+          _session.thread != null &&
+              _session.hasRoomForThread &&
+              _paneView(isPhone: false) == null
+          ? _threadView(isPhone: false)
+          : null,
+      channels: _channels,
       channelPart: (channel, {onClose, hasTopic = true}) => _channelPart(
         _session.server!,
         channel,
@@ -1270,6 +1287,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ],
     );
   }
+
+  /// The list of channels beside everything else.
+  Widget _channels({
+    required bool hasRoomBeside,
+    void Function(Channel channel)? onSelected,
+  }) => ChannelList(
+    session: _session,
+    recordings: _recordings,
+    whispers: _whispers,
+    volumes: _volumes,
+    onSelected: onSelected ?? _choose,
+    onShown: _open,
+    onThreads: () => _show(_Pane.threads),
+    onBeside: hasRoomBeside ? _beside.show : null,
+    isInThreads: _pane == _Pane.threads,
+    onStreams: _showStreams,
+    isInStreams: _pane == _Pane.streams || _shownStream != null,
+    onSettings: () => _openServerSettings(isPhone: false),
+  );
 
   Widget _desktop(Palette palette, double width) {
     final pane = _paneView(isPhone: false);
@@ -1326,21 +1362,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
                     )
-                  : ChannelList(
-                      session: _session,
-                      recordings: _recordings,
-                      whispers: _whispers,
-                      volumes: _volumes,
-                      onSelected: _choose,
-                      onShown: _open,
-                      onThreads: () => _show(_Pane.threads),
-                      onBeside: hasRoomBeside ? _beside.show : null,
-                      isInThreads: _pane == _Pane.threads,
-                      onStreams: _showStreams,
-                      isInStreams:
-                          _pane == _Pane.streams || _shownStream != null,
-                      onSettings: () => _openServerSettings(isPhone: false),
-                    ),
+                  : _channels(hasRoomBeside: hasRoomBeside),
             ),
             _callBar(),
           ],
@@ -1496,7 +1518,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         return _interface(palette, shown, box.biggest);
                       }
                       final normal = _desktop(palette, box.maxWidth);
-                      if (chosen == null) return normal;
+                      // While a server loads or can't be reached, it says so itself.
+                      if (chosen == null ||
+                          chosen != _broken &&
+                              (_session.server == null ||
+                                  _session.problem != null)) {
+                        return normal;
+                      }
                       return Column(
                         children: [
                           NormalForNow(
@@ -1545,7 +1573,25 @@ class _Header extends StatelessWidget {
   final String closeTooltip;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    // Turned around in the command line, so that nobody takes it for a message.
+    if (!palette.hasLines) return _bar(context, detailColour: palette.muted);
+    return ColoredBox(
+      color: palette.text,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: palette.main),
+        child: IconButtonTheme(
+          data: IconButtonThemeData(
+            style: IconButton.styleFrom(foregroundColor: palette.main),
+          ),
+          child: _bar(context, detailColour: palette.main),
+        ),
+      ),
+    );
+  }
+
+  Widget _bar(BuildContext context, {required Color detailColour}) => Container(
     constraints: BoxConstraints(minHeight: context.palette.headerHeight),
     padding: EdgeInsets.fromLTRB(
       onBack == null ? inset ?? context.palette.inset : 8,
@@ -1579,7 +1625,7 @@ class _Header extends StatelessWidget {
               if (detail.isNotEmpty)
                 Text(
                   detail,
-                  style: TextStyle(fontSize: 15, color: context.palette.muted),
+                  style: TextStyle(fontSize: 15, color: detailColour),
                 ),
             ],
           ),

@@ -247,6 +247,9 @@ typedef CallControl = ({
   IconData icon,
   String text,
 
+  /// What does the same in the command line interface.
+  String command,
+
   /// What a screen reader says, where [text] is too short.
   String? label,
 
@@ -282,6 +285,7 @@ List<CallControl> callControls(
           : state.isMuted
           ? 'Unmute'
           : 'Mute',
+      command: state.isMuted ? 'unmute' : 'mute',
       label: maySpeak ? null : session.muteReason(channel),
       isOn: state.isMuted,
       isLeave: false,
@@ -292,6 +296,7 @@ List<CallControl> callControls(
           ? Icons.headset_off_outlined
           : Icons.headset_outlined,
       text: state.isDeafened ? 'Undeafen' : 'Deafen',
+      command: state.isDeafened ? 'undeafen' : 'deafen',
       label: state.isDeafened
           ? 'Undeafen, to hear the call again, and be heard unless you were '
                 'muted before'
@@ -306,6 +311,7 @@ List<CallControl> callControls(
         (
           icon: Icons.stop_screen_share_outlined,
           text: 'Stop',
+          command: 'stop',
           label: 'Stop sharing',
           isOn: true,
           isLeave: false,
@@ -315,6 +321,7 @@ List<CallControl> callControls(
         (
           icon: Icons.monitor,
           text: 'Share',
+          command: 'share',
           label: 'Share your screen',
           isOn: false,
           isLeave: false,
@@ -323,6 +330,7 @@ List<CallControl> callControls(
     (
       icon: Icons.logout,
       text: isJoining ? 'Cancel' : 'Leave',
+      command: 'leave',
       label: isJoining ? 'Cancel joining' : 'Leave call',
       isOn: false,
       isLeave: true,
@@ -600,6 +608,7 @@ class CallBar extends StatelessWidget {
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
+        final perRow = palette.hasLines ? 2 : buttons.length;
         return Semantics(
           container: true,
           explicitChildNodes: true,
@@ -646,11 +655,13 @@ class CallBar extends StatelessWidget {
                           WhisperPanel(whispers: whispers, session: session),
                         ?recorded,
                         ...shares,
-                        if (buttons.isNotEmpty)
+                        // Two in a row leave room for the words of commands.
+                        for (var at = 0; at < buttons.length; at += perRow)
                           Row(
                             spacing: 6,
                             children: [
-                              for (final button in buttons)
+                              for (final button
+                                  in buttons.skip(at).take(perRow))
                                 Expanded(child: button),
                             ],
                           ),
@@ -842,7 +853,7 @@ class _CallButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final (:icon, :text, :label, :isOn, :isLeave, :onTap) = control;
+    final (:icon, :text, :command, :label, :isOn, :isLeave, :onTap) = control;
     final (back, front) = isLeave
         ? (palette.leave, palette.onLeave)
         : isOn
@@ -862,17 +873,20 @@ class _CallButton extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 20),
+          if (!palette.hasLines) Icon(icon, size: 20),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              text,
-              semanticsLabel: label,
+              // As it is typed.
+              palette.hasLines ? '/$command' : text,
+              semanticsLabel: label ?? text,
               maxLines: 1,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.normal,
-              ),
+              style: palette.hasLines
+                  ? const TextStyle(fontSize: 15)
+                  : const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.normal,
+                    ),
             ),
           ),
         ],

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/interfaces/app_interface.dart';
 import 'package:null9/interfaces/interface_frame.dart';
 import 'package:null9/interfaces/interface_host.dart';
@@ -117,6 +118,20 @@ void main() {
     tester.view.physicalSize = desktop;
     await tester.pumpAndSettle();
     expect(scene, findsOne);
+  });
+
+  testDesktop('A server that can not be reached says so itself', (
+    tester,
+  ) async {
+    await it.open(tester);
+    it.session
+      ..problem = const ApiException(ApiProblem.offline, 'No connection.')
+      ..selectChannel('roadmap');
+    await tester.pumpAndSettle();
+    expect(scene, findsNothing);
+    expect(find.text('No connection.'), findsOne);
+    // There is nothing to go back to yet.
+    expect(back, findsNothing);
   });
 
   testDesktop('Problems with the call show above it', (tester) async {
