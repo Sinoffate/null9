@@ -13,6 +13,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../status/person_status.dart';
 import '../status/status_look.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'menu_gestures.dart';
 
@@ -333,7 +334,8 @@ class _Person extends StatelessWidget {
     final name = isMe ? '${member.displayName} (you)' : member.displayName;
     final username = '@${member.username}';
     // Says the role in words too, for whoever cannot tell the colours apart.
-    final about = [username, ?role?.name].join(', ');
+    final hidesUsername = isMe && StreamerScope.hidesDetails(context);
+    final about = [if (!hidesUsername) username, ?role?.name].join(', ');
     final big = TextStyle(fontSize: 16, color: colour);
     final small = TextStyle(
       fontSize: 13,
@@ -403,8 +405,9 @@ class _Person extends StatelessWidget {
                                         ),
                                         // Someone could take the name of another person,
                                         // but not their username.
-                                        if (member.displayName.toLowerCase() !=
-                                            member.username.toLowerCase())
+                                        if (!hidesUsername &&
+                                            member.displayName.toLowerCase() !=
+                                                member.username.toLowerCase())
                                           Flexible(
                                             flex: 2,
                                             child: line(username, small),
@@ -428,7 +431,7 @@ class _Person extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(name, semanticsLabel: spoken, style: big),
-                              Text(about, style: small),
+                              if (about.isNotEmpty) Text(about, style: small),
                               ?below,
                             ],
                           ),
@@ -444,8 +447,9 @@ class _Person extends StatelessWidget {
         ? Tooltip(
             message: [
               member.displayName,
-              about,
-              if (status.line.isNotEmpty) status.line,
+              if (about.isNotEmpty) about,
+              if (status.line.isNotEmpty)
+                StreamerScope.safeText(context, status.line),
               if (activity case final activity?) playing(activity),
             ].join('\n'),
             waitDuration: const Duration(milliseconds: 500),

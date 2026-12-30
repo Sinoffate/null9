@@ -252,6 +252,8 @@ impl Phone {
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
+            | Personal::CallCameraStopped { .. }
+            | Personal::CallCameraAllowed { .. }
             | Personal::CallRemoved { .. }
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
