@@ -29,14 +29,18 @@ The rules from [main screens](main-screens.md) and
 | Ask for players | The plus in the message box, "Ask for players" | The same |
 | Game night vote | The plus, "Plan a game night", or "Start a vote" on an empty page of events | The plus, or the page of events |
 | Events | "Events" above the channels, below "Threads", with when the next one starts | The same |
-| Ready check, wheel, teams and timer | "Game night" at the bottom of a call's page | "More" on the page of the call |
+| Ready check, wheel, teams and timer | "Activities" at the bottom of a call's page | "More" on the page of the call, then "Activities" |
 
 "Events" is there for everyone. Someone who may not plan events has neither "Plan a game night"
 nor "Plan an event".
 
-![The menu "Game night" of a call](desktop-game-night-menu.png)
+![The window "Activities" of a call](desktop-activities-menu.png)
 
-- **One button for all four,** so that the row stays short when more are added.
+- **One button for all four,** so that the row stays short when more are added. They stand under
+  "For the evening". Later releases add the groups "Play" and "Together". The full list is in the map of
+  where things go, in [#675](https://github.com/Sinoffate/null9/pull/675). A group without entries is
+  not shown.
+- **On Android** "Activities" is a sheet from the bottom, with the same groups.
 - **While a ready check or a wheel is going on,** the entries for both are disabled, with "Mako's
   ready check is still open" as the reason. The server allows one of them at a time in a channel.
   Teams and the timer are separate and stay available.
@@ -242,7 +246,7 @@ For [#554](https://github.com/Sinoffate/null9/issues/554).
 - A screen reader says "Mako split the call. You are in Team 1, and muted", and in the window
   "Tess, Team 2, 1 of 2, shares a screen".
 
-![More for a call, splitting, arriving and bringing back on Android](android-teams.png)
+![Activities in a call, splitting, arriving and bringing back on Android](android-teams.png)
 
 | From | What |
 | --- | --- |
@@ -267,6 +271,9 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
 
 - **In the call** it stands above the people, with the time left in large numbers of equal width, so
   that nothing jumps. Beside a shared screen it stands above the screen, and never on it.
+- **Later it shares its place.** Once counters, music or raised hands can stand above the people too,
+  they and the timer become one row of small signs, as the map in
+  [#675](https://github.com/Sinoffate/null9/pull/675) says.
 - **On every other page** the call panel has it as a line.
 - **People outside the call** don't see it.
 
@@ -412,11 +419,11 @@ For [#567](https://github.com/Sinoffate/null9/issues/567).
 ## In the other interfaces
 
 They need a way in and nothing new to look at. The cards and the page of events open in the normal
-view, with the usual way back. The four entries of "Game night" join the menu "More" of a call. The time left
-and "Are you ready?" stand where an interface shows the state of the call, and "I'm ready" is one
-press away in each of them. The wheel opens in the normal view. The command line gets `/players`,
-`/events`, `/teams` and `/wheel`, and each opens its window or page. `/timer 15` and `/ready` start
-at once, and `/ready` also answers.
+view, with the usual way back. "Activities" is one list for all of them, and each interface places
+its button. The time left and "Are you ready?" stand where an interface shows the state of the call,
+and "I'm ready" is one press away in each of them. The wheel opens in the normal view. The command
+line gets `/players`, `/events`, `/teams` and `/wheel`, and each opens its window or page.
+`/timer 15` and `/ready` start at once, and `/ready` also answers.
 
 ## Beyond the plan
 
