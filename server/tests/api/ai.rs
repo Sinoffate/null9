@@ -791,6 +791,19 @@ async fn it_can_be_asked_again_by_whoever_asked(db: PgPool) {
     h.bob.post(&format!("{}/ask", path(&plain)), Value::Null).await.ok(409);
 }
 
+/// As after a connection that ended between saving the question and putting it in the line.
+#[sqlx::test]
+async fn a_question_that_is_in_no_line_can_be_asked_again(db: PgPool) {
+    let h = home(db.clone(), Model::start().await).await;
+    h.model.say_raw(500, "");
+    let asked = ask(&h.bob, &h.channel, "@ai hello?").await;
+    waits_for_state(&h.bob, &asked, "no_answer").await;
+    sqlx::query("UPDATE ai_questions SET state = 'waiting'").execute(&db).await.unwrap();
+    h.model.say("Now.");
+    h.bob.post(&format!("{}/ask", path(&asked)), Value::Null).await.ok(204);
+    assert_eq!(answer_to(&h.bob, &asked).await["ai_answer"]["text"], "Now.");
+}
+
 #[sqlx::test]
 async fn one_question_each_and_twenty_in_line(db: PgPool) {
     let h = home(db, Model::start_silent().await).await;

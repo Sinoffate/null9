@@ -1188,8 +1188,8 @@ that is allowed. [Asking your own AI](own-ai.md) says what it gets and why.
 - It is a message in the thread of the question with the `kind` `ai_answer`. `author_id` is the nil
   UUID and `body` is "An AI answered. Update Null9 to read it.", for apps that don't know the kind.
 - `ai_answer` has the real `text` of up to 4,000 characters, `cut_off` if there was more,
-  `question_id`, `asked_by` and `asked_by_name` (`null` if they deleted their account) and `given`,
-  the number of messages that the model got.
+  `question_id`, `asked_by` and `asked_by_name` (`null` and "Deleted account" for someone who
+  deleted their account) and `given`, the number of messages that the model got.
 - **Draw the frame and the word "AI" from `kind`, never from a name.** Show `text` exactly as it is:
   no links, formatting, emoji of the server, mentions or previews. Nothing in it can be pressed.
 - `changed` is `null`, or has `message_id`, `name` and `at` if a message that the model got was

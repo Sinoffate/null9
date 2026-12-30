@@ -266,10 +266,9 @@ pub async fn ask_again(
         return Err(Error::Forbidden("Only the person who asked can ask again."));
     }
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
-    match message.ai_question.as_deref() {
-        None => return Err(Error::Conflict("That message didn't ask the AI.")),
-        Some("waiting") => return Err(line::ALREADY_WAITING),
-        Some(_) => {}
+    // Whether it still waits is for the line to say. One that waits in no line can be asked again.
+    if message.ai_question.is_none() {
+        return Err(Error::Conflict("That message didn't ask the AI."));
     }
     if !text::asks_ai(&message.body) {
         return Err(Error::Conflict("That message doesn't ask the AI any more."));

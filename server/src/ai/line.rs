@@ -25,7 +25,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 
 // These have codes of their own, because apps send again by themselves after
 // `too_many_requests`.
-pub const ALREADY_WAITING: Error = Error::Refused(
+const ALREADY_WAITING: Error = Error::Refused(
     StatusCode::TOO_MANY_REQUESTS,
     "ai_waiting",
     "Your last question is still waiting. You can ask the next one once it is answered.",
