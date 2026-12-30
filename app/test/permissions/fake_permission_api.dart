@@ -140,6 +140,31 @@ class FakePermissionApi implements PermissionApi {
   }
 
   @override
+  Future<Effect> tryCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+  }) async {
+    _note(
+      'try copy ${_of(from)}${withPeople ? ' with people' : ''} to ${_of(place)}',
+    );
+    return effect;
+  }
+
+  @override
+  Future<void> saveCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+    required String check,
+  }) async => _save(
+    'save $check copy ${_of(from)}${withPeople ? ' with people' : ''} '
+    'to ${_of(place)}',
+  );
+
+  @override
   Future<Effect> tryChannel(String channelId, ChannelChange change) async {
     _note('try $channelId ${jsonEncode(change)}');
     return effect;

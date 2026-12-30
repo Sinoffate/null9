@@ -10,7 +10,6 @@ import '../api/null9_api.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
-import '../files/outgoing_file.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
@@ -18,6 +17,9 @@ import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../voice_messages/record_voice.dart';
+import '../voice_messages/voice_player.dart';
+import '../voice_messages/voice_message_scope.dart';
 import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
@@ -127,6 +129,9 @@ class _TimelineViewState extends State<TimelineView>
   Timeline get _timeline => widget.timeline;
   bool get _isThread => _timeline.root != null;
 
+  /// Plays the voice messages here.
+  VoicePlayer? _player;
+
   @override
   void initState() {
     super.initState();
@@ -164,6 +169,13 @@ class _TimelineViewState extends State<TimelineView>
     if (widget.writer == null) _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
     _timeline.removeListener(_onChange);
+    if (_player case final player?
+        when _timeline.messages.any(
+          (message) => message.files.any((file) => file.id == player.playing),
+        )) {
+      // Others may listen to it, and can't be built again right now.
+      scheduleMicrotask(player.pause);
+    }
     _scroll.dispose();
     if (widget.writer == null) {
       _text.dispose();
@@ -179,6 +191,7 @@ class _TimelineViewState extends State<TimelineView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _player = VoiceMessageScope.of(context)?.player;
     WidgetsBinding.instance.addPostFrameCallback((_) => _markRead());
   }
 
@@ -329,7 +342,7 @@ class _TimelineViewState extends State<TimelineView>
       isInThread: isInThread,
       follows: follows,
       mayReact: widget.channel.may('add_reactions'),
-      mayModerate: widget.channel.may('manage_messages'),
+      mayModerate: widget.channel.may('remove_reactions'),
       onReact: (emoji, {required reacted, customId}) => unawaited(
         _attempt(
           () async => _timeline.apply(
@@ -567,26 +580,30 @@ class _TimelineViewState extends State<TimelineView>
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: widget.channel.may('send_messages')
-                ? _Composer(
-                    session: _session,
-                    channelId: widget.channel.id,
-                    controller: _text,
-                    focusNode: _writing,
-                    hint: _timeline.root?.isStream ?? false
-                        ? 'Message the stream chat'
-                        : _isThread
-                        ? 'Reply'
-                        : 'Message ${widget.channel.name}',
-                    files: _timeline.draftFiles,
-                    maxFileBytes: widget.channel.may('attach_files')
-                        ? _session.server?.maxFileBytes
-                        : null,
-                    onSend: _send,
-                    // Otherwise it would take the keyboard from the command line.
-                    takesFocus: _isThread || !context.palette.hasLines,
-                    onTyped: (text) => _session.typing.typed(
-                      _timeline,
-                      isEmpty: text.trim().isEmpty,
+                ? VoiceBar(
+                    timeline: _timeline,
+                    onSent: _toNewest,
+                    orElse: _Composer(
+                      session: _session,
+                      channelId: widget.channel.id,
+                      controller: _text,
+                      focusNode: _writing,
+                      hint: _timeline.root?.isStream ?? false
+                          ? 'Message the stream chat'
+                          : _isThread
+                          ? 'Reply'
+                          : 'Message ${widget.channel.name}',
+                      timeline: _timeline,
+                      maxFileBytes: widget.channel.may('attach_files')
+                          ? _session.server?.maxFileBytes
+                          : null,
+                      onSend: _send,
+                      // Otherwise it would take the keyboard from the command line.
+                      takesFocus: _isThread || !context.palette.hasLines,
+                      onTyped: (text) => _session.typing.typed(
+                        _timeline,
+                        isEmpty: text.trim().isEmpty,
+                      ),
                     ),
                   )
                 : _session.server?.timedOutUntil != null
@@ -774,7 +791,7 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.hint,
-    required this.files,
+    required this.timeline,
     required this.maxFileBytes,
     required this.onSend,
     required this.onTyped,
@@ -786,7 +803,7 @@ class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
-  final ValueNotifier<List<OutgoingFile>> files;
+  final Timeline timeline;
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
@@ -823,6 +840,7 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
+    final files = timeline.draftFiles;
     return ListenableBuilder(
       listenable: Listenable.merge([controller, files]),
       builder: (context, _) {
@@ -878,6 +896,11 @@ class _Composer extends StatelessWidget {
                               color: palette.text,
                               icon: const Icon(Icons.emoji_emotions_outlined),
                               onPressed: () => _addEmoji(context, own),
+                            ),
+                          if (maxFileBytes case final max?)
+                            RecordVoiceButton(
+                              timeline: timeline,
+                              maxFileBytes: max,
                             ),
                           IconButton(
                             tooltip: 'Send',

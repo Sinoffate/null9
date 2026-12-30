@@ -83,8 +83,13 @@ class ServerNavigation extends InheritedWidget {
 
 extension Openable on Session {
   /// The channels and groups whose permissions the person may change.
-  List<Place> get manageablePlaces {
-    bool isMine(Set<String> held) => held.contains('manage_roles');
+  List<Place> get manageablePlaces => _placesWith('change_channel_permissions');
+
+  /// Those where they may ask why someone can do something.
+  List<Place> get explainablePlaces => _placesWith('explain_access');
+
+  List<Place> _placesWith(String permission) {
+    bool isMine(Set<String> held) => held.contains(permission);
     final server = this.server;
     if (server == null) return const [];
     List<Channel> channelsIn(String? groupId) => [
@@ -107,13 +112,20 @@ extension Openable on Session {
       server?.permissions.any(permissions.contains) ?? false;
 
   bool mayOpen(ServerPlace place) => switch (place) {
-    OverviewPlace() => _mayAny(const {'manage_server'}),
-    RolesPlace() || PreviewPlace() => _mayAny(const {'manage_roles'}),
+    OverviewPlace() => _mayAny(const {
+      'manage_server',
+      'limit_shares',
+      'switch_recording',
+      'set_away_channel',
+    }),
+    RolesPlace() => _mayAny(const {'manage_roles'}),
+    PreviewPlace() => _mayAny(const {'explain_access'}),
     PeoplePlace() => _mayAny(const {
-      'manage_roles',
+      'give_roles',
       'time_out_members',
       'kick_members',
       'ban_members',
+      'view_bans',
     }),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
@@ -122,7 +134,8 @@ extension Openable on Session {
     LogPlace() => _mayAny(const {'view_log'}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
-    ChannelsPlace() || WhyPlace() => manageablePlaces.isNotEmpty,
+    ChannelsPlace() => manageablePlaces.isNotEmpty,
+    WhyPlace() => explainablePlaces.isNotEmpty,
   };
 
   String titleOf(ServerPlace place) => switch (place) {

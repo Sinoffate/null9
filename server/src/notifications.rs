@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Personal},
     extract::{Json, Path},
+    statuses::{self, Availability},
 };
 
 type State = axum::extract::State<App>;
@@ -31,6 +32,8 @@ pub enum Level {
 #[derive(Default, Serialize)]
 pub struct Settings {
     do_not_disturb: bool,
+    /// Whether others can poke this person.
+    accepts_pokes: bool,
     /// Every server the person is in.
     servers: HashMap<Uuid, Level>,
     /// Only the channels that differ from their server.
@@ -70,10 +73,11 @@ pub async fn get(app: State, caller: Caller) -> Result<Json<Settings>> {
 }
 
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
-    let do_not_disturb = sqlx::query_scalar("SELECT do_not_disturb FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_one(&mut *db)
-        .await?;
+    let (do_not_disturb, accepts_pokes) =
+        sqlx::query_as("SELECT do_not_disturb, accepts_pokes FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *db)
+            .await?;
     let servers: Vec<(Uuid, Level)> =
         sqlx::query_as("SELECT server_id, notify FROM members WHERE user_id = $1")
             .bind(user_id)
@@ -86,6 +90,7 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
             .await?;
     Ok(Settings {
         do_not_disturb,
+        accepts_pokes,
         servers: servers.into_iter().collect(),
         channels: channels.into_iter().collect(),
     })
@@ -102,6 +107,14 @@ pub async fn set_do_not_disturb(
         .bind(body.on)
         .execute(&mut *tx)
         .await?;
+    // Checked while the account is locked, so that no status can come in between.
+    let status = statuses::availability(&mut tx, caller.user_id).await?;
+    if !body.on && status == Availability::DoNotDisturb {
+        // That locks the person's servers, which have to come before the account.
+        tx.rollback().await?;
+        statuses::end_do_not_disturb(&app, caller.user_id).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     tell(&mut tx, caller).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

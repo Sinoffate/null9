@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
@@ -9,12 +11,14 @@ import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
 import 'fake_microphone.dart';
+import 'fake_recorder.dart';
 import 'fake_watcher.dart';
 
 void main() {
   late FakeCallService calls;
   late FakeWatcher watcher;
   late FakeTest microphoneTest;
+  late FakeRecorder recorder;
   late VoiceInput input;
   late List<VoiceSettings> saved;
 
@@ -33,11 +37,13 @@ void main() {
       calls = FakeCallService();
       watcher = FakeWatcher();
       microphoneTest = FakeTest();
+      recorder = FakeRecorder();
       saved = [];
       input = VoiceInput(
         calls: calls,
         watcher: watcher,
         test: microphoneTest,
+        recorder: recorder,
         save: (settings) async => saved.add(settings),
         settings: settings,
       );
@@ -69,6 +75,42 @@ void main() {
       microphoneTest.start();
       join(async);
       expect(microphoneTest.isRunning, isFalse);
+    });
+  });
+
+  test('joining ends a recording first, and none begins in a call', () {
+    run(const VoiceSettings(noise: NoiseSuppression.builtIn), (async) {
+      var ends = 0;
+      Future<void> record() => input.record(
+        onSound: (_) {},
+        onEnded: () => ends++,
+        isCancelled: () => false,
+      );
+      microphoneTest.start();
+      unawaited(record());
+      async.flushMicrotasks();
+      expect(microphoneTest.isRunning, isFalse);
+      expect(recorder.isRecording, isTrue);
+      expect(recorder.noise, NoiseSuppression.builtIn);
+      join(async);
+      expect(recorder.isRecording, isFalse);
+      expect(ends, 1);
+      expect(input.canRecord, isFalse);
+      expect(record(), throwsA(isA<CallException>()));
+      async.flushMicrotasks();
+      expect(recorder.starts, 1);
+    });
+  });
+
+  test('talking to viewers ends a recording too', () {
+    run(talkKey, (async) {
+      unawaited(
+        input.record(onSound: (_) {}, onEnded: () {}, isCancelled: () => false),
+      );
+      async.flushMicrotasks();
+      calls.viewerVoice.turnOn();
+      expect(recorder.isRecording, isFalse);
+      expect(input.canRecord, isFalse);
     });
   });
 

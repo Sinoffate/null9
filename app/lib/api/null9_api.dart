@@ -6,6 +6,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../status/person_status.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -58,6 +59,9 @@ abstract interface class Null9Api {
   Future<Account> setPicture(Uint8List picture);
   Future<Account> removePicture();
   Future<Profile> profile(String userId);
+
+  /// Replaces all of the person's status.
+  Future<Account> setStatus(PersonStatus status);
 
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
@@ -285,10 +289,14 @@ abstract interface class Null9Api {
 
   Future<CallGrant> joinCall(String channelId);
 
+  /// Asks for the attention of someone who is online, with an optional [message].
+  Future<void> poke(String serverId, String userId, {String message = ''});
+  Future<void> setAcceptsPokes(bool on);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
-  /// Nobody tells the other person.
+  /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.

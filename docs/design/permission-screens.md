@@ -71,7 +71,9 @@ what will happen.
 
 ### Permissions with parts, in a channel
 
-New, [#458](https://github.com/Sinoffate/null9/issues/458).
+In the app since [#458](https://github.com/Sinoffate/null9/issues/458). What this says about
+never and always comes with [#460](https://github.com/Sinoffate/null9/issues/460), and about
+roles held in one channel with [#461](https://github.com/Sinoffate/null9/issues/461).
 
 ![One role in a voice channel, with the parts of sharing a screen open](desktop-channel-parts.png)
 
@@ -192,14 +194,15 @@ move with buttons, so ordering works by keyboard.
 
 ### The page of one role
 
-New, [#458](https://github.com/Sinoffate/null9/issues/458) for the parts, the search and
-copying.
+The parts, the search and copying are in the app since
+[#458](https://github.com/Sinoffate/null9/issues/458). What this says about never, always and
+"Set all to…" comes with [#460](https://github.com/Sinoffate/null9/issues/460).
 
 ![A role with some of its permissions opened](desktop-role-open.png)
 
 ![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
 
-There are 45 permissions, and the closed page still has 21 rows, as many as before. All but
+There are 47 permissions, and the closed page has 22 rows, one more than before. All but
 "Extras in calls" can be ticked without opening them. Opening one shows, in this order: its
 parts if it has any, or else the choices, the limits and who may hand it on.
 
@@ -214,7 +217,7 @@ parts if it has any, or else the choices, the limits and who may hand it on.
 | Ban people and undo bans | Ban people, See the bans, Undo bans |
 | Make, change and delete channels | Change channels, Make channels, Delete channels, Arrange channels, Change the voice quality |
 | Change roles and permissions | Make and change roles, Give and take roles, Change the permissions of a channel, See why someone can do something |
-| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites |
+| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites, The server's own emoji |
 
 - The box of a row with parts has a tick when all are allowed, nothing when none is, and a
   dash when it is some of them. The line below then says how many, such as "3 of 5 allowed,

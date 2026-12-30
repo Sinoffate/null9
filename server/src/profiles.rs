@@ -17,7 +17,9 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Upload},
-    files, members, png, text,
+    files, members, png,
+    statuses::Status,
+    text,
 };
 
 type State = axum::extract::State<App>;
@@ -40,12 +42,14 @@ pub struct Profile {
     display_name: String,
     about: String,
     picture: Option<Uuid>,
+    status: Option<sqlx::types::Json<Status>>,
 }
 
 pub async fn show(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Result<Json<Profile>> {
     let profile = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.about, p.id AS picture
+        "SELECT u.id, u.username, u.display_name, u.about, p.id AS picture, st.status
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
+         LEFT JOIN shown_statuses st ON st.user_id = u.id
          WHERE u.id = $1 AND NOT u.being_deleted AND (u.id = $2 OR EXISTS (
              SELECT FROM members a JOIN members b USING (server_id)
              WHERE a.user_id = u.id AND b.user_id = $2))",
@@ -62,7 +66,7 @@ pub async fn update(app: State, caller: Caller, Json(body): Json<Update>) -> Res
     let name = body.display_name.map(|n| text::name("The display name", &n, 40)).transpose()?;
     let about = body.about.map(|a| text::about(&a)).transpose()?;
     app.limits.profile_change(caller.user_id)?;
-    let mut change = Change::start(&app, caller).await?;
+    let mut change = Change::start(&app, caller.user_id).await?;
     let changed = sqlx::query(
         "UPDATE users SET display_name = coalesce($2, display_name), about = coalesce($3, about)
          WHERE id = $1 AND (display_name <> $2 OR about <> $3)",
@@ -99,7 +103,7 @@ pub async fn set_picture(app: State, caller: Caller, request: Request) -> Result
     if !png::is_ours(&image) {
         return invalid("That is not a picture this server accepts.");
     }
-    let mut change = Change::start(&app, caller).await?;
+    let mut change = Change::start(&app, caller.user_id).await?;
     sqlx::query(
         "INSERT INTO pictures (id, user_id, image) VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO UPDATE SET id = excluded.id, image = excluded.image",
@@ -116,7 +120,7 @@ pub async fn set_picture(app: State, caller: Caller, request: Request) -> Result
 
 /// Also succeeds without a picture, so that an app can safely try again.
 pub async fn remove_picture(app: State, caller: Caller) -> Result<Json<Account>> {
-    let mut change = Change::start(&app, caller).await?;
+    let mut change = Change::start(&app, caller.user_id).await?;
     let removed = sqlx::query("DELETE FROM pictures WHERE user_id = $1")
         .bind(caller.user_id)
         .execute(&mut *change.tx)
@@ -154,8 +158,7 @@ pub struct Change {
 impl Change {
     /// Locks the person's servers and then the account, as everything else does. Until the
     /// change is saved, the account can't be deleted and they can't join a server.
-    pub async fn start(app: &App, caller: Caller) -> Result<Self> {
-        let user_id = caller.user_id;
+    pub async fn start(app: &App, user_id: Uuid) -> Result<Self> {
         let mut tx = app.db.begin().await?;
         let locked = members::lock_servers_of(&mut tx, user_id).await?;
         let exists: Option<bool> = sqlx::query_scalar(

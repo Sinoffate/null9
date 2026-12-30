@@ -211,7 +211,7 @@ class _WhispersToMe extends StatelessWidget {
               _Row(
                 icon: Icons.block,
                 title: session.currentNameOf(id) ?? 'Someone',
-                about: "Can't whisper to you",
+                about: "Can't whisper to you or poke you",
                 trailing: [
                   OutlinedButton(
                     onPressed: () => unawaited(

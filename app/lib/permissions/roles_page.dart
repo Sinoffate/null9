@@ -8,6 +8,7 @@ import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
+import 'permission_search.dart';
 import 'ranks.dart';
 import 'role_colour.dart';
 
@@ -154,6 +155,10 @@ class _RoleEditorState extends State<_RoleEditor> {
   ({Color? to})? _newColour;
   bool _isBusy = false;
 
+  /// The rows whose parts are shown.
+  final Set<String> _open = {};
+  final _search = TextEditingController();
+
   Session get _session => widget.session;
   Role get _role => widget.role;
 
@@ -166,6 +171,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   @override
   void dispose() {
     _name.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -259,36 +265,122 @@ class _RoleEditorState extends State<_RoleEditor> {
     if (isDone) open(const RolesPlace());
   }
 
-  Widget _section(PermissionSection section, bool mayChange) {
-    final held = _session.server!.permissions;
-    final permissions = _session.known(
-      allPermissions.where((permission) => permission.section == section),
+  bool _mayGive(PermissionInfo permission) =>
+      _session.server!.permissions.contains(permission.name);
+
+  void _set(Iterable<PermissionInfo> permissions, bool isAllowed) =>
+      setState(() {
+        for (final permission in permissions) {
+          _changes[permission.name] = isAllowed;
+        }
+      });
+
+  /// Null stands for some of them.
+  Widget _box(
+    String about,
+    bool? value, {
+    required void Function()? onPressed,
+  }) => Semantics(
+    label: about,
+    value: value == null ? 'partly' : null,
+    child: Checkbox(
+      tristate: value == null,
+      value: value,
+      onChanged: onPressed == null ? null : (_) => onPressed(),
+    ),
+  );
+
+  Widget _permission(PermissionInfo permission, bool mayChange) {
+    final mayGive = _mayGive(permission);
+    final has = _has(permission.name);
+    return PermissionRow(
+      title: permission.onServer,
+      detail: mayChange && !mayGive
+          ? 'You cannot give this, because you do not have it'
+          : permission.detail,
+      keepsBeside: true,
+      control: _box(
+        permission.onServer,
+        has,
+        onPressed: mayChange && !_isBusy && mayGive
+            ? () => _set([permission], !has)
+            : null,
+      ),
     );
+  }
+
+  Widget _row(PermissionGroup row, bool mayChange) {
+    if (!row.hasParts) return _permission(row.parts.single, mayChange);
+    final count = row.parts.length;
+    final allowed = row.parts.where((part) => _has(part.name)).length;
+    final mine = [...row.parts.where(_mayGive)];
+    final isOpen = _open.contains(row.title);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionTitle(section.title),
-        for (final permission in permissions)
-          PermissionRow(
-            title: permission.onServer,
-            detail: mayChange && !held.contains(permission.name)
-                ? 'You cannot give this, because you do not have it'
-                : permission.detail,
-            keepsBeside: true,
-            control: Semantics(
-              label: permission.onServer,
-              child: Checkbox(
-                value: _has(permission.name),
-                onChanged:
-                    mayChange && !_isBusy && held.contains(permission.name)
-                    ? (value) =>
-                          setState(() => _changes[permission.name] = value!)
-                    : null,
-              ),
+        PermissionRow(
+          title: row.title,
+          detail: [
+            row.isHeading || allowed > 0 && allowed < count
+                ? '$allowed of $count allowed'
+                : '$count parts',
+            if (mayChange && mine.isEmpty)
+              'You cannot give this, because you do not have it'
+            else if (mayChange && mine.length < count)
+              'You can give ${mine.length} of them'
+            else
+              ?row.detail,
+          ].join('. '),
+          keepsBeside: true,
+          isOpen: isOpen,
+          onOpen: () => setState(
+            () => isOpen ? _open.remove(row.title) : _open.add(row.title),
+          ),
+          control: row.isHeading
+              ? null
+              : _box(
+                  row.title,
+                  allowed == count
+                      ? true
+                      : allowed == 0
+                      ? false
+                      : null,
+                  onPressed: mayChange && !_isBusy && mine.isNotEmpty
+                      // From some of them, the first press allows the rest.
+                      ? () => _set(mine, !mine.every((part) => _has(part.name)))
+                      : null,
+                ),
+        ),
+        if (isOpen)
+          Padding(
+            padding: const EdgeInsets.only(left: 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final part in row.parts) _permission(part, mayChange),
+              ],
             ),
           ),
       ],
     );
+  }
+
+  Widget _section(PermissionSection section, bool mayChange) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SectionTitle(section.title),
+      for (final row in _session.permissionRows)
+        if (row.section == section) _row(row, mayChange),
+    ],
+  );
+
+  Future<void> _copy() async {
+    final changes = await showDialog<Map<String, bool>>(
+      context: context,
+      builder: (_) =>
+          _CopyRoleDialog(session: _session, role: _role, has: _has),
+    );
+    if (changes != null && mounted) setState(() => _changes.addAll(changes));
   }
 
   @override
@@ -323,18 +415,53 @@ class _RoleEditorState extends State<_RoleEditor> {
                 ? (colour) => setState(() => _newColour = (to: colour))
                 : null,
           ),
-        LayoutBuilder(
-          builder: (context, box) => box.maxWidth < 640
-              ? column([...left, ...right])
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 32,
-                  children: [
-                    Expanded(child: column(left)),
-                    Expanded(child: column(right)),
-                  ],
+        Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: PermissionSearch(
+                    controller: _search,
+                    onChanged: () => setState(() {}),
+                  ),
                 ),
+              ),
+            ),
+            if (mayChange && _session.server!.roles.length > 1)
+              OutlinedButton(
+                onPressed: _isBusy ? null : _copy,
+                child: const Text('Copy from…'),
+              ),
+          ],
         ),
+        if (!knownPermissions.containsAll(_role.permissions) ||
+            !knownPermissions.containsAll(_session.server!.permissions))
+          const Muted(
+            "This server has settings that this version of the app can't show. "
+            'They stay as they are.',
+          ),
+        if (_search.text.trim().isNotEmpty)
+          FoundPermissions(
+            rows: _session.permissionRows,
+            text: _search.text,
+            rowOf: (permission) => _permission(permission, mayChange),
+          )
+        else
+          LayoutBuilder(
+            builder: (context, box) => box.maxWidth < 640
+                ? column([...left, ...right])
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 32,
+                    children: [
+                      Expanded(child: column(left)),
+                      Expanded(child: column(right)),
+                    ],
+                  ),
+          ),
         if (mayChange)
           Wrap(
             alignment: WrapAlignment.end,
@@ -346,18 +473,160 @@ class _RoleEditorState extends State<_RoleEditor> {
                   onPressed: _isBusy ? null : _delete,
                   child: const Text('Delete role'),
                 ),
-              OutlinedButton(
-                onPressed: () => ServerNavigation.of(context)(
-                  PreviewPlace(Subject.role(_role.id)),
+              if (_session.mayOpen(PreviewPlace(Subject.role(_role.id))))
+                OutlinedButton(
+                  onPressed: () => ServerNavigation.of(context)(
+                    PreviewPlace(Subject.role(_role.id)),
+                  ),
+                  child: Text('Preview as ${_session.roleName(_role.id)}'),
                 ),
-                child: Text('Preview as ${_session.roleName(_role.id)}'),
-              ),
               FilledButton(
                 onPressed: _isBusy || !_isChanged ? null : _save,
                 child: const Text('Save'),
               ),
             ],
           ),
+      ],
+    );
+  }
+}
+
+/// Asks which role to take over, and says what that changes. Answers with the changes, which
+/// are not saved yet.
+class _CopyRoleDialog extends StatefulWidget {
+  const _CopyRoleDialog({
+    required this.session,
+    required this.role,
+    required this.has,
+  });
+
+  final Session session;
+  final Role role;
+
+  /// What [role] allows now, with what was changed on the page.
+  final bool Function(String permission) has;
+
+  @override
+  State<_CopyRoleDialog> createState() => _CopyRoleDialogState();
+}
+
+class _CopyRoleDialogState extends State<_CopyRoleDialog> {
+  Role? _from;
+
+  Widget _line(IconData icon, String what, List<String> words) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 10,
+    children: [
+      Icon(icon, size: 20),
+      Expanded(
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$what: ',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              TextSpan(text: words.join(', ')),
+            ],
+          ),
+          style: const TextStyle(fontSize: 16),
+        ),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final held = session.server!.permissions;
+    final name = session.roleName(widget.role.id);
+    final from = _from;
+    final more = <String>{}, fewer = <String>{}, leftOut = <String>{};
+    if (from != null) {
+      for (final PermissionInfo(name: permission)
+          in session.permissionRows.each) {
+        final isAllowed = from.permissions.contains(permission);
+        if (isAllowed == widget.has(permission)) continue;
+        (!held.contains(permission)
+                ? leftOut
+                : isAllowed
+                ? more
+                : fewer)
+            .add(permission);
+      }
+    }
+    List<String> words(Set<String> names) =>
+        session.wordsFor(names, isHere: false);
+    final isSame = more.isEmpty && fewer.isEmpty;
+    return AlertDialog(
+      title: const Text('Copy from another role'),
+      scrollable: true,
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            DropdownButtonFormField<Role>(
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Copy what this role says',
+              ),
+              items: [
+                for (final role in session.server!.roles)
+                  if (role.id != widget.role.id)
+                    DropdownMenuItem(
+                      value: role,
+                      child: Text(
+                        session.roleName(role.id),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+              ],
+              onChanged: (role) => setState(() => _from = role),
+            ),
+            if (from != null) ...[
+              Text(
+                isSame
+                    ? 'Nothing will change in $name'
+                    : 'This will change in $name',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (more.isNotEmpty)
+                _line(Icons.check, 'Also allows', words(more)),
+              if (fewer.isNotEmpty)
+                _line(Icons.close, 'No longer allows', words(fewer)),
+              if (leftOut.isNotEmpty)
+                _line(
+                  Icons.lock_outline,
+                  'Left out, because you may not give it',
+                  words(leftOut),
+                ),
+            ],
+            const Muted(
+              'The name, color and place in the list are not copied. Nothing is '
+              'saved until you press Save.',
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: isSame
+              ? null
+              : () => Navigator.pop(context, {
+                  for (final permission in more) permission: true,
+                  for (final permission in fewer) permission: false,
+                }),
+          child: Text('Copy into $name'),
+        ),
       ],
     );
   }
@@ -445,11 +714,12 @@ class _MakeRoleDialogState extends State<_MakeRoleDialog> {
                     value: offer,
                     title: Text('Start as ${offer.name}'),
                     subtitle: Text(
-                      listed([
-                        for (final permission in allPermissions)
-                          if (offer.permissions.contains(permission.name))
-                            permission.onServer,
-                      ]),
+                      listed(
+                        widget.session.wordsFor(
+                          offer.permissions,
+                          isHere: false,
+                        ),
+                      ),
                     ),
                   ),
               ],

@@ -115,6 +115,8 @@ impl Scene {
                 let away = json!({ "channel_id": voice, "minutes": 5 + number });
                 who.patch(&server, json!({ "away": away })).await
             }
+            // Dan is not online, which only someone who may poke is told.
+            "poke" => who.post(&format!("{server}/members/{}/poke", dan.id), json!({})).await,
             "create_invites" => who.post(&format!("{server}/invites"), json!({})).await,
             "manage_invites" => {
                 let made = ann.post(&format!("{server}/invites"), json!({})).await.ok(201);
@@ -340,7 +342,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 46);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 47);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

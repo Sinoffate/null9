@@ -313,7 +313,11 @@ class MessageContent extends StatelessWidget {
           ),
         ),
       if (message.files.isNotEmpty)
-        FileList(api: session.api, files: message.files),
+        FileList(
+          api: session.api,
+          files: message.files,
+          author: session.nameOf(message.authorId),
+        ),
     ],
   );
 }
