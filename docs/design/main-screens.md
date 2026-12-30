@@ -716,6 +716,27 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 `app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
 `app/test/interfaces/every_interface_test.dart` then run for it too.
 
+An interface that is a picture of something, such as the old radio, has fixed colours of its
+own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
+read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`).
+
+### Old radio
+
+![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
+
+- Rooms are stations on the dial. Drag the needle, click a room, or use the arrow keys to look
+  into one. That never joins a call. Only the "Join" key does, and it says first who records.
+- Each person in the room at the needle is a tube on top. It glows brighter while they talk,
+  with a sign of sound waves beside it. Mutes, recordings and warnings have the same signs as in
+  the list of channels. A click opens the usual menu about them.
+- When there are more people than places, whoever records or has a warning always gets one, then
+  whoever talks. "and 20 more" opens the usual page of the call.
+- The usual panel about the call stands on the loudspeaker, with the encryption, and the keys
+  below the dial are the usual four buttons.
+- Text channels are the keys below the paper. When there are many, unread ones get a key first,
+  and "All channels" lists the rest.
+- Nothing in it moves by itself.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

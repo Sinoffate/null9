@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
@@ -52,6 +53,11 @@ final callButtons = [
 ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // A font that arrives while a test ends would count as an animation left running.
+  setUpAll(
+    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+  );
   setUp(() => it = OpenApp()..watcher = FakeWatcher());
 
   test('Each has an id of its own', () {
