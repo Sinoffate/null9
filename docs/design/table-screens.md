@@ -60,6 +60,8 @@ the server stores boards, so that part can change.
 | Eraser | E | Takes away whole strokes, one's own only |
 | Pointer | O | A line that fades after 2 seconds, and is never stored |
 
+- **The buttons for lines and shapes** show which of the two is chosen, a line or an arrow, a rectangle or an
+  ellipse.
 - **The eraser** also takes away what others drew for whoever opened the board, and for those who
   may delete messages. For everyone else, touching such a stroke shows "Mako drew this".
 - **Undo** (Ctrl+Z) takes back one's own last stroke, also if others drew since. It works for as long as
@@ -68,7 +70,7 @@ the server stores boards, so that part can change.
 
 ![Choosing a color and a width](desktop-board-colors.png)
 
-- Eight colors and three widths. A screen reader reads "Yellow", "Medium". The choice stays on this
+- Six colors and three widths. A screen reader reads "Yellow", "Medium". The choice stays on this
   device.
 
 ![The menu of a board](desktop-board-menu.png)
