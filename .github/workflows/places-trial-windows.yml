@@ -47,10 +47,13 @@ jobs:
           cl /nologo /std:c++17 /O2 /EHsc /MD /DNOMINMAX /DUNICODE /D_UNICODE /I app\native\share_sound trial\record.cc app\native\share_sound\mixer.cc app\native\share_sound\windows.cc /Fe:record.exe mmdevapi.lib ole32.lib runtimeobject.lib user32.lib winmm.lib || exit /b 1
       - name: Try
         run: |
-          one() { echo "== $*"; ./record.exe $(($3 + 4)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | grep -E 'speakers|sinks|sink added|hook:|mic:|failed' || true; wait; }
+          one() { echo "== $*"; ./record.exe $(($3 + 12)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | grep -E 'speakers|sinks|sink added|hook:|mic:|failed' || true; wait; }
           one plain plain 6 sides; python -I trial/ears.py plain.raw
           one placed inplace 6 sides; python -I trial/ears.py placed.raw
+          one hookvoice hook 5 sides
           one hook placed 6 sides; python -I trial/ears.py hook.raw
           one hookmic hook 5 high
           export LOOK=1; one silence inplace 8 sides; unset LOOK
           one delay inplace 24 delay; python -I trial/delay.py delay.raw | awk 'NR%2==0'
+
+# second try

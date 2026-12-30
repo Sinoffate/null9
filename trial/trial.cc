@@ -191,9 +191,12 @@ int main(int argc, char** argv) {
   Set(b, true, answer, "answer");
   if (getenv("KBPS")) { std::string more = ";maxaveragebitrate=" + std::string(getenv("KBPS")) + "000"; for (size_t p = 0; (p = answer.find("useinbandfec=1", p)) != std::string::npos; p += 14 + more.size()) answer.insert(p + 14, more); }
   Set(a, false, answer, "answer");
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  std::this_thread::sleep_for(std::chrono::milliseconds(4000));
+  printf("sinks: candidates %d %d\n", (int)oa.cands.size(), (int)ob.cands.size());
   for (auto& c : oa.cands) b->AddCandidate(c->sdp_mid(), c->sdp_mline_index(), c->candidate());
   for (auto& c : ob.cands) a->AddCandidate(c->sdp_mid(), c->sdp_mline_index(), c->candidate());
+  for (int w = 0; w < 150 && b->peer_connection_state() != RTCPeerConnectionStateConnected; w++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  printf("sinks: state %d\n", b->peer_connection_state());
   std::map<std::string, int> place;
   if (mode == "placed" || g_inplace) for (auto& t : ob.tracks) {
     int i = t->id().std_string().back() - '0'; if (i > 2) continue;

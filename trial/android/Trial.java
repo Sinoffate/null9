@@ -25,7 +25,7 @@ public class Trial extends Activity {
   final List<Double> onsets = new ArrayList<>();
   long made;
 
-  @Override protected void onCreate(Bundle b) { super.onCreate(b); new Thread(() -> { try { run(getIntent().getStringExtra("mode"), getIntent().getBooleanExtra("stereo", true)); } catch (Throwable t) { Log.e("PLACES", "failed", t); say("DONE failed " + t); } }).start(); }
+  @Override protected void onCreate(Bundle b) { super.onCreate(b); new Thread(() -> { try { run(getIntent().getStringExtra("mode"), getIntent().getBooleanExtra("stereo", true)); } catch (Throwable t) { Log.e("PLACES", "failed", t); say("DONE " + getIntent().getStringExtra("tag") + " failed " + t); } }).start(); }
 
   class Place implements AudioTrackSink { final Ear l, r; Place(int i) { l = new Ear(Math.abs(DEGREES[i] + 90)); r = new Ear(Math.abs(DEGREES[i] - 90)); }
     public void onData(ByteBuffer d, int bits, int rate, int ch, int n, long ms) {
@@ -47,16 +47,16 @@ public class Trial extends Activity {
     public void onCreateFailure(String e) { f.completeExceptionally(new Exception(e)); } public void onSetFailure(String e) { f.completeExceptionally(new Exception(e)); } }
 
   void run(String mode, boolean stereo) throws Exception {
-    say("mode " + mode + ", stereo output asked for " + stereo);
+    say("START " + getIntent().getStringExtra("tag") + " mode " + mode + ", stereo output asked for " + stereo);
     ((AudioManager) getSystemService(AUDIO_SERVICE)).setMode(AudioManager.MODE_IN_COMMUNICATION);
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
-    JavaAudioDeviceModule.Builder ab = JavaAudioDeviceModule.builder(getApplicationContext()).setUseLowLatency(true).setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
+    JavaAudioDeviceModule.Builder ab = JavaAudioDeviceModule.builder(getApplicationContext()).setUseLowLatency(true).setOutputSampleRate(48000).setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
       .setAudioBufferCallback((buf, format, ch, rate, bytes, t) -> { ShortBuffer s = buf.order(ByteOrder.nativeOrder()).asShortBuffer(); int n = bytes / 2 / ch;
         for (int k = 0; k < n; k++) { double at = (made + k) / (double) rate, u = at % .25; double v = mode.equals("delay") ? (u < .03 ? 9000 * Math.sin(2 * Math.PI * 500 * u) : 0) : 6000 * Math.sin(2 * Math.PI * 1500 * at); for (int c = 0; c < ch; c++) s.put(k * ch + c, (short) v); }
         made += n; return t; })
       .setPlaybackSamplesReadyCallback(a -> { ShortBuffer s = ByteBuffer.wrap(a.getData()).order(ByteOrder.nativeOrder()).asShortBuffer(); int ch = a.getChannelCount(), n = s.remaining() / ch;
         synchronized (lock) { channels = ch; seen.add("speaker " + a.getSampleRate() + " Hz " + ch + " ch"); for (int k = 0; k < n; k++) { double p = 0; for (int c = 0; c < ch; c++) { double v = s.get(k * ch + c); sum[c] += v * v; p = Math.max(p, Math.abs(s.get(k * ch))); }
-          if (p > 1500) { if (quietFor > 2000) onsets.add((played + k) * 1000.0 / a.getSampleRate()); quietFor = 0; } else quietFor++; } played += n; count += n; } });
+          if (p > 1500) { if (quietFor > a.getSampleRate() / 10) onsets.add((played + k) * 1000.0 / a.getSampleRate()); quietFor = 0; } else quietFor++; } played += n; count += n; } });
     if (stereo) ab.setUseStereoOutput(true);
     ExternalAudioProcessingFactory apf = new ExternalAudioProcessingFactory();
     if (mode.equals("hook")) apf.setRenderPreProcessing(new ExternalAudioProcessingFactory.AudioProcessing() { int ch;
@@ -80,7 +80,7 @@ public class Trial extends Activity {
     else for (int i = 0; i < 3; i++) { sent[i].setEnabled(true); Thread.sleep(1500); synchronized (lock) { sum = new double[2]; count = 0; } Thread.sleep(1500);
       synchronized (lock) { say(String.format(Locale.US, "voice at %d: left %.0f right %.0f (%d channels)", DEGREES[i], Math.sqrt(sum[0] / Math.max(1, count)), Math.sqrt(sum[1] / Math.max(1, count)), channels)); } sent[i].setEnabled(false); Thread.sleep(700); }
     for (String x : seen) say(x);
-    say(String.format(Locale.US, "work %.1f us a voice every 10 ms, silent frames %d", work.get() / 1000.0 / Math.max(1, frames.get()), silent.get())); say("DONE");
+    say(String.format(Locale.US, "work %.1f us a voice every 10 ms, silent frames %d", work.get() / 1000.0 / Math.max(1, frames.get()), silent.get())); say("DONE " + getIntent().getStringExtra("tag"));
   }
   void set(PeerConnection p, boolean local, SessionDescription d) throws Exception { Sdp s = new Sdp(); if (local) p.setLocalDescription(s, d); else p.setRemoteDescription(s, d); s.f.get(10, TimeUnit.SECONDS); }
 }
