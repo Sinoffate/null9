@@ -9,6 +9,7 @@ import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_motion.dart';
 import 'package:null9/interfaces/scene_people.dart';
 import 'package:null9/screens/encryption_sign.dart';
+import 'package:null9/theme/backdrop.dart';
 
 import '../permissions/open_app.dart';
 import 'scene_app.dart';
@@ -26,7 +27,7 @@ void main() {
     (widget) => widget is CallerFigure && widget.caller.id == id,
   );
   final sea = find.byWidgetPredicate(
-    (widget) => widget is CustomPaint && widget.painter is SeaPainter,
+    (widget) => widget is StillScene && widget.painter is SeaPainter,
   );
 
   testDesktop('Only "Dive in" joins, after it says who records', (
