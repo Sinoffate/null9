@@ -102,15 +102,25 @@ The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which orde
 
 ## 5. Match Discord between friends
 
+The [plan](plans/step-5-social.md) says who builds what, and in which order.
+
 - Direct messages and small groups, with calls. Decided by the project owner,
   2026-12-26: only the people in them can read them. That covers files and voice messages
   sent there too, so search runs on each device. `security-engineer` designs this before
-  it is built.
-- Cameras in calls, and sharing a screen from Android
-- A status people write themselves
-- Pinned messages, voice messages, custom emoji and polls
-- Link previews. `security-engineer` first picks a way to fetch them that exposes neither
-  the reader's address nor the server's private network.
+  it is built ([#470](https://github.com/Sinoffate/null9/issues/470), then
+  [#481](https://github.com/Sinoffate/null9/issues/481) to
+  [#484](https://github.com/Sinoffate/null9/issues/484))
+- Cameras in calls ([#473](https://github.com/Sinoffate/null9/issues/473)), and sharing a
+  screen from Android ([#474](https://github.com/Sinoffate/null9/issues/474))
+- A status people write themselves ([#475](https://github.com/Sinoffate/null9/issues/475))
+- Pinned messages ([#476](https://github.com/Sinoffate/null9/issues/476)), voice messages
+  ([#479](https://github.com/Sinoffate/null9/issues/479)), custom emoji
+  ([#478](https://github.com/Sinoffate/null9/issues/478)) and polls
+  ([#477](https://github.com/Sinoffate/null9/issues/477))
+- Link previews ([#480](https://github.com/Sinoffate/null9/issues/480)).
+  `security-engineer` first picks a way to fetch them that exposes neither the reader's
+  address nor the server's private network
+  ([#471](https://github.com/Sinoffate/null9/issues/471))
 
 **Done when:** the group no longer opens another app to message or see each other.
 
