@@ -24,6 +24,7 @@ pub mod accounts;
 mod activity;
 pub mod auth;
 mod away;
+mod badges;
 mod batches;
 mod calls;
 mod cameras;
@@ -40,6 +41,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+pub mod health;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -71,6 +73,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
@@ -127,6 +130,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    health: health::Health,
     started: Instant,
 }
 
@@ -158,6 +162,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -207,6 +212,8 @@ pub async fn serve(
         store.prepare().await?;
         background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
     }
+    // After the folder for files is there.
+    background.push(tokio::spawn(health::watch(app.clone())));
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, service)
@@ -226,6 +233,8 @@ fn router(app: App) -> Router {
         .route("/about", get(about::show))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
+        .route("/health", get(health::show))
+        .route("/health/history", get(health::history))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -254,6 +263,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
@@ -278,6 +288,14 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
         )
+        .route("/servers/{server}/members/{user}/badges", get(badges::of_member))
+        .route(
+            "/servers/{server}/members/{user}/badges/{badge}",
+            put(badges::give).delete(badges::take),
+        )
+        .route("/servers/{server}/badges", get(badges::list).post(badges::create))
+        .route("/servers/{server}/badges/{badge}", patch(badges::update).delete(badges::delete))
+        .route("/servers/{server}/badges/{badge}/people", get(badges::holders))
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))

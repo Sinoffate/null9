@@ -1012,6 +1012,28 @@ void main() {
     await expectLater(api.servers(), offline);
   });
 
+  test('the page of invites is found, without a token', () async {
+    api.token = 'secret';
+    for (final (status, type, isPage) in [
+      (200, ContentType.html, true),
+      (200, ContentType.json, false),
+      (404, ContentType.html, false),
+      (302, ContentType.html, false),
+    ]) {
+      answer = (request, _) {
+        request.response
+          ..statusCode = status
+          ..headers.contentType = type
+          ..write('<!doctype html>');
+        return request.response.close();
+      };
+      expect(await api.hasInvitePage(), isPage, reason: '$status $type');
+      expect(requests.last, ('GET', '/invite', null, null));
+    }
+    await server.close(force: true);
+    expect(await api.hasInvitePage(), isFalse);
+  });
+
   group('about a server', () {
     test('needs no account and gives what the host wrote', () async {
       api.token = null;
@@ -1278,7 +1300,7 @@ void main() {
     );
   });
 
-  test('knows an away channel, also from an older server', () {
+  test('knows an away channel and a Seerr, also from an older server', () {
     ServerDetails read(Json more) => ServerDetails.fromJson({
       'id': 's1',
       'name': 'nullHybrid',
@@ -1305,6 +1327,18 @@ void main() {
       }).away!.channelId,
       isNull,
     );
+
+    const seerr = 'https://requests.example.com';
+    expect(read({}).knowsSeerr, isFalse);
+    expect(read({'seerr_address': null}).knowsSeerr, isTrue);
+    expect(
+      read({'seerr_address': seerr}).withChannels(const []).seerrAddress,
+      seerr,
+    );
+    // A changed server can say anything.
+    for (final bad in ['http://requests.example.com', '$seerr/a', 7]) {
+      expect(read({'seerr_address': bad}).seerrAddress, isNull);
+    }
   });
 
   group('a profile', () {

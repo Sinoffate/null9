@@ -382,6 +382,7 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            machine: crate::health::Machine::real(None, None, None),
             max_emoji_bytes: 0,
         };
         let app = App::new(db.clone(), config);

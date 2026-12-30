@@ -87,6 +87,10 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person was given a badge, lost one, or answered on another device.
+    BadgesChanged {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -102,7 +106,8 @@ pub enum Event {
     EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound, status or text about themselves.
+    /// A new display name, picture, join sound, status, text about themselves or badge
+    /// that they show.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,
@@ -276,6 +281,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        // The longest that slow mode can be.
+        "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.

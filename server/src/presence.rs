@@ -108,6 +108,19 @@ impl Present {
         self.calls.keys()
     }
 
+    /// How many are in calls, and how many screens and streams they send.
+    pub fn count_in_calls(&self) -> (usize, usize) {
+        let mut sending = HashSet::new();
+        for (channel, people) in &self.calls {
+            let sharing = people.iter().filter(|(_, person)| person.sharing_screen);
+            sending.extend(sharing.map(|(user, _)| (channel, user)));
+        }
+        for (channel, streams) in &self.streams {
+            sending.extend(streams.values().map(|stream| (channel, &stream.user_id)));
+        }
+        (self.calls.values().map(BTreeMap::len).sum(), sending.len())
+    }
+
     /// Those in `talking`, by channel and user, whom the others in a call can hear.
     pub fn talkers(&self, talking: &HashSet<(Uuid, Uuid)>) -> Talkers {
         let mut talkers = Talkers::new();
