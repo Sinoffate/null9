@@ -5,6 +5,9 @@ import '../state/settings.dart';
 import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
+import 'edge_bar_interface.dart';
+import 'game/game_interface.dart';
+import 'grim/grim_engine.dart';
 import 'interface_host.dart';
 import 'radio/radio_interface.dart';
 
@@ -24,6 +27,7 @@ class AppInterface {
     required this.picture,
     required this.build,
     this.showsPages = false,
+    this.isEdgeBar = false,
     this.leastSize = const Size(1024, 640),
   });
 
@@ -43,6 +47,11 @@ class AppInterface {
   /// always open there.
   final bool showsPages;
 
+  /// Whether it stands in a narrow window at the edge of the screen. It then has to show
+  /// [InterfaceHost.bar] and [InterfaceHost.notices] itself, because they are too wide to
+  /// stand above it, and has no [leastSize].
+  final bool isEdgeBar;
+
   /// In a window smaller than this, the normal view is shown.
   final Size leastSize;
 }
@@ -51,9 +60,12 @@ class AppInterface {
 /// offer it. `test/interfaces/every_interface_test.dart` then tests it too.
 final interfaces = <AppInterface>[
   commandLineInterface,
+  edgeBarInterface,
   radioInterface,
   diveInterface,
   campfireInterface,
+  gameInterface,
+  grimEngine,
 ];
 
 /// Whether there is anything to choose from. A phone has its own layout.

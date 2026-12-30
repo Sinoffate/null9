@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "edge_window.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "stream_windows.h"
 #include "tray.h"
@@ -29,6 +30,9 @@ static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = tray_answer(GTK_WINDOW(window), call);
+  }
+  if (response == nullptr) {
+    response = edge_window_answer(GTK_WINDOW(window), call);
   }
   if (response == nullptr) {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());

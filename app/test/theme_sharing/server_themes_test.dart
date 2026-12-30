@@ -151,6 +151,7 @@ void main() {
     await tapOn(tester, find.byTooltip('Null9 settings'));
     await tapOn(tester, find.text('Look'));
     it.api.failure = ApiException.offline;
+    await findOnLook(tester, find.text('Themes on nullHybrid'));
     await tapOn(tester, find.text('Themes on nullHybrid'));
     expect(find.text(ApiException.offline.message), findsOneWidget);
     it.api.failure = null;

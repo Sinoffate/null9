@@ -17,4 +17,10 @@ void window_memory_stop(GtkWindow* window);
 // Puts |window|, which was hidden, where it was before. Call it before showing it.
 void window_memory_return(GtkWindow* window);
 
+// Keeps the place that |window| has now, while it stands somewhere else for a time.
+void window_memory_pause(GtkWindow* window);
+
+// Puts |window| back there, and remembers its places again.
+void window_memory_resume(GtkWindow* window);
+
 #endif  // RUNNER_WINDOW_MEMORY_H_

@@ -257,6 +257,9 @@ typedef CallControl = ({
   bool isOn,
   bool isLeave,
 
+  /// Whether someone else took this from the person, which is not what they did themselves.
+  bool isTaken,
+
   /// Null while it can't be used.
   VoidCallback? onTap,
 });
@@ -275,7 +278,7 @@ List<CallControl> callControls(
       state.phase == CallPhase.joining || state.phase == CallPhase.idle;
   return [
     (
-      icon: state.isMuted
+      icon: state.isMuted || !maySpeak
           ? Icons.mic_off_outlined
           : state.isMicrophoneOpen
           ? Icons.mic
@@ -289,6 +292,7 @@ List<CallControl> callControls(
       label: maySpeak ? null : session.muteReason(channel),
       isOn: state.isMuted,
       isLeave: false,
+      isTaken: !maySpeak,
       onTap: actions.mute,
     ),
     (
@@ -303,6 +307,7 @@ List<CallControl> callControls(
           : 'Deafen, to hear nothing and be muted',
       isOn: state.isDeafened,
       isLeave: false,
+      isTaken: false,
       onTap: actions.deafen,
     ),
     if (hasShare && canShare(calls))
@@ -315,6 +320,7 @@ List<CallControl> callControls(
           label: 'Stop sharing',
           isOn: true,
           isLeave: false,
+          isTaken: false,
           onTap: actions.stopSharing,
         )
       else
@@ -325,6 +331,7 @@ List<CallControl> callControls(
           label: 'Share your screen',
           isOn: false,
           isLeave: false,
+          isTaken: false,
           onTap: actions.share,
         ),
     (
@@ -334,6 +341,7 @@ List<CallControl> callControls(
       label: isJoining ? 'Cancel joining' : 'Leave call',
       isOn: false,
       isLeave: true,
+      isTaken: false,
       onTap: actions.leave,
     ),
   ];
@@ -453,7 +461,7 @@ class CallBar extends StatelessWidget {
               channel,
               hasShare: !isPhone,
             ))
-              _CallButton(control),
+              CallButton(control),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -656,15 +664,16 @@ class CallBar extends StatelessWidget {
                         ?recorded,
                         ...shares,
                         // Two in a row leave room for the words of commands.
-                        for (var at = 0; at < buttons.length; at += perRow)
-                          Row(
-                            spacing: 6,
-                            children: [
-                              for (final button
-                                  in buttons.skip(at).take(perRow))
-                                Expanded(child: button),
-                            ],
-                          ),
+                        if (hasButtons)
+                          for (var at = 0; at < buttons.length; at += perRow)
+                            Row(
+                              spacing: 6,
+                              children: [
+                                for (final button
+                                    in buttons.skip(at).take(perRow))
+                                  Expanded(child: button),
+                              ],
+                            ),
                       ],
                     ),
             ),
@@ -771,7 +780,8 @@ class MicrophoneSign extends StatelessWidget {
 
   static const noSound = 'Your microphone gives no sound';
 
-  String get _text {
+  /// It changes with [voice] and with [state].
+  String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
     if (_isSilent) return noSound;
@@ -802,7 +812,7 @@ class MicrophoneSign extends StatelessWidget {
     builder: (context, _) {
       final now = _line(
         context,
-        _text,
+        words,
         isOpen: state.isMicrophoneOpen && !state.isMuted && !_isSilent,
       );
       if (!voice.usesButton) return now;
@@ -845,52 +855,67 @@ class MicrophoneSign extends StatelessWidget {
   }
 }
 
-class _CallButton extends StatelessWidget {
-  const _CallButton(this.control);
+/// One of [callControls] as the normal view draws it.
+class CallButton extends StatelessWidget {
+  const CallButton(this.control, {super.key, this.isIconOnly = false});
 
   final CallControl control;
+
+  /// The words then show on hover.
+  final bool isIconOnly;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final (:icon, :text, :command, :label, :isOn, :isLeave, :onTap) = control;
+    final (:icon, :text, :command, :label, :isOn, :isLeave, :isTaken, :onTap) =
+        control;
     final (back, front) = isLeave
         ? (palette.leave, palette.onLeave)
         : isOn
         ? (palette.accent, palette.onAccent)
         : (palette.selection, palette.listText);
-    return FilledButton(
+    final button = FilledButton(
       style: FilledButton.styleFrom(
         backgroundColor: back,
         foregroundColor: front,
         disabledBackgroundColor: Colors.transparent,
-        disabledForegroundColor: palette.listMuted,
+        disabledForegroundColor: isTaken
+            ? palette.listDanger
+            : palette.listMuted,
         side: onTap == null ? BorderSide(color: palette.selection) : null,
         padding: const EdgeInsets.symmetric(vertical: 6),
-        minimumSize: const Size(48, 52),
+        minimumSize: isIconOnly ? const Size(44, 44) : const Size(48, 52),
       ),
       onPressed: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!palette.hasLines) Icon(icon, size: 20),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              // As it is typed.
-              palette.hasLines ? '/$command' : text,
-              semanticsLabel: label ?? text,
-              maxLines: 1,
-              style: palette.hasLines
-                  ? const TextStyle(fontSize: 15)
-                  : const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.normal,
-                    ),
+      child: isIconOnly
+          ? Icon(icon, size: 24, semanticLabel: label ?? text)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!palette.hasLines) Icon(icon, size: 20),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    // As it is typed.
+                    palette.hasLines ? '/$command' : text,
+                    semanticsLabel: label ?? text,
+                    maxLines: 1,
+                    style: palette.hasLines
+                        ? const TextStyle(fontSize: 15)
+                        : const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.normal,
+                          ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
+    );
+    if (!isIconOnly) return button;
+    return Tooltip(
+      message: label ?? text,
+      excludeFromSemantics: true,
+      child: button,
     );
   }
 }
