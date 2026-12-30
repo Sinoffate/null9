@@ -66,11 +66,8 @@ class CallDock extends StatelessWidget {
     Palette palette,
     Channel channel,
   ) => [
-    for (final (:icon, :text, :label, :isOn, :isLeave, :onTap) in callControls(
-      host.call,
-      host.session,
-      channel,
-    ))
+    for (final (:icon, :text, command: _, :label, :isOn, :isLeave, :onTap)
+        in callControls(host.call, host.session, channel))
       Tooltip(
         message: label ?? text,
         excludeFromSemantics: true,

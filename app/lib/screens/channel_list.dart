@@ -1151,22 +1151,31 @@ class _CallerRow extends StatelessWidget {
             return Row(
               spacing: 5,
               children: [
+                if (palette.hasLines)
+                  Icon(
+                    isTalking
+                        ? Icons.graphic_eq
+                        : Icons.subdirectory_arrow_right,
+                    size: 16,
+                    color: isTalking ? palette.listAccent : palette.listMuted,
+                  )
                 // The ring takes its room all the time, so that nothing moves.
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      width: 2,
-                      color: isTalking
-                          ? palette.listAccent
-                          : Colors.transparent,
+                else
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        width: 2,
+                        color: isTalking
+                            ? palette.listAccent
+                            : Colors.transparent,
+                      ),
+                      borderRadius: BorderRadius.circular(9),
                     ),
-                    borderRadius: BorderRadius.circular(9),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: PersonPicture(id: id, name: name, size: 22),
+                    ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: PersonPicture(id: id, name: name, size: 22),
-                  ),
-                ),
                 // The name keeps some room beside a long mark.
                 Expanded(
                   flex: 2,

@@ -2,8 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
-import 'interface_host.dart';
+import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
+import 'interface_host.dart';
 import 'radio/radio_interface.dart';
 
 /// Another way to lay out the whole app on a computer.
@@ -36,8 +37,8 @@ class AppInterface {
   final WidgetBuilder picture;
   final Widget Function(BuildContext context, InterfaceHost host) build;
 
-  /// Whether it finds a place for [InterfaceHost.page], [InterfaceHost.thread] and an open
-  /// voice channel. Otherwise the normal view opens for those, with a way back. Settings
+  /// Whether it finds a place for [InterfaceHost.middle] and [InterfaceHost.threadBeside].
+  /// Otherwise the normal view opens for those, with a way back. Settings
   /// always open there.
   final bool showsPages;
 
@@ -47,7 +48,11 @@ class AppInterface {
 
 /// Every interface besides the normal view, in the order of the settings. Add one here to
 /// offer it. `test/interfaces/every_interface_test.dart` then tests it too.
-final interfaces = <AppInterface>[radioInterface, diveInterface];
+final interfaces = <AppInterface>[
+  commandLineInterface,
+  radioInterface,
+  diveInterface,
+];
 
 /// Whether there is anything to choose from. A phone has its own layout.
 bool get hasInterfaces =>
