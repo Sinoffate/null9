@@ -28,6 +28,7 @@ game someone plays are built already.
 | [#482](https://github.com/Sinoffate/null9/issues/482) Direct messages in the app: keys, history and search | `network-engineer` | [#470](https://github.com/Sinoffate/null9/issues/470) | `call-keys/`, `app/` |
 | [#483](https://github.com/Sinoffate/null9/issues/483) Direct messages in the app: screens and notifications | `software-engineer` | [#472](https://github.com/Sinoffate/null9/issues/472), [#482](https://github.com/Sinoffate/null9/issues/482) to finish | `app/lib/` |
 | [#494](https://github.com/Sinoffate/null9/issues/494) Copying private messages to a new device | `network-engineer` | [#482](https://github.com/Sinoffate/null9/issues/482) | The same as [#482](https://github.com/Sinoffate/null9/issues/482) |
+| [#496](https://github.com/Sinoffate/null9/issues/496) A locked backup of private messages | `software-engineer`, `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#482](https://github.com/Sinoffate/null9/issues/482) | `server/`, `app/` |
 | [#484](https://github.com/Sinoffate/null9/issues/484) Calls from a direct message | `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#483](https://github.com/Sinoffate/null9/issues/483); [#473](https://github.com/Sinoffate/null9/issues/473) for pictures | `server/`, `app/lib/call/` |
 
 ## What can run at the same time
@@ -37,8 +38,8 @@ designed yet, the server and the parts without screens come first.
 
 **Next:** [#477](https://github.com/Sinoffate/null9/issues/477) after pinned messages, and [#480](https://github.com/Sinoffate/null9/issues/480) after the choice of how to fetch.
 
-**After the design of direct messages:** [#481](https://github.com/Sinoffate/null9/issues/481) and [#482](https://github.com/Sinoffate/null9/issues/482) side by side, then [#483](https://github.com/Sinoffate/null9/issues/483), then [#484](https://github.com/Sinoffate/null9/issues/484).
-[#494](https://github.com/Sinoffate/null9/issues/494) follows [#482](https://github.com/Sinoffate/null9/issues/482), and nothing waits for it.
+**Direct messages** merge only after their design ([#493](https://github.com/Sinoffate/null9/pull/493)): [#481](https://github.com/Sinoffate/null9/issues/481) and [#482](https://github.com/Sinoffate/null9/issues/482) side by side, then [#483](https://github.com/Sinoffate/null9/issues/483), then [#484](https://github.com/Sinoffate/null9/issues/484).
+[#494](https://github.com/Sinoffate/null9/issues/494) and [#496](https://github.com/Sinoffate/null9/issues/496) follow [#482](https://github.com/Sinoffate/null9/issues/482), and nothing waits for them.
 
 Three places need care:
 
