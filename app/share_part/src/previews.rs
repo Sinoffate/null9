@@ -2,7 +2,7 @@
 //! the app through its pipe, and nowhere else.
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::native::yuv_helper;
@@ -67,9 +67,11 @@ struct Wanted {
 }
 
 /// Decides when the app gets a small picture. Whoever captures never waits for the app: a
-/// picture is left out while the one before it is still on its way.
+/// picture is left out while the one before it is still on its way. A clone is another way to the
+/// same ones.
+#[derive(Clone)]
 pub struct Previews {
-    wanted: Mutex<Wanted>,
+    wanted: Arc<Mutex<Wanted>>,
     to_app: SyncSender<Small>,
 }
 
@@ -78,7 +80,7 @@ impl Previews {
     /// long as [`Previews::is_on`].
     pub fn new() -> (Self, Receiver<Small>) {
         let (to_app, pictures) = sync_channel(1);
-        (Self { wanted: Mutex::default(), to_app }, pictures)
+        (Self { wanted: Arc::default(), to_app }, pictures)
     }
 
     fn wanted(&self) -> MutexGuard<'_, Wanted> {

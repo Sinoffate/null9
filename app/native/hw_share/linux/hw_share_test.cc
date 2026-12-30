@@ -41,15 +41,17 @@ void Expect(bool is_right, const char* what) {
 }
 
 // Something like a desktop: text that scrolls on the left, and on the right soft colors that
-// move, with detail in them.
+// move, with detail in them. If it `is_busy`, a part of the right is noise that is new in every
+// picture, so that the encoder needs all the bits that it may use.
 class Scene {
  public:
-  Scene(int width, int height) : width_(width), height_(height) {
+  Scene(int width, int height, bool is_busy)
+      : width_(width), height_(height), is_busy_(is_busy) {
     uint32_t random = 1;
-    // Twice as high as the picture, which moves over it.
+    // The same twice, one below the other. The picture moves over it, and never jumps.
     y_.resize(static_cast<size_t>(width) * height * 2);
     uv_.resize(y_.size() / 2);
-    for (int y = 0; y < height * 2; ++y) {
+    for (int y = 0; y < height; ++y) {
       for (int x = 0; x < width; ++x) {
         random = random * 1664525 + 1013904223;
         const auto spot = static_cast<int>(random >> 24);
@@ -64,7 +66,7 @@ class Scene {
         y_[static_cast<size_t>(y) * width + x] = static_cast<uint8_t>(light);
       }
     }
-    for (int y = 0; y < height; ++y) {
+    for (int y = 0; y < height / 2; ++y) {
       for (int x = 0; x < width; ++x) {
         const bool is_text = x < width / 2;
         const double turn = x / 2 * 0.013 + y * 0.021 + (x % 2 ? 2 : 0);
@@ -72,12 +74,24 @@ class Scene {
             static_cast<uint8_t>(is_text ? 128 : 128 + 50 * std::sin(turn));
       }
     }
+    std::copy_n(y_.begin(), y_.size() / 2, y_.begin() + static_cast<ptrdiff_t>(y_.size() / 2));
+    std::copy_n(uv_.begin(), uv_.size() / 2, uv_.begin() + static_cast<ptrdiff_t>(uv_.size() / 2));
   }
 
   void Draw(int frame, const Planes& to) const {
     const int down = frame * 4 % height_ / 2 * 2;
     Copy(y_, down, height_, to.y, to.y_stride);
     Copy(uv_, down / 2, height_ / 2, to.uv, to.uv_stride);
+    if (!is_busy_) return;
+    uint32_t random = static_cast<uint32_t>(frame) * 2654435761U + 1;
+    for (int y = height_ / 4 * 3; y < height_; ++y) {
+      const uint8_t* const from = &y_[static_cast<size_t>(down + y) * width_];
+      uint8_t* const row = to.y + static_cast<ptrdiff_t>(y) * to.y_stride;
+      for (int x = width_ / 4 * 3; x < width_; ++x) {
+        random = random * 1664525 + 1013904223;
+        row[x] = static_cast<uint8_t>(from[x] ^ random >> 27);
+      }
+    }
   }
 
   // As a decoder gives it back.
@@ -97,6 +111,7 @@ class Scene {
 
   const int width_;
   const int height_;
+  const bool is_busy_;
   std::vector<uint8_t> y_;
   std::vector<uint8_t> uv_;
 };
@@ -158,12 +173,16 @@ int Decode(const std::vector<Frame>& frames, size_t size,
   return count;
 }
 
-// Whether the pictures arrive, whole and in order, with key frames only when asked for.
-void CheckPictures(const Open& open, const Wanted& wanted, double least) {
+// Whether the pictures arrive, whole and in order, with key frames only when asked for. After a
+// key frame the bitrate leaves a picture blurred at first, whatever encodes it, so it only has to
+// be more like its own drawing than like the next one, which is 10 dB. After half a second at 60
+// it has to look right.
+void CheckPictures(const Open& open, const Wanted& wanted, double least_at_first, double least) {
+  constexpr int kSettles = 30;
   // More than the frame numbers go up to, which then begin again.
   constexpr int kCount = 330;
   constexpr int kAskAt[] = {45, 46};
-  const Scene scene(wanted.width, wanted.height);
+  const Scene scene(wanted.width, wanted.height, false);
   const auto encoder = MustOpen(open, wanted);
   std::printf("  %s, %dx%d\n", encoder->name().c_str(), wanted.width, wanted.height);
 
@@ -198,13 +217,16 @@ void CheckPictures(const Open& open, const Wanted& wanted, double least) {
   Expect(keys == " 0 45 46", "key frames have to come when asked for only");
 
   const size_t light = static_cast<size_t>(wanted.width) * wanted.height;
+  double worst_at_first = 99;
   double worst = 99;
   double sum = 0;
   const int decoded = Decode(frames, light * 3 / 2, [&](int i, const uint8_t* picture) {
     const std::vector<uint8_t> original = scene.Whole(drawn(i));
     const double likeness = std::min(Likeness(original.data(), picture, light),
                                      Likeness(&original[light], picture + light, light / 2));
-    worst = std::min(worst, likeness);
+    const bool is_settled = i >= kSettles && (i < kAskAt[0] || i >= kAskAt[1] + kSettles);
+    double& so_far = is_settled ? worst : worst_at_first;
+    so_far = std::min(so_far, likeness);
     sum += likeness;
   });
   if (decoded < 0) {
@@ -215,9 +237,11 @@ void CheckPictures(const Open& open, const Wanted& wanted, double least) {
   Expect(decoded == kCount, "every frame has to give a picture");
   size_t bytes = 0;
   for (const Frame& frame : frames) bytes += frame.data.size();
-  std::printf("  %.1f dB, at least %.1f, %.0f kbps of %d\n", sum / std::max(1, decoded), worst,
+  std::printf("  %.1f dB, at least %.1f (%.1f after a key frame), %.0f kbps of %d\n",
+              sum / std::max(1, decoded), worst, worst_at_first,
               static_cast<double>(bytes) * 8 * wanted.frame_rate / kCount / 1000, wanted.kbps);
-  Expect(worst >= least, "the decoded pictures have to look like the drawn ones");
+  Expect(worst_at_first >= least_at_first && worst >= least,
+         "the decoded pictures have to look like the drawn ones");
 }
 
 double ProcessorSeconds() {
@@ -232,7 +256,7 @@ double ProcessorSeconds() {
 // Encodes at full speed for a while, as a share would.
 void Measure(const Open& open, const Wanted& wanted) {
   constexpr int kSeconds = 6;
-  const Scene scene(wanted.width, wanted.height);
+  const Scene scene(wanted.width, wanted.height, true);
   const auto encoder = MustOpen(open, wanted);
   const int count = wanted.frame_rate * kSeconds;
   std::vector<Frame> frames;
@@ -245,7 +269,9 @@ void Measure(const Open& open, const Wanted& wanted) {
     Frame frame;
     while (encoder->Take(&frame, {})) frames.push_back(std::move(frame));
     // Halfway, as when the connection gets worse.
-    if (i == count / 2) encoder->SetBitrate(wanted.kbps / 2);
+    if (i == count / 2) {
+      Expect(encoder->SetBitrate(wanted.kbps / 2), "the encoder has to accept another bitrate");
+    }
     Planes target;
     if (!encoder->Target(&target)) continue;
     scene.Draw(i, target);
@@ -308,10 +334,10 @@ bool IsThere(const char* what, const Open& open) {
 }
 
 void TestCard(const Open& open, bool is_measured) {
-  Try("the check of the pictures", [&] { CheckPictures(open, {1920, 1080, 60, 8000}, 22); });
+  Try("the check of the pictures", [&] { CheckPictures(open, {1920, 1080, 60, 8000}, 13, 30); });
   if (!is_measured) return;
   // Neither a multiple of 16.
-  Try("the check of a small picture", [&] { CheckPictures(open, {854, 482, 30, 4000}, 22); });
+  Try("the check of a small picture", [&] { CheckPictures(open, {854, 482, 30, 4000}, 13, 30); });
   for (const Wanted& wanted : {Wanted{1920, 1080, 60, 12000}, Wanted{3840, 2160, 60, 40000}}) {
     Try("the measurement", [&] { Measure(open, wanted); });
   }
@@ -335,8 +361,8 @@ int TestMadeUp() {
     return hw_share::OpenVaapiOn("/dev/null", wanted, failure);
   };
   // It loses nothing, so the pictures have to be the same.
-  Try("a whole number of blocks", [&] { CheckPictures(open, {320, 192, 60, 8000}, 99); });
-  Try("other sizes", [&] { CheckPictures(open, {322, 182, 30, 8000}, 99); });
+  Try("a whole number of blocks", [&] { CheckPictures(open, {320, 192, 60, 8000}, 99, 99); });
+  Try("other sizes", [&] { CheckPictures(open, {322, 182, 30, 8000}, 99, 99); });
   Failure failure = {};
   Expect(!open({8192, 4320, 60, 8000}, &failure), "a picture can be too large");
   Expect(!hw_share::OpenVaapiOn("/dev/none", {320, 192, 60, 8000}, &failure) && failure.where,
