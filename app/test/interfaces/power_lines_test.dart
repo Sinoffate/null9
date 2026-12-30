@@ -10,6 +10,7 @@ import 'package:null9/interfaces/power/power_interface.dart';
 import 'package:null9/interfaces/power/street_view.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_people.dart';
+import 'package:null9/recording/recording_parts.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/voice_view.dart';
 
@@ -158,6 +159,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Encrypted'), findsNothing);
     expect(find.byType(EncryptionSign).hitTestable(), findsOne);
+  });
+
+  testDesktop('Blocked sound shows before a recording, also without keys', (
+    tester,
+  ) async {
+    await it.open(tester);
+    await it.joinWorkshop(tester, {
+      'mako': {'recording': true},
+      'tess': {},
+    });
+    it.connect(
+      [
+        const CallPerson(
+          id: 'mako:1',
+          name: 'mako',
+          isMe: false,
+          isMuted: false,
+          isEncrypted: false,
+        ),
+        personOf('tess'),
+      ],
+      overdue: {'mako:1'},
+    );
+    await tester.pumpAndSettle();
+    double leftOf(IconData icon) => tester
+        .getCenter(
+          find.descendant(of: figureOf('mako'), matching: find.byIcon(icon)),
+        )
+        .dx;
+    expect(
+      leftOf(Icons.warning_amber_rounded),
+      lessThan(leftOf(recordingIcon)),
+    );
   });
 
   testDesktop('Whoever shares a screen has a sign, and a way to watch it', (
