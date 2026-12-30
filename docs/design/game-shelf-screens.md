@@ -36,7 +36,7 @@ The rules from [main screens](main-screens.md) and
 
 ## The shelf
 
-For [#580](https://github.com/Sinoffate/null9/issues/580) and the app part that follows it.
+For [#580](https://github.com/Sinoffate/null9/issues/580) and the app part, [#705](https://github.com/Sinoffate/null9/issues/705).
 
 ![The game shelf](desktop-shelf.png)
 
@@ -105,7 +105,8 @@ there is something else.
 - **Earlier versions** are for people who may edit the shelf. "Look" shows one with "Use this one again".
 - **Closing a section** closes its earlier versions and files too. People who read it before may have
   copied it, and the question says that.
-- **Deleting a section** works like taking a game off: it can come back for 30 days.
+- **Taking a game off** says first that the saves of its worlds are deleted for good. Its sections can come back for
+  30 days, and so can a section that was deleted alone.
 
 ![The shelf, one game, writing a section, and who can read it on Android](android-shelf.png)
 
@@ -126,7 +127,7 @@ there is something else.
 
 ## Shared worlds
 
-These get an issue for building once the shelf has its app part. "World" is the word in the app, because a save is
+For [#706](https://github.com/Sinoffate/null9/issues/706). "World" is the word in the app, because a save is
 one state of it.
 
 ![Taking a save](desktop-saves-take.png)
@@ -148,7 +149,7 @@ one state of it.
 ![The last saves of a world](desktop-saves-list.png)
 
 - **Copies** stand apart from the saves, with the save that they go back to. "Make it the
-  newest" works for them too.
+  newest" works for them too. The last 5 stay. When a new one pushes one out, Null9 says first whose it is.
 - **"Make it the newest"** is off while someone has the world, with "Mako has it" as the reason.
 
 ![A shared world in all its states](desktop-saves-states.png)
@@ -205,7 +206,8 @@ shows a password.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
+These points came up while drawing. `planner` agreed to them on 2026-12-30, and takes them into the plans in
+[pull request 684](https://github.com/Sinoffate/null9/pull/684). `security-engineer` has not answered yet on points 1, 2, 4 and 7.
 
 1. **People who may edit the shelf can read every section of it,** also after roles were picked. Otherwise a section
    could end up with nobody who can repair it. The number of readers counts them, and the permission says so.
