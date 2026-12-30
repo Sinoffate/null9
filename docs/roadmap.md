@@ -122,6 +122,8 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
   `security-engineer` first picks a way to fetch them that exposes neither the reader's
   address nor the server's private network
   ([#471](https://github.com/Sinoffate/null9/issues/471))
+- [Finding a game](games-in-common.md) that everyone in a group has
+  ([#539](https://github.com/Sinoffate/null9/issues/539)). The release does not wait for it
 - [Asking for films and series](media-requests.md) for the group's Plex server through Seerr
   ([#542](https://github.com/Sinoffate/null9/issues/542)). The release does not wait for it
 
