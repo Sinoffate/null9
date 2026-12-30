@@ -842,6 +842,8 @@ void main() {
             'accepts_pokes': true,
             'servers': {'s1': 'nothing', 's2': 'from a newer server'},
             'channels': {'c1': 'all'},
+            'muted_servers': ['s2'],
+            'muted_channels': ['c2'],
           })
         : reply(request, 204);
     final settings = await api.notificationSettings();
@@ -849,6 +851,11 @@ void main() {
     expect(settings.acceptsPokes, isTrue);
     expect(settings.servers, {'s1': NotifyLevel.nothing});
     expect(settings.channels, {'c1': NotifyLevel.all});
+    expect(settings.isServerMuted('s2'), isTrue);
+    expect(settings.isServerMuted('s1'), isFalse);
+    expect(settings.isChannelMuted('c2'), isTrue);
+    await api.muteServer('s1', true);
+    await api.muteChannel('c1', false);
     await api.setDoNotDisturb(false);
     await api.setServerNotifications('s1', NotifyLevel.mentions);
     await api.setChannelNotifications('c1', null);
@@ -858,6 +865,8 @@ void main() {
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
         ('GET', '/api/v1/me/notifications', 'null'),
+        ('PUT', '/api/v1/servers/s1/notifications/mute', '{on: true}'),
+        ('PUT', '/api/v1/channels/c1/notifications/mute', '{on: false}'),
         ('PUT', '/api/v1/me/do-not-disturb', '{on: false}'),
         ('PUT', '/api/v1/servers/s1/notifications', '{level: mentions}'),
         ('PUT', '/api/v1/channels/c1/notifications', '{level: null}'),

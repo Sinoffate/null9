@@ -934,6 +934,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 store: widget.notifications.store,
                 serverId: server.id,
                 channelId: channel.id,
+                channelName: channel.name,
               ),
             if (channel.temporary != null)
               TemporaryChannelMenu(session: session, channel: channel)
@@ -1456,21 +1457,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required bool hasRoomBeside,
     void Function(Channel channel)? onSelected,
     bool isPhone = false,
-  }) => ChannelList(
-    session: _session,
-    recordings: _recordings,
-    whispers: _whispers,
-    volumes: _volumes,
-    onSelected: onSelected ?? _choose,
-    onShown: _open,
-    onThreads: () => _show(_Pane.threads),
-    onBeside: hasRoomBeside ? _beside.show : null,
-    isInThreads: _pane == _Pane.threads,
-    onStreams: _showStreams,
-    isInStreams: _pane == _Pane.streams || _shownStream != null,
-    onSettings: () => _openServerSettings(isPhone: isPhone),
-    onPeople: isPhone ? _showPeople : null,
-    showSelection: !isPhone,
+  }) => ListenableBuilder(
+    listenable: Listenable.merge([
+      widget.notifications.store.settings,
+      widget.notifications.store.isLoaded,
+    ]),
+    builder: (context, _) => ChannelList(
+      session: _session,
+      recordings: _recordings,
+      whispers: _whispers,
+      volumes: _volumes,
+      notifications: widget.notifications.store,
+      onSelected: onSelected ?? _choose,
+      onShown: _open,
+      onThreads: () => _show(_Pane.threads),
+      onBeside: hasRoomBeside ? _beside.show : null,
+      isInThreads: _pane == _Pane.threads,
+      onStreams: _showStreams,
+      isInStreams: _pane == _Pane.streams || _shownStream != null,
+      onSettings: () => _openServerSettings(isPhone: isPhone),
+      onPeople: isPhone ? _showPeople : null,
+      showSelection: !isPhone,
+    ),
   );
 
   Widget _desktop(Palette palette, double width) {

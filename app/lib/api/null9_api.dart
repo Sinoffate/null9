@@ -322,6 +322,8 @@ abstract interface class Null9Api {
 
   /// A [level] of null makes the channel follow its server.
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
+  Future<void> muteServer(String serverId, bool on);
+  Future<void> muteChannel(String channelId, bool on);
 
   void close();
 }
