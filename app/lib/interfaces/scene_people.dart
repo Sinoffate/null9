@@ -105,6 +105,15 @@ List<SceneCaller> sceneCallers(InterfaceHost host, Channel channel) =>
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
 
+/// The same number for the same id, on every device and after every start.
+int steadyNumber(String id) {
+  var number = 7;
+  for (final unit in id.codeUnits) {
+    number = (number * 31 + unit) & 0x3FFFFFFF;
+  }
+  return number;
+}
+
 /// Picks who gets a place where there is not room for everyone.
 ///
 /// Whoever talks gets one, and keeps it until someone else needs it, so that nobody jumps

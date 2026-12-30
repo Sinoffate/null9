@@ -194,9 +194,10 @@ class TextChannelKeys extends StatelessWidget {
 
 /// Opens a menu with every text channel.
 class AllChannels extends StatelessWidget {
-  const AllChannels({super.key, required this.host});
+  const AllChannels({super.key, required this.host, this.onOpened});
 
   final InterfaceHost host;
+  final VoidCallback? onOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +208,10 @@ class AllChannels extends StatelessWidget {
           MenuRow(
             icon: Icons.tag,
             text: unreadName(channel),
-            onPressed: () => host.open(channel),
+            onPressed: () {
+              host.open(channel);
+              onOpened?.call();
+            },
           ),
       ],
       builder: (context, menu, _) => TextButton(
