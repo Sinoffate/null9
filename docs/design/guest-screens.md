@@ -56,6 +56,8 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 - **All of it is on one page:** where, who invites, until when, what a guest can do, that the call can be recorded, who runs the server and the youngest age. The
   page asks for a name, and never for an age.
 - **"Join the call"** can be pressed once there is a name. The microphone is off at first.
+- **"Someone in the call is recording now"** stands above the button while that is so, and comes and goes while the page is open. Members see it before they join too. It
+  has no name, because the guest isn't in the call yet. Once they are, the sign names the person.
 - **For a pass that is only for listening,** the third line says "You hear the call and see what is shared".
 
 ![Opening a guest pass in all its states](desktop-guest-join-states.png)
@@ -87,6 +89,7 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 
 - **A tab of its own** with a ticket, beside the servers that the person may have. In place of the channels it says what a guest is here.
 - **Only what works is there:** mute, deafen, leave, "Microphone", "Speaker", and "Watch" on a share. Camera, share, raise hand, be right back, activities and "More" are not.
+- **The menu of a person,** as a guest has it, holds only the volume, "Mute only for you" and "Compare codes".
 - **Names have no role colors,** because the server doesn't tell a guest about roles.
 - **"Leave" works at once,** as for everyone. That it uses up the pass stands beside it the whole time.
 - **5 minutes before the end** the call panel says so, with one quiet sound. It says it again for the last minute, counting down. "All right" closes it.
@@ -121,6 +124,7 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 | The server | The pass: making it, ending it, and the list of open ones with maker, channel, end and uses left |
 | | Which guests came with one pass, for the questions before ending it |
 | | Before joining: what the [design](../guests.md#joining) lists, whether guests may speak, and separate answers for no member there, no room and a name in use |
+| | Also before joining: whether someone records now, without the name, and when that changes |
 | | For guests: the end of the pass, that no member is left, and that they can't speak just now, without the reason |
 | | For members: whose guest it is and until when, wherever people of a call are listed |
 | | When a pass is made: which people in the call have an app from before guests, and whether guests are turned off |
@@ -139,3 +143,4 @@ guest always gets the normal view, because the other interfaces are built around
 3. **The last minute** counts down, after the note at 5 minutes.
 4. **Going back** after a crash is offered while the pass runs. Closing Null9 counts as leaving.
 5. **Whoever ended the pass** isn't named to the guest.
+6. **A recording that runs** is said before joining, and not only that one is possible.

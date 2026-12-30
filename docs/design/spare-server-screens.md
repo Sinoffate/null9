@@ -54,6 +54,10 @@ the wrong name for one that took over.
 - **The question is the largest thing** in the window, because only a person can answer it. Below it stands what happens if the answer is wrong.
 - **"The copy is from 21:13:52"** and how many servers it counts for are always there.
 - **The password and the second step** are in the same window. The second field is there only for people who have one. A security key asks when the button is pressed.
+- **An account that is tied to an own login service** ([#740](https://github.com/Sinoffate/null9/pull/740)) has no Null9 password. In place of the field there is "Confirm in the
+  browser", and the page there names the step. If that service doesn't answer either, the account that keeps its password can do it, or it is done on the machine.
+- **Someone who is in a call** keeps the call panel in view beside the window, not dimmed, as with every window. It says "Reconnecting" if the call is cut off. Mute,
+  deafen and leave work until the call ends.
 - **Enter in a field** doesn't take over. The button has to be pressed.
 
 ![Taking over in all its states](desktop-spare-take-over-states.png)
@@ -78,6 +82,8 @@ the wrong name for one that took over.
 ![Removals and the first minutes after a takeover](desktop-spare-removal-states.png)
 
 - **"Not on the spare yet"** never sounds as if the removal had failed. The first words say that it counts.
+- **With several spares,** the note goes once one of them has the removal. The app still remembers it until all have it, and compares with the machine that took over. So
+  a ban that only the third machine has is offered again when the second takes over.
 - **What makes no sense any more** stays in the list with the reason, so that nobody wonders.
 - **One's own password** can't be repeated by the app, because it isn't kept. "Change it" opens that page.
 
@@ -103,10 +109,10 @@ the wrong name for one that took over.
 | | From a spare that waits: how old its copy is, and taking over. Separate answers for a wrong password, no tries left, a copy that is too old and an account that can't host |
 | | The steps while it takes over |
 | | After a takeover, for everyone: since when, and from when the copy was. For hosts, also who did it, and what was set aside on the old machine |
-| | For each removal, whether a spare has it |
+| | For each removal, which spares have it, and after a takeover, whether the machine in charge has it |
 | | How many spares there are, on the page about who runs the server |
 | The app | The list of machines, from the main |
-| | The removals of the last 7 days that no spare had, until they are answered. Never a password |
+| | The removals of the last 7 days that at least one spare lacks, until all have them or they are answered. Never a password |
 | | Whether this account could host when the main last answered, which decides only what the notice shows |
 
 ## In the other interfaces

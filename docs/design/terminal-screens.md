@@ -85,7 +85,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 - **Android can watch,** and not share. "Terminal" isn't in its window for sharing.
 - **Two fingers** change the size, as the two buttons do. One finger moves the view.
-- **Sideways** it takes the whole width. Mute, deafen and leave stay in view.
+- **Sideways** it takes the whole width. The panel of the call is one long line with "Encrypted", each other sign, "More", mute, deafen and leave. Where there are more signs, it is two.
 - **A long press** marks a word, and the handles change what is marked. The menu has only "Copy" and "Select all": no links, no search and no translation, which would pass
   the text to other apps.
 

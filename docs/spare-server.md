@@ -125,9 +125,10 @@ For all of them:
 
 - The change counts on the main right away, as today. The main then waits up to 5 seconds until a spare has it on its disk, without holding up anyone else. The role `null9` can't see that by itself, so it gets one small
   function for it that shows nothing more.
-- **If that takes longer,** the person who did it sees "Not on the spare yet". Their app remembers the change for up to 7 days, until the main says that a spare has it.
+- **If that takes longer,** the person who did it sees "Not on the spare yet". The note goes once a spare has it.
+- **Their app remembers the change** for up to 7 days, or until the main says that every spare has it.
 - **After a takeover,** the app shows those changes and offers to do them again. Permissions are checked anew, and nothing happens by itself.
-- With several spares, the change has to be on the one that takes over. So the app compares with that one, and doesn't rely on "some spare has it".
+- With several spares, the change has to be on the one that takes over. So the app compares with that one, and never forgets a change because "some spare has it".
 
 We looked at PostgreSQL's own way of waiting for a copy (`synchronous_standby_names`). There a missing spare stops every change that waits, also a ban. In the trial that held up all chat in the group. That would make a second machine a new way to fail.
 
