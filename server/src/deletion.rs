@@ -17,7 +17,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    members, servers,
+    friends, members, servers,
 };
 
 type State = axum::extract::State<App>;
@@ -136,6 +136,7 @@ pub async fn close(
     for server_id in servers {
         members::remove_member(&mut tx, server_id, user_id).await?;
     }
+    friends::erase(&mut tx, user_id).await?;
     for query in [
         "DELETE FROM invites WHERE created_by = $1",
         "DELETE FROM sessions WHERE user_id = $1",

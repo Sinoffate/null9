@@ -71,6 +71,8 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Someone became a friend or stopped being one, or a request came, went or was answered.
+    FriendsChanged,
 }
 
 #[derive(Clone, Copy)]
