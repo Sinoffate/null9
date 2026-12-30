@@ -31,8 +31,9 @@ Yes. It was made for this, and a trial with OpenMLS 0.10.0 did what this page ne
 ([How it was tried](#how-it-was-tried)). Two things make it work.
 
 **Key packages on the server.** Each device leaves 50 of them there, each used once, and refills
-them when fewer than 20 are left. Anyone allowed to write to that person can then add the device
-while it is off. One more, the **last resort**, is handed out when the others are used up, and can
+them when fewer than 20 are left, and whenever it comes online. The server deletes a package in the same step in
+which it hands it out, so nobody else ever gets it. Anyone allowed to write to that person can then add the device
+while it is off. The app that adds it checks the package's signature and that its name is that person's. One more, the **last resort**, is handed out when the others are used up, and can
 be used again. A welcome made with it is less well protected if someone later takes over the
 device, so the device replaces it once a week, and makes a key change in each conversation that
 it joined that way.
@@ -45,23 +46,27 @@ conversation into one line, and every device goes through it in order.
   The first commit wins. An app that was too late reads on, and then encrypts its message
   again.
 - So nobody ever needs the keys of an earlier epoch, and each app deletes them at once.
+- **The server only keeps order.** Each app checks the signature, the confirmation tag and the history of each
+  commit itself, and refuses one that doesn't follow from its own epoch. So a dishonest server can hold
+  things up, but it can't make a commit or bring someone in unseen.
 - If the server shows two people different lines, their groups part, and neither can read what
   comes after.
 
 ## The rules for a group
 
 The settings are those of calls: the same cipher suite, the server as the only outsider that may
-propose something, and commits and proposals in the plain format, so that the server can check
+propose something (here only [removals of dead devices](#who-is-taken-out-and-by-whom)), and commits and proposals in the plain format, so that the server can check
 them. Messages are always encrypted, and filled up to a multiple of 256 bytes.
 
 A commit may hold:
 
 | What | Who may do it |
 | --- | --- |
-| Every removal that the server proposed and that is still open, all of them | Any device. It **must** hold them |
+| Every proposal that is open: someone's own leaving, or a dead device | Any device. It **must** hold all of them |
 | Adding devices of someone who is in the conversation already | Their own devices, or others in the two cases under [A new device](#a-new-device) |
 | Adding someone new, with all their devices | Any device in a group. **Never in a pair.** Bringing in a third person makes a new conversation, which starts empty |
 | Removing one's own other devices | That person's devices |
+| Taking someone else out, with all their devices | Any device in a group, never in a pair. The server allows it only to whoever [runs the group](#who-is-taken-out-and-by-whom) |
 | Only a key change | Any device, for itself |
 
 Everything else is refused, by the server and by each app: other kinds of proposals, a member
@@ -72,10 +77,29 @@ in calls, an honest server would not have passed it on.
 - **A removal comes before the next message.** While one is open, the server takes no message, and
   OpenMLS makes none. So whoever writes next makes the removal first, and the person who left can't
   read that message.
-- The app says in the conversation who added whom. The names of adders come from the group, not
-  from the server.
+- The app says in the conversation who added or took out whom. Whose device did it comes from the
+  signed commit, not from the server.
 - **Fresh keys.** A device makes a key change when it first writes after joining, and then with
   the first message after 7 days. So someone who copied its keys can't read on for ever.
+
+### Who is taken out, and by whom
+
+People decide who is in a conversation, and the server can't take their place:
+
+- **Leaving:** the app proposes to remove itself, signed with its own key, after removing the person's other devices.
+  The next app that is there makes the commit, because MLS lets nobody commit their own removal.
+- **Signing out, or ending the sign-in of another device:** the same, by the person's own device.
+- **Taking someone out of a group:** a commit by whoever made the group, checked and signed like any
+  other. When that person leaves, the one who joined next takes this over. Only the server knows whose turn
+  it is, so a dishonest server and a member together could take someone out. Everyone would see which
+  member did it.
+- **Dead devices:** when a sign-in ran out, an account was deleted, or a device asked to be put back,
+  there may be nobody left to sign. Only for these does the server propose the removal. The app then says
+  "The server ended the sign-in of a device of Tess's", and never that Tess left. A dishonest
+  server could do this to anyone. That gives it nothing that it couldn't have by not
+  passing messages on.
+
+Whoever is taken out keeps what they already received, and can read nothing new.
 
 ### When something goes wrong
 
@@ -129,12 +153,20 @@ vouched for.
 | Give out a device of its own when someone first writes to you | The same warning in your app, because it compares each conversation with your own group |
 | Stand between two people from the very start, with a group on each side | Nothing shows that by itself. Comparing the person code does |
 
-- **Whoever verified you is asked first.** If someone compared codes with you, and a device of yours
-  turns up that nobody vouched for, their app sends nothing there until they confirm it.
-- A device that a **verified** device of the same person vouched for has a sign of its own: "Added
-  by Tess's verified device". It is no warning, and it is not "Verified", because whoever stole a verified
-  device could have added it. For everything else, the
-  [rules of calls](call-keys.md#what-the-app-shows) hold.
+**Both warnings stop sending,** and are as loud as those of a call. A notice alone would come too late.
+
+Those who were there when the conversation began count as "Code not compared", as in a call. A device of
+someone else that is added later is in one of three states. The app never turns one into another by itself:
+
+| State | What it means for sending |
+| --- | --- |
+| **Verified:** this person compared codes with that very device | Nothing in the way |
+| **Confirmed by their other device:** a device of the same person added it | Sent quietly, with a line in the conversation. It is not "Verified", because someone who stole a verified device could have added it |
+| **Nobody vouched for it** | Each app holds back everything it would send there, calls too, until its person decides. If they had verified that person before, only comparing codes opens it. Otherwise there is also "Send anyway" |
+
+- With an unknown device under your own name, your app sends nothing in that conversation until you
+  removed it, or compared codes with it. There is no plain "It is mine".
+- For everything else, the [rules of calls](call-keys.md#what-the-app-shows) hold.
 - The list of who can read is in every conversation, and comes from the group. People compare
   person codes there as in a call, with the label `null9 direct person code v1`.
 - A device that comes back with the key that it had before, such as after 30 days without use, is
@@ -142,8 +174,8 @@ vouched for.
 
 ### A lost device
 
-Ending its sign-in from another device has the server propose its removal everywhere, and the own
-app can make that commit itself without waiting for the server. From the next message on, the lost
+When you end its sign-in from another device, that one takes it out of every conversation. The server also refuses
+it at once. From the next message on, the lost
 device can't read anything. What was on it stays on it, sealed with a key in its key store. The app
 says so, and that a screen lock is what protects it.
 
@@ -155,6 +187,7 @@ is on purpose.
 - **Copying from your other device.** After step 4, the phone asks "Copy your messages to Laptop?" It packs
   the history into a sealed file, and sends the key through the own group. The server deletes the
   file once it was fetched, or after 7 days. Only messages go along, never keys of groups.
+- The server never fills in history, and couldn't.
 - **Without another device, older messages are gone.** The app says this when someone turns up with
   their first device, and before signing out of the last one.
 
@@ -172,8 +205,8 @@ Copying is a part of its own and can be built after the rest.
 | Who blocked whom, and who may write to someone | |
 | Who called whom, when and for how long, as in channels | What was said |
 
-The person who runs the server can see all of the left side. The app says so where a
-conversation starts, in one sentence, and in full one press away.
+**Private means the content, not who writes to whom.** The person who runs the server can see all of the left side. The app says so where a
+conversation starts, in one sentence, and in full one press away. The guide for hosts says it too.
 
 **How long the server keeps it:**
 
@@ -205,7 +238,7 @@ A message is a small JSON text inside the encrypted part, described in
 
 **Files and voice messages** are sealed on the device before they are uploaded:
 
-- Each file has a random key of 32 bytes that is used for this file only. It travels in the
+- Each file has a random key of 32 bytes that is used for this file only, and once. Sending it again takes a new key. It travels in the
   message, with the name, the kind and the size.
 - The app seals pieces of 64 KB with AES-256-GCM, in the STREAM construction from the `aead-stream`
   library. A piece that is changed, missing, or in another place makes the file unreadable.
@@ -260,13 +293,13 @@ Both are there from the first version, as [children's privacy](childrens-privacy
 
 | Choice | Meaning |
 | --- | --- |
-| **Ask me first** (at the start) | People on a server with you can send a request. You see who it is and which servers you share, and open the text yourself. Until you accept, they can send 3 messages, no files, and can't call you |
-| Everyone on my servers | Their messages arrive at once |
+| **People I accept** (at the start) | Others on a server with you can send a request. You see who it is and which servers you share. The text stays covered until you accept or choose to show it. Until you accept, they can send 3 messages, no files, and can't call you |
+| Everyone who shares a server with me | Their messages arrive at once |
 | Nobody new | Only people you already write with |
 
-- Accepting a request, or answering, lets that person write. Declining closes it, and they can't ask
-  again. **They are not told either way.**
-- The person who sent a request can't see whether it was read.
+- Accepting a request, or answering, lets that person write. Deleting a request ends it for good. **For whoever sent it, that looks
+  like a request that nobody has opened,** down to the third message, which the server takes and throws away.
+- No sign of arrival, reading or typing exists in direct messages, because its absence would tell something.
 - Someone can be added to a group only by a person who may write to them. Otherwise it is a request too.
 - A pair needs a server that both are on. When there is none any more, the conversation is closed:
   both keep what they have, and nobody can write.
@@ -277,16 +310,15 @@ Both are there from the first version, as [children's privacy](childrens-privacy
   **everyone who is on either**, in the same database change, so nobody loses a block. Someone who was
   blocked only for whispers is then blocked for all three, and the app says so once. That
   errs on the safe side, and the person can take someone off.
-- Nobody is told that they were blocked. The answer is the same as for "Nobody new":
-  "This person can't get messages from you."
+- **One refusal for everything:** "You can't write to Priya now. People choose who may write to them." It is the same for a
+  block, for "Nobody new", for no server in common, and for an account that is gone or never was. The server answers with the same
+  bytes and after the same work, before it stores or passes on anything.
+- **What this can't hide:** "Nobody new" lets people go on who write with each other already. So someone who was
+  refused after that can guess a block. The app doesn't promise that nobody will notice.
 - In a pair, neither can write or call any more. Nothing new is stored or passed on.
 - In a group that both are in, the app folds away what the blocked person writes. They
   can still read the group, so the app says that and offers to leave. A blocked person can't add
   you to a group.
-
-**Leaving a group:** the server takes the person's devices out, and they get nothing new. Whoever made
-the group can take someone out. If that person leaves, the next one who joined takes that over. This
-part relies on an honest server, as in calls.
 
 ## Reporting a private message
 
@@ -364,7 +396,7 @@ Files count towards the sender's space, as in channels.
 
 - **Whoever runs the server** sees everything on the left side of
   [What the server learns](#what-the-server-learns), and can hold back, delay or reorder messages.
-- **A dishonest server can hold back a removal.** Then the person who left can still read. They stay in
+- **A dishonest server can hold back a removal.** Then whoever left or was taken out can still read what is sent until then. They stay in
   the list of who can read until they are really out.
 - **Someone with an unlocked device** can read everything on it and approve further devices.
 - **Someone who stole a password** and the second step can start over as that person. They see
@@ -386,6 +418,7 @@ SQLCipher 4.19.0:
 | Can one group have commits that the server follows and messages that it can't? | Yes |
 | Does a crash between reading and storing lose the message? | No. After the transaction was dropped, it could be read again. After it was stored, a second time was refused |
 | Can one commit hold the server's removal and an addition by a member? | Yes, and the server's side follows it |
+| Can someone propose their own leaving, and another take out a third in the same commit? | Yes, and the one who left sees that they are out |
 | What does an app do that loses the race? | It drops its commit and follows the other one |
 | Is a message refused while a removal is open? | Yes, by OpenMLS itself |
 | How large is it? | Key package 274 bytes. A message of 5 bytes: 318. Adding 99 devices at once: commit 35 KB, welcome 40 KB. A key change with 100 devices: 9 KB |
@@ -407,18 +440,18 @@ rest for the app.
    refuses it. With the server's check off, the other apps do.
 3. Two apps commit, and a third writes, at the same moment. One commit wins, and the message arrives once.
 4. Someone leaves a group, is taken out, or signs a device out. That device can't read the next message,
-   also if it gets all the bytes.
+   also if it gets all the bytes. A changed server can't make it look as if a person did this.
 5. After a week of use by several people, a search through the whole database, the files and the logs
    of the server finds none of the texts, file names, group names or keys.
-6. Someone who is blocked, someone who may not write, and a person who doesn't exist: the answers
-   give nothing away. The first two are alike to the last byte.
+6. Someone who is blocked, someone who may not write, no server in common, a deleted account, and an id that never was: the answers
+   are alike to the last byte, and take equally long. A request that was deleted looks like one that nobody opened.
 7. Deleting an account leaves nothing of it after the last device has caught up. The test for new columns
    covers these tables.
 8. The database is restored from a backup in the middle of several conversations. They go on, and
    nobody who left comes back.
 9. A changed server adds a device of its own: to a running conversation, to a new one, to the own
    group, and by swapping the key package while a device is approved. Each time, the right person sees the
-   right sign, or the codes differ.
+   right sign and their app sends nothing, or the codes differ.
 10. The app is killed at every step of reading and writing. No message is lost or doubled.
 11. The app's file is put back to an older copy. The app notices, and sends nothing with old keys.
 12. A server that holds back a message, sends one twice, or changes the order: the app says so or refuses it.

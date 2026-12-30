@@ -17,7 +17,7 @@ it is built yet.
 | Setting | Value |
 | --- | --- |
 | Wire format | Plain for proposals and commits. Private for messages |
-| Proposals in a commit | Removals by the server by reference. Additions, and removals of one's own devices, written out in the commit |
+| Proposals in a commit | By reference: every open one of the line, which is a member's own leaving or a removal by the server. Written out: additions, and removals of one's own other devices or of someone taken out |
 | Key package extensions | None, or `last_resort` alone |
 | Member extensions | None. A member's capabilities may name `last_resort` |
 | Padding | Messages are filled up to a multiple of 256 bytes |
@@ -80,8 +80,8 @@ it is built yet.
 | `POST /conversations` | `kind`, `user_ids`, `group`, `nonce` | `201`, the conversation |
 | `POST /conversations/{id}/key-packages` | `user_ids`? | `devices`: all that wait here, and those of new people |
 | `POST /conversations/{id}/group` | `group` | `204`. Only while `needs_group` is `true` |
-| `POST /conversations/{id}/accept`, `/decline`, `/leave` | | `204` |
-| `DELETE /conversations/{id}/people/{user}` | | `204`. Only for `run_by` |
+| `POST /conversations/{id}/accept`, `/decline` | | `204` |
+| `POST /conversations/{id}/leave` | `nonce`, `group_id`, `epoch`, `proposal` | `number`, `sent_at`. The device's own removal. The person is no longer in the conversation |
 | `PUT /conversations/{id}/read` | `number` | `204` |
 | `PUT /conversations/{id}/notifications` | `level`: `all` or `nothing` | `204` |
 | `GET /me/blocks`, `PUT` or `DELETE /me/blocks/{user}` | | The one list of blocked people |
@@ -109,7 +109,7 @@ A conversation:
 - `kind` is `own`, `pair` or `group`. `user_ids` never has the person themselves. The server keeps
   at most one pair for two people: `POST` answers `200` with the one that is there, and ignores `group`.
 - `state` is `open`, `request` (this person hasn't accepted yet), or `closed` (nobody can write).
-  A device can't tell why something is closed.
+  The server doesn't say why something is closed.
 - `people` has everyone, also the person themselves. The server doesn't tell who hasn't accepted yet.
 - `run_by` made the group, and is `null` in the other kinds.
 - `last_message` is the last entry that counts as unread.
@@ -121,7 +121,11 @@ A conversation:
   `whispers_changed` as before.
 - **`devices`** is a list of `user_id`, `session_id` and `key_package`, with only approved devices. A
   person whom the caller may not write to answers `403` with `not_reachable`, whatever the reason:
-  blocked, a setting, no key packages yet. Someone who shares no server with the caller answers `404`.
+  blocked, a setting, no key packages yet, no server in common, a deleted account, or an id that never
+  was. The server does the same work for each, and never answers `404` here.
+- **Handing out** a single-use key package deletes it in the same transaction.
+- **`decline`** ends a request for good. In a pair, the server goes on taking what the other one sends, up to
+  the usual 3 messages, and throws it away. In a group, use `leave`, which everyone sees.
 
 **`group`** starts a group, and adds everyone at once:
 
@@ -141,7 +145,7 @@ the commit is the first entry.
 | `GET /conversations/{id}/entries?after=&limit=` | | `entries`, oldest first, up to 200, and `has_more` |
 | `GET /conversations/{id}/welcome` | | See below |
 | `POST /conversations/{id}/messages` | `nonce`, `group_id`, `epoch`, `message`, `quiet`?, `file_ids`? | `number`, `sent_at` |
-| `POST /conversations/{id}/commits` | `nonce`, `group_id`, `epoch`, `commit`, `welcome`? | `number`, `sent_at` |
+| `POST /conversations/{id}/commits` | `nonce`, `group_id`, `epoch`, `commit`, `welcome`?, `taken_out`?: user ids | `number`, `sent_at` |
 | `POST /conversations/{id}/have` | `number` | `204`. This device has stored everything up to there |
 | `POST /conversations/{id}/put-back` | `group_id`, `number` | `204`. This device can't use that entry |
 
@@ -165,8 +169,8 @@ An entry:
   where it joined. A gap means that the app must ask again. Only a new
   group may start with a higher number. Someone put back or added later starts
   behind their welcome.
-- `kind` is `proposal`, `commit` or `message`. `from` is `null` for a proposal, which only the server
-  makes. For the others it is only the server's word. The app goes by what is in the MLS message.
+- `kind` is `proposal`, `commit` or `message`. `from` is `null` for a proposal by the server. For everything
+  else it is only the server's word. The app goes by what is in the MLS message.
 - **`epoch`** is the one that the entry was made in, and must be the one that the line is in now. Otherwise the
   answer is `409` with `stale`. A message is also `stale` while a proposal is open.
 - **`nonce`** is a new UUID for each thing to send. The server looks at it before anything else: if it
@@ -176,6 +180,10 @@ An entry:
 - **Own messages** come back in the line like any other. MLS can't open one's own, so the app knows
   them by their `nonce`, and compares the bytes. One of this device that it doesn't know
   means that its file is an old copy: stop, and send `put-back`.
+- **Leaving** with several devices: the app first commits the removal of the person's other devices, then sends `leave`.
+  Signing a device out does this in every conversation. If the app can't reach the server, the server proposes the removal
+  once the sign-in has ended.
+- **`taken_out`** says that the removals in this commit are of people and not only of devices. The server takes it only from `run_by`, and checks that it fits the commit.
 - **`have`** never goes backwards. Send it only after everything is stored, at most once a second.
 - **`quiet`** is `true` for what should not notify or count as unread, such as a reaction or a correction.
 
@@ -191,7 +199,9 @@ devices with the own group.
 2. For a device of its own person: it checks that the own group approved this device key, and commits at once.
 3. For someone else's: it leaves `new` alone, because that is for their own device. For
    `started_over` and `put_back` it waits a random 5 to 30 seconds and looks again. If the device
-   still waits, it commits. If the person verified someone, and this key is another one, it asks first.
+   still waits, it commits. For `started_over`, or another device key than before, each app then holds back what
+   it would send there until its person has decided. The device has to be in the group for that, because
+   the code to compare comes from it.
 4. Whoever wants to write does step 3 first, without the wait.
 
 The server refuses a commit that adds a device which doesn't wait there, except those of new
@@ -302,10 +312,10 @@ Besides the usual ones:
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 403 | `not_approved` | This device isn't approved yet |
-| 403 | `not_reachable` | This person can't get messages from you. Never says why |
+| 403 | `not_reachable` | You can't write to this person now. Never says why. Also in a pair that is `closed` |
 | 409 | `stale` | The line has moved on, or a removal has to come first |
 | 409 | `needs_group` | The conversation needs a new group before anything else |
-| 409 | `closed` | Nobody can write here |
+| 403 | `not_accepted` | Three messages are waiting already. The same after `decline` |
 | 409 | `full` | Too many people, devices or conversations |
 | 400 | `invalid` | Broken, or against a rule. Don't send it again |
 

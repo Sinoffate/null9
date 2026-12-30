@@ -25,7 +25,9 @@ Here people are offline for days, have several devices, and want to keep and sea
   what fits the current epoch. Apps keep no keys of earlier epochs.
 - **A person's devices vouch for each other.** They have an MLS group of their own. A new device is
   approved from an old one by comparing a code. Without that, everyone sees that nobody
-  vouched for it.
+  vouched for it, and their apps send nothing until they decide. Being vouched for never counts as "Verified".
+- **People sign who comes and goes.** Leaving, and taking someone out, are signed by the person who does it.
+  The server proposes only the removal of devices that have no sign-in any more or asked to be put back.
 - **History lives on the devices.** The server deletes a message once every device has it, and after 30
   days at the latest. A new device starts empty, or gets a copy from another device of the same person.
 - **SQLCipher** seals the file on the device, with the storage that OpenMLS has for SQLite.
