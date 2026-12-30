@@ -140,7 +140,8 @@ class DirectSection extends StatelessWidget {
     final name = nameOfChat(chat);
     final isBold = isOpen || chat.unread > 0;
     final availability = switch (chat.others.firstOrNull) {
-      final person? when !chat.isGroup => session.availabilityOf(person.id),
+      final person? when !chat.isGroup =>
+        session.statusAnywhere(person.id).availability,
       _ => Availability.online,
     };
     return ListButton(

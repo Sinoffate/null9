@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../friends/friends.dart';
 import '../activity/activity_news.dart';
 import '../activity/game_activity.dart';
 import '../activity/game_sharing.dart';
@@ -217,6 +218,11 @@ class Session extends ChangeNotifier {
   /// The conversations whose newest message is on screen.
   final Set<DirectChat> chatsInView = {};
 
+  late final Friends _friends = Friends(api);
+
+  /// Null as long as the person does not see what is coming. They load with the first look.
+  Friends? get friends => triesNext ? (_friends..want()) : null;
+
   final _chatRequests = StreamController<DirectChat>.broadcast();
 
   /// Conversations to bring on screen, from a window or a menu.
@@ -330,6 +336,7 @@ class Session extends ChangeNotifier {
   final _pokes = StreamController<LivePoke>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
+  final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
 
   // These run at once, because sending and playing must stop before the server
@@ -425,6 +432,10 @@ class Session extends ChangeNotifier {
 
   /// The ids of messages that are deleted.
   Stream<String> get deletions => _deletions.stream;
+
+  /// Every message that is new or changed, on any server. Null when so much was missed that
+  /// any message may have changed.
+  Stream<Message?> get messageChanges => _messageChanges.stream;
 
   /// The ids of channels that are gone, or that the person may no longer see.
   Stream<String> get lostChannels => _lostChannels.stream;
@@ -993,6 +1004,8 @@ class Session extends ChangeNotifier {
         _notificationChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
+      case LiveFriendsChanged():
+        _friends.changed();
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -1001,6 +1014,7 @@ class Session extends ChangeNotifier {
         _missEmoji(serverId);
         streams.miss(serverId);
         channelPeople.changed();
+        _messageChanges.add(null);
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
@@ -1213,16 +1227,6 @@ class Session extends ChangeNotifier {
   /// What someone on the server on screen says about themselves, as others see it.
   PersonStatus statusOf(String userId) => _statusOn(_serverId, userId);
 
-  /// How to find someone who may share another server with this person, from the first server
-  /// that they are connected to.
-  Availability availabilityOf(String userId) => _statusOn(
-    [
-      for (final MapEntry(:key, :value) in _online.entries)
-        if (value.contains(userId)) key,
-    ].firstOrNull,
-    userId,
-  ).availability;
-
   PersonStatus _statusOn(String? serverId, String userId) {
     if (!triesNext) return const PersonStatus();
     final status = userId == account.id
@@ -1237,6 +1241,25 @@ class Session extends ChangeNotifier {
         ? status.having(Availability.away)
         : status;
   }
+
+  /// A server where [userId] is online, or else one that both are on.
+  String? _serverWith(String userId) =>
+      _online.entries
+          .where((one) => one.value.contains(userId))
+          .firstOrNull
+          ?.key ??
+      _members.entries
+          .where((one) => one.value.containsKey(userId))
+          .firstOrNull
+          ?.key;
+
+  /// The same as [isOnline], [statusOf] and [activityOf], on any server that both are on.
+  bool isOnlineAnywhere(String userId) =>
+      _online.values.any((people) => people.contains(userId));
+  PersonStatus statusAnywhere(String userId) =>
+      _statusOn(_serverWith(userId), userId);
+  GameActivity? activityAnywhere(String userId) =>
+      _activities[_serverWith(userId)]?[userId];
 
   /// Changes only how the person wants to be found. See [setStatus].
   Future<void> setAvailability(Availability availability) {
@@ -1404,6 +1427,7 @@ class Session extends ChangeNotifier {
     if (_wasReady) {
       _reconnections.add(null);
       unawaited(_loadAccount());
+      _friends.changed();
       _members.keys.forEach(_loadMembers);
     }
     // Reads on other devices are not repeated after a lost connection.
@@ -1443,6 +1467,7 @@ class Session extends ChangeNotifier {
           isNew: event.kind == 'message_created' && isNew,
         );
         if (message.isDeleted) _deletions.add(message.id);
+        _messageChanges.add(message);
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
@@ -1485,6 +1510,14 @@ class Session extends ChangeNotifier {
       timeline?.noteReply(message);
       thread?.noteReply(message);
     }
+  }
+
+  /// Pins [message] to its channel, or takes that back. Throws an [ApiException].
+  Future<void> pin(Message message, {required bool pinned}) async {
+    final changed = await api.pin(message.id, pinned: pinned);
+    if (_isDisposed) return;
+    _onMessage(changed);
+    _messageChanges.add(changed);
   }
 
   /// Gets the message that started a thread again. Its author may be gone.
@@ -2525,6 +2558,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     emojiPictures.dispose();
     typing.dispose();
+    _friends.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [
@@ -2546,6 +2580,7 @@ class Session extends ChangeNotifier {
       _pokes,
       _reads,
       _deletions,
+      _messageChanges,
       _lostChannels,
       _callMessages,
       _callConnections,

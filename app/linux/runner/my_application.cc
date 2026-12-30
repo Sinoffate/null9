@@ -7,6 +7,7 @@
 #include "links.h"
 #include "stream_windows.h"
 #include "tray.h"
+#include "window_frame.h"
 #include "window_memory.h"
 
 struct _MyApplication {
@@ -106,6 +107,7 @@ static void my_application_activate(GApplication* application) {
   links_start(window,
               fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   stream_windows_start(window, view);
+  window_frame_start(window, view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

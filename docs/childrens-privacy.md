@@ -33,11 +33,15 @@ before opening a server to the public.
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
+| Events they planned, and to which events they said yes. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
+| Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
+| Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
+| Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
@@ -51,7 +55,8 @@ The server does not record calls. A [voice message](security-model.md#voice-mess
 is different: it is a recording that the host keeps and can listen to, until someone deletes it.
 COPPA counts a recording of a child's voice as personal information. The app says who can listen
 each time someone records one. Backups hold copies of everything in the database, for as long as
-the host keeps them. People's own devices keep what they saved, and a host cannot delete that.
+the host keeps them. [Nightly backups](self-hosting.md#back-up-every-night), if the host turned them on, are
+deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that.
 
 ## Rules for every feature
 
@@ -88,7 +93,8 @@ For a private server among people you know:
 - If you learn that someone is younger than you allow, or a parent asks you to remove
   their child, [delete the account](self-hosting.md#delete-an-account) at once. That signs
   out every device and erases what they wrote on every server on the machine, but not in your
-  backups, so delete old ones too. Then delete any invite they could use to come back.
+  backups, so delete old ones too, also in `deploy/nightly` and the second folder. Then make a new one with
+  `./backups.sh now`. Then delete any invite they could use to come back.
 - If the reason is sexual abuse of a child, delete nothing yet. Follow the last point of
   this page's next list first, because the law may say what to keep.
 - Never write an age, or that someone is a child, as the reason for a ban or a timeout. It

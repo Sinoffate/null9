@@ -238,7 +238,7 @@ pub async fn send(
     group::check_message(now.group_id, body.epoch, &body.message.0)?;
     if !here.accepted {
         // Answering a request accepts it.
-        super::conversations::accepted(&mut tx, caller, id).await?;
+        super::conversations::accepted(&mut tx, caller.user_id, id).await?;
     }
     if here.kind == Kind::Pair {
         ask_first(&mut tx, caller, &here, !body.file_ids.is_empty()).await?;

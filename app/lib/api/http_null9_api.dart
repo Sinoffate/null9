@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -851,6 +852,18 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<List<Pin>> pins(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/pins'),
+    (json) => listOf(json['pins'], Pin.fromJson),
+  );
+
+  @override
+  Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
+    _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
+    Message.fromJson,
+  );
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 
@@ -1033,6 +1046,17 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
       _ask(blocked ? 'PUT' : 'DELETE', '/me/whispers/blocked/$userId');
+
+  @override
+  Future<FriendLists> friends() =>
+      readAnswer(_ask('GET', '/me/friends'), FriendLists.fromJson);
+
+  @override
+  Future<void> addFriend(String userId) => _ask('PUT', '/me/friends/$userId');
+
+  @override
+  Future<void> removeFriend(String userId) =>
+      _ask('DELETE', '/me/friends/$userId');
 
   @override
   Future<WhisperGrant> whisperTo(String channelId) => readAnswer(

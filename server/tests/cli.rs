@@ -185,6 +185,60 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
     fails_with(check().await, "Cannot reach the server");
 }
 
+/// Asks about a restored backup as `deploy/backup.sh` does, and waits for the answer.
+async fn ask_about_backup(db: &PgPool) -> String {
+    sqlx::raw_sql(
+        "CREATE SCHEMA backup_check; CREATE TABLE backup_check.answer (said text NOT NULL)",
+    )
+    .execute(db)
+    .await
+    .unwrap();
+    for _ in 0..300 {
+        let said: Option<String> = sqlx::query_scalar("SELECT said FROM backup_check.answer")
+            .fetch_optional(db)
+            .await
+            .unwrap();
+        if let Some(said) = said {
+            sqlx::raw_sql("DROP SCHEMA backup_check CASCADE").execute(db).await.unwrap();
+            return said;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("no answer");
+}
+
+#[sqlx::test]
+async fn a_restored_backup_is_checked_when_asked(db: PgPool) {
+    struct Stop(std::process::Child);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let url = address(&db);
+    let _checker = Stop(program(&["check-backups"], &[("DATABASE_URL", &url)]).spawn().unwrap());
+
+    assert_eq!(ask_about_backup(&db).await, "ok");
+    // Updated since this program was started.
+    sqlx::raw_sql(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES (99999, 'later', true, '', 0)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(ask_about_backup(&db).await, "older");
+    sqlx::raw_sql(
+        "DELETE FROM _sqlx_migrations WHERE version = 99999;
+         UPDATE _sqlx_migrations SET checksum = 'x' WHERE version = 1",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(ask_about_backup(&db).await, "failed");
+}
+
 #[tokio::test]
 async fn wrong_settings_stop_the_server_with_a_reason() {
     let secret = "test-only-secret-that-is-32-chars-or-more";

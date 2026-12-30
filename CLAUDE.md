@@ -42,6 +42,9 @@ python3 -I deploy/test_invite.py
 python3 -I release/test_release.py <folder with the files>
 # After a change in tests/noise/. Set up first, as its README says.
 (cd tests/noise && .venv/bin/python -m unittest)
+# After a change in tests/gamepad/. Needs no gamepad. The whole trial is in its README.
+(cd tests/gamepad && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
+  && cargo test --locked && cargo deny check)
 # After a change in tests/voices/. Set up first, as its README says.
 (cd tests/voices && .venv/bin/python -m unittest)
 # After a change in tests/speed/.
@@ -71,6 +74,8 @@ For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 For changes in `app/packages/soundboard/rust/`, `app/packages/speech/rust/`,
 `app/packages/call_recorder/rust/` or `app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
 need no database.
+
+For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
 
 For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
 They need no database, but clang 21 or newer and a LiveKit server, as its README says.

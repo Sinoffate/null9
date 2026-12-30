@@ -23,6 +23,7 @@ struct Reach {
     takes_nobody_new: bool,
     /// They write with each other already.
     has_accepted: bool,
+    are_friends: bool,
 }
 
 /// Checks that this person can write to all of these, and gives for each whether they take
@@ -50,24 +51,28 @@ pub async fn reach(
              EXISTS (SELECT FROM conversations c
                  JOIN conversation_people p ON p.conversation_id = c.id
                  WHERE c.pair_low = least(t.id, $1) AND c.pair_high = greatest(t.id, $1)
-                     AND p.user_id = t.id AND p.accepted) AS has_accepted
+                     AND p.user_id = t.id AND p.accepted) AS has_accepted,
+             EXISTS (SELECT FROM friends f WHERE f.low = least(t.id, $1)
+                 AND f.high = greatest(t.id, $1)) AS are_friends
          FROM unnest($2::uuid[]) AS t (id)",
     )
     .bind(from)
     .bind(people)
     .fetch_all(db)
     .await?;
+    // Friends both agreed to it.
+    let is_known = |r: &Reach| r.has_accepted || r.are_friends;
     let can = |r: &Reach| {
         r.exists
             && !r.is_blocked
             && r.shares_a_server
             && r.has_device
-            && (!r.takes_nobody_new || r.has_accepted)
+            && (!r.takes_nobody_new || is_known(r))
     };
     if !found.iter().all(can) {
         return Err(NOT_REACHABLE);
     }
-    Ok(found.into_iter().map(|r| (r.user_id, r.takes_everyone || r.has_accepted)).collect())
+    Ok(found.iter().map(|r| (r.user_id, r.takes_everyone || is_known(r))).collect())
 }
 
 /// Keeps these accounts from being deleted until the transaction ends. Fails if one is gone.

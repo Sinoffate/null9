@@ -266,6 +266,8 @@ The first version of the app, for testing calls between a few people.
   with who is in the call and the call buttons. Not under Wayland.
 - The settings, search, streams and every menu and window now match the interface you chose,
   with its colors, headings and backdrop.
+- The title bar of the window has the colors of your theme too, or the look of your interface.
+  To get the system's own back, go to Window in Null9 settings.
 
 ### For people who run a server
 
@@ -279,6 +281,10 @@ The first version of the app, for testing calls between a few people.
 - Updating from the app no longer tries to install an older version on a server that you built by
   hand, if its machine is set to a time zone west of Greenwich. To get this, update by hand and
   turn updates from the app on again.
+- Let the server back itself up every night, to a second disk too if you like. Once a week it
+  tries whether the newest backup works. It is off until you turn it on: "Back up every night"
+  in the guide for running your own server says how. If you update from the app, turn that on
+  again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
 - The server needs less memory, and gives the machine it runs on less to do, above all while

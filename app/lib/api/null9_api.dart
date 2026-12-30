@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../files/file_source.dart';
 import '../notifications/notification_settings.dart';
@@ -260,6 +261,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// The reactions to a message, with everyone who reacted.
   Future<List<Reaction>> reactions(String messageId);
+
+  /// What is pinned in a channel, the newest pin first.
+  Future<List<Pin>> pins(String channelId);
+
+  /// Pins a message to its channel, or takes that back. With as many pins as a channel can
+  /// have, one more gives [ApiProblem.conflict].
+  Future<Message> pin(String messageId, {required bool pinned});
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -288,6 +296,14 @@ abstract interface class Null9Api implements FileSource {
 
   /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
+  Future<FriendLists> friends();
+
+  /// Asks someone to be friends, or accepts their request.
+  Future<void> addFriend(String userId);
+
+  /// Ends a friendship, deletes a request or takes one back.
+  Future<void> removeFriend(String userId);
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);

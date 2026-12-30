@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -1122,8 +1123,45 @@ class FakeNull9Api implements Null9Api {
     return _reactions(messageId);
   }
 
-  /// Without a [body], only the reactions are different.
+  /// What is pinned, the newest pin first, and who did it.
+  final List<({String messageId, String by})> pinned = [];
+
+  /// Holds back every list of pins until it completes.
+  Completer<void>? holdPins;
+
+  /// Pins or unpins a message as if [userId] had done it.
+  Message setPinned(String messageId, String userId, {required bool isPinned}) {
+    pinned.removeWhere((pin) => pin.messageId == messageId);
+    if (isPinned) pinned.insert(0, (messageId: messageId, by: userId));
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> pin(String messageId, {required bool pinned}) async {
+    _check('${pinned ? 'pin' : 'unpin'} $messageId');
+    return setPinned(messageId, account.id, isPinned: pinned);
+  }
+
+  @override
+  Future<List<Pin>> pins(String channelId) async {
+    _check('pins $channelId');
+    final now = [
+      for (final (:messageId, :by) in pinned)
+        if (posted.firstWhere((m) => m.id == messageId) case final message
+            when message.channelId == channelId)
+          Pin(
+            message,
+            by: by,
+            byName: memberList.firstWhere((m) => m.id == by).displayName,
+          ),
+    ];
+    await holdPins?.future;
+    return now;
+  }
+
+  /// Without a [body], only the reactions and the pin are different.
   Message _change(String messageId, String? body, {bool isDeleted = false}) {
+    if (isDeleted) pinned.removeWhere((pin) => pin.messageId == messageId);
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -1144,6 +1182,7 @@ class FakeNull9Api implements Null9Api {
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
+      isPinned: pinned.any((pin) => pin.messageId == messageId),
     );
   }
 
@@ -1304,6 +1343,23 @@ class FakeNull9Api implements Null9Api {
     String userId, {
     required bool blocked,
   }) async => _check('whispers blocked $userId $blocked');
+
+  /// Null as on a server that is too old for friends.
+  FriendLists? friendLists;
+
+  @override
+  Future<FriendLists> friends() async {
+    _check('friends');
+    return friendLists ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<void> addFriend(String userId) async => _check('add friend $userId');
+
+  @override
+  Future<void> removeFriend(String userId) async =>
+      _check('remove friend $userId');
 
   @override
   Future<WhisperGrant> whisperTo(String channelId) async {
