@@ -117,7 +117,8 @@ List<(String, String)> logDetails(
         ),
       ),
     for (final name in {..._labels.keys, ...details.keys})
-      if (details.containsKey(name)) ..._detail(context, name, details[name]),
+      if (details.containsKey(name))
+        ..._detail(context, session, name, details[name]),
     ('Entry', entry.id),
   ];
 }
@@ -132,6 +133,7 @@ String _then(String? name, String? now) => switch ((name, now)) {
 
 List<(String, String)> _detail(
   BuildContext context,
+  Session session,
   String name,
   Object? value,
 ) {
@@ -144,20 +146,25 @@ List<(String, String)> _detail(
           ('taken away', from.where((name) => !to.contains(name))),
         ])
           if (names.isNotEmpty)
-            ('$label, $what', _value(context, name, [...names])),
+            ('$label, $what', _value(context, session, name, [...names])),
       ];
     }
     // These only say that it happened.
     if (name == 'moved' || name == 'reordered') return [(label, 'Yes')];
     return [
-      ('$label, before', _value(context, name, from)),
-      ('$label, now', _value(context, name, to)),
+      ('$label, before', _value(context, session, name, from)),
+      ('$label, now', _value(context, session, name, to)),
     ];
   }
-  return [(label, _value(context, name, value))];
+  return [(label, _value(context, session, name, value))];
 }
 
-String _value(BuildContext context, String name, Object? value) {
+String _value(
+  BuildContext context,
+  Session session,
+  String name,
+  Object? value,
+) {
   final isHere = name != 'permissions';
   return switch (value) {
     null || '' || [] => 'None',
@@ -171,7 +178,9 @@ String _value(BuildContext context, String name, Object? value) {
     },
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final List<Object?> names when _permissionLists.contains(name) =>
-      names.map((name) => _permission('$name', isHere: isHere)).join('; '),
+      names
+          .map((name) => _permission(session, '$name', isHere: isHere))
+          .join('; '),
     final List<Object?> values => values.join(', '),
     final Map<Object?, Object?> parts => [
       for (final MapEntry(:key, :value) in parts.entries)
@@ -187,11 +196,15 @@ const _parts = {
   'max_kbps': 'kbps',
 };
 
-String _permission(String name, {required bool isHere}) =>
-    switch (allPermissions.where((p) => p.name == name).firstOrNull) {
-      null => name,
-      final known => isHere ? known.here : known.onServer,
-    };
+String _permission(Session session, String name, {required bool isHere}) {
+  final rows = permissionGroups(
+    hasParts: session.server?.hasPermissionParts ?? false,
+  );
+  return switch (rows.each.where((p) => p.name == name).firstOrNull) {
+    null => name,
+    final known => isHere ? known.here : known.onServer,
+  };
+}
 
 String _plain(String name) {
   final words = name.replaceAll('_', ' ').trim();

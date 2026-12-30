@@ -18,7 +18,7 @@ uuid = { version = "1.30.0", features = ["v4"] }
 unsafe_code = "forbid"
 
 [workspace]
-members = ["bridge"]
+members = ["bridge", "messages"]
 
 [profile.release]
 strip = true

@@ -65,6 +65,7 @@ pub mod setup;
 mod slow_mode;
 mod sound;
 mod spacers;
+mod statuses;
 mod streams;
 mod talking;
 mod temporary;
@@ -110,6 +111,7 @@ pub struct Shared {
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
+    idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
     security_keys: security_keys::SecurityKeys,
@@ -135,6 +137,7 @@ impl App {
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
+            idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
@@ -182,6 +185,7 @@ pub async fn serve(
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
+        tokio::spawn(statuses::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -211,6 +215,7 @@ fn router(app: App) -> Router {
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
         .route("/me", get(accounts::me).patch(profiles::update))
+        .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))

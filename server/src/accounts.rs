@@ -11,7 +11,9 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events,
     extract::{Json, Path},
-    invites, text,
+    invites,
+    statuses::Status,
+    text,
     two_factor::{self, Proof, Step},
 };
 
@@ -28,6 +30,7 @@ pub struct Account {
     pub about: String,
     pub picture: Option<Uuid>,
     pub join_sound: Option<Uuid>,
+    pub status: Option<sqlx::types::Json<Status>>,
 }
 
 #[derive(Serialize)]
@@ -88,6 +91,7 @@ pub async fn insert(
         about: String::new(),
         picture: None,
         join_sound: None,
+        status: None,
     };
     let inserted = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin)
@@ -187,8 +191,9 @@ pub async fn me(app: State, caller: Caller) -> Result<Json<Account>> {
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
-             s.id AS join_sound
+             s.id AS join_sound, st.status
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
+         LEFT JOIN shown_statuses st ON st.user_id = u.id
          LEFT JOIN join_sounds s ON s.user_id = u.id WHERE u.id = $1",
     )
     .bind(user_id)
