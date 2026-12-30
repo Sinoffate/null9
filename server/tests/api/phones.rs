@@ -123,6 +123,25 @@ async fn the_settings_count_at_once(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_mute_counts_whatever_the_level_is(db: PgPool) {
+    let Setup { server: _server, ann, bob, id, channel, mention } = setup(db).await;
+    let mut phone = bob.quiet().await;
+    phone.next().await;
+    let own = format!("/channels/{channel}/notifications");
+    bob.put(&own, json!({ "level": "all" })).await.ok(204);
+    ann.say(&channel, &mention).await;
+    assert_eq!(notices(&mut phone).await, [mention.as_str()]);
+    for path in [format!("/servers/{id}/notifications/mute"), format!("{own}/mute")] {
+        bob.put(&path, json!({ "on": true })).await.ok(204);
+        assert!(notices(&mut phone).await.is_empty());
+        ann.say(&channel, &mention).await;
+        hears_nothing(&mut phone).await;
+        bob.put(&path, json!({ "on": false })).await.ok(204);
+        assert_eq!(notices(&mut phone).await, [mention.as_str()]);
+    }
+}
+
+#[sqlx::test]
 async fn a_lost_or_changed_message_is_taken_back(db: PgPool) {
     let Setup { server: _server, ann, bob, id, channel, mention, .. } = setup(db).await;
     let mut phone = bob.quiet().await;

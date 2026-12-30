@@ -62,6 +62,9 @@ limit on a home connection. These are estimates, not measurements yet:
 - **Screen sharing:** about 5 Mbit/s for each viewer of a sharp, moving picture.
   One share to nine viewers needs about 45 Mbit/s, which is beyond many home
   connections.
+- **Cameras:** measured, about 0.1 Mbit/s for each camera in a small tile and each person who sees
+  it. Ten people who all have a camera on need about 11 Mbit/s. A camera that someone makes large
+  is up to 2.5 Mbit/s more for them. [More numbers](cameras.md).
 
 ## Start it
 
@@ -228,7 +231,7 @@ ones from last time:
 ```sh
 cd /mnt/user/appdata/null9/deploy
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ls -lh null9.backup null9-files.tar
 ```
@@ -487,7 +490,7 @@ Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 

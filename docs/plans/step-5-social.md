@@ -32,6 +32,7 @@ game someone plays are built already.
 | [#496](https://github.com/Sinoffate/null9/issues/496) A locked backup of private messages | `software-engineer`, `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#482](https://github.com/Sinoffate/null9/issues/482) | `server/`, `app/` |
 | [#484](https://github.com/Sinoffate/null9/issues/484) Calls from a direct message | `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#483](https://github.com/Sinoffate/null9/issues/483); [#473](https://github.com/Sinoffate/null9/issues/473) for pictures | `server/`, `app/lib/call/` |
 | [#511](https://github.com/Sinoffate/null9/issues/511) A friends list | `software-engineer` | [#475](https://github.com/Sinoffate/null9/issues/475) and [#483](https://github.com/Sinoffate/null9/issues/483) for the screens | `server/src/friends.rs`, `app/lib/friends/` |
+| [#539](https://github.com/Sinoffate/null9/issues/539) [Finding a game to play together](../games-in-common.md) | `software-engineer` | Its design. The release does not wait for it | `server/`, `app/lib/activity/` |
 | [#542](https://github.com/Sinoffate/null9/issues/542) [Asking for films and series](../media-requests.md) | `software-engineer` | Its design. Shares the Plex sign-in with [#529](https://github.com/Sinoffate/null9/issues/529) | `server/src/servers.rs`, `app/lib/` |
 
 ## What can run at the same time
@@ -72,6 +73,11 @@ work for 0.5 merges like any other, under these rules:
   `app/CHANGELOG.md`, because the app shows everything in there.
 - Once 0.4.0 is tagged, one pull request removes the switch and moves the patch notes to
   `app/CHANGELOG.md`.
+
+What comes after 0.5.0 is being built already, and must not hold up 0.5.0. It follows the same
+rules with a switch of its own, "Try what comes after 0.5.0", which is `triesLater` in the
+settings. Each switch works whether the other is on or off. Its patch notes go in
+[another file](later-patch-notes.md), and the switch goes away once 0.5.0 is out.
 
 ## Out of scope
 

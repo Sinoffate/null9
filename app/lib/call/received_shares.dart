@@ -5,6 +5,7 @@ import 'package:livekit_client/livekit_client.dart';
 
 import 'call_encryption.dart';
 import 'incoming_tracks.dart';
+import 'received_cameras.dart';
 import 'share_connection.dart';
 import 'watch_agreement.dart';
 
@@ -74,10 +75,12 @@ class ReceivedShares implements ShareReceiver {
     show();
   }
 
-  /// Any picture is of a share, whatever the media server calls it. For sound this can
-  /// go by the name, because anything with another one is never opened with a share's key.
+  /// Any picture but a camera is of a share, whatever the media server calls it. For sound
+  /// this can go by the name, because anything with another one is never opened with a
+  /// share's key.
   static bool _isOfShare(RemoteTrackPublication publication) =>
-      publication.kind == TrackType.VIDEO || isSoundOfShare(publication.name);
+      publication.kind == TrackType.VIDEO && !isCamera(publication) ||
+      isSoundOfShare(publication.name);
 
   void _ask(Watch watch, WatchTrack track) {
     final group = watch.group!;
