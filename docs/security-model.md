@@ -8,7 +8,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
-| Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
+| Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
@@ -20,9 +20,13 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
+| [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
+| Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
@@ -33,6 +37,28 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - A member trying to go beyond their permissions.
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
+
+## Private messages
+
+[direct-messages.md](direct-messages.md) has the design, and what an app must check itself. What the
+server does:
+
+- **It holds sealed messages only until every device has them,** for 30 days at most. It never has a
+  key that opens one, and logs neither what was sent nor which conversation or people it was about.
+- **It follows the public side of each group,** and refuses every change that breaks a rule. An
+  app must check the same again, because it does not trust the server.
+- **It can only ask for a device to be removed,** when the sign-in has ended, the person has left, or the
+  device itself asked for it or sent a new key. A member's app makes the change, and shows
+  that the server asked. The server can add nobody.
+- **A key package is deleted when it is given out,** so nobody else gets the same one. Someone who
+  asks too often gets only the last resort one, and can't use up the others.
+- **A refusal never says why.** A block, a setting, no server in common, an account that is gone and one
+  that never was all get the same answer.
+- **What it still knows:** who is in which conversation, on how many devices, who sends when and
+  roughly how much, and who has blocked whom.
+- **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
+  members. When most devices report the same entry as broken, the server drops the group and the
+  next app makes a new one.
 
 ## The first account
 
@@ -114,6 +140,20 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Name effects, frames and banners
+
+- **Effects and frames are words from a fixed list,** and the app has the drawings. The server
+  refuses any other word, so nobody can send a color or a drawing of their own. None on the list
+  may look like a warning, a sign for encryption or a moderator.
+- **A banner is a picture from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who share a server with someone can load their banner. A moderator can turn it off on
+  their server, and that holds for the next one too.
+- Like a picture, none of this proves who someone is. The screens that compare codes have to leave
+  it out.
+- Deleting the account deletes all of it.
 
 ## Emoji of a server
 
@@ -222,6 +262,11 @@ People can choose to get [test versions](decisions/0009-test-versions.md). GitHu
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
 never gets one unless the person turns that on.
 
+The Updates page also has a button for the list of planned features, a page on claude.ai. The
+app itself does not contact that website. The person's browser opens the page after the press,
+and claude.ai then sees their internet address. The address holds nothing about them or their
+server.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by
@@ -281,13 +326,23 @@ on, for streaming with another program, or turn it off.
   type in.
 - It changes nothing for anyone else, and the server is not told.
 
+## How the host's machine does
+
+The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host
+before something runs full. Only accounts that can host see them, and they go nowhere else.
+
+- One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
+  it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
+  the server's parts.
+- The server reads only what any program on the machine can. It has no control over Docker.
+
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
 they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
 pick the games. Every game that the app finds starts turned off, also one installed later, and
-nobody sees anything of it until the person picks it. A game that they add by hand counts as
-picked.
+nobody sees anything of it until the person picks it. One switch picks all the games found so
+far, or none. A game that they add by hand counts as picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing

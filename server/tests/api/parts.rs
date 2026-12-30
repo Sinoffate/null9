@@ -10,7 +10,7 @@ use crate::{
     common::{Client, TestServer, text},
     emoji,
     permissions::claims,
-    themes,
+    planned, themes,
 };
 
 /// What these do shows only in a call, so the tests of calls look at them.
@@ -119,6 +119,7 @@ impl Scene {
             }
             // Dan is not online, which only someone who may poke is told.
             "poke" => who.post(&format!("{server}/members/{}/poke", dan.id), json!({})).await,
+            "make_events" => planned::make(who, id, planned::plan(voice, "x", 1)).await,
             "create_invites" => who.post(&format!("{server}/invites"), json!({})).await,
             "manage_invites" => {
                 let made = ann.post(&format!("{server}/invites"), json!({})).await.ok(201);
@@ -207,6 +208,27 @@ impl Scene {
                 ann.delete(&path).await;
                 given
             }
+            "give_badges" => {
+                let badges = format!("{server}/badges");
+                let body = json!({ "emoji": "🧭", "name": format!("b{number}") });
+                let made = who.post(&badges, body.clone()).await;
+                let badge = match made.status {
+                    201 => text(&made.body["id"]),
+                    _ => text(&ann.post(&badges, body).await.ok(201)["id"]),
+                };
+                let path = format!("{badges}/{badge}");
+                let theirs = format!("{server}/members/{}/badges", dan.id);
+                let given = who.put(&format!("{theirs}/{badge}"), json!({ "reason": "x" })).await;
+                let may = made.status == 201;
+                assert_eq!(given.status == 204, may);
+                assert_eq!(who.get(&badges).await.status == 200, may);
+                assert_eq!(who.get(&format!("{path}/people")).await.status == 200, may);
+                assert_eq!(who.get(&theirs).await.ok(200).get("given_before").is_some(), may);
+                assert_eq!(who.delete(&format!("{theirs}/{badge}")).await.status == 204, may);
+                assert_eq!(who.patch(&path, json!({})).await.status == 409, may);
+                assert_eq!(who.delete(&path).await.status == 204, may);
+                made
+            }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
                 let what = if permission == "mute_members" { "mute" } else { "removal" };
@@ -225,6 +247,12 @@ impl Scene {
             }
             "turn_off_join_sounds" => {
                 let path = format!("{server}/members/{}/join-sound/off", dan.id);
+                let off = who.put(&path, Value::Null).await;
+                assert_eq!(who.delete(&path).await.status, off.status);
+                off
+            }
+            "turn_off_banners" => {
+                let path = format!("{server}/members/{}/banner/off", dan.id);
                 let off = who.put(&path, Value::Null).await;
                 assert_eq!(who.delete(&path).await.status, off.status);
                 off
@@ -353,7 +381,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 49);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 52);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

@@ -27,6 +27,8 @@ services:
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       NULL9_FILES_DIR: /files
+      # Docker keeps this folder next to the database, so it shows how full that disk is.
+      NULL9_DATABASE_DISK: /run/postgresql
       NULL9_UPDATE_DIR: /update
     volumes:
       - database-socket:/run/postgresql
