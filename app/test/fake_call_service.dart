@@ -202,7 +202,7 @@ class FakeCallService implements CallService {
   int? sharedKbps;
   bool? isSharedWithSound;
   EncoderChoice? sharedEncoder;
-  List<ShareEncoder> encoders = const [];
+  CardFormats encoders = const {};
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -531,7 +531,7 @@ class FakeCallService implements CallService {
   ];
 
   @override
-  Future<List<ShareEncoder>> shareEncoders() async => encoders;
+  Future<CardFormats> shareEncoders() async => encoders;
 
   @override
   Future<void> startShare(

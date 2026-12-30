@@ -72,6 +72,7 @@ class StreamState {
     this.soundNotice,
     this.notice,
     this.encoder,
+    this.format,
   });
 
   final StreamPhase phase;
@@ -97,6 +98,9 @@ class StreamState {
   /// What encodes the picture, where the person can choose that.
   final ShareEncoder? encoder;
 
+  /// What it goes out as. Null unless this person chose a newer format.
+  final FormatInUse? format;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -108,6 +112,7 @@ class StreamState {
     soundNotice,
     notice,
     encoder,
+    format,
   ];
   @override
   bool operator ==(Object other) =>

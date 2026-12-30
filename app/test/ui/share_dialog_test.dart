@@ -435,7 +435,7 @@ void main() {
     testWidgets('of the graphics card is used unless they choose', (
       tester,
     ) async {
-      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      calls.encoders = {ShareEncoder.nvenc: {}, ShareEncoder.card: {}};
       await open(tester, startsWithEncoder: const EncoderChoice());
       expect(find.text('Automatic (NVIDIA NVENC)'), findsOneWidget);
       expect(
@@ -448,7 +448,7 @@ void main() {
     });
 
     testWidgets('and its preset can be chosen', (tester) async {
-      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      calls.encoders = {ShareEncoder.nvenc: {}, ShareEncoder.card: {}};
       await open(tester, startsWithEncoder: const EncoderChoice());
       await pick(tester, encoders, 'NVIDIA NVENC');
       await pick(tester, presets, 'P3');
@@ -457,7 +457,7 @@ void main() {
     });
 
     testWidgets('has presets only for NVENC', (tester) async {
-      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      calls.encoders = {ShareEncoder.nvenc: {}, ShareEncoder.card: {}};
       await open(tester, startsWithEncoder: const EncoderChoice());
       await pick(tester, encoders, 'AMD or Intel graphics');
       expect(presets, findsNothing);
@@ -470,14 +470,14 @@ void main() {
     });
 
     testWidgets('starts as it was left, if it is still there', (tester) async {
-      calls.encoders = [ShareEncoder.card];
+      calls.encoders = {ShareEncoder.card: {}};
       const left = EncoderChoice(ShareEncoder.nvenc, 2);
       await open(tester, startsWithEncoder: left);
       expect(find.text('Automatic (AMD or Intel graphics)'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      calls.encoders = [ShareEncoder.nvenc];
+      calls.encoders = {ShareEncoder.nvenc: {}};
       await open(tester, startsWithEncoder: left);
       expect(find.text('P2'), findsOneWidget);
       await share(tester);
@@ -491,8 +491,55 @@ void main() {
       expect(choice?.encoder, isNull);
     });
 
+    final formats = find.byType(DropdownButtonFormField<ShareFormat>);
+
+    testWidgets('can make a newer format that the person picks', (
+      tester,
+    ) async {
+      calls.encoders = {
+        ShareEncoder.nvenc: {ShareFormat.av1},
+        ShareEncoder.card: {ShareFormat.h265},
+      };
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      expect(find.text('H.264, plays everywhere'), findsOneWidget);
+      await pick(tester, formats, 'H.265');
+      await share(tester);
+      expect(choice?.encoder?.format, ShareFormat.h265);
+      expect(choice?.picks?.format, ShareFormat.h265);
+    });
+
+    testWidgets('keeps the picked format where it is not possible', (
+      tester,
+    ) async {
+      calls.encoders = {
+        ShareEncoder.nvenc: {ShareFormat.av1},
+        ShareEncoder.card: {},
+      };
+      const picks = SharePicks(format: ShareFormat.av1);
+      await open(
+        tester,
+        startsWithEncoder: const EncoderChoice(),
+        startsWithPicks: picks,
+      );
+      expect(find.text('AV1'), findsOneWidget);
+      await pick(tester, encoders, 'AMD or Intel graphics');
+      expect(formats, findsNothing);
+      await pick(tester, encoders, 'NVIDIA NVENC');
+      expect(find.text('AV1'), findsOneWidget);
+      await pick(tester, encoders, 'Processor');
+      await share(tester);
+      expect(choice?.encoder?.format, ShareFormat.h264);
+      expect(choice?.picks, picks);
+    });
+
+    testWidgets('has no list of formats with only H.264', (tester) async {
+      calls.encoders = {ShareEncoder.nvenc: {}};
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      expect(formats, findsNothing);
+    });
+
     testWidgets('is not offered in a test call', (tester) async {
-      calls.encoders = [ShareEncoder.nvenc];
+      calls.encoders = {ShareEncoder.nvenc: {}};
       await open(tester);
       expect(encoders, findsNothing);
       expect(find.text('Recommended (30)'), findsOneWidget);

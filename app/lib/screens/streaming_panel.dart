@@ -4,7 +4,7 @@ import '../call/streaming.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../theme/palette.dart';
-import '../ui/share_dialog.dart' show encoderName;
+import '../ui/share_dialog.dart' show encodingInWords;
 import 'call_bar.dart';
 import 'call_places.dart';
 import 'encryption_sign.dart';
@@ -119,7 +119,7 @@ class StreamingPanel extends StatelessWidget {
           ),
           if (state.encoder case final encoder?)
             Text(
-              'Encoder: ${encoderName(encoder)}',
+              encodingInWords(encoder, state.format),
               style: TextStyle(fontSize: 14, color: palette.listMuted),
             ),
           if (state.soundNotice case final notice?)

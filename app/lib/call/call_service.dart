@@ -149,7 +149,7 @@ abstract interface class CallService {
 
   /// The encoders of the graphics card that work on this computer, the best first. Empty
   /// where a share can't use them.
-  Future<List<ShareEncoder>> shareEncoders();
+  Future<CardFormats> shareEncoders();
 
   /// Shares at most [height] lines, or the full size if that is null. With [width] too, the
   /// picture gets small enough to fit into both, and keeps its shape. Sends at most
@@ -328,6 +328,7 @@ class CallState {
     this.isSharingSound = false,
     this.isStreaming = false,
     this.shareEncoder,
+    this.shareFormat,
     this.heardByViewers = const {},
   });
 
@@ -406,6 +407,9 @@ class CallState {
 
   /// What encodes the screen or window that this person shares, where they can choose that.
   final ShareEncoder? shareEncoder;
+
+  /// What it goes out as. Null unless this person chose a newer format.
+  final FormatInUse? shareFormat;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.

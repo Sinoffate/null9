@@ -7,6 +7,7 @@ import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/own_share.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 
 import 'fake_key_holder.dart';
@@ -64,6 +65,8 @@ class _Host implements WatchHost {
   List<String> sharesOf(String channelId, String userId) => const [];
   @override
   CallDevice newDevice() => _Device();
+  @override
+  Set<ShareFormat> get playableFormats => const {};
   @override
   void send(Map<String, Object?> message) => sent.add(message);
 }

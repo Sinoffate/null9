@@ -9,6 +9,7 @@ import 'call_key_library.dart';
 import 'call_key_link.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
+import 'share_support.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
 import 'watch_allowance.dart';
@@ -247,6 +248,10 @@ class WatchingShares implements Watching, WatchHost {
       _server?.sharesOf(channelId, userId) ?? const [];
   @override
   CallDevice newDevice() => _device!.forCall();
+
+  /// None until this device has shown that it can.
+  @override
+  Set<ShareFormat> playableFormats = const {};
   @override
   void send(Map<String, Object?> message) => _server?.send(message);
   @override

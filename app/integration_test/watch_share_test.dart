@@ -629,7 +629,9 @@ void main() {
     ) async {
       final viewer = await inCall();
       final sharer = await inCall(onCard: cardFor(15));
-      expect(await sharer.service.shareEncoders(), [ShareEncoder.nvenc]);
+      expect(await sharer.service.shareEncoders(), {
+        ShareEncoder.nvenc: <ShareFormat>{},
+      });
       await sharer.share();
       expect(encoderOf(sharer), ShareEncoder.nvenc);
       await viewer.watch(sharer, call.channel);

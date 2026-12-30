@@ -14,11 +14,43 @@ enum ShareEncoder {
   processor,
 }
 
-/// What should encode a share. If it does not work, the next best does it.
+/// How the picture of a share is written. The processor always writes VP8.
+enum ShareFormat {
+  /// Every app can play it.
+  h264,
+  h265,
+  av1;
+
+  /// Those that a viewer's app may not play.
+  static const newer = {h265, av1};
+
+  /// The newer formats among [names], which come from another program or app. It leaves out
+  /// those that this version doesn't know.
+  static Set<ShareFormat> named(Object? names) => {
+    if (names is List)
+      for (final format in newer)
+        if (names.contains(format.name)) format,
+  };
+}
+
+/// The newer formats that this version of the app can send, on a computer whose graphics card
+/// makes them. None yet, because its media library can't carry them.
+const Set<ShareFormat> sendableFormats = {};
+
+/// The encoders of the graphics card that work, the best first, each with the newer formats
+/// that it can make too.
+typedef CardFormats = Map<ShareEncoder, Set<ShareFormat>>;
+
+/// What a share goes out as, for someone who chose a newer format as [wish].
+/// [isForViewers] says that it waits because someone who watches can't play that.
+typedef FormatInUse = ({ShareFormat now, ShareFormat wish, bool isForViewers});
+
+/// What should encode a share, and as what. If it does not work, the next best does it.
 class EncoderChoice {
   const EncoderChoice([
     this.encoder = ShareEncoder.automatic,
     this.preset = bestPreset,
+    this.format = ShareFormat.h264,
   ]);
 
   final ShareEncoder encoder;
@@ -28,14 +60,18 @@ class EncoderChoice {
   final int preset;
   static const bestPreset = 5;
 
+  /// It is H.264 anyway while someone watches who can't play this.
+  final ShareFormat format;
+
   @override
   bool operator ==(Object other) =>
       other is EncoderChoice &&
       other.encoder == encoder &&
-      other.preset == preset;
+      other.preset == preset &&
+      other.format == format;
 
   @override
-  int get hashCode => Object.hash(encoder, preset);
+  int get hashCode => Object.hash(encoder, preset, format);
 }
 
 /// What this computer can share.

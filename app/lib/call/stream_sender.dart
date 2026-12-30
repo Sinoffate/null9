@@ -183,6 +183,7 @@ class StreamSender implements Streaming {
     final keys = stream?.keys;
     if (stream == null || keys == null) return;
     stream.own?.update();
+    stream.part?.fitViewers(keys.formats);
     if (keys.isStarted) stream.wake();
     if (keys.end case final end?) {
       unawaited(_end(stream, whyStreamEnded(end)));
@@ -632,6 +633,7 @@ class StreamSender implements Streaming {
       encoder: _support.encodesOnCard
           ? stream.part?.encoder ?? ShareEncoder.processor
           : null,
+      format: stream.part?.format,
       hasSound: stream.part == null
           ? stream.sound != null
           : stream.wantsSound && isLive,

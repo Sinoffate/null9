@@ -1393,7 +1393,7 @@ class LiveKitCallService implements CallService {
   late final _encoders = CardEncoders(shareSupport, _sharePart);
 
   @override
-  Future<List<ShareEncoder>> shareEncoders() => _encoders.find();
+  Future<CardFormats> shareEncoders() => _encoders.find();
 
   /// Shares with the encoder of the graphics card. False if that did not work, and the kit
   /// has to do it.
@@ -1637,6 +1637,7 @@ class LiveKitCallService implements CallService {
     final own = _ownShare;
     if (own == null) return;
     own.update();
+    _separateShare?.fitViewers(own.keys.formats);
     // Before anyone hears of it, the picture has stopped if it has to.
     if (own.keys.end case final end?) {
       unawaited(_endShare(whyShareEnded(end)));
@@ -2595,6 +2596,7 @@ class LiveKitCallService implements CallService {
       isSharingSound: _shareSound != null || _maySendShareSound && isStreaming,
       isStreaming: isStreaming,
       shareEncoder: _shareEncoder,
+      shareFormat: _separateShare?.format,
       heardByViewers: {
         for (final person in room.remoteParticipants.values)
           ?speakerToViewers(person.identity),
