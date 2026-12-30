@@ -25,6 +25,7 @@ mod activity;
 pub mod auth;
 mod away;
 mod batches;
+mod boards;
 mod calls;
 mod cameras;
 mod certificates;
@@ -104,6 +105,8 @@ pub struct Shared {
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
     phones: live::Connections,
+    board_viewers: live::Connections,
+    boards: boards::Rooms,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
@@ -162,6 +165,8 @@ impl App {
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
+            board_viewers: live::Connections::default(),
+            boards: boards::Rooms::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
@@ -358,6 +363,15 @@ fn router(app: App) -> Router {
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/channels/{channel}/boards", get(boards::list).post(boards::create))
+        .route("/boards/{board}", get(boards::show).patch(boards::update).delete(boards::delete))
+        .route(
+            "/boards/{board}/background",
+            put(boards::set_background).delete(boards::remove_background),
+        )
+        .route("/boards/{board}/open", post(boards::reopen))
+        .route("/boards/{board}/close", post(boards::close))
+        .route("/boards/{board}/live", get(boards::connect))
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
         .route("/me/key-packages", put(direct::store_key_packages))

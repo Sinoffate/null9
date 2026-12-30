@@ -66,6 +66,9 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    board_changes: Bucket<Uuid>,
+    /// Counts points.
+    board_drafts: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
@@ -117,6 +120,10 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
+            // Someone who writes by hand makes three or four strokes in a second.
+            board_changes: Bucket::new(100.0, 10.0),
+            // A pen gives about 120 points in a second, and an app sends them in 20 messages.
+            board_drafts: Bucket::new(3_000.0, 500.0),
             friends: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
@@ -230,6 +237,17 @@ impl Limits {
 
     pub fn typing(&self, session: Uuid) -> Result<()> {
         self.typing.take(session)
+    }
+
+    /// For something that changes a whiteboard for everyone.
+    pub fn board_change(&self, user: Uuid) -> Result<()> {
+        self.board_changes.take(user)
+    }
+
+    /// For what someone is drawing at this moment. Every message costs something, however
+    /// short it is.
+    pub fn board_draft(&self, session: Uuid, points: usize) -> Result<()> {
+        self.board_drafts.take_many(session, points as f64 + 5.0)
     }
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {

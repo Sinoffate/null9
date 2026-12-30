@@ -134,6 +134,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                                 | News::Blocks
                         )
                     }
+                    Ok(Wake::Board(_)) => false,
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
                         return Err(End::Close(RESTARTING));

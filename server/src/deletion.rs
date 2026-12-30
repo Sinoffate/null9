@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
-    direct,
+    boards, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -236,6 +236,10 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM boards b JOIN channels c ON c.id = b.channel_id
+         WHERE b.opened_by = $1 OR b.named_by = $1
+             OR b.id IN (SELECT board_id FROM files WHERE uploader_id = $1)
+             OR b.id IN (SELECT board_id FROM board_shapes WHERE author_id = $1) LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -293,6 +297,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             .bind(server_id)
             .execute(&mut *tx)
             .await?;
+        boards::erase(&mut tx, server_id, user_id).await?;
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;

@@ -24,6 +24,8 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'board_cleared': 'Whiteboards cleared',
+  'board_deleted': 'Whiteboards deleted',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
@@ -105,6 +107,8 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the emoji :$from: to :$to:',
       null => 'renamed an emoji',
     },
+    'board_cleared' => 'cleared the whiteboard of $whom in $place',
+    'board_deleted' => 'deleted the whiteboard of $whom in $place',
     'theme_removed' => 'took out a theme that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',

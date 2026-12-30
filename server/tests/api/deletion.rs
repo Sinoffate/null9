@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    boards,
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     direct::Device,
@@ -30,6 +31,12 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("bans.banned_by", "emptied"),
     ("bans.reason", "goes with the ban on them. A reason they gave for someone else stays"),
     ("bans.user_id", "goes with the row"),
+    ("board_shapes.author_id", "goes with the row"),
+    ("board_shapes.removed_by", "emptied"),
+    ("board_shapes.shape", "goes with the row"),
+    ("boards.name", "becomes \"Board\" if they chose it"),
+    ("boards.named_by", "emptied"),
+    ("boards.opened_by", "emptied"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
@@ -97,6 +104,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// theirs, because someone who owns a server cannot go.
 const OTHERS: &str = "
     bans: server_id created_at until
+    board_changes: board_id id created_at
+    board_shapes: board_id id position size removed_at
+    boards: id channel_id grid is_open kept last_position created_at opened_at
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
     certificates: id public_key created_at last_used_at
@@ -117,7 +127,8 @@ const OTHERS: &str = "
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
-    files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+    files: id channel_id message_id board_id position size uploaded created_at conversation_id
+        sent_direct
     friend_requests: created_at declined withdrawn
     friends: since
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -236,6 +247,18 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
+
+    // A board of theirs with a picture, and something that they took away from it.
+    let board = boards::open_as(zan, &voice, "Zanzibar's plan").await;
+    let map = zan.announce(&voice, "zanzibar.png", boards::PICTURE.len()).await;
+    assert_eq!(zan.upload(&map, boards::PICTURE.to_vec()).await, 204);
+    let background = json!({ "file_id": map });
+    zan.put(&format!("/boards/{board}/background"), background).await.ok(200);
+    boards::Viewer::new(ann, &board).await.write("a note").await;
+    let mut viewer = boards::Viewer::new(zan, &board).await;
+    viewer.write("zanzibar was here").await;
+    let all = viewer.ids();
+    viewer.make(&boards::on("remove", &[&all[0]])).await;
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);
     let theirs = text(&ann.say(channel, "a thread").await["id"]);
@@ -364,6 +387,10 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
     assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
     assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
+    let voice = ann.voice_channel(&id).await;
+    let boards = ann.get(&format!("/channels/{voice}/boards")).await.ok(200);
+    assert_eq!((&boards[0]["name"], &boards[0]["opened_by"]), (&json!("Board"), &Value::Null));
+    assert_eq!(boards[0]["background"], Value::Null);
     let log = ann.get(&format!("/servers/{id}/log?action=member_banned")).await.ok(200);
     let entry = &log["entries"][0];
     assert_eq!((&entry["actor_id"], &entry["by_server"]), (&Value::Null, &json!(false)));

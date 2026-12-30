@@ -16,6 +16,7 @@ use crate::{
     App,
     access::Access,
     activity::Activities,
+    boards::{self, OpenBoards},
     calls,
     error::Result,
     keys,
@@ -84,6 +85,9 @@ pub struct Present {
     /// The streams that can be watched now, in the call or not.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     streams: Streams,
+    /// The whiteboards that are open, by channel.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    boards: OpenBoards,
     /// What people play, if they want others to know. Only of those who are online.
     #[serde(skip_serializing_if = "Activities::is_empty")]
     activities: Activities,
@@ -99,6 +103,7 @@ impl Present {
             online: self.online.clone(),
             calls: visible(&self.calls, access),
             streams: visible(&self.streams, access),
+            boards: visible(&self.boards, access),
             activities: self.activities.clone(),
             idle: self.idle.clone(),
         }
@@ -205,7 +210,8 @@ pub async fn watch(app: App) {
 }
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
-/// has to go. Then deletes the temporary channels that nobody uses any more.
+/// has to go. Then deletes the temporary channels that nobody uses any more, and closes
+/// such whiteboards.
 async fn correct(
     app: &App,
     media: Option<&Media>,
@@ -230,7 +236,8 @@ async fn correct(
     let watching = calls::end_watching(app, media, &rooms.watching).await;
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
-        temporary::delete_empty(app, seen, Instant::now()).await
+        temporary::delete_empty(app, seen, Instant::now()).await?;
+        boards::close_unused(app, seen, Instant::now()).await
     };
     enforced.and(whispers).and(watching).and(tidied.await)
 }
@@ -306,6 +313,9 @@ async fn find(
         if idle.contains(&user) {
             present.idle.insert(user);
         }
+    }
+    for (server, open) in boards::all_open(app).await? {
+        found.entry(server).or_default().boards = open;
     }
     if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =

@@ -311,11 +311,13 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, picture, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
-- The server then erases messages, files and reactions, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions and what they drew on whiteboards, a few hundred messages at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
 - Other people get `resync` for each server once that is done, and load it again.
+- Whiteboards that they opened stay, without their name and picture. If they chose the name, the board is
+  called "Board" after that.
 - Bans, timeouts, mutes and removals on the person go too. Those they gave stay, and
   `banned_by`, `given_by` or `set_by` becomes `null`.
 - The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
@@ -496,6 +498,7 @@ or name of a person.
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `board_cleared`, `board_deleted` | None. Only when a moderator does it to a [whiteboard](#whiteboards) that someone else opened. `user_id` is who opened it |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
@@ -520,7 +523,7 @@ or name of a person.
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
-names of files or themes, invite codes, internet addresses or devices.
+names of files, themes or whiteboards, invite codes, internet addresses or devices.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
@@ -1015,6 +1018,108 @@ limit.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
 
+## Whiteboards
+
+A voice channel can have one open whiteboard, and up to 50 that were kept. **Whoever runs the
+server can read them,** so an app says that the whole time a board is open, and never calls one
+encrypted.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/boards` | | `view_channel` |
+| `POST /channels/{channel}/boards` | `name`, and `grid` for a pattern of squares | Being allowed to draw |
+| `GET /boards/{board}` | | `view_channel` |
+| `PATCH /boards/{board}` | `name`, `grid`, `kept` | Managing the board. For `kept` alone, being allowed to draw |
+| `PUT /boards/{board}/background` | `file_id` | Managing the board |
+| `DELETE /boards/{board}/background` | | The same |
+| `POST /boards/{board}/open` | | Being allowed to draw |
+| `POST /boards/{board}/close` | | Managing the board |
+| `DELETE /boards/{board}` | | The same |
+
+- **Being allowed to draw** takes `send_messages` and `connect` in the channel. Being in the call is
+  not checked. **Managing the board** is for whoever opened it first, while they may draw, and for
+  people with `manage_messages`.
+- A board has `id`, `channel_id`, `name`, `opened_by`, `grid`, `kept`, `is_open`, `background` and
+  `created_at`. The list has the open one first, and then the newest first. `GET /boards/{board}`
+  returns the `board` and all its `shapes`, for showing one that is closed.
+- `POST` answers `409` while another board is open in the channel. `presence` has the open one of
+  each channel in `boards`.
+- **A board that nobody keeps is deleted when it closes.** `kept` can only be set to `true`. A kept
+  one can be opened again, and still belongs to whoever opened it first.
+- **A board closes 10 minutes after the last person left the call,** or later if one of the servers
+  was restarted meanwhile.
+- **The picture under it** is a [file](#files) of up to 10 MB: a PNG, JPEG or WebP. Announce and
+  upload it in the board's channel, which takes files only while a board is open, and then name it
+  as `file_id`. The server looks only at how the file starts, so an app removes where the picture was
+  taken before it uploads it, and treats one that it downloads as untrusted. `background` is the
+  id of the file.
+- A board is deleted with its channel, and its picture with the board.
+
+### Drawing together
+
+Open a WebSocket at `/boards/{board}/live`, with the same sign-in as `/live`. It answers `409` for a
+board that is closed. One person can have 20 of these. The server sends the whole board first, and then
+every change:
+
+| `type` | Carries | What the app does |
+| --- | --- | --- |
+| `reset` | `board` | Forget all shapes. They follow. This can come again at any time |
+| `shapes` | `shapes` | Put these on top, in this order |
+| `ready` | | That was all. Send every change again that has no answer yet |
+| `details` | `board` | It has a new name or picture, or was kept |
+| `added`, `restored` | `id`, `user_id`, `shapes` | Put these on top, in this order |
+| `removed` | `id`, `user_id`, `shape_ids` | Take these away |
+| `cleared` | `id`, `user_id` | Take everything away |
+| `taken` | `id` | This change was done before the connection was lost. The board shows it already |
+| `refused` | `id`, `reason` | Undo it on the screen. `reason` is `too_much`, `full`, `not_allowed`, `gone` or `invalid` |
+| `draft` | `user_id`, `shape`, `from` | See below |
+| `pointer` | `user_id`, `x`, `y` | Show where they point for a moment |
+| `left` | `user_id` | Stop showing what they draw and where they point |
+| `closed` | | The board is closed, or the person can't see it any more |
+
+The app sends a change with an `id` of its own, a new random UUID:
+
+```json
+{ "type": "add", "id": "<change id>", "shapes": [
+  { "id": "<shape id>", "kind": "stroke", "color": "yellow", "width": "thin", "points": [100, 200, 120, 210] }
+] }
+{ "type": "remove", "id": "<change id>", "shape_ids": ["<shape id>"] }
+{ "type": "restore", "id": "<change id>", "shape_ids": ["<shape id>"] }
+{ "type": "clear", "id": "<change id>" }
+```
+
+- **The server puts all changes in one order,** and everyone gets them in that order, also whoever
+  made them. An app that applies them as they come has the same board as everyone else.
+- **A change that is sent again counts once,** for a day. So after a lost connection an app can send
+  whatever has no answer yet. All of a change is done, or nothing.
+- A board is 16,000 wide and 9,000 high, in whole numbers. `points` has pairs of x and y.
+- `kind` is `stroke` with 1 to 1,000 points, `line`, `arrow`, `rectangle` or `ellipse` with 2, or
+  `text` with 1 and `words`: one line of up to 200 characters, counted in UTF-16.
+- `color` is `white`, `yellow`, `red`, `blue`, `green` or `purple`, and `width` is `thin`, `medium` or
+  `thick`. Anything that the server does not know is `invalid`.
+- The server adds the `user_id` of whoever drew a shape.
+- **A board holds 3,000 shapes,** and 100,000 points and characters together.
+- `remove` takes the person's own shapes, or anyone's from people who manage the board. Those that
+  are gone already are left out of the answer.
+- `restore` brings back what the same person took away, or anything for people who manage the
+  board. The 3,000 newest can come back while the board is open.
+- `clear` is for people who manage the board. Nothing comes back after it.
+
+While someone draws, their app can show it to the others. Nobody stores this:
+
+```json
+{ "type": "draft", "shape": { "id": "<shape id>", "kind": "stroke", "color": "yellow", "width": "thin", "points": [130, 220] }, "from": 2 }
+{ "type": "pointer", "x": 100, "y": 200 }
+```
+
+- `from` is the number of points that were sent before, so that a long stroke is not sent again and
+  again. It is `0` when left out. Without the points before it, wait for the finished shape.
+- With `null` as `shape`, the person stopped without finishing it. A finished one arrives as `added`
+  with the same id.
+- About 20 of these a second are enough. The server drops what is too much without an answer.
+
+The close codes are those of [live updates](#who-is-typing). `1000` follows `closed`.
+
 ## Notifications
 
 | Request | Body | Needs |
@@ -1437,6 +1542,7 @@ start from now. The server then sends:
   "online": ["<user id>"],
   "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": ["<group id>"] } } },
   "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
+  "boards": { "<channel id>": { "id": "<board id>", "name": "Raid plan" } },
   "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } },
   "idle": ["<user id>"]
 }
@@ -1454,6 +1560,8 @@ start from now. The server then sends:
   when there is none. It says nothing about who watches.
 - `streams` has the streams that others can ask to watch, whether the person is in the call or
   not. It is left out when there are none. Only `calls` says who is in the call.
+- `boards` has the open [whiteboard](#whiteboards) of each channel. It is left out when there are
+  none.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
   left out when there is none.
 - `idle` has those who [use none of their devices](#using-no-device), if they want others to know.
@@ -1654,6 +1762,8 @@ nobody else, not even the person themselves:
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
+| Changes on whiteboards by one person | 100, then 10 a second |
+| Points shown while drawing, from one device. Each message counts as 5 more | 3,000, then 500 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
@@ -1668,7 +1778,7 @@ nobody else, not even the person themselves:
 | Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
-| Live connections by one person | 20 |
+| Live connections by one person | 20, and 20 more for whiteboards |
 | Private conversations made by one person | 20, then 1 every 5 minutes |
 | Everything else about private messages | See [their limits](direct-message-interface.md#limits) |
 

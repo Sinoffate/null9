@@ -25,6 +25,8 @@ pub enum Wake {
     Personal(Uuid, Personal),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
+    /// Something about a whiteboard changed, other than what is drawn on it.
+    Board(Uuid),
     /// This server now listens for changes. Look for any from just before.
     Everyone,
     /// The database connection was lost, and with it any changes sent meanwhile.
@@ -195,6 +197,10 @@ pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> 
     Ok(())
 }
 
+pub async fn wake_board(db: &mut PgConnection, board_id: Uuid) -> Result<()> {
+    notify(db, format!("board:{board_id}")).await
+}
+
 /// PostgreSQL sends this only once the transaction commits.
 async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
     sqlx::query("SELECT pg_notify($1, $2)").bind(CHANNEL).bind(payload).execute(db).await?;
@@ -210,6 +216,7 @@ fn parse(payload: &str) -> Option<Wake> {
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
         }
+        ["board", id] => Some(Wake::Board(id.parse().ok()?)),
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,
     }
@@ -276,8 +283,11 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
+             SELECT ctid FROM files WHERE message_id IS NULL AND board_id IS NULL AND NOT sent_direct
                  AND created_at < now() - interval '1 day' LIMIT 5000))",
+        // An app that was away for longer than this starts over.
+        "DELETE FROM board_changes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM board_changes WHERE created_at < now() - interval '1 day' LIMIT 5000))",
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

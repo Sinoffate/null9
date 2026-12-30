@@ -22,7 +22,12 @@ use axum::{
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
-use tokio::{fs, io::AsyncWriteExt, sync::Notify, time::timeout};
+use tokio::{
+    fs,
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::Notify,
+    time::timeout,
+};
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
@@ -142,16 +147,20 @@ pub async fn announce(
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
     let refusal = "That file is larger than your roles allow.";
     access.limits.require(Limit::FileBytes, body.size, refusal)?;
-    // `messages::create` checks that it goes into the chat of a stream.
+    // `messages::create` checks that it goes into the chat of a stream, and the only other
+    // use there is the picture under a whiteboard.
     let holds_messages: bool = sqlx::query_scalar(
         "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
+             OR EXISTS (SELECT FROM boards WHERE channel_id = $1 AND is_open)
          FROM channels WHERE id = $1",
     )
     .bind(channel_id)
     .fetch_one(&mut *tx)
     .await?;
     if !holds_messages {
-        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
+        return Err(Error::Forbidden(
+            "Voice channels only hold the chats of streams, and whiteboards.",
+        ));
     }
     let place = Place::Channel(channel_id);
     let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
@@ -201,7 +210,9 @@ pub async fn reserve(
     let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(size), 0)::bigint,
              coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
-             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct) FROM files",
+             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND board_id IS NULL
+                 AND NOT sent_direct)
+         FROM files",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *db)
@@ -256,7 +267,7 @@ pub async fn upload(
     let store = store(&app)?;
     let size: i64 = sqlx::query_scalar(
         "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
-             AND NOT sent_direct",
+             AND board_id IS NULL AND NOT sent_direct",
     )
     .bind(id)
     .bind(caller.user_id)
@@ -381,8 +392,8 @@ pub async fn download(
         bool,
         Uuid,
     ) = sqlx::query_as(
-        "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
-             uploader_id
+        "SELECT channel_id, conversation_id, name,
+             message_id IS NOT NULL OR board_id IS NOT NULL OR sent_direct, uploader_id
          FROM files WHERE id = $1 AND uploaded",
     )
     .bind(id)
@@ -441,12 +452,14 @@ pub fn only_save(headers: &mut HeaderMap) {
 /// server can't tell which private message is gone, so there the app deletes its files.
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let store = store(&app)?;
-    let cancelled =
-        sqlx::query("DELETE FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL")
-            .bind(id)
-            .bind(caller.user_id)
-            .execute(&app.db)
-            .await?;
+    let cancelled = sqlx::query(
+        "DELETE FROM files
+         WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND board_id IS NULL",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .execute(&app.db)
+    .await?;
     if cancelled.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
@@ -465,7 +478,7 @@ pub async fn attach(
     let attached = sqlx::query(
         "UPDATE files SET message_id = $2, position = array_position($1, id)
          WHERE id = ANY($1) AND channel_id = $3 AND uploader_id = $4
-             AND uploaded AND message_id IS NULL",
+             AND uploaded AND message_id IS NULL AND board_id IS NULL",
     )
     .bind(ids)
     .bind(message_id)
@@ -477,6 +490,47 @@ pub async fn attach(
         return invalid("One of the files is not ready, or was already sent.");
     }
     Ok(())
+}
+
+const LARGEST_BACKGROUND: i64 = 10_000_000;
+
+/// Puts a picture that someone uploaded under a whiteboard. After that it counts as sent.
+pub async fn put_under_board(
+    app: &App,
+    db: &mut PgConnection,
+    id: Uuid,
+    channel_id: Uuid,
+    uploader_id: Uuid,
+    board_id: Uuid,
+) -> Result<()> {
+    let size: Option<i64> = sqlx::query_scalar(
+        "UPDATE files SET board_id = $4 WHERE id = $1 AND channel_id = $2 AND uploader_id = $3
+             AND uploaded AND message_id IS NULL AND board_id IS NULL RETURNING size",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(uploader_id)
+    .bind(board_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(size) = size else {
+        return invalid("That file is not ready, or was already used.");
+    };
+    text::at_most("The size of the picture in bytes", size, LARGEST_BACKGROUND)?;
+    let mut start = Vec::new();
+    let file = fs::File::open(store(app)?.path(id)).await.map_err(disk_error)?;
+    file.take(12).read_to_end(&mut start).await.map_err(disk_error)?;
+    if !is_picture(&start) {
+        return invalid("The picture has to be a PNG, JPEG or WebP file.");
+    }
+    Ok(())
+}
+
+/// From its first 12 bytes. Only apps read the rest.
+fn is_picture(start: &[u8]) -> bool {
+    start.starts_with(b"\x89PNG\r\n\x1a\n")
+        || start.starts_with(b"\xff\xd8\xff")
+        || start.starts_with(b"RIFF") && start.ends_with(b"WEBP")
 }
 
 /// Removes files from disk when their message, channel or server is deleted, for ever.

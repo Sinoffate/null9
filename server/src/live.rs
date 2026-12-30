@@ -50,15 +50,15 @@ const MESSAGE_BYTES: usize = 192 * 1024;
 const READ_BYTES: usize = 4 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
-const PING_EVERY: Duration = Duration::from_secs(30);
-const SILENCE_LIMIT: Duration = Duration::from_secs(75);
+pub const PING_EVERY: Duration = Duration::from_secs(30);
+pub const SILENCE_LIMIT: Duration = Duration::from_secs(75);
 
 // Close codes from 4000 up are ours to define.
 const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");
 const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
 const ACCOUNT_DELETED: (u16, &str) = (4002, "the account was deleted");
 pub const RESTARTING: (u16, &str) = (1012, "the server is restarting");
-const TRY_AGAIN: (u16, &str) = (1013, "try again");
+pub const TRY_AGAIN: (u16, &str) = (1013, "try again");
 
 /// The first message an app sends: the last event it saw in each server.
 #[derive(Deserialize)]
@@ -256,6 +256,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.show_direct(news).await?;
                         }
                     }
+                    // Whoever has the board open has another connection for it.
+                    Ok(Wake::Board(_)) => {}
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,

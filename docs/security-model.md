@@ -8,6 +8,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
+| [Whiteboards](#whiteboards) in voice channels, with their pictures | Encrypted in transit, stored on your server while they are open, or until someone deletes one that was kept | Yes. The app says so the whole time a board is open |
+| Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
@@ -345,6 +347,24 @@ who share a server with them see it.
   connected, and never stores or logs it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
+
+## Whiteboards
+
+A whiteboard is opened in a call, but it is not protected like one. **The server can read it,** because
+it puts what everyone draws in one order and gives the whole board to people who come later.
+
+- The app says so beside the board's name the whole time it is open, and never calls a board encrypted.
+- Only people who can see the channel get a board or its picture. The server checks again
+  whenever permissions change, and ends the connection of someone who lost the channel.
+- Drawing takes the permission to write in the channel and to join its calls. The server decides who drew
+  a shape, whatever an app says. People take away only their own, except for whoever opened the
+  board and people who may delete messages.
+- The server takes only kinds of shapes that it knows, within fixed sizes, and limits how much a
+  board holds and how fast each person can draw. Words are cleaned like a display name and shown as plain
+  text.
+- A board that nobody kept is deleted with its picture 10 minutes after the call is empty. A kept one
+  stays until someone deletes it, its channel or its server. Backups can still hold either.
+- What is on a board, and what it is called, never reaches a log.
 
 ## Notifications
 
