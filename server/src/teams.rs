@@ -114,12 +114,17 @@ async fn teams_of(db: &mut PgConnection, channel_id: Uuid) -> Result<Vec<Uuid>> 
     Ok(teams)
 }
 
-/// The channel's teams and everyone in their calls, for someone who may move people there. Asked
+/// The channel's teams and everyone in their calls, for someone with `needed` there. Asked
 /// before the server is locked, so that nobody waits for a slow media server.
-async fn look_around(app: &App, channel_id: Uuid, mover: Uuid) -> Result<(Vec<Uuid>, Everyone)> {
+async fn look_around(
+    app: &App,
+    channel_id: Uuid,
+    user_id: Uuid,
+    needed: Permissions,
+) -> Result<(Vec<Uuid>, Everyone)> {
     let mut db = app.db.acquire().await?;
-    let access = access::for_channel(&mut db, channel_id, mover).await?;
-    access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
+    let access = access::for_channel(&mut db, channel_id, user_id).await?;
+    access.require_in(channel_id, needed)?;
     let teams = teams_of(&mut db, channel_id).await?;
     drop(db);
     let places: Vec<Uuid> = [channel_id].into_iter().chain(teams.iter().copied()).collect();
@@ -137,7 +142,8 @@ pub async fn split(
 ) -> Result<Json<Done>> {
     app.limits.teams(caller.user_id)?;
     check_people(&body.teams)?;
-    let (known, everyone) = look_around(&app, channel_id, caller.user_id).await?;
+    let (known, everyone) =
+        look_around(&app, channel_id, caller.user_id, Permissions::MOVE_MEMBERS).await?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
@@ -215,7 +221,8 @@ pub async fn end(
     Path(channel_id): Path<Uuid>,
 ) -> Result<Json<Vec<Person>>> {
     app.limits.teams(caller.user_id)?;
-    let (known, everyone) = look_around(&app, channel_id, caller.user_id).await?;
+    let (known, everyone) =
+        look_around(&app, channel_id, caller.user_id, Permissions::MOVE_MEMBERS).await?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
@@ -276,6 +283,12 @@ pub async fn answer(
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Answer>,
 ) -> Result<StatusCode> {
+    app.limits.teams_shown(caller.user_id)?;
+    let seen = if body.go {
+        Some(look_around(&app, channel_id, caller.user_id, Permissions::CONNECT).await?)
+    } else {
+        None
+    };
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     let question: Option<(Uuid, bool, Uuid)> = sqlx::query_as(
@@ -292,14 +305,14 @@ pub async fn answer(
         return Err(Error::Conflict("Nobody is asking you to move any more."));
     };
     forget(&mut tx, channel_id, &[caller.user_id]).await?;
-    if body.go {
+    if let Some((known, everyone)) = seen {
+        if teams_of(&mut tx, channel_id).await? != known {
+            return Err(CHANGED);
+        }
         let to = if is_ending { channel_id } else { team };
         access.require_in(to, Permissions::CONNECT)?;
         temporary::require_seat(&app, &mut tx, &access, to).await?;
         let media = media_of(&app)?;
-        let mut places = vec![channel_id];
-        places.extend(teams_of(&mut tx, channel_id).await?);
-        let everyone = Everyone::find(media, &places).await?;
         let from = everyone.places_of(caller.user_id, to);
         if from.is_empty() {
             return Err(Error::Conflict("You are not in that call."));

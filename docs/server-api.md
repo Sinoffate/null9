@@ -1241,6 +1241,7 @@ and the app then offers none of this. `{channel}` is always the one that was spl
 - **A team's channel opens nothing for anyone.** It follows the same group as the first channel, or
   starts with a copy of its overrides. A later change to those does not reach it. Its mutes,
   stopped cameras and removals are copied at every split, so new ones reach it with the next.
+  One that is lifted in the first channel stays in the team's.
   It has the same sound, and stands right below the first one in the list.
 - Removals don't end while the channel is split, although its call is empty. Those of the first
   channel end as usual once the teams are gone.
@@ -1688,7 +1689,7 @@ nobody else, not even the person themselves:
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Splitting a call or bringing everyone back, by one person | 10, then 1 every 20 seconds |
-| Teams shown by one person | 20, then 1 every 2 seconds |
+| Teams shown, or answers to being asked, by one person | 20, then 1 every 2 seconds |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |
