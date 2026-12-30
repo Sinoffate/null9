@@ -87,7 +87,10 @@ def stop():
     time.sleep(2)
     picture("notification")
     if "stop sharing" not in on_screen():
-        press("Expand", "You are sharing your screen")
+        # Older versions of Android show the button only once the notification is pulled open.
+        x, y = on_screen()["you are sharing your screen"]
+        shell(f"input swipe {x} {y} {x} {y + 500} 600")
+        time.sleep(1)
     press("Stop sharing")
     shell("cmd statusbar collapse")
 
