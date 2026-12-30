@@ -27,7 +27,8 @@ Null9 from the couch, with a gamepad or the remote of a TV. It is one of the
 - **The bottom line says what the buttons do here,** with the signs of the device that was used
   last. A keyboard or a mouse works at any time.
 - **Everything has a size in proportion to the screen.** The drawings are 1280 wide. The smallest text there is
-  20 high, and most is 26. On a TV with 1080 lines that is 30 and 39. The person's text size
+  20 high, and most is 26. On a TV with 1080 lines that is 30 and 39. Android
+  gives such a TV 960 by 540 logical pixels, so there it is 15 and 19.5. The person's text size
   counts on top.
 - **Nothing that matters stands in the outer 5%,** because some TVs
   [cut it off](https://developer.android.com/design/ui/tv/guides/styles/layouts). Pictures of a
@@ -161,6 +162,10 @@ Null9 from the couch, with a gamepad or the remote of a TV. It is one of the
 - **Signing in needs a large page of its own,** because there is no other way in. One field is selected at a
   time, and "select" opens the TV's keyboard. The password is never shown. A
   second step comes as a page like it.
+- **The TV's keyboard covers the lower half,** as an emulator showed. So the field that is being typed in moves to the top,
+  with its name, and goes back afterwards.
+- **"Down" follows the order of the page,** from the password to "Sign in", and doesn't go to
+  whatever is nearest. That holds for every page and question.
 - **The screen stays on** while a stream is watched, and not in a call alone.
 
 ### What it needs
