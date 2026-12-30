@@ -67,7 +67,7 @@ For [#580](https://github.com/Sinoffate/null9/issues/580) and the app part, [#70
 
 ![The same game for someone without the roles](desktop-shelf-game-member.png)
 
-This is the same page for someone without the roles. "How to join", the shared worlds and the server are not
+This is the same page for Dax, who has neither role. "How to join", the shared worlds and the server are not
 there. "Changed on Monday by Tess" speaks of the sections that this person sees. A newer date would tell that
 there is something else.
 
@@ -82,6 +82,7 @@ there is something else.
   limited to roles, only those are offered.
 - **An address or a password** has a field of its own, so that Null9 can cover it. As soon as a new section
   has one, "Nobody else for now" is picked, unless the person picked roles already.
+- **In streamer mode** these fields are covered here too, until "Show anyway".
 - **In a section that everyone can read,** Null9 asks before it adds one.
 - **The line about the host** is always there. It names the password once there is one.
 - **Leaving with text that is not saved** asks first. The text stays on the device, without the
@@ -166,9 +167,10 @@ one state of it.
 
 - **Whoever gives it back** has it until the server has all of it and has checked it. A lost connection
   frees nothing.
-- **The reminder** comes once, a day after taking it. On Android it has no "Give it back". In streamer mode it
-  waits, like other notifications.
+- **The reminder** comes once, a day after taking it. On Android it has no "Give it back".
 - **Releasing** tells the person who had it, with a notification that names who did it.
+- **Both notifications** wait while streamer mode is on. On a locked phone they say only "A shared world", without the
+  name of the world, the game or a person.
 - **"Delete…"** says how many saves and copies go for good, and that folders on people's own computers
   stay.
 - **Null9 can close meanwhile.** The world still counts as taken, and the transfer goes on at the next start.
