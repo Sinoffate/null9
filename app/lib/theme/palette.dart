@@ -46,6 +46,7 @@ class Palette extends ThemeExtension<Palette> {
     bool showsChannelLooks = true,
     bool hasLines = false,
     Lettering? lettering,
+    double sceneStrength = 1,
     Color? bar,
     Color? listAccent,
     Color listDanger = leaveColour,
@@ -58,10 +59,10 @@ class Palette extends ThemeExtension<Palette> {
     final strength = look.picture == null ? 0.0 : _strengthOn(main, text);
     // A picture can hold any color, and all that it makes lie between these two.
     final art = hasScene
-        ? _artOn(main, look.sceneColour, text)
+        ? _mix(main, _artOn(main, look.sceneColour, text), sceneStrength)
         : _mix(main, _white, strength);
     final artAccent = hasScene
-        ? _artOn(main, look.accent, text)
+        ? _mix(main, _artOn(main, look.accent, text), sceneStrength)
         : _mix(main, _black, strength);
     final backs = [main, panel, art, artAccent];
     final list = look.list;

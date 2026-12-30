@@ -82,8 +82,6 @@ abstract final class GameColours {
       text: text,
       accent: gold,
       corners: Corners.square,
-      scene: Scene.stars,
-      sceneColour: innerFrame,
     ),
     lettering: const Lettering(title: _letters, label: _letters),
   );

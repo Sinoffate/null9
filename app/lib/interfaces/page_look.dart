@@ -11,7 +11,12 @@ import 'app_interface.dart';
 /// settings, menus and windows. An interface that is a picture has colours of its own, and
 /// without this its pages would have those of the theme.
 class PageLook {
-  PageLook({required this.look, required this.lettering, this.listAccent});
+  PageLook({
+    required this.look,
+    required this.lettering,
+    this.listAccent,
+    this.sceneStrength = 1,
+  });
 
   /// Its colours, corners and backdrop. Everything else stays as the person has it.
   final Look Function(Settings settings) look;
@@ -19,6 +24,9 @@ class PageLook {
 
   /// Marks talking on the list of channels. Null for the accent of [look].
   final Color? listAccent;
+
+  /// Less than 1 makes the backdrop fainter.
+  final double sceneStrength;
 
   final _kept = _Kept();
 
@@ -29,6 +37,7 @@ class PageLook {
       look(settings).copyWith(side: side, spacing: spacing, textSize: textSize),
       lettering: lettering,
       listAccent: listAccent,
+      sceneStrength: sceneStrength,
     );
   }
 }
@@ -44,6 +53,7 @@ class _Kept {
     Look look, {
     Lettering? lettering,
     Color? listAccent,
+    double sceneStrength = 1,
   }) {
     final Settings(:showsRoleColours, :showsChannelLooks) = settings;
     final from = (
@@ -61,6 +71,7 @@ class _Kept {
       showsChannelLooks: showsChannelLooks,
       lettering: lettering,
       listAccent: listAccent,
+      sceneStrength: sceneStrength,
     );
     _last = (from, palette);
     return palette;
