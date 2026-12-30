@@ -101,6 +101,7 @@ pub struct Limits {
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
+    call_lines: Bucket<Uuid>,
     knocks: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
@@ -182,6 +183,7 @@ impl Default for Limits {
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
+            call_lines: Bucket::new(5.0, 0.1),
             knocks: Bucket::new(3.0, 1.0 / 60.0),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
@@ -452,6 +454,11 @@ impl Limits {
     /// For a change to the turns, or becoming the game master.
     pub fn table_change(&self, user: Uuid) -> Result<()> {
         self.table_changes.take(user)
+    }
+
+    /// For the line on a voice channel, which everyone who sees the channel gets.
+    pub fn call_line(&self, user: Uuid) -> Result<()> {
+        self.call_lines.take(user)
     }
 
     /// For raising a hand or taking a break. Others may hear a sound.

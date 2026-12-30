@@ -718,8 +718,9 @@ moderators.
   are missing from `permissions` as long as it lasts, and `access` gives `lockdown` as the reason.
   Messages, replies, edits, files, themes, new streams, whose title is a message, and
   [planned streams](#planned-streams) answer `403` with the code `read_only`. Someone who could
-  not write in a channel before can still stream there, and plan it. Votes in [polls](#polls) and
-  answers to [finding a time](#finding-a-time), and words with a [knock](#knocking), are refused the same way for everyone but
+  not write in a channel before can still stream there, and plan it. Votes in [polls](#polls),
+  answers to [finding a time](#finding-a-time), words with a [knock](#knocking) and
+  [the line on a voice channel](#the-line-on-a-voice-channel) are refused the same way for everyone but
   moderators. Anyone can still take a vote or an answer back. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
   streams that are running go on. So do [pokes](#pokes), which can carry words but go to one person
   who can block them, and making temporary channels and
@@ -3140,6 +3141,28 @@ that only they see, and whose turn it is. The app does not use this yet.
 - The answer to [joining the call](#calls) has `has_signs` set to `true`. Older servers leave it out, and
   the app then offers neither.
 
+### The line on a voice channel
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/call/line` | `text` | `speak`, and this device in the call |
+| `DELETE /channels/{channel}/call/line` | | `manage_channels`, also from outside the call |
+
+- One line says what the people in the call are doing right now, such as "last round", so that
+  others know before they join. The [topic](#channels) is for what holds every day.
+- `text` is up to 60 characters. The newest line replaces the one before, whoever wrote that. An
+  empty one takes it away.
+- During a [lockdown](#lockdown) that leaves writing to moderators, a line from anyone else answers
+  `403` with the code `read_only`. An empty one still works.
+- `presence` has it in `lines`, for everyone who sees the channel, within about a second. It
+  says who wrote it.
+- It stays when its writer leaves, and ends when the last person leaves the call. It also ends when
+  this server restarts.
+- It is in memory only, and never stored or logged. Like a topic, it can be read by whoever runs
+  the server.
+- The answer to [joining the call](#calls) has `has_line` set to `true`. Older servers leave it out, and
+  the app then doesn't offer to write one.
+
 ### Knocking
 
 Someone who can see a voice channel but can't get in can knock. Someone inside can then let
@@ -3375,6 +3398,7 @@ start from now. The server then sends:
   "server_id": "<server id>",
   "online": ["<user id>"],
   "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": ["<group id>"] } } },
+  "lines": { "<channel id>": { "text": "Last round", "user_id": "<user id>" } },
   "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
   "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } },
   "idle": ["<user id>"],
@@ -3392,6 +3416,8 @@ start from now. The server then sends:
   out otherwise. People outside the call can't get the picture.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
+- `lines` has [what people in a call say they are doing](#the-line-on-a-voice-channel), and who
+  wrote it. It is left out when there is none.
 - `streams` has the streams that others can ask to watch, whether the person is in the call or
   not. It is left out when there are none. Only `calls` says who is in the call.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
@@ -3630,6 +3656,7 @@ nobody else, not even the person themselves:
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
+| Lines on voice channels written by one person | 5, then 1 every 10 seconds |
 | Knocks by one person | 3, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
