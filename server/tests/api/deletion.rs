@@ -125,6 +125,8 @@ const OTHERS: &str = "
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     friend_requests: created_at declined withdrawn
     friends: since
+    health: at files_free database_free memory_free processor_used sent received people streams
+    health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
