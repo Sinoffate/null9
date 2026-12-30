@@ -69,6 +69,8 @@ pub struct Limits {
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
     activity: Bucket<Uuid>,
+    statuses: Bucket<Uuid>,
+    idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
@@ -87,6 +89,7 @@ pub struct Limits {
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
     start_over: Bucket<Uuid>,
+    quality: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -113,6 +116,8 @@ impl Default for Limits {
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
+            statuses: Bucket::new(10.0, 1.0 / 20.0),
+            idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
@@ -133,6 +138,7 @@ impl Default for Limits {
             new_key_packages: Bucket::new(20.0, 0.1),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
+            quality: Bucket::new(5.0, 0.5),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -227,6 +233,16 @@ impl Limits {
         self.activity.take(session)
     }
 
+    /// Every app that shares a server with this person loads the members again.
+    pub fn status(&self, user: Uuid) -> Result<()> {
+        self.statuses.take(user)
+    }
+
+    /// For saying that nobody uses a device.
+    pub fn idle(&self, session: Uuid) -> Result<()> {
+        self.idle.take(session)
+    }
+
     pub fn search(&self, user: Uuid) -> Result<()> {
         self.searches.take(user)
     }
@@ -297,6 +313,10 @@ impl Limits {
     /// Everyone whom this person writes with is warned about it.
     pub fn start_over(&self, user: Uuid) -> Result<()> {
         self.start_over.take(user)
+    }
+
+    pub fn quality(&self, session: Uuid) -> Result<()> {
+        self.quality.take(session)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

@@ -120,7 +120,7 @@ DropSpot? _rowSpot(
                   .firstOrNull
                   ?.permissions ??
               const {};
-    if (!(held?.contains('manage_channels') ?? true)) return null;
+    if (!(held?.contains('arrange_channels') ?? true)) return null;
   }
   final all = server.lastingRowsOf(kind, groupId);
   final others = [
@@ -546,7 +546,7 @@ class Arranger {
   /// Whether following [group] would leave every rule for [channel] as it is, also for
   /// people who are not here yet. False when the person may not look.
   Future<bool> _haveSamePermissions(Channel channel, Group group) async {
-    if (!group.permissions.contains('manage_roles')) return false;
+    if (!group.permissions.contains('change_channel_permissions')) return false;
     final api = session.api.permissions;
     final serverId = session.serverId!;
     // Unlike `.wait` on the list, this throws the ApiException that [_try] shows.

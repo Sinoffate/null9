@@ -58,6 +58,7 @@ mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod quality;
 mod reactions;
 mod roles;
 mod security_keys;
@@ -65,6 +66,7 @@ mod servers;
 pub mod setup;
 mod sound;
 mod spacers;
+mod statuses;
 mod streams;
 mod talking;
 mod temporary;
@@ -110,8 +112,11 @@ pub struct Shared {
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
+    idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
+    said_qualities: quality::Said,
+    qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
     started: Instant,
@@ -135,8 +140,11 @@ impl App {
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
+            idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
+            said_qualities: quality::Said::default(),
+            qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
@@ -179,10 +187,12 @@ pub async fn serve(
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
         tokio::spawn(talking::watch(app.clone())),
+        tokio::spawn(quality::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
+        tokio::spawn(statuses::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -212,6 +222,7 @@ fn router(app: App) -> Router {
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
         .route("/me", get(accounts::me).patch(profiles::update))
+        .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))

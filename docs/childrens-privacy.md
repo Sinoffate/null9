@@ -20,6 +20,7 @@ before opening a server to the public.
 | Username, display name and a hash of the password | The account is [deleted](self-hosting.md#delete-an-account) |
 | What they write about themselves, and their profile picture. Both are optional, and only people who share a server with them can see them | They change or remove it, or the account is deleted |
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
+| Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
 | Messages, files and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
@@ -55,8 +56,14 @@ the host keeps them. People's own devices keep what they saved, and a host canno
 - **Safe settings first.** Whatever shares more about a person starts turned off. One
   exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
   who is typing there, unless that person turns it off. The server keeps nothing of it.
+  Another, asked for by the project owner on 2026-12-30: the owner and administrators of a
+  server see the [ping and packet loss](server-api.md#connections) of people in its calls, to
+  find out why someone sounds bad. The numbers are rounded, and come without a network address.
+  The app says so where it shows people their own numbers. The server holds them in memory
+  during the call, and never stores or logs them.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
-  starts turned off, each game has to be picked, and the server keeps nothing of it either.
+  starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
+  [being shown as away](security-model.md#a-status) when someone uses none of their devices.
 - **Direct messages** let people choose who may write to them and block someone, from the first
   version. At the start, others have to ask, and only people who share a server can. Someone can
   send 3 messages and no file before the other person accepts.
