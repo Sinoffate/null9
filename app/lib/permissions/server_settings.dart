@@ -10,6 +10,7 @@ import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../updates/server_updates.dart';
+import '../welcome/welcome_settings.dart';
 import 'channels_page.dart';
 import 'invites_page.dart';
 import 'log_view.dart';
@@ -27,6 +28,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     'Server',
     [
       ('Server', Icons.dns_outlined, OverviewPlace()),
+      ('Welcome', Icons.waving_hand_outlined, WelcomePlace()),
       ('Emoji and GIFs', Icons.emoji_emotions_outlined, EmojiPlace()),
     ],
   ),
@@ -195,6 +197,7 @@ class ServerSettingsView extends StatelessWidget {
               ),
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiAndGifsPage(session: session),
+              WelcomePlace() => WelcomeSettings(session: session),
               InvitesPlace() => InvitesPage(session: session),
               BadgesPlace() => BadgesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),

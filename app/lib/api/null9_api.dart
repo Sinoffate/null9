@@ -27,6 +27,7 @@ import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../welcome/models.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -296,6 +297,21 @@ abstract interface class Null9Api implements FileSource {
   /// Makes a GIF of the server a file for a message in this channel, and answers with the id
   /// of the file.
   Future<String> shareGif(String channelId, String gifId);
+
+  /// What a server tells people who open it. Null from one that is too old for this.
+  Future<Welcome?> welcome(String serverId);
+
+  /// Replaces the message of the day. With other words, everyone sees it again.
+  Future<void> setDailyMessage(
+    String serverId, {
+    required String heading,
+    required String text,
+    DateTime? endsAt,
+  });
+  Future<void> removeDailyMessage(String serverId);
+
+  /// The person put this message away, so no device shows it to them again.
+  Future<void> dailyMessageSeen(String serverId, String messageId);
 
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);

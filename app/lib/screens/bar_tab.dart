@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
+import 'channel_list.dart' show ActionMenu;
+import 'menu_parts.dart';
 
 /// One of the tabs at the top of the window: a server, or the call of a guest.
 class BarTab extends StatelessWidget {
@@ -12,6 +17,8 @@ class BarTab extends StatelessWidget {
     this.icon,
     this.isOpen = false,
     this.hasUnread = false,
+    this.menu = const [],
+    this.menuButton,
   });
 
   final String text;
@@ -23,8 +30,40 @@ class BarTab extends StatelessWidget {
   final bool hasUnread;
   final VoidCallback onTap;
 
+  /// Behind a right click, a long press or the menu key.
+  final List<List<MenuAction>> menu;
+
+  /// What a button beside the name is called that opens [menu] too. None without it.
+  final String? menuButton;
+
   @override
   Widget build(BuildContext context) {
+    if (menu.every((group) => group.isEmpty)) return _tab(context);
+    final withMenu = ActionMenu(
+      title: text,
+      actions: menu,
+      hasKeys: true,
+      builder: _tab,
+    );
+    final menuButton = this.menuButton;
+    if (menuButton == null) return withMenu;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        withMenu,
+        Builder(
+          builder: (context) => IconButton(
+            tooltip: menuButton,
+            color: context.palette.listMuted,
+            onPressed: () => unawaited(withMenu.openAt(context)),
+            icon: const Icon(Icons.expand_more),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tab(BuildContext context) {
     final palette = context.palette;
     final corner = palette.corners.topLeft;
     final shape = BorderRadius.only(topLeft: corner, topRight: corner);
@@ -36,6 +75,10 @@ class BarTab extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
+      customSemanticsActions: {
+        for (final action in menu.expand((group) => group))
+          CustomSemanticsAction(label: action.spoken): action.onPressed,
+      },
       child: Material(
         color: isOpen ? palette.list : Colors.transparent,
         borderRadius: shape,

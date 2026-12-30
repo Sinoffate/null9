@@ -2017,7 +2017,9 @@ class ActionMenu extends StatelessWidget {
 
   /// A route of its own, because menus of the list and of its rows would lie inside each
   /// other, and stay open together.
-  Future<void> _openAt(BuildContext context, Offset? position) async {
+  ///
+  /// Without a [position], it opens below [context].
+  Future<void> openAt(BuildContext context, [Offset? position]) async {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final box = context.findRenderObject()! as RenderBox;
@@ -2053,7 +2055,7 @@ class ActionMenu extends StatelessWidget {
       return builder(context);
     }
     final child = MenuGestures(
-      onOpen: (position) => _openAt(context, position),
+      onOpen: (position) => openAt(context, position),
       child: builder(context),
     );
     if (!hasKeys) return child;
@@ -2063,7 +2065,7 @@ class ActionMenu extends StatelessWidget {
           SingleActivator(LogicalKeyboardKey.contextMenu),
           SingleActivator(LogicalKeyboardKey.f10, shift: true),
         ])
-          key: () => _openAt(context, null),
+          key: () => openAt(context),
       },
       child: child,
     );

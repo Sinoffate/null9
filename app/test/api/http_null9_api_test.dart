@@ -917,6 +917,62 @@ void main() {
     );
   });
 
+  group('the message of the day', () {
+    test('is read, and an older server has none', () async {
+      answer = (request, _) => reply(request, 200, {
+        'page': null,
+        'is_due': false,
+        'message': {
+          'id': 'd1',
+          'heading': 'Game night',
+          'text': 'Bring snacks',
+          'author_id': 'u1',
+          'author_name': 'Mako',
+          'created_at': '2026-12-30T08:00:00Z',
+          'ends_at': null,
+          'is_new': true,
+        },
+      });
+      final message = (await api.welcome('s1'))!.message!;
+      expect(
+        (message.id, message.heading, message.text, message.authorName),
+        ('d1', 'Game night', 'Bring snacks', 'Mako'),
+      );
+      expect(
+        (message.endsAt, message.isNew, message.hasEnded),
+        (null, true, false),
+      );
+      expect(requests.single.$2, '/api/v1/servers/s1/welcome');
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.welcome('s1'), isNull);
+    });
+
+    test('is written, put away and taken down', () async {
+      answer = (request, _) => reply(request, 204);
+      await api.setDailyMessage(
+        's1',
+        heading: 'Hi',
+        text: '',
+        endsAt: DateTime.utc(2027, 1, 3),
+      );
+      await api.dailyMessageSeen('s1', 'd1');
+      await api.removeDailyMessage('s1');
+      const path = '/api/v1/servers/s1/daily-message';
+      expect(
+        [for (final one in requests) (one.$1, one.$2)],
+        [('PUT', path), ('PUT', '$path/seen'), ('DELETE', path)],
+      );
+      expect(requests[0].$3, {
+        'heading': 'Hi',
+        'text': '',
+        'ends_at': '2027-01-03T00:00:00.000Z',
+      });
+      expect(requests[1].$3, {'id': 'd1'});
+    });
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',

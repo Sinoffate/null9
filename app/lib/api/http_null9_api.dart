@@ -38,6 +38,7 @@ import '../status/person_status.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
+import '../welcome/models.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -912,6 +913,46 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> removeServerSoundPack(String serverId, String packId) =>
       _ask('DELETE', '/servers/$serverId/sound-packs/$packId');
+
+  @override
+  Future<Welcome?> welcome(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/welcome'),
+        Welcome.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setDailyMessage(
+    String serverId, {
+    required String heading,
+    required String text,
+    DateTime? endsAt,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/daily-message',
+    body: {
+      'heading': heading,
+      'text': text,
+      'ends_at': endsAt?.toUtc().toIso8601String(),
+    },
+  );
+
+  @override
+  Future<void> removeDailyMessage(String serverId) =>
+      _ask('DELETE', '/servers/$serverId/daily-message');
+
+  @override
+  Future<void> dailyMessageSeen(String serverId, String messageId) => _ask(
+    'PUT',
+    '/servers/$serverId/daily-message/seen',
+    body: {'id': messageId},
+  );
 
   @override
   Future<Set<String>> viewers(String channelId) => readAnswer(

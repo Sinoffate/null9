@@ -15,6 +15,7 @@ import 'open_app.dart';
 const _serverOnly = {
   'handle_reports',
   'manage_emoji',
+  'edit_welcome',
   'administrator',
   'manage_roles',
   'manage_server',

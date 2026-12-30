@@ -71,6 +71,7 @@ const _onServer = {
   'manage_emoji',
   'use_camera',
   'turn_off_banners',
+  'edit_welcome',
 };
 
 void main() {
@@ -207,6 +208,7 @@ void main() {
           'handle_reports',
           'manage_emoji',
           'use_camera',
+          'edit_welcome',
         }),
       );
       expect(

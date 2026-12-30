@@ -122,6 +122,8 @@ import '../type_to_talk/type_to_talk.dart';
 import '../type_to_talk/type_to_talk_card.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
+import '../welcome/daily_message.dart';
+import '../welcome/server_menu.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import '../guests/guest_mark.dart';
@@ -2391,7 +2393,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// An edge bar shows the call only when asked, so [hasSleepNews] opens it for that.
-  Widget _notices({bool hasSleepNews = false}) => ListenableBuilder(
+  /// With [hasDaily], it has the message of the day too, where no channel can show it.
+  Widget _notices({
+    bool hasSleepNews = false,
+    bool hasDaily = false,
+  }) => ListenableBuilder(
     listenable: Listenable.merge([_noticeNews, if (hasSleepNews) _sleepTimer]),
     // With large text, several of them would push everything else off a phone.
     builder: (context, _) => ConstrainedBox(
@@ -2419,6 +2425,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 offers: _offers,
                 onOpen: _openOffer,
               ),
+              if (hasDaily) DailyMessageCard(session: _session),
             ],
           ),
         ),
@@ -2429,6 +2436,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _channelView({
     required bool isPhone,
     bool hasRoomBeside = false,
+    bool hasDaily = false,
     LineWriter? writer,
   }) {
     final session = _session;
@@ -2470,6 +2478,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       server,
       channel,
       isPhone: isPhone,
+      hasDaily: hasDaily,
       writer: writer,
       actions: [
         if (hasRoomBeside) BesideButton(session: session, beside: _beside),
@@ -2482,6 +2491,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ServerDetails server,
     Channel channel, {
     bool isPhone = false,
+    bool hasDaily = false,
     VoidCallback? onClose,
     List<Widget> actions = const [],
     LineWriter? writer,
@@ -2547,6 +2557,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
           ],
         ),
+        if (hasDaily) DailyMessageCard(session: session),
         Expanded(
           child: channel.kind == ChannelKind.voice
               ? _withDice(
@@ -3047,6 +3058,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onSettings: () => _openSettings(isPhone: true),
                 onStreamerMode: () => _showSettings(streamerPage),
                 onSearch: () => _search(isQuick: true),
+                onServerSettings: () => _openServerSettings(isPhone: true),
                 isPhone: true,
               ),
             )
@@ -3100,7 +3112,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           )
                                         : box.maxHeight,
                                   ),
-                                  child: _notices(),
+                                  child: _notices(hasDaily: isList),
                                 ),
                                 Expanded(
                                   // The other pages have the look of the app's theme already.
@@ -3333,7 +3345,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : () => widget.settings.interface = null,
         onDirect: _hasDirect ? _openAllChats : null,
       ),
-      notices: _notices(hasSleepNews: interface.isEdgeBar && !isPhone),
+      notices: _notices(
+        hasSleepNews: interface.isEdgeBar && !isPhone,
+        hasDaily: !isPhone && !interface.isEdgeBar && !interface.isBigScreen,
+      ),
       noticeList: () => _noticeList(
         hasSleepNews: interface.isBigScreen || interface.isEdgeBar,
       ),
@@ -3504,6 +3519,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             : _channelView(
                                 isPhone: false,
                                 hasRoomBeside: hasRoomBeside,
+                                hasDaily: true,
                               )),
                   ),
                   if (beside != null)
@@ -3539,6 +3555,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSearch: () => _search(isQuick: false),
           // The button looks for messages, and the key for places.
           switcherKey: _switcherKey,
+          onServerSettings: () => _openServerSettings(isPhone: false),
           onServer: _closePane,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
@@ -3849,6 +3866,7 @@ class _TopBar extends StatelessWidget {
     required this.onStreamerMode,
     required this.onSearch,
     this.switcherKey,
+    required this.onServerSettings,
     this.onServer,
     this.onPeople,
     this.arePeopleOpen = false,
@@ -3863,6 +3881,7 @@ class _TopBar extends StatelessWidget {
   /// Opens the page about streamer mode.
   final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
+  final VoidCallback onServerSettings;
 
   /// The key that opens the quick switcher. Null for people who don't have it.
   final String? switcherKey;
@@ -3908,6 +3927,14 @@ class _TopBar extends StatelessWidget {
                               '${hasUnread ? ', unread' : ''}',
                           isOpen: isOpen,
                           hasUnread: hasUnread,
+                          menu: isOpen
+                              ? serverMenu(
+                                  context,
+                                  session,
+                                  onSettings: onServerSettings,
+                                )
+                              : const [],
+                          menuButton: isPhone ? 'Menu of ${server.name}' : null,
                           onTap: () {
                             session.selectServer(server.id);
                             onServer?.call();
