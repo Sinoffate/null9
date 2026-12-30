@@ -71,6 +71,8 @@ flutter:
     - licenses/opus.txt
     # The description of NVIDIA's encoder, which the Windows share part is built with.
     - licenses/nvenc.txt
+    # The voice in the Linux app.
+    - licenses/flite.txt
 
   assets:
     # The patch notes shown in the app.
