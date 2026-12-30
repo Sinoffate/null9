@@ -611,7 +611,10 @@ fn router(app: App) -> Router {
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
         )
         .route("/channels/{channel}/call/line", put(call_lines::write).delete(call_lines::remove))
-        .route("/channels/{channel}/call/knock", put(knocks::knock).delete(knocks::take_back))
+        .route(
+            "/channels/{channel}/call/knock",
+            put(knocks::knock).get(knocks::mine).delete(knocks::take_back),
+        )
         .route("/channels/{channel}/call/knocks", get(knocks::list))
         .route("/channels/{channel}/call/knocks/{user}/let-in", post(knocks::let_in))
         .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))

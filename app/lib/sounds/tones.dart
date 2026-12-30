@@ -28,6 +28,9 @@ enum Tone {
   /// Someone else raised a hand. Two high notes, the second one just above.
   hand('Raised hand', [880, 988], minVolume: 0),
 
+  /// Someone knocks on the call. Two low taps on the same note.
+  knock('Knock', [262, 262], minVolume: 0),
+
   /// Asks whether someone is still there. It knocks twice first, unlike all others.
   stillThere('Still there?', [523, 523, 659]);
 

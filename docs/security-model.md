@@ -639,6 +639,8 @@ for streaming with another program, or turn it off.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
   a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.
+- **Knocks on a call** are held back too, with their notification, their sound and their card. A
+  switch lets the app say that someone knocks. It names nobody, and only the page of the call says who it is.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.

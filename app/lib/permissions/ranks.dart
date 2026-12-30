@@ -197,7 +197,10 @@ extension Ranks on Session {
       channel.temporary == null &&
       (channel.may('manage_channels') ||
           channel.kind == ChannelKind.voice &&
-              channel.may('change_channel_sound'));
+              (channel.may('change_channel_sound') ||
+                  triesLater &&
+                      channel.allowsVisitors != null &&
+                      channel.may('change_channel_permissions')));
 
   /// The rows of permissions that the server knows. Someone who may do everything has every
   /// permission there is, so one that they lack does not exist.

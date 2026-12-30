@@ -458,6 +458,21 @@ abstract interface class Null9Api implements FileSource {
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
 
+  /// Asks the people in a call to let this person in. They read [message].
+  Future<void> knock(String channelId, {String message = ''});
+
+  Future<void> takeKnockBack(String channelId);
+
+  /// Where this person's knock stands. Null once it is over, or they have joined.
+  Future<OwnKnockNews?> ownKnock(String channelId);
+
+  /// Who knocks on the call that this device is in, the first one first.
+  Future<List<Knock>> knocks(String channelId);
+
+  /// Lets someone who knocks into the call for one visit. Only the first one who does it
+  /// counts, and it is a [ApiProblem.conflict] for the others.
+  Future<void> letIn(String channelId, String userId);
+
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
   Future<ShareGrant> shareInCall(String channelId, {bool withSound = false});

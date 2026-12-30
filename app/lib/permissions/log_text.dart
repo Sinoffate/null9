@@ -125,6 +125,8 @@ String logText(Session session, LogEntry entry) {
     'member_camera_allowed' => 'allowed the camera of $whom again in $place',
     'member_taken_out' => 'took $whom out of the call in $place',
     'member_let_in' => 'let $whom back into the call in $place',
+    'visitor_let_in' =>
+      'let $whom into the call in $place for one visit, after a knock',
     'member_moved_out' => 'moved $whom out of the call in $place',
     'member_moved_in' => 'moved $whom into the call in $place',
     'join_sound_turned_off' => 'turned off the join sound of $whom',

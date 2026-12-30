@@ -52,6 +52,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     color: widget.channel.color,
   );
   late var _sound = widget.channel.sound;
+  late var _allowsVisitors = widget.channel.allowsVisitors;
 
   /// Whether new messages need a form. Null while this person has not chosen it.
   bool? _isFormOnly;
@@ -76,6 +77,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final hasSound = _sound != old.sound;
     final now = widget.session.channelOf(old.id) ?? old;
     final hasFormOnly = _isFormOnly != null && _isFormOnly != now.isFormOnly;
+    final hasVisitors = _allowsVisitors != old.allowsVisitors;
     if (![
       hasName,
       hasTopic,
@@ -83,6 +85,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       hasColour,
       hasSound,
       hasFormOnly,
+      hasVisitors,
     ].contains(true)) {
       return null;
     }
@@ -93,6 +96,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       color: hasColour ? (value: _look.color) : null,
       sound: hasSound ? _sound : null,
       isFormOnly: hasFormOnly ? _isFormOnly : null,
+      allowsVisitors: hasVisitors ? _allowsVisitors : null,
     );
   }
 
@@ -207,6 +211,26 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               },
               'Move',
               () => unawaited(moveToGroup(context, session, channel)),
+            ),
+          if (_allowsVisitors case final allows?
+              when session.triesLater &&
+                  channel.kind == ChannelKind.voice &&
+                  channel.temporary == null &&
+                  channel.may('change_channel_permissions'))
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('People inside can let others in'),
+              subtitle: Muted(
+                'Someone who sees ${channel.name} but may not join it can knock. '
+                'Anyone in the call can then let them in for that one visit. They '
+                'read no messages here and let nobody in themselves. The log '
+                'shows it.',
+              ),
+              value: allows,
+              // The server asks for the right to join, too.
+              onChanged: allows || channel.may('connect')
+                  ? (allows) => setState(() => _allowsVisitors = allows)
+                  : null,
             ),
           if (session.manageablePlaces.contains(Place.channel(channel.id)))
             _permissions(channel, isChanged: change != null),

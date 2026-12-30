@@ -166,6 +166,9 @@ class CallSounds {
   /// Says that someone else raised a hand.
   void sayHandUp() => _announce(Tone.hand);
 
+  /// Says that someone knocks on the call.
+  void sayKnock() => _announce(Tone.knock);
+
   /// Asks whether the person is still there.
   void askStillThere() {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));

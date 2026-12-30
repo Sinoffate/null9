@@ -3404,6 +3404,7 @@ them in, for one visit.
 | --- | --- | --- |
 | `PUT /channels/{channel}/call/knock` | `message`? | `view_channel`, and one of the two cases below |
 | `DELETE /channels/{channel}/call/knock` | | |
+| `GET /channels/{channel}/call/knock` | | `view_channel` |
 | `GET /channels/{channel}/call/knocks` | | This device in the call, `connect`, and not being a visitor |
 | `POST /channels/{channel}/call/knocks/{user}/let-in` | | The same |
 
@@ -3418,8 +3419,11 @@ them in, for one visit.
   answers `403` with the code `read_only`. A knock without one still works. People who knock are
   members already, so a pause of joining doesn't stop them.
 - A knock waits for 2 minutes. An app counts down from `seconds_left` and then takes it away,
-  because nothing is sent when the time is up. `GET` lists who waits, for an app that has just
+  because nothing is sent when the time is up. `GET` of the knocks lists who waits, for an app that has just
   joined or connected again.
+- `GET` of the own knock is for an app that lost its connection while the person waited. It answers
+  `let_in_by`, which is `null` while they wait, and `seconds_left`. Once the knock is over, or the
+  person has joined, the answer is `404`.
 - **"Not now" stays in the app.** It has no request, and nobody is told. A person whom everyone in
   the call [blocked](#whispers) gets the same answer as anyone else, and waits for
   the full 2 minutes.

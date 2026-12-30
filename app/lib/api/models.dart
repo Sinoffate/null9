@@ -653,6 +653,7 @@ class Channel implements ListRow {
     this.sound = const VoiceSound(),
     this.forms = const [],
     this.isFormOnly = false,
+    this.allowsVisitors,
     this.permissions = const {},
   }) : unreadMessages = unread;
 
@@ -687,6 +688,7 @@ class Channel implements ListRow {
       },
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
+      allowsVisitors = json['allows_visitors'] as bool?,
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -735,6 +737,10 @@ class Channel implements ListRow {
 
   /// Whether every new message needs one of [forms]. Replies in threads don't.
   final bool isFormOnly;
+
+  /// Whether people in the call here can let in someone who knocks and may not join. Null on
+  /// a server that knows no knocking.
+  final bool? allowsVisitors;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -771,6 +777,7 @@ class Channel implements ListRow {
     sound: sound,
     forms: forms,
     isFormOnly: isFormOnly,
+    allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
   );
 }
@@ -791,6 +798,7 @@ class Caller {
     this.watchGroups = const [],
     this.raisedHand,
     this.breakMinutes,
+    this.letInBy,
   });
 
   Caller.fromJson(Json json)
@@ -809,7 +817,8 @@ class Caller {
           id as String,
       ],
       raisedHand = json['raised_hand'] as int?,
-      breakMinutes = json['break_minutes'] as int?;
+      breakMinutes = json['break_minutes'] as int?,
+      letInBy = json['let_in_by'] as String?;
 
   /// By a moderator.
   final bool isMuted;
@@ -847,6 +856,9 @@ class Caller {
   /// For how many full minutes they have been on a break. Null without one.
   final int? breakMinutes;
 
+  /// Who let them in after a knock. Null for who is there without that.
+  final String? letInBy;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -861,6 +873,7 @@ class Caller {
       other.isCameraStopped == isCameraStopped &&
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
+      other.letInBy == letInBy &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -877,13 +890,14 @@ class Caller {
     Object.hashAll(watchGroups),
     raisedHand,
     breakMinutes,
+    letInBy,
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes)';
+      '$raisedHand, $breakMinutes, $letInBy)';
 }
 
 @immutable
@@ -1603,6 +1617,37 @@ class CallGrant {
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
 }
+
+/// Someone who knocks on the call that this device is in.
+class Knock {
+  const Knock({
+    required this.userId,
+    required this.name,
+    required this.username,
+    required this.message,
+    required this.secondsLeft,
+  });
+
+  Knock.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      name = json['user_name'] as String,
+      username = json['username'] as String,
+      message = json['message'] as String,
+      secondsLeft = json['seconds_left'] as int;
+
+  final String userId;
+  final String name;
+
+  /// Nobody else can take this one, unlike [name].
+  final String username;
+
+  /// One line, or nothing.
+  final String message;
+  final int secondsLeft;
+}
+
+/// Where this person's own knock stands. [letInBy] is null while they wait.
+typedef OwnKnockNews = ({String? letInBy, int secondsLeft});
 
 /// Whose whispers this person accepts, on every server and device of theirs.
 class WhisperChoices {

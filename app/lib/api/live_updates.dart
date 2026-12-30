@@ -214,6 +214,17 @@ sealed class LiveUpdate {
       json['channel_id'] as String,
       by: json['by'] as String,
     ),
+    'knock' => LiveKnock(json['channel_id'] as String, Knock.fromJson(json)),
+    'knock_ended' => LiveKnockEnded(
+      json['channel_id'] as String,
+      userId: json['user_id'] as String,
+      by: json['by'] as String?,
+    ),
+    'knock_let_in' => LiveLetIn(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+      secondsLeft: json['seconds_left'] as int,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
@@ -520,6 +531,40 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Someone knocks on the call that this device is in.
+class LiveKnock extends LiveUpdate {
+  const LiveKnock(this.channelId, this.knock);
+
+  final String channelId;
+  final Knock knock;
+}
+
+/// A knock is over before its time. It can be one that this app never heard of.
+class LiveKnockEnded extends LiveUpdate {
+  const LiveKnockEnded(this.channelId, {required this.userId, this.by});
+
+  final String channelId;
+  final String userId;
+
+  /// Who let them in. Null if they took it back, or got in without help.
+  final String? by;
+}
+
+/// Someone let this person in after they had knocked.
+class LiveLetIn extends LiveUpdate {
+  const LiveLetIn(
+    this.channelId, {
+    required this.by,
+    required this.secondsLeft,
+  });
+
+  final String channelId;
+  final String by;
+
+  /// How long they have to join.
+  final int secondsLeft;
 }
 
 /// Another device changed a notification setting.

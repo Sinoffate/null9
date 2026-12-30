@@ -436,6 +436,7 @@ class ChannelChange {
     this.after,
     this.sound,
     this.isFormOnly,
+    this.allowsVisitors,
   }) : isMove = false,
        groupId = null;
 
@@ -447,6 +448,7 @@ class ChannelChange {
       emoji = null,
       color = null,
       topic = null,
+      allowsVisitors = null,
       sound = null,
       isFormOnly = null;
 
@@ -463,6 +465,9 @@ class ChannelChange {
 
   /// Whether new messages need a form of the channel.
   final bool? isFormOnly;
+
+  /// Whether people in the call can let in someone who may not join it.
+  final bool? allowsVisitors;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -487,6 +492,7 @@ class ChannelChange {
     'follows_group': ?followsGroup,
     'sound': ?sound?.toJson(),
     'form_only': ?isFormOnly,
+    'allows_visitors': ?allowsVisitors,
   };
 }
 

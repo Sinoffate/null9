@@ -23,6 +23,7 @@ import '../call/voice_sound.dart';
 import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
 import '../call_signs/call_signs.dart';
+import '../call_signs/knocks.dart';
 import '../direct/direct_messages.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
@@ -204,6 +205,7 @@ class Session extends ChangeNotifier {
     voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    knocks = Knocks(this);
   }
 
   final ServerAddress address;
@@ -227,6 +229,9 @@ class Session extends ChangeNotifier {
 
   /// The raised hands and breaks in this person's own call.
   late final CallSigns signs;
+
+  /// Who knocks on this person's own call, and where this person knocked.
+  late final Knocks knocks;
 
   final Settings? _settings;
 
@@ -1285,6 +1290,7 @@ class Session extends ChangeNotifier {
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
+        knocks.reconnected();
       case LiveHealth(:final warnings):
         _healthIsOver?.cancel();
         healthWarnings.value = warnings;
@@ -1397,6 +1403,12 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveKnock(:final channelId, :final knock):
+        knocks.onKnock(channelId, knock);
+      case LiveKnockEnded(:final channelId, :final userId, :final by):
+        knocks.onEnded(channelId, userId, by: by);
+      case LiveLetIn(:final channelId, :final by, :final secondsLeft):
+        knocks.onLetIn(channelId, by: by, secondsLeft: secondsLeft);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -1704,6 +1716,10 @@ class Session extends ChangeNotifier {
   /// Who is in the call in a channel of the server on screen.
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
+
+  /// The same for a channel of any server.
+  Map<String, Caller> callersAnywhere(String channelId) =>
+      _calls[_serverOf(channelId)]?[channelId] ?? const {};
 
   /// The user ids in every call on a server, by channel.
   Map<String, Iterable<String>> peopleInCalls(String serverId) => {
@@ -2391,7 +2407,11 @@ class Session extends ChangeNotifier {
   /// Whether choosing [channel] would bring this person into its call. Not if
   /// they are there, or on their way.
   bool canJoin(Channel channel) =>
-      mayTalkIn(channel) && _callChannelId != channel.id && !isJoining(channel);
+      mayTalkIn(channel) &&
+      // A full one, where the page offers to knock.
+      knocks.reasonAt(channel) == null &&
+      _callChannelId != channel.id &&
+      !isJoining(channel);
 
   /// Whether this person may join the call in [channel].
   bool mayTalkIn(Channel channel) =>
@@ -2414,6 +2434,10 @@ class Session extends ChangeNotifier {
       _channel(_details[_callServerId], channelId)?.name;
 
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
+
+  /// Whether someone let this person into a call that their roles don't open. They can't
+  /// share or watch a screen there, or let others in.
+  bool get isVisiting => callChannel?.may('connect') == false;
 
   /// Whether the server of the call lets people record it.
   bool get mayRecordCall =>
@@ -2582,6 +2606,13 @@ class Session extends ChangeNotifier {
     final here = on([?server]);
     return here.isNotEmpty ? here : on(_details.values);
   }
+
+  /// Whether this person is in a timeout on the server of a channel.
+  bool isTimedOutAt(String channelId) =>
+      _details[_serverOf(channelId)]?.timedOutUntil != null;
+
+  /// The server of a channel, if it is loaded.
+  String? serverIdOf(String channelId) => _serverOf(channelId);
 
   /// Joins the call in [channel] for someone who did not ask for it just now. They are muted
   /// until they unmute themselves, whatever they chose for their microphone.
@@ -3185,6 +3216,7 @@ class Session extends ChangeNotifier {
     _idleNews?.dispose();
     if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
     signs.dispose();
+    knocks.dispose();
     streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)

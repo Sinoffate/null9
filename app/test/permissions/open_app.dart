@@ -212,6 +212,9 @@ class OpenApp {
   /// How often the sound for someone else's raised hand played.
   int handSounds = 0;
 
+  /// How often the sound for a knock played.
+  int knockSounds = 0;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -288,6 +291,7 @@ class OpenApp {
       askStillThere: askStillThere,
       now: now ?? DateTime.now,
       sayHandUp: () => handSounds++,
+      sayKnock: () => knockSounds++,
       games: games,
       programs: programs,
       soundFiles: soundFiles,

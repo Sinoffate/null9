@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
@@ -602,6 +603,16 @@ class _ChannelListState extends State<ChannelList> {
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (session.knocks.reasonAt(channel) != null)
+        [
+          // The page has the words to send, and says what it means.
+          MenuAction(
+            knockIcon,
+            'Knock',
+            spoken: 'Knock on ${channel.name}',
+            () => widget.onShown(channel),
+          ),
+        ],
       if (channel.kind == ChannelKind.text)
         muteChannelActions(
           context,
