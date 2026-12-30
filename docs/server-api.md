@@ -317,7 +317,7 @@ call. Like a picture, the server can read it.
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
-| `GET /servers/{server}/log?before=&actor_id=&user_id=&action=` | | `view_log` |
+| `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
@@ -392,48 +392,63 @@ People share looks for the app with everyone on a server.
 
 ### The log
 
-The log says who did what, to whom and when. It covers moderation, and changes to roles,
-permissions, channels, invites and the server itself. Nobody can edit it, and entries are
+The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
+changes to roles, permissions, channels, invites and the server itself. Nobody can edit it, and entries are
 deleted after 90 days.
 
 Entries come newest first, 50 at a time, as `entries` and `has_more`. For the next ones,
 pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was about) and
-`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `by_server`,
-`action`, `user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply
+`action` each narrow it down, and so do `place_id` (a channel or group), `since` and `until`
+(times such as `2026-12-30T08:00:00Z`; `until` itself is left out). An entry has `id`, `created_at`, `actor_id`, `by_server`,
+`action`, `user_id`, `role_id`, `channel_id`, `group_id`, `role_name`, `place_name` and
+`details`. The two names are what the role, and the channel or group, were called at that
+moment. They are `null` in entries from before the server kept them. Ids that do not apply
 are `null`. Without an `actor_id`, `by_server` tells what the server did by itself from what
 was done by someone who has deleted their account since. A role, channel or group may have been deleted since.
 
+`people` in the answer has the `id`, `username` and `display_name` of everyone in those
+entries, also of those who left. The names are looked up for each answer and are not in the
+log, so they go when an account is deleted. For the same reason `details` never holds the id
+or name of a person.
+
 | `action` | `details` |
 | --- | --- |
-| `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `member_joined` | `invite_id`. `user_id` is who made the invite |
+| `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
+| `owner_changed`, `server_created` | |
 | `join_sound_turned_off`, `join_sound_allowed` | |
-| `member_banned` | `reason` |
-| `timeout_given` | `minutes`, `reason` |
+| `member_banned` | `reason`, `was_member`. Also what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
+| `member_unbanned` | `reason` and `banned_at` of the ban |
+| `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
+| `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
-| `message_deleted` | None. Only when someone deletes another person's message |
-| `message_pinned`, `message_unpinned` | None. `user_id` is who wrote the message |
-| `reaction_removed` | None. Only when someone removes another person's reaction |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `theme_removed` | None. Only when someone takes out another person's theme |
-| `role_created`, `role_deleted` | `name`, `permissions` |
+| `role_created` | `name`, `permissions`, and `color` if it has one |
+| `role_deleted` | The same, and `position` and `people` (how many had it) |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
-| `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
-| `group_updated` | Changed: `name` |
-| `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
+| `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
+| `group_updated` | Changed: `name`, `reordered` |
+| `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
+| `group_created`, `group_deleted` | `name` |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
-| `spacer_updated` | Changed: `style`, `text`, `align`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
+| `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
-| `invite_deleted` | `invite_id`. `user_id` is who made it |
+| `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `recording_allowed` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
-out. The log never holds message text or invite codes.
+out. `moved` and `reordered` only say that it happened. The log never holds message text,
+names of files or themes, invite codes, internet addresses or devices.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is

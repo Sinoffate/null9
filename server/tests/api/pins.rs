@@ -217,6 +217,7 @@ async fn the_log_says_who_pinned_and_unpinned(db: PgPool) {
         assert_eq!(entries[0]["actor_id"], json!(ann.id));
         assert_eq!(entries[0]["user_id"], json!(bob.id));
         assert_eq!(entries[0]["channel_id"], json!(channel));
+        assert_eq!(entries[0]["details"]["message_id"], json!(message));
         assert!(!log.to_string().contains("secret"));
     }
 }

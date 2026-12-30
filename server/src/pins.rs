@@ -157,5 +157,6 @@ async fn log(
         .bind(message_id)
         .fetch_one(&mut *db)
         .await?;
-    Entry::new(action).place(Place::Channel(channel_id)).person(author).add(db, access).await
+    let entry = Entry::new(action).place(Place::Channel(channel_id)).person(author);
+    entry.detail("message_id", message_id).add(db, access).await
 }
