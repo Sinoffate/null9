@@ -90,7 +90,13 @@ class _NetworkSocket implements LiveSocket {
   int? get closeCode => _socket.closeCode;
 
   @override
-  void send(String message) => _socket.add(message);
+  void send(String message) {
+    try {
+      _socket.add(message);
+    } on StateError {
+      // It is closing, and nobody would hear it. The reader learns that soon.
+    }
+  }
 
   @override
   void close() => unawaited(_socket.close());

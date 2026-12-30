@@ -1,4 +1,3 @@
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/whiteboard/board.dart';
@@ -374,8 +373,14 @@ void main() {
 
   check('treats something unreadable as a lost connection', (tester) async {
     await open(tester);
+    board()
+      ..begin(Offset.zero)
+      ..move(const Offset(100, 0));
     server.push({'type': 'added'});
     await tester.pump();
+    // Nobody can draw something that would be lost.
+    expect(board().canDraw, isFalse);
+    expect(sent('draft'), isEmpty);
     await tester.pump(const Duration(seconds: 2));
     expect(server.sockets.first.isClosed, isTrue);
     expect(server.sockets, hasLength(2));

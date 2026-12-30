@@ -59,7 +59,10 @@ class FakeSocket implements LiveSocket {
   Stream<String> get messages => _messages.stream;
 
   @override
-  void send(String message) => sent.add(jsonDecode(message));
+  void send(String message) {
+    if (isClosed) throw StateError('Nobody hears that any more');
+    sent.add(jsonDecode(message));
+  }
 
   @override
   void close() {

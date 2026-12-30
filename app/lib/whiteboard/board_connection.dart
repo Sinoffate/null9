@@ -138,6 +138,8 @@ class BoardConnection {
         } on Object {
           // The board may not be the same as that of others any more.
           isBroken = true;
+          _socket = null;
+          board.isConnected = false;
           socket.close();
         }
       }
