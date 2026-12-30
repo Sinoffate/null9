@@ -735,6 +735,8 @@ On Android, an interface takes the place of the list of channels.
   as a part of it, so nothing in an interface can hide it. The warnings stand above.
 - While the keyboard is open, that panel is one line, in the normal view too. It keeps the
   encryption, mute, deafen and leave, and whatever is wrong or being recorded.
+- On a phone held sideways or in split screen, the panel is one long line, or two where that has
+  no room, in the normal view too. It still has every sign, "More" and a stream being watched.
 - After joining, the interface stays on screen. If the person holds a button to talk, the page of
   the call opens, because the button is there.
 - The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
@@ -899,7 +901,7 @@ everything about the call stay.
 On a phone, the monster and the party stand above one window and the menu. "Party" shows
 everyone in the call there, in place of "Volume", because each person's menu has that. A
 channel opens as a page, and the monster remembers meanwhile how strong it was. After joining
-a room, the window goes back to the party. People who talk or have a problem come first there, and
+a room, the window goes back to the party. People with a problem come first there, and
 you come last.
 
 ![The role-playing game on a phone, during a call](android-game.png)

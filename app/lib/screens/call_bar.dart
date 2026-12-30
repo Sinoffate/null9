@@ -393,8 +393,8 @@ class CallBar extends StatelessWidget {
   /// encryption, the buttons and whatever is wrong.
   final bool isTyping;
 
-  /// Whether the phone is held sideways. Then it is one line too, but a long one, which has
-  /// room for nearly everything.
+  /// Whether there is little height, as on a phone held sideways. Then it is one long line, or
+  /// two where that has no room, with the same signs as always.
   final bool isLow;
 
   /// Whether the call itself is on screen, with the button to talk.
@@ -539,6 +539,33 @@ class CallBar extends StatelessWidget {
                   style: TextStyle(fontSize: 14, color: palette.listText),
                 ),
         );
+        final music = isIn && state.isForMusic
+            ? opens(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(Icons.music_note, size: 16, color: palette.listText),
+                    Flexible(
+                      child: Text(
+                        'Music, noise removal off',
+                        style: TextStyle(fontSize: 14, color: palette.listText),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : null;
+        final whisperReady = switch (whispers) {
+          final whispers? when isIn => WhisperReady(whispers: whispers),
+          _ => null,
+        };
+        final prioritySign = priority.isOn
+            ? PrioritySign(
+                'You are a priority speaker',
+                colour: palette.listAccent,
+              )
+            : null;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -587,31 +614,11 @@ class CallBar extends StatelessWidget {
               ],
             ),
             if (isIn) microphone,
-            if (isIn && state.isForMusic)
-              opens(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    Icon(Icons.music_note, size: 16, color: palette.listText),
-                    Flexible(
-                      child: Text(
-                        'Music, noise removal off',
-                        style: TextStyle(fontSize: 14, color: palette.listText),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            ?music,
             if (isIn) opens(HeardByViewers(session: session)),
-            if (whispers case final whispers? when isIn)
-              WhisperReady(whispers: whispers),
+            ?whisperReady,
             ArrivalNews(checks: session.codeChecks),
-            if (priority.isOn)
-              PrioritySign(
-                'You are a priority speaker',
-                colour: palette.listAccent,
-              ),
+            ?prioritySign,
             if (isLarge && !isPhone) ?more,
           ],
         );
@@ -649,9 +656,10 @@ class CallBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ?recorded,
-                if (calls.streaming.state.value.isOn)
+                if (!isTyping)
+                  ...shares
+                else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
-                if (!isTyping && next != null) shares.first,
                 Row(
                   spacing: isLong ? 12 : 4,
                   children: [
@@ -675,15 +683,28 @@ class CallBar extends StatelessWidget {
                       SizedBox(width: 48, child: button),
                   ],
                 ),
+                if (!isTyping && !isLong)
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: isIn ? microphone : name),
+                      ?more,
+                    ],
+                  ),
                 WhoSign(checks: session.codeChecks),
                 if (isIn &&
-                    !isLong &&
+                    isTyping &&
                     (!maySpeak ||
                         state.microphoneProblem != null ||
                         MicrophoneSign.isSilent(state)))
                   microphone,
                 if (isIn) opens(HeardByViewers(session: session)),
                 ArrivalNews(checks: session.codeChecks),
+                if (!isTyping)
+                  Wrap(
+                    spacing: 16,
+                    children: [?music, ?whisperReady, ?prioritySign],
+                  ),
               ],
             ),
           );

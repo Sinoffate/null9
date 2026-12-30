@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/recording_agreement.dart';
+import 'package:null9/call/watching.dart';
 import 'package:null9/interfaces/app_interface.dart';
 import 'package:null9/interfaces/grim/choir.dart';
 import 'package:null9/interfaces/grim/grim_state.dart';
@@ -17,6 +18,7 @@ import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
+import 'package:null9/screens/watching_view.dart';
 import 'package:null9/theme/palette.dart';
 
 import '../permissions/open_app.dart';
@@ -342,6 +344,62 @@ void main() {
     expect(colourOf(Icons.mic_off_outlined), palette.listText);
     expect(find.text('You are muted').hitTestable(), findsOne);
   });
+
+  for (final (interface, size) in const [
+    (null, Size(390, 420)),
+    (null, Size(600, 340)),
+    (null, phone),
+    ('dive', Size(844, 390)),
+  ]) {
+    testWidgets(
+      'The panel of the call keeps every sign in ${interface ?? 'the '
+              'normal view'} at $size',
+      (tester) async {
+        final it = SceneApp('dive')..settings.interface = interface;
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {'mako': {}});
+        await it.show(tester, {
+          'Workshop': {
+            'ann': {'priority': true},
+            'mako': {},
+          },
+        });
+        final more = find.descendant(
+          of: find.byType(CallBar),
+          matching: find.text('More'),
+        );
+        void hasAll() {
+          expect(tester.takeException(), isNull);
+          for (final one in [
+            more,
+            find.byType(MicrophoneSign),
+            find.byType(EncryptionSign),
+            find.text('You are a priority speaker'),
+            find.bySemanticsLabel('Mute'),
+            find.bySemanticsLabel('Leave call'),
+          ]) {
+            expect(one.hitTestable(), findsOne);
+          }
+        }
+
+        hasAll();
+        it.calls.watching.state.value = const WatchState(
+          watched: [
+            WatchedShare(
+              id: 1,
+              channelId: 'Workshop',
+              userId: 'mako',
+              name: 'Mako',
+              phase: WatchPhase.watching,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(WatchPanel).hitTestable(), findsOne);
+        hasAll();
+      },
+    );
+  }
 
   final forPhones = [
     for (final one in interfaces)
