@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/guests/models.dart';
 import 'package:null9/state/code_checks.dart';
 import 'package:null9/state/known_devices.dart';
 
@@ -505,8 +506,8 @@ void main() {
         known: known,
         personCodeOf: (person) => personCodes[person.id],
         canRemember: (userId) => !guests.contains(userId),
-        guestNoteOf: (userId) =>
-            guests.contains(userId) ? 'guest of Ann' : null,
+        guestSignOf: (userId) =>
+            guests.contains(userId) ? const GuestSign(host: 'Ann') : null,
       );
     });
 

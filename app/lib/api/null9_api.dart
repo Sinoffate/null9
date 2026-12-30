@@ -402,6 +402,7 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+
   /// The code of a guest pass is wrong, or the pass was used up or has ended.
   passNotValid,
 

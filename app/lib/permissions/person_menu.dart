@@ -7,6 +7,8 @@ import '../api/null9_api.dart';
 import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
 import '../pokes/poke_dialog.dart';
+import '../guests/guest_actions.dart';
+import '../guests/guest_mark.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
@@ -32,6 +34,13 @@ List<Widget> personActions(
   String userId, {
   Channel? call,
 }) {
+  // A guest can do nothing about anyone but turn them down and compare codes.
+  if (session.isGuest) return const [];
+  if (session.guestSignOf(userId) != null) {
+    return call == null
+        ? const []
+        : guestActions(context, session, userId, call);
+  }
   final server = session.server;
   final member = session.memberOf(userId);
   if (server == null || member == null) return const [];
@@ -193,6 +202,11 @@ class PersonMenu extends StatelessWidget {
           name,
           leading: PersonPicture(id: userId, name: name, size: 22),
         ),
+        if (GuestMark.of(session, userId) case final mark?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(40, 0, 10, 6),
+            child: mark,
+          ),
         const MenuLine(),
         ...items,
       ],

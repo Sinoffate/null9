@@ -5,10 +5,12 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/voice_sound.dart';
+import '../guests/passes.dart';
 import '../invites/invite_code.dart';
 import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
 import '../permissions/limits.dart';
+import '../permissions/navigation.dart';
 import '../permissions/parts.dart' show problemText;
 import '../state/session.dart';
 import '../streamer_mode/covered.dart';
@@ -17,21 +19,111 @@ import '../theme/palette.dart';
 import 'parts.dart';
 import 'temporary_channel.dart';
 
-Future<void> showInviteDialog(BuildContext context, Session session) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Invite people'),
-        scrollable: true,
-        content: SizedBox(width: 520, child: InviteMaker(session: session)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
+/// Opens on a guest pass for [guestIn], if there is one.
+Future<void> showInviteDialog(
+  BuildContext context,
+  Session session, {
+  Channel? guestIn,
+}) {
+  final open = ServerNavigation.maybeOf(context);
+  return showDialog<void>(
+    context: context,
+    builder: (context) => _InviteDialog(
+      session: session,
+      guestIn: guestIn,
+      onShowOpen: open == null
+          ? null
+          : () {
+              Navigator.pop(context);
+              open(const InvitesPlace());
+            },
+    ),
+  );
+}
+
+class _InviteDialog extends StatefulWidget {
+  const _InviteDialog({required this.session, this.guestIn, this.onShowOpen});
+
+  final Session session;
+  final Channel? guestIn;
+  final VoidCallback? onShowOpen;
+
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
+
+class _InviteDialogState extends State<_InviteDialog> {
+  /// What the person may do as the window opens.
+  late final bool _maySendInvites =
+      widget.session.server?.permissions.contains('create_invites') ?? false;
+  late final bool _mayInviteGuests =
+      widget.session.channelsForGuests.isNotEmpty;
+  late bool _isGuest =
+      _mayInviteGuests && (widget.guestIn != null || !_maySendInvites);
+
+  Widget _kinds(BuildContext context) => RadioGroup<bool>(
+    groupValue: _isGuest,
+    onChanged: (isGuest) => setState(() => _isGuest = isGuest!),
+    child: Material(
+      type: MaterialType.transparency,
+      child: Column(
+        children: [
+          for (final (isGuest, title, detail) in [
+            (
+              false,
+              'To ${widget.session.server?.name ?? 'the server'}',
+              'They make an account and stay',
+            ),
+            (
+              true,
+              'To one call, as a guest',
+              'For an evening, without an account',
+            ),
+          ])
+            RadioListTile<bool>(
+              contentPadding: EdgeInsets.zero,
+              value: isGuest,
+              title: Text(title),
+              subtitle: Text(detail),
+            ),
         ],
       ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    void close() => Navigator.pop(context);
+    final kinds = [if (_mayInviteGuests && _maySendInvites) _kinds(context)];
+    return AlertDialog(
+      title: Text(_isGuest ? 'Invite a guest' : 'Invite people'),
+      scrollable: true,
+      content: SizedBox(
+        width: 520,
+        child: _isGuest
+            ? PassMaker(
+                session: widget.session,
+                channel: widget.guestIn,
+                above: kinds,
+                onCancel: close,
+                onShowOpen: widget.onShowOpen,
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 16,
+                children: [
+                  ...kinds,
+                  InviteMaker(session: widget.session),
+                ],
+              ),
+      ),
+      actions: [
+        if (!_isGuest) TextButton(onPressed: close, child: const Text('Close')),
+      ],
     );
+  }
+}
 
 /// Makes an invite to the server on screen.
 class InviteMaker extends StatefulWidget {

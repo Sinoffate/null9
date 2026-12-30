@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../guests/passes.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'names.dart';
@@ -138,7 +139,8 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
-    InvitesPlace() => _mayAny(const {'create_invites'}),
+    InvitesPlace() =>
+      _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
     LogPlace() => _mayAny(const {'view_log'}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,

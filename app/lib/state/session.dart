@@ -165,7 +165,7 @@ class Session extends ChangeNotifier {
       _ownCall,
       usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
       canRemember: canRemember,
-      guestNoteOf: (userId) => guestSignOf(userId)?.inText,
+      guestSignOf: guestSignOf,
       known: knownDevices,
       personCodeOf: calls.personCode,
     );
@@ -196,7 +196,10 @@ class Session extends ChangeNotifier {
   /// it for its own.
   final bool Function() _isCallElsewhere;
 
+  bool get isCallElsewhere => _isCallElsewhere();
+
   /// [CallService.state], as long as the call can be this session's.
+  ValueListenable<CallState> get callState => _ownCall;
   late final ValueNotifier<CallState> _ownCall = ValueNotifier(_ownCallNow);
   CallState get _ownCallNow =>
       _isCallElsewhere() ? const CallState() : calls.state.value;
@@ -544,6 +547,14 @@ class Session extends ChangeNotifier {
       host: host == null ? null : currentNameOf(host),
       until: guest.expiresAt,
     );
+  }
+
+  /// The name of someone with whose guest they are, for a sentence. Where the name stands
+  /// alone, the mark belongs beside it.
+  String nameInWords(String userId, {String? serverId}) {
+    final name = nameOf(userId, serverId: serverId);
+    final sign = guestSignOf(userId);
+    return sign == null ? name : '$name (${sign.inText})';
   }
 
   /// Whether the devices of someone may be noted for later calls. The key of a guest is gone

@@ -240,7 +240,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
-    _volumes = CallVolumes(_session.calls, widget.settings);
+    _volumes = CallVolumes(
+      _session.calls,
+      widget.settings,
+      state: _session.callState,
+      canKeep: _session.canRemember,
+    );
     _cameraChoices = CallCameraChoices(_session, widget.settings);
     _session.addListener(_onSession);
     _priority = PrioritySpeakers(_session, widget.settings);
@@ -449,8 +454,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : KeyEventResult.ignored;
   }
 
+  static const _worksWithoutCall = <HotkeyUse>{
+    HotkeyAction.skipMessage,
+    HotkeyAction.readAloud,
+    HotkeyAction.nextChannel,
+    HotkeyAction.previousChannel,
+    HotkeyAction.search,
+  };
+
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyUse use) {
+    // The call is on the page for guests, which has the buttons for it.
+    if (_session.isCallElsewhere && !_worksWithoutCall.contains(use)) return;
     final call = CallActions(context, _session, widget.settings, _priority);
     if (use case SoundHotkey(:final soundId)) {
       final sound = _board?.find(soundId);

@@ -390,6 +390,15 @@ const _groups = [
       alsoFor: 'create link',
     ),
   ]),
+  PermissionGroup._(_people, 'Invite guests', [
+    PermissionInfo._(
+      'invite_guests',
+      _Reach.voice,
+      'Invite guests',
+      detail: 'Into one call, without an account, for a day at most',
+      alsoFor: 'guest pass visitor link',
+    ),
+  ]),
   PermissionGroup._(_people, 'Give and end timeouts', [
     PermissionInfo._(
       'time_out_members',

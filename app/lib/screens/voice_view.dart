@@ -8,6 +8,7 @@ import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
+import '../guests/guest_mark.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
@@ -90,7 +91,7 @@ class _Join extends StatelessWidget {
   List<String> get _recorders => [
     for (final MapEntry(key: id, value: caller)
         in session.callers(channel.id).entries)
-      if (caller.isRecording) session.nameOf(id),
+      if (caller.isRecording) session.nameInWords(id),
   ];
 
   /// Whether a message above says that the encryption of this call did not work.
@@ -166,7 +167,7 @@ class _Join extends StatelessWidget {
                       Avatar(id: id, name: session.nameOf(id)),
                       Expanded(
                         child: Text(
-                          '${session.nameOf(id)} shares a screen',
+                          '${session.nameInWords(id)} shares a screen',
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),
@@ -393,6 +394,7 @@ class _InCallState extends State<_InCall> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      ?GuestMark.of(session, id),
                       Text(
                         words,
                         style: TextStyle(fontSize: 14, color: palette.muted),
@@ -477,6 +479,7 @@ class _InCallState extends State<_InCall> {
         spacing: 12,
         children: [
           if (state.isForMusic) const _ForMusic(),
+          GuestArrivals(session: session, channel: channel),
           if (isJoining)
             const CallMessage(
               isError: false,

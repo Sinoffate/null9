@@ -57,7 +57,7 @@ String? recordersInWords(
 ) {
   final names = [
     for (final caller in callers)
-      if (caller.isRecording) caller.isMe ? 'You' : caller.name,
+      if (caller.isRecording) caller.isMe ? 'You' : caller.nameInWords,
   ];
   if (names.isEmpty) return null;
   final are = names.length == 1 && names.first != 'You' ? 'is' : 'are';

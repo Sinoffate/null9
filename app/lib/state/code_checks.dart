@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../guests/models.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import 'known_devices.dart';
@@ -58,7 +59,7 @@ class CodeChecks extends ChangeNotifier {
     required this._known,
     required this._personCodeOf,
     this._canRemember = _always,
-    this._guestNoteOf = _nothing,
+    this.guestSignOf = _nobody,
   }) {
     _state.addListener(_onState);
     _known.addListener(notifyListeners);
@@ -76,10 +77,10 @@ class CodeChecks extends ChangeNotifier {
   final bool Function(String userId) _canRemember;
 
   /// What tells a guest apart, such as "guest of Ann". Null for everyone else.
-  final String? Function(String userId) _guestNoteOf;
+  final GuestSign? Function(String userId) guestSignOf;
 
   static bool _always(String userId) => true;
-  static String? _nothing(String userId) => null;
+  static GuestSign? _nobody(String userId) => null;
 
   static const _newsFor = Duration(seconds: 10);
 
@@ -173,11 +174,12 @@ class CodeChecks extends ChangeNotifier {
       (other) => other.userId != person.userId && plain(other) == plain(person),
     );
     if (!isShared) return person.name;
-    final note =
-        _guestNoteOf(person.userId) ??
-        '@${usernameOf(person.userId) ?? person.userId}';
-    return '${person.name.trim()} ($note)';
+    return '${person.name.trim()} (${noteOf(person.userId)})';
   }
+
+  /// What tells someone apart from others with the same name.
+  String noteOf(String userId) =>
+      guestSignOf(userId)?.inText ?? '@${usernameOf(userId) ?? userId}';
 
   /// The name of a device that is still here. The server can say it after the keys did.
   String? _nameNow(_Device device) => switch (_others

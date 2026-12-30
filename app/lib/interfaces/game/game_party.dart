@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../guests/guest_mark.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/caller_menu.dart';
 import '../../screens/person_in_call.dart';
@@ -9,6 +10,7 @@ import '../../screens/watch_parts.dart';
 import '../../screens/who_is_here.dart';
 import '../interface_host.dart';
 import '../party.dart';
+import '../../theme/palette.dart';
 import 'game_colours.dart';
 import 'game_parts.dart';
 import 'game_scroll.dart';
@@ -218,6 +220,12 @@ class _Figure extends StatelessWidget {
                   ),
                 ),
                 if (facts != null) ...[
+                  if (facts.guest != null)
+                    Icon(
+                      guestIcon,
+                      size: 16,
+                      color: guestColour(context.palette),
+                    ),
                   if (facts.isRecording)
                     const Icon(
                       recordingIcon,
