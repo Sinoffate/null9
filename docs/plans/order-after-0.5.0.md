@@ -1,9 +1,10 @@
 # The order after 0.5.0
 
-A suggestion for the project owner, who can change any of it. It puts the 37 features that the owner
-picked on 30 December 2026, and one that they added, around the five releases that already have an order. **Nothing here is
-approved to be built yet,** apart from what the owner chose before: game nights come first, and all
-five of those releases come before the developer tools of 0.6.0.
+The project owner picked 37 features on 30 December 2026 and added one. This is their order, around
+the five releases of game nights that were planned before. The owner chose it the same day, with
+the small daily ones right after 0.5.1, and can change it. **Choosing the order is not yet a yes to
+build a feature.** Each plan goes to the owner first. All five releases still come before the
+developer tools of 0.6.0.
 
 Four plans say what each feature does:
 
