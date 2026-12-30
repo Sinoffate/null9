@@ -60,6 +60,7 @@ Future<void> main() async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
+  settings.isTestVersion = (await loadPatchNotes()).first.version.isTest;
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(

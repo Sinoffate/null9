@@ -83,6 +83,39 @@ void main() {
     expect(find.text('Patch notes'), findsOneWidget);
   });
 
+  testWidgets('offers what is coming only in a test version', (tester) async {
+    final settings = Settings(FakeSettingsStore());
+    final offer = find.text('Try what is coming in 0.5.0');
+    Future<void> show() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatesView(
+              key: UniqueKey(),
+              source: source,
+              settings: settings,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show();
+    expect(find.text('Check for updates'), findsOneWidget);
+    expect(offer, findsNothing);
+
+    settings.isTestVersion = true;
+    await show();
+    expect(settings.triesNext, isFalse);
+    await tester.tap(offer);
+    await tester.pump();
+    expect(settings.triesNext, isTrue);
+    await tester.tap(offer);
+    await tester.pump();
+    expect(settings.triesNext, isFalse);
+  });
+
   testWidgets('does not check until asked', (tester) async {
     await open(tester);
     expect(source.checks, 0);
