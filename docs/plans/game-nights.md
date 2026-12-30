@@ -2,8 +2,9 @@
 
 Nineteen features that the project owner picked on 30 December 2026, in five small releases
 after 0.5.0. The owner chose the same day that they come before the developer tools of 0.6.0.
-**Nothing of it is built.** Each release gets its issues, with an owner and a "done when" line for
-each, when its turn comes. The owner can change the order.
+**Nothing of it is built.** The owner also asked for as much as possible to be built at the same
+time. So work on all five starts now where it can, and the order says what is reviewed and
+released first. The owner can change the order.
 
 ## The five releases
 
@@ -106,6 +107,15 @@ Null9.
 
 ## 0.5.2 Home server
 
+| Task | Owner | Needs |
+| --- | --- | --- |
+| [#599](https://github.com/Sinoffate/null9/issues/599) Design the screens | `ux-engineer` |  |
+| [#600](https://github.com/Sinoffate/null9/issues/600) Game server status, on the server | `infrastructure-engineer` | A trial |
+| [#601](https://github.com/Sinoffate/null9/issues/601) Server room, on the server | `infrastructure-engineer` | [#600](https://github.com/Sinoffate/null9/issues/600), a decision record |
+| [#602](https://github.com/Sinoffate/null9/issues/602) Both in the app | `software-engineer` | [#599](https://github.com/Sinoffate/null9/issues/599), [#600](https://github.com/Sinoffate/null9/issues/600), [#601](https://github.com/Sinoffate/null9/issues/601) |
+
+Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Sinoffate/null9/issues/529) is built.
+
 ### Game server status
 
 - **What it does:** a panel with the group's own game servers: up or down, how many people play,
@@ -175,6 +185,16 @@ Null9.
 
 ## 0.5.3 Memories
 
+| Task | Owner | Needs |
+| --- | --- | --- |
+| [#571](https://github.com/Sinoffate/null9/issues/571) Design the screens | `ux-engineer` |  |
+| [#577](https://github.com/Sinoffate/null9/issues/577) Photo wall | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
+| [#579](https://github.com/Sinoffate/null9/issues/579) Quote book | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
+| [#581](https://github.com/Sinoffate/null9/issues/581) Achievements | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
+| [#583](https://github.com/Sinoffate/null9/issues/583) Celebrations | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571), and the answer of `security-engineer` |
+
+Group stats get their issue once `security-engineer` has agreed to what is kept.
+
 ### Photo wall
 
 - **What it does:** "Put on the wall" on a picture in a channel. The wall shows them by month, and
@@ -222,6 +242,15 @@ Null9.
 
 ## 0.5.4 The table
 
+| Task | Owner | Needs |
+| --- | --- | --- |
+| [#573](https://github.com/Sinoffate/null9/issues/573) Design the screens | `ux-engineer` |  |
+| [#585](https://github.com/Sinoffate/null9/issues/585) Whiteboard | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573), and the answer of `security-engineer` before boards are stored |
+| [#587](https://github.com/Sinoffate/null9/issues/587) Dice and the list of turns | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
+| [#589](https://github.com/Sinoffate/null9/issues/589) Tournament brackets | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
+
+Tokens on a map get their issue once the whiteboard is built.
+
 ### Whiteboard
 
 - **What it does:** a board in a voice channel, next to shares and cameras. Pen, lines, shapes, text,
@@ -255,6 +284,15 @@ Null9.
 - **Left out:** a second chance for losers, prizes, and reading scores from games.
 
 ## 0.5.5 Sound
+
+| Task | Owner | Needs |
+| --- | --- | --- |
+| [#575](https://github.com/Sinoffate/null9/issues/575) Design the screens | `ux-engineer` |  |
+| [#592](https://github.com/Sinoffate/null9/issues/592) Voice effects | `network-engineer` | A trial, [#575](https://github.com/Sinoffate/null9/issues/575) |
+| [#594](https://github.com/Sinoffate/null9/issues/594) Positional voice | `network-engineer` | A trial, [#575](https://github.com/Sinoffate/null9/issues/575) |
+| [#596](https://github.com/Sinoffate/null9/issues/596) Sound rooms | `software-engineer` | [#575](https://github.com/Sinoffate/null9/issues/575) for the look |
+
+Shared music gets its issue once the server's record and the Plex part of [#529](https://github.com/Sinoffate/null9/issues/529) are built.
 
 ### Voice effects
 
