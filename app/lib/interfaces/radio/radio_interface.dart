@@ -11,6 +11,7 @@ import '../interface_host.dart';
 import '../scene_fonts.dart';
 import '../scene_pages.dart';
 import '../scene_people.dart';
+import '../scene_rooms.dart';
 import '../scene_theme.dart';
 import '../text_channels.dart';
 import 'radio_drawing.dart';
@@ -317,30 +318,22 @@ class _RadioInterfaceState extends State<RadioInterface> {
     );
   }
 
-  Station _stationOf(Channel room) {
-    final callers = host.session.callers(room.id);
-    final isMine = room.id == host.session.callChannel?.id;
-    return (
-      id: room.id,
-      name: room.name,
-      people: switch (callers.length) {
-        0 => isMine ? 'Only you' : 'Empty',
-        1 => isMine ? 'Only you' : '1 person',
-        final count => '$count people',
-      },
-      isRecorded: callers.values.any((caller) => caller.isRecording),
-    );
-  }
+  Station _stationOf(Channel room) => (
+    id: room.id,
+    name: room.name,
+    people: countInWords(host, room),
+    isRecorded: host.session
+        .callers(room.id)
+        .values
+        .any((caller) => caller.isRecording),
+  );
 
   /// The room at the needle, and what someone should know before they join.
   Widget _about(Channel room, {required bool isNarrow}) {
     final session = host.session;
     final isMine = room.id == session.callChannel?.id;
     final callers = sceneCallers(host, room);
-    final recorders = [
-      for (final caller in callers)
-        if (caller.isRecording) caller.isMe ? 'You' : caller.name,
-    ];
+    final recorders = recordersInWords(host, room, callers);
     final names = [
       for (final caller in callers)
         if (!caller.isMe) caller.name,
@@ -361,19 +354,13 @@ class _RadioInterfaceState extends State<RadioInterface> {
             style: RadioLook.title.copyWith(fontSize: isNarrow ? 22 : 27),
           ),
         ),
-        if (recorders.isNotEmpty)
+        if (recorders != null)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 6,
             children: [
               const Icon(recordingIcon, size: 18, color: RadioLook.brass),
-              Expanded(
-                child: Text(
-                  '${namesInWords(recorders)} '
-                  '${recorders.length == 1 && recorders.first != 'You' ? 'is' : 'are'} '
-                  'recording this call.${isMine ? '' : ' You join muted.'}',
-                ),
-              ),
+              Expanded(child: Text(recorders)),
             ],
           ),
         if (!isMine)
@@ -386,7 +373,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
         else if (names.isEmpty)
           const Text('Nobody else is in here yet.'),
         if (!isMine && call != null) Text('You are still in ${call.name}.'),
-        if (!isMine && !session.canJoin(room) && !session.isJoining(room))
+        if (RoomDoor.of(host, room) == RoomDoor.shut)
           const Text("You can't join here now."),
       ],
     );
@@ -526,49 +513,20 @@ class _JoinKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final session = host.session;
-    final isMine = room.id == session.callChannel?.id;
-    final isJoining = session.isJoining(room);
-    final mayJoin = session.canJoin(room);
-    final (words, spoken, back, ink, onTap) = isJoining
-        ? (
-            'Joining…',
-            'Joining ${room.name}',
-            RadioLook.noJoin,
-            RadioLook.noJoinInk,
-            null,
-          )
-        : isMine
-        ? (
-            'On air',
-            'You are in ${room.name}. Open the call',
-            RadioLook.onAir,
-            RadioLook.hollow,
-            () => host.open(room),
-          )
-        : mayJoin
-        ? (
-            'Join',
-            'Join ${room.name}',
-            RadioLook.join,
-            RadioLook.hollow,
-            () => host.join(room),
-          )
-        // The normal page says why not.
-        : (
-            'Look',
-            'Look at ${room.name}, without joining',
-            RadioLook.noJoin,
-            RadioLook.noJoinInk,
-            () => host.open(room),
-          );
+    final door = RoomDoor.of(host, room);
+    final (words, back) = switch (door) {
+      RoomDoor.joining => ('Joining…', RadioLook.noJoin),
+      RoomDoor.inside => ('On air', RadioLook.onAir),
+      RoomDoor.canJoin => ('Join', RadioLook.join),
+      RoomDoor.shut => ('Look', RadioLook.noJoin),
+    };
     return SizedBox(
       width: isNarrow ? 104 : 168,
       child: _Key(
-        onTap: onTap,
+        onTap: door.actionOn(host, room),
         colour: back,
-        ink: ink,
-        isDown: isMine || isJoining,
+        ink: back == RadioLook.noJoin ? RadioLook.noJoinInk : RadioLook.hollow,
+        isDown: door == RoomDoor.inside || door == RoomDoor.joining,
         padding: EdgeInsets.symmetric(
           horizontal: 6,
           vertical: isNarrow ? 18 : 30,
@@ -577,7 +535,7 @@ class _JoinKey extends StatelessWidget {
           fit: BoxFit.scaleDown,
           child: Text(
             words,
-            semanticsLabel: spoken,
+            semanticsLabel: door.spoken(room),
             style: RadioLook.title.copyWith(fontSize: isNarrow ? 22 : 28),
           ),
         ),
