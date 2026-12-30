@@ -325,8 +325,8 @@ warning. A warning about encryption comes before the question.
 - **When Null9 is not in front,** a notification has the question, the person's own hotkey and "I'm
   ready". It goes away with the check. Windows can hold notifications back during a game, so a short
   sound comes too.
-- **On Android,** the notification has the button, also on the locked screen. The one for the call stays
-  as it is.
+- **On Android,** the notification has the button, also on the locked screen. It has the
+  channel's name and who asks, and nothing else. The one for the call stays as it is.
 - **With "Do not disturb"** no notification comes. The sounds do, because they belong to the call, like
   those for joining.
 
@@ -370,8 +370,8 @@ For [#567](https://github.com/Sinoffate/null9/issues/567).
   and in the list, and the result shows the person's picture too.
 - **Nobody sees anything before "Spin".** What was typed stays until it is thrown away or Null9
   closes.
-- **The window says that everyone in the channel sees the entries.** The server reads them, as it does
-  the messages in a channel, and stores nothing.
+- **The window says who can read the entries:** everyone in the channel, and whoever runs the server.
+  It also says that nothing is stored.
 
 ![The wheel turns for everyone](desktop-wheel.png)
 
