@@ -173,6 +173,140 @@ void main() {
     });
   });
 
+  group('The role-playing game on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('role_playing_game'));
+
+    void write(int count) {
+      for (var n = 0; n < count; n++) {
+        final message = it.api.post('raids', 'Tonight at nine?', by: 'vee');
+        it.live.event('message_created', message.seq, message: message);
+      }
+    }
+
+    testWidgets('remembers the monster while a channel is read', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      write(3);
+      await tester.pumpAndSettle();
+      expect(find.text('3 unread'), findsOne);
+      await tapOn(tester, find.text('Read'));
+      expect(find.text('3 unread'), findsOne);
+      await tapOn(tester, find.text('raids'));
+      expect(find.byType(TimelineView), findsOne);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      // Where they were, and what came of it.
+      expect(find.text('Read which channel?'), findsOne);
+      expect(
+        find.text('The Backlog takes 3 damage. It is defeated!'),
+        findsOne,
+      );
+      expect(find.text('Victory'), findsOne);
+    });
+
+    testWidgets('joins only from Travel, and then shows the party', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await tapOn(tester, find.text('Travel'));
+      expect(it.session.callChannel, isNull);
+      await tapOn(tester, find.text('Workshop'));
+      expect(it.session.callChannel!.id, 'Workshop');
+      expect(find.text('Travel to which room?'), findsNothing);
+    });
+  });
+
+  group('The Grim Engine on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('grim_engine'));
+
+    testWidgets('joins only on the button that says so', (tester) async {
+      await it.open(tester, size: phone);
+      expect(it.session.callChannel, isNull);
+      final join = find.text('Just join Workshop');
+      await tester.scrollUntilVisible(
+        join,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(it.session.callChannel, isNull);
+      await tapOn(tester, join);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    testWidgets('shows two rows of a full call, and the rest on a button', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {for (var n = 0; n < 10; n++) 'p$n': {}});
+      expect(find.byType(Slider), findsNWidgets(6));
+      final more = find.text('and 4 more');
+      await tester.ensureVisible(more);
+      await tapOn(tester, more);
+      expect(find.byType(Slider), findsNWidgets(10));
+    });
+
+    testWidgets('hangs the cranks at one height', (tester) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {
+        'mako': {},
+        'tess': {'muted': true},
+      });
+      final cranks = find.byType(Slider);
+      expect(
+        tester.getTopLeft(cranks.first).dy,
+        moreOrLessEquals(tester.getTopLeft(cranks.last).dy, epsilon: 4),
+      );
+    });
+
+    testWidgets('says that the ping is unknown, not that there is no call', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      await tester.scrollUntilVisible(
+        find.text('Ping'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Unknown'), findsOne);
+      expect(find.text('No call'), findsNothing);
+    });
+
+    testWidgets('opens a canticle as the usual page', (tester) async {
+      await it.open(tester, size: phone);
+      await tapOn(tester, find.textContaining('raids'));
+      expect(find.byType(TimelineView), findsOne);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Choir of the still connected'), findsOne);
+    });
+  });
+
+  testWidgets('The line about the call says when the microphone is muted', (
+    tester,
+  ) async {
+    final it = SceneApp('dive');
+    // Held sideways, where all of the panel is one line.
+    await it.open(tester, size: const Size(844, 390));
+    await it.joinWorkshop(tester, {'mako': {}});
+    Finder icon(IconData icon) => find.descendant(
+      of: find.byType(MicrophoneSign),
+      matching: find.byIcon(icon).hitTestable(),
+    );
+    Color colourOf(IconData sign) => tester.widget<Icon>(icon(sign)).color!;
+
+    final palette = tester.element(find.byType(MicrophoneSign)).palette;
+    expect(colourOf(Icons.mic), palette.listAccent);
+    await it.calls.setMuted(true);
+    await tester.pumpAndSettle();
+    expect(icon(Icons.mic), findsNothing);
+    expect(colourOf(Icons.mic_off_outlined), palette.listText);
+    expect(find.text('You are muted').hitTestable(), findsOne);
+  });
+
   final forPhones = [
     for (final one in interfaces)
       if (one.phone != null) one,

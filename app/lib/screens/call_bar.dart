@@ -362,6 +362,7 @@ class CallBar extends StatelessWidget {
     this.whispers,
     this.isPhone = false,
     this.isTyping = false,
+    this.isLow = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
@@ -391,6 +392,10 @@ class CallBar extends StatelessWidget {
   /// Whether the keyboard of the phone is open. Then only one line stays, with the
   /// encryption, the buttons and whatever is wrong.
   final bool isTyping;
+
+  /// Whether the phone is held sideways. Then it is one line too, but a long one, which has
+  /// room for nearly everything.
+  final bool isLow;
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
@@ -466,7 +471,7 @@ class CallBar extends StatelessWidget {
               channel,
               hasShare: !isPhone,
             ))
-              CallButton(control, isIconOnly: isTyping),
+              CallButton(control, isIconOnly: isTyping || isLow),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -632,7 +637,12 @@ class CallBar extends StatelessWidget {
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
-        if (isTyping) {
+        if (isTyping || isLow) {
+          final isLong =
+              isIn &&
+              !isTyping &&
+              !isLarge &&
+              MediaQuery.sizeOf(context).width >= 640;
           return _CallPanel(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             child: Column(
@@ -641,21 +651,33 @@ class CallBar extends StatelessWidget {
                 ?recorded,
                 if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
+                if (!isTyping && next != null) shares.first,
                 Row(
-                  spacing: 4,
+                  spacing: isLong ? 12 : 4,
                   children: [
                     Expanded(
-                      child: EncryptionSign(
-                        state: state,
-                        onTap: () => showWhoIsHere(context),
+                      child: Row(
+                        spacing: 16,
+                        children: [
+                          if (isLong) Flexible(child: name),
+                          Flexible(
+                            child: EncryptionSign(
+                              state: state,
+                              onTap: () => showWhoIsHere(context),
+                            ),
+                          ),
+                          if (isLong) Flexible(child: microphone),
+                        ],
                       ),
                     ),
+                    if (isLong) ?more,
                     for (final button in buttons)
                       SizedBox(width: 48, child: button),
                   ],
                 ),
                 WhoSign(checks: session.codeChecks),
                 if (isIn &&
+                    !isLong &&
                     (!maySpeak ||
                         state.microphoneProblem != null ||
                         MicrophoneSign.isSilent(state)))

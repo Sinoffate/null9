@@ -33,12 +33,21 @@ final grimEngine = AppInterface(
   picture: (_) =>
       const CustomPaint(size: Size.infinite, painter: _SmallPicture()),
   build: (_, host) => GrimEngine(host: host),
+  phone: PhoneInterface(
+    build: (_, host) => GrimEngine(host: host, isPhone: true),
+    call: (settings) => grimPalette(GrimColours.plainLook, settings),
+    page: (settings) => grimPalette(GrimColours.paperLook, settings),
+  ),
 );
 
 class GrimEngine extends StatefulWidget {
-  const GrimEngine({super.key, required this.host});
+  const GrimEngine({super.key, required this.host, this.isPhone = false});
 
   final InterfaceHost host;
+
+  /// Then it is one long column. Channels open as pages in its place, and the app shows the
+  /// call below it.
+  final bool isPhone;
 
   @override
   State<GrimEngine> createState() => GrimEngineState();
@@ -142,6 +151,75 @@ class GrimEngineState extends State<GrimEngine> {
     _state.closeCovers();
   }
 
+  /// Everything below each other. What is out of sight is not drawn, which saves the battery.
+  Widget _small(BuildContext context, BoxConstraints box) {
+    final text = MediaQuery.textScalerOf(context).scale(1);
+    final countdown = _countdown;
+    // Then the people and the channels come first.
+    final isShort = text > 1.3 || MediaQuery.sizeOf(context).height < 480;
+    // On a tablet it stands in the middle.
+    final beside = max(8.0, (box.maxWidth - 640) / 2);
+    final width = box.maxWidth - 2 * beside;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const Still(child: CustomPaint(painter: _WallPainter())),
+        ExcludeFocus(
+          excluding: countdown != null,
+          child: ExcludeSemantics(
+            excluding: countdown != null,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              children: [
+                for (final (height, isWide, part) in [
+                  if (!isShort) ...[
+                    (92.0, false, const NamePlate()),
+                    (48.0, true, const CandleShelf()),
+                  ],
+                  (
+                    null,
+                    false,
+                    Tilted(
+                      degrees: -0.7,
+                      child: Choir(isPhone: true, isShort: isShort),
+                    ),
+                  ),
+                  (56 * text, true, const Omens(slides: true)),
+                  (null, false, Canticles(trailing: _Pages(widget.host))),
+                  (
+                    RiteOfPassage.phoneHeight + 24 * (text - 1),
+                    false,
+                    const Tilted(degrees: 0.7, child: RiteOfPassage()),
+                  ),
+                  (Organ.height, false, const Organ()),
+                  (Gauges.height, false, const Gauges()),
+                  (
+                    SwitchBoard.heightFor(width),
+                    false,
+                    const Tilted(degrees: -0.4, child: SwitchBoard()),
+                  ),
+                  (72.0, false, DangerButton(onUnmake: () => _unmake(5))),
+                  (28.0, true, const WisdomTape()),
+                ])
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      isWide ? 0 : beside,
+                      0,
+                      isWide ? 0 : beside,
+                      8,
+                    ),
+                    child: SizedBox(height: height, child: part),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const IgnorePointer(child: Weather()),
+        if (countdown != null) _Countdown(countdown, onCancel: _cancel),
+      ],
+    );
+  }
+
   /// The looks that the parts of the normal view get here, by what they are made from.
   (bool, bool)? _madeFor;
   late ThemeData _stone, _paper, _plain;
@@ -150,11 +228,7 @@ class GrimEngineState extends State<GrimEngine> {
     final key = (own.showsRoleColours, own.showsChannelLooks);
     if (key == _madeFor) return;
     _madeFor = key;
-    ThemeData made(Look look) => Palette.of(
-      look,
-      showsRoleColours: own.showsRoleColours,
-      showsChannelLooks: own.showsChannelLooks,
-    ).theme;
+    ThemeData made(Look look) => grimPalette(look, widget.host.settings).theme;
     _stone = made(GrimColours.stoneLook);
     _paper = made(GrimColours.paperLook);
     _plain = made(GrimColours.plainLook);
@@ -178,6 +252,7 @@ class GrimEngineState extends State<GrimEngine> {
               style: GrimFonts.textStyle(16),
               child: LayoutBuilder(
                 builder: (context, box) {
+                  if (widget.isPhone) return _small(context, box);
                   final plan = _Plan(box.biggest);
                   Widget toy(_Part part, Widget child) => LayoutId(
                     id: part,

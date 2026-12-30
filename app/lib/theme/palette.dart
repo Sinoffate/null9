@@ -43,6 +43,8 @@ class Palette extends ThemeExtension<Palette> {
     bool showsRoleColours = true,
     bool showsChannelLooks = true,
     bool hasLines = false,
+    Color? bar,
+    Color listDanger = leaveColour,
   }) {
     final main = look.background;
     final text = _readable(look.text, [main]);
@@ -61,7 +63,7 @@ class Palette extends ThemeExtension<Palette> {
     final list = look.list;
     final listText = _readable(_ink(list), [list]);
     final selection = _shade(list, listText, 0.16);
-    final bar = _darker(list, listText);
+    bar ??= _darker(list, listText);
     return Palette._(
       look: look,
       showsRoleColours: showsRoleColours,
@@ -81,7 +83,7 @@ class Palette extends ThemeExtension<Palette> {
       listText: listText,
       listMuted: _readable(_mix(listText, list, 0.25), [list, bar, selection]),
       listAccent: _readable(look.accent, [list, bar]),
-      listDanger: _readable(leaveColour, [list, bar, selection]),
+      listDanger: _readable(listDanger, [list, bar, selection]),
       accent: look.accent,
       onAccent: _readable(_ink(look.accent), [look.accent]),
       art: art,

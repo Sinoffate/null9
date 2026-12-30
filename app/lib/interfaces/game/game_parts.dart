@@ -160,7 +160,11 @@ class _GameOptionState extends State<GameOption> {
         hoverColor: Colors.transparent,
         focusColor: Colors.transparent,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: BoxConstraints(
+            minHeight: Theme.of(context).platform == TargetPlatform.android
+                ? 48
+                : 40,
+          ),
           child: Row(
             children: [
               SizedBox(

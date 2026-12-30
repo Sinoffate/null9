@@ -23,6 +23,8 @@ import 'scenery.dart';
 
 /// What the window in the middle has.
 enum _Spot {
+  /// Only on a phone. Elsewhere the party has a window of its own.
+  party('Your party'),
   read('Read which channel?'),
   travel('Travel to which room?'),
   items('Use which sound?'),
@@ -40,9 +42,12 @@ enum _Spot {
 ///
 /// Every line that it says follows from what the app did, and never comes before that.
 class GameView extends StatefulWidget {
-  const GameView({super.key, required this.host});
+  const GameView({super.key, required this.host, this.isPhone = false});
 
   final InterfaceHost host;
+
+  /// Then channels open as pages in its place, and the app shows the call below it.
+  final bool isPhone;
 
   @override
   State<GameView> createState() => _GameViewState();
@@ -58,8 +63,11 @@ typedef _Standing = ({
   bool isSharing,
 });
 
+/// What stays while a page is open in place of the game.
+typedef _Memory = ({_Spot spot, String? serverId, int unread, int strength});
+
 class _GameViewState extends State<GameView> {
-  _Spot _spot = _Spot.read;
+  late _Spot _spot = widget.isPhone ? _Spot.party : _Spot.read;
 
   /// Keeps the chat as it is while the windows move around it.
   final _middleKey = GlobalKey();
@@ -110,6 +118,37 @@ class _GameViewState extends State<GameView> {
     final before = PageStorage.maybeOf(context)
         ?.readState(context, identifier: _Spot);
     if (before == _Spot.chat) _spot = _Spot.chat;
+    if (widget.isPhone && !_isBack) {
+      _isBack = true;
+      _comeBack();
+    }
+  }
+
+  bool _isBack = false;
+
+  /// On a phone every open channel is a page in between. The monster has to remember how
+  /// strong it was, or reading would never do anything to it.
+  void _comeBack() {
+    final storage = PageStorage.maybeOf(context);
+    if (storage?.readState(context, identifier: _Memory)
+        case final _Memory before) {
+      _spot = before.spot;
+      _serverId = before.serverId;
+      _unread = before.unread;
+      _strength = before.strength;
+      _count();
+    }
+    _remember();
+  }
+
+  void _remember() {
+    if (!widget.isPhone) return;
+    PageStorage.maybeOf(context)?.writeState(context, (
+      spot: _spot,
+      serverId: _serverId,
+      unread: _unread,
+      strength: _strength,
+    ), identifier: _Memory);
   }
 
   @override
@@ -123,6 +162,7 @@ class _GameViewState extends State<GameView> {
     // Muted by a moderator, for one, comes with the session.
     _onCall();
     _count();
+    _remember();
   }
 
   @override
@@ -202,11 +242,12 @@ class _GameViewState extends State<GameView> {
       _spot = spot;
       _line = '';
     });
+    if (widget.isPhone) return _remember();
     PageStorage.maybeOf(context)?.writeState(context, spot, identifier: _Spot);
   }
 
   void _read(Channel channel) {
-    _go(_Spot.chat);
+    if (!widget.isPhone) _go(_Spot.chat);
     _host.open(channel);
   }
 
@@ -216,6 +257,7 @@ class _GameViewState extends State<GameView> {
     // The normal page says why.
     if (!session.canJoin(channel)) return _host.open(channel);
     if (await _host.join(channel) && mounted) {
+      if (widget.isPhone) _go(_Spot.party);
       _say('You set out for ${channel.name}.');
     }
   }
@@ -226,8 +268,136 @@ class _GameViewState extends State<GameView> {
     child: Builder(
       builder: (context) => ColoredBox(
         color: GameColours.night,
-        child: LayoutBuilder(builder: _layout),
+        child: LayoutBuilder(builder: widget.isPhone ? _small : _layout),
       ),
+    ),
+  );
+
+  /// One window below the other: the monster and the party on the meadow, what is open, and
+  /// the menu close to the thumb.
+  Widget _small(BuildContext context, BoxConstraints box) {
+    const gap = 6.0;
+    final text = MediaQuery.textScalerOf(context).scale(1);
+    final isWide = box.maxWidth >= 640 * text && box.maxWidth > box.maxHeight;
+    final across = isWide || box.maxWidth >= 340 * text
+        ? 3
+        : box.maxWidth >= 230 * text
+        ? 2
+        : 1;
+    final foe = _foe();
+    final menu = GameWindow(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: _Grid(_spotOptions(), across: across),
+    );
+    // The menu has to be in reach. With a warning about the call, or large text, first the
+    // meadow goes for it, then the window about the monster, and in the end all of it scrolls.
+    final menuHeight = 34 + (6 / across).ceil() * max(48.0, 28 * text);
+    final foeHeight = 44 + 34 * text;
+    final double least = isWide
+        ? 150 * text
+        : menuHeight + 130 * text + 2 * gap;
+    final hasFoe =
+        box.maxHeight >=
+        (isWide ? foeHeight + menuHeight + 3 * gap : least + foeHeight + gap);
+    final forScene =
+        box.maxHeight - least - foeHeight - 2 * gap - (isWide ? 60 : 80) * text;
+    final hasScene = hasFoe && forScene >= 120;
+    final height = max(box.maxHeight, least);
+    final middle = GameWindow(
+      key: _middleKey,
+      child: _middle(
+        context,
+        // Otherwise the words stand in the sky, or make room for the party.
+        hasLine: !hasScene && height - menuHeight >= 280 * text,
+      ),
+    );
+    final Widget windows = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: gap,
+      children: [
+        if (hasScene) ...[
+          foe,
+          SizedBox(
+            height: min(forScene, box.maxHeight * 0.27),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _scene(),
+                if (_line.isNotEmpty)
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: IgnorePointer(child: _sign()),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (isWide)
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: gap,
+              children: [
+                Expanded(
+                  child: SizedBox(height: double.infinity, child: middle),
+                ),
+                SizedBox(
+                  width: 340 * text,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: gap,
+                      children: [if (hasFoe && !hasScene) foe, menu],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          if (hasFoe && !hasScene) foe,
+          Expanded(child: middle),
+          menu,
+        ],
+      ],
+    );
+    return SingleChildScrollView(
+      physics: height > box.maxHeight
+          ? null
+          : const NeverScrollableScrollPhysics(),
+      child: SizedBox(
+        height: height,
+        child: Stack(
+          children: [
+            const Positioned.fill(child: Scenery(horizon: 0.3)),
+            Center(
+              child: SizedBox(
+                width: min(box.maxWidth, 900),
+                child: Padding(
+                  padding: const EdgeInsets.all(gap),
+                  child: windows,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _foe() => _FoeWindow(
+    unread: _unread,
+    strength: _strength,
+    threads: _host.session.server?.unreadThreads ?? 0,
+  );
+
+  Widget _scene() => SceneBeatOf(
+    host: _host,
+    builder: (beat) => _Scene(
+      host: _host,
+      isWon: _unread == 0,
+      beat: beat,
+      isPhone: widget.isPhone,
     ),
   );
 
@@ -244,20 +414,13 @@ class _GameViewState extends State<GameView> {
     final right = min<double>(width * 0.28, 340.0 * max(1.0, text));
     final bottom = min<double>(height * 0.5, 290.0 * max(1.0, text));
     final party = PartyWindow(host: _host);
-    final foe = _FoeWindow(
-      unread: _unread,
-      strength: _strength,
-      threads: _host.session.server?.unreadThreads ?? 0,
-    );
+    final foe = _foe();
     final middle = GameWindow(key: _middleKey, child: _middle(context));
     // More than one row needs a higher meadow.
     final isCrowd =
         _host.session.callChannel != null &&
         _host.session.callersInCall.length > 6;
-    final scene = SceneBeatOf(
-      host: _host,
-      builder: (beat) => _Scene(host: _host, isWon: _unread == 0, beat: beat),
-    );
+    final scene = _scene();
     return Stack(
       children: [
         Positioned(
@@ -403,23 +566,7 @@ class _GameViewState extends State<GameView> {
         child: Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                child: _Grid([
-                  _spotOption('Read', _Spot.read, isFirst: true),
-                  _spotOption('Travel', _Spot.travel),
-                  _spotOption(
-                    'Items',
-                    _Spot.items,
-                    spoken: 'Items, your sounds',
-                  ),
-                  _spotOption('Volume', _Spot.volume),
-                  GameOption(
-                    'People',
-                    onPressed: () => _host.openPage(InterfacePage.people),
-                  ),
-                  _spotOption('More', _Spot.more),
-                ]),
-              ),
+              child: SingleChildScrollView(child: _Grid(_spotOptions())),
             ),
             // Always there, however large the text is.
             Container(
@@ -433,6 +580,18 @@ class _GameViewState extends State<GameView> {
       ),
     ),
   );
+
+  List<Widget> _spotOptions() => [
+    // On a phone, the menu of each person there has their volume.
+    if (widget.isPhone) _spotOption('Party', _Spot.party),
+    _spotOption('Read', _Spot.read, isFirst: !widget.isPhone),
+    _spotOption('Travel', _Spot.travel),
+    _spotOption('Items', _Spot.items, spoken: 'Items, your sounds'),
+    if (!widget.isPhone) _spotOption('Volume', _Spot.volume),
+    GameOption('People', onPressed: () => _host.openPage(InterfacePage.people)),
+    // The panel about the call has a "More" of its own right below it.
+    _spotOption(widget.isPhone ? 'Pages' : 'More', _Spot.more),
+  ];
 
   Widget _spotOption(
     String text,
@@ -476,10 +635,28 @@ class _GameViewState extends State<GameView> {
     ];
   }
 
-  Widget _middle(BuildContext context) => Column(
+  /// The last thing that happened, in front of the sky.
+  Widget _sign() => Semantics(
+    liveRegion: true,
+    child: ColoredBox(
+      color: GameColours.night,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        child: Text(
+          _line,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: gameText(),
+        ),
+      ),
+    ),
+  );
+
+  Widget _middle(BuildContext context, {bool hasLine = true}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (_spot != _Spot.chat)
+      if (_spot != _Spot.chat && _spot != _Spot.party)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
           child: Semantics(
@@ -492,6 +669,7 @@ class _GameViewState extends State<GameView> {
         ),
       Expanded(
         child: switch (_spot) {
+          _Spot.party => PartyList(host: _host, isPhone: true),
           _Spot.chat => _chat(),
           _Spot.read => _list(_readOptions(), _noTexts),
           _Spot.travel => ListenableBuilder(
@@ -509,7 +687,7 @@ class _GameViewState extends State<GameView> {
           _Spot.more => _list([(null, _moreOptions())], ''),
         },
       ),
-      if (_line.isNotEmpty)
+      if (hasLine && _line.isNotEmpty)
         Semantics(
           liveRegion: true,
           child: Padding(
@@ -790,9 +968,12 @@ class _GameViewState extends State<GameView> {
 
 /// Two beside each other where there is room.
 class _Grid extends StatelessWidget {
-  const _Grid(this.options);
+  const _Grid(this.options, {this.across});
 
   final List<Widget> options;
+
+  /// Null for as many as fit.
+  final int? across;
 
   /// How many fit beside each other in [width] without cutting one of [names].
   static int columns(BuildContext context, double width, List<String> names) {
@@ -815,7 +996,7 @@ class _Grid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final across = columns(context, box.maxWidth, const []);
+      final across = this.across ?? columns(context, box.maxWidth, const []);
       return Wrap(
         children: [
           for (final option in options)
@@ -901,16 +1082,22 @@ class SceneBeatOf extends StatelessWidget {
 
 /// The monster, or the chest it leaves behind, and the party that stands against it.
 class _Scene extends StatelessWidget {
-  const _Scene({required this.host, required this.isWon, required this.beat});
+  const _Scene({
+    required this.host,
+    required this.isWon,
+    required this.beat,
+    required this.isPhone,
+  });
 
   final InterfaceHost host;
   final bool isWon;
   final ValueNotifier<int> beat;
+  final bool isPhone;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final isTall = box.maxWidth < 420;
+      final isTall = !isPhone && box.maxWidth < 420;
       // In a crowd the monster makes room.
       final crowd = host.session.callChannel == null
           ? 0
@@ -940,7 +1127,7 @@ class _Scene extends StatelessWidget {
                 child: PixelPicture(art, dot: dot),
               ),
       );
-      final party = PartyFigures(host: host, beat: beat);
+      final party = PartyFigures(host: host, beat: beat, isPhone: isPhone);
       return isTall
           ? Column(
               children: [

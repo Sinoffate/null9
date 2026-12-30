@@ -879,6 +879,14 @@ read everything, or came back to this interface. Once all is read, a chest stand
 When warnings above it take the room in a small window, the scene goes first. The menu and
 everything about the call stay.
 
+On a phone, the monster and the party stand above one window and the menu. "Party" shows
+everyone in the call there, in place of "Volume", because each person's menu has that. A
+channel opens as a page, and the monster remembers meanwhile how strong it was. After joining
+a room, the window goes back to the party. People who talk or have a problem come first there, and
+you come last.
+
+![The role-playing game on a phone, during a call](android-game.png)
+
 ### The Grim Engine
 
 ![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
@@ -907,6 +915,11 @@ people.
 - What stands still is kept as a picture, and a computer that draws slowly gets fewer
   movements, so that it takes little from a game beside it.
 - In a small window, the candles, the organ and other toys give way first.
+- On a phone all of it is one long scroll: the choir, the signs, the channels, the rite of
+  joining, and then the toys. The signs slide sideways. A channel opens as a page, and the call
+  panel below stays as plain as the call bar.
+
+![The Grim Engine on a phone, during a call](android-grim-engine.png)
 
 It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
 it does not follow the person's theme. A test checks that its text can be read. All drawings
