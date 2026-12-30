@@ -30,8 +30,8 @@ use self::{
     watch::{Answer, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
-        Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
-        WatchToApp, WhisperAsk, WhisperEnd, WhisperFromApp, WhisperSay, WhisperToApp,
+        Ask, Code, Formats, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp,
+        WatchSay, WatchToApp, WhisperAsk, WhisperEnd, WhisperFromApp, WhisperSay, WhisperToApp,
     },
 };
 use crate::{
@@ -457,8 +457,8 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
             let new = Start { group_id, channel_id, info, taken_out: without, stream_id, outside };
             keys.watch(|all| all.start(from, device, new, now))
         }
-        WatchAsk::WatchAsk { key_package } => {
-            return ask_to_watch(app, line, group_id, key_package).await;
+        WatchAsk::WatchAsk { key_package, formats } => {
+            return ask_to_watch(app, line, group_id, (key_package, formats)).await;
         }
         WatchAsk::WatchLetIn { packages } => {
             keys.watch(|all| all.let_in(from, device, group_id, &packages, now))
@@ -489,7 +489,7 @@ async fn ask_to_watch(
     app: &App,
     line: &Line,
     group_id: Uuid,
-    key_package: Bytes,
+    package: (Bytes, Formats),
 ) -> Result<(), Code> {
     let device = line.device;
     let channel_id = app.keys.watch(|all| all.channel_of(group_id)).ok_or(Code::Unavailable)?;
@@ -504,7 +504,7 @@ async fn ask_to_watch(
             let (from, limit, now) = (line.id, rights.max_viewers, Instant::now());
             let ask = |all: &mut Watching| {
                 all.channel_of(group_id)?;
-                Some(all.ask(from, device, group_id, key_package, limit, now))
+                Some(all.ask(from, device, group_id, package, limit, now))
             };
             match app.keys.watch(ask).flatten() {
                 Some(done) => return done,

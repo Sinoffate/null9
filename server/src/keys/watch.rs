@@ -14,7 +14,7 @@ use super::{
     call::{Device, GATHER, LOST, NEW_KEYS, PATIENCE, code},
     group::{DEVICES, Group, Refusal, ServerKey},
     whisper::Place,
-    wire::{Bytes, Code, WatchEnd, WatchSay},
+    wire::{Bytes, Code, Formats, WatchEnd, WatchSay},
 };
 
 /// How many shares one device can watch.
@@ -92,6 +92,7 @@ enum Step {
 struct Offer {
     reference: Bytes,
     key_package: Bytes,
+    formats: Formats,
     /// Whether the sharer's app got it on this connection.
     told: bool,
 }
@@ -275,7 +276,7 @@ impl Watching {
         line: u64,
         device: Device,
         group_id: Uuid,
-        key_package: Bytes,
+        (key_package, formats): (Bytes, Formats),
         limit: usize,
         now: Instant,
     ) -> Result<(), Code> {
@@ -304,7 +305,7 @@ impl Watching {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         } else {
             let reference = reference.into();
-            let step = Step::Offered(Offer { reference, key_package, told: false });
+            let step = Step::Offered(Offer { reference, key_package, formats, told: false });
             let seat = Seat { line: Some(line), lost: None, outside: !in_call, step };
             share.seats.insert(device, seat);
         }
@@ -714,7 +715,9 @@ impl Watching {
             }
             offer.told = true;
             let (device, key_package) = (device.to_string(), offer.key_package.clone());
-            self.outbox.push((line, group_id, WatchSay::WatchOffer { device, key_package }));
+            let formats = offer.formats.clone();
+            let say = WatchSay::WatchOffer { device, key_package, formats };
+            self.outbox.push((line, group_id, say));
         }
     }
 

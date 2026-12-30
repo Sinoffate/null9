@@ -289,6 +289,14 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Watching a share
+
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
+H.265. That says a little about the computer: it may show that it has a newer graphics card. The
+server passes it on to the app of the person who shares and to nobody else. It keeps it in
+memory only until that person's app has let the viewer in, and never writes it down. It passes
+on only names that it knows, and refuses a list of more than 8.
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer

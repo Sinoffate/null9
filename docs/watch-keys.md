@@ -290,8 +290,8 @@ then neither watch nor join until they are let back in, or the call is over.
 | From | Message | Meaning |
 | --- | --- | --- |
 | Sharer | `watch_start` | A new group, alone in it. For a stream, also which one |
-| Viewer | `watch_ask` | Which group, and a new key package. Also to begin again, when they can't follow it |
-| Server | `watch_offer` | To the sharer: this device asks, with its key package |
+| Viewer | `watch_ask` | Which group, a new key package, and which other formats than H.264 and VP8 the app can play. Also to begin again, when they can't follow it |
+| Server | `watch_offer` | To the sharer: this device asks, with its key package and the formats |
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |

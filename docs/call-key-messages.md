@@ -397,7 +397,7 @@ A device is written as `<user id>:<session id>`, as in its credential.
 | `type` | Carries | Who and when |
 | --- | --- | --- |
 | `watch_start` | `channel_id`, `group_info`, `without`?: user ids, `stream_id`?, `outside`?: boolean | The sharer made a group, alone in it. `without` has those whom the person took out of this share before. `stream_id` is the running stream of this device in that channel that this is the picture of |
-| `watch_ask` | `key_package` | Someone wants to watch, or can't follow the group any more. Always a new key package |
+| `watch_ask` | `key_package`, `formats`?: a list | Someone wants to watch, or can't follow the group any more. Always a new key package. `formats` has what the app can play besides H.264 and VP8: `h265`, `av1` |
 | `watch_let_in` | `packages`: a list | The sharer's app checked these offered key packages |
 | `watch_take_out` | `user_id` | The person who shares takes someone out, with all their devices |
 | `watch_commit` | `epoch`, `commit`, `welcome`? | The sharer, when `commit_now` is `true` |
@@ -411,7 +411,7 @@ A device is written as `<user id>:<session id>`, as in its credential.
 | `type` | Carries | What the app does |
 | --- | --- | --- |
 | `watch_started` | | The sharer's group is in use |
-| `watch_offer` | `device`, `key_package` | The sharer's app checks it as `watch-keys.md` says, and then sends `watch_let_in` |
+| `watch_offer` | `device`, `key_package`, `formats`: a list | The sharer's app checks it as `watch-keys.md` says, and then sends `watch_let_in`. `formats` has the names from `watch_ask` that the server knows, and is empty for older apps |
 | `watch_offer_ended` | `device` | Stop asking the person about this device |
 | `watch_proposals` | `epoch`, `proposals`, `commit_now`, `taken_out` | Only for the sharer. See below |
 | `watch_commit` | `epoch`, `commit`, `proposals` | Take in the proposals, then the commit. The sharer gets its own back once it is accepted |
