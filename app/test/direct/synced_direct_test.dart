@@ -361,6 +361,8 @@ void main() {
     final there = t.direct.chats.single;
     await there.open();
     await there.accept();
+    // Tess can have it before Ann's app hears that the server took it.
+    await group.shows(['Hi']);
     await group.takeOut(bo.id);
     group.send('Bo is out');
     await there.shows(['Hi', 'Bo is out']);
@@ -407,6 +409,8 @@ void main() {
       await there.accept();
       await until(() => b.direct.chats.isNotEmpty, 'Bo has it');
       line = server.lines.values.firstWhere((one) => one.kind == 'group');
+      // Tess can have it before Ann's app hears that the server took it.
+      await chat.shows(['Hi']);
       await chat.takeOut(bo.id);
       await there.shows(['Hi']);
       await until(
