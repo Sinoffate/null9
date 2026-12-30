@@ -108,7 +108,7 @@ pub async fn set(
     if body.reacted {
         access.require_in(message.channel_id, Permissions::ADD_REACTIONS)?;
     } else if !is_own {
-        access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
+        access.require_in(message.channel_id, Permissions::REMOVE_REACTIONS)?;
     }
     // Read again now that nothing can change: the message may have just been deleted.
     let (is_new_kind, kinds): (bool, i64) = sqlx::query_as(

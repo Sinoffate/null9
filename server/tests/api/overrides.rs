@@ -415,15 +415,19 @@ async fn managing_groups_does_not_take_seeing_every_channel(db: PgPool) {
     ann.patch(&role, json!({ "permissions": ["send_messages"] })).await.ok(200);
     ann.give_role(&id, &bob, json!(["manage_channels", "manage_roles"])).await;
 
+    let managing = json!([
+        "manage_channels",
+        "make_channels",
+        "delete_channels",
+        "arrange_channels",
+        "change_channel_sound"
+    ]);
     let made = group(&bob, &id).await;
     let path = format!("/servers/{id}/groups/{made}");
     let groups = bob.get(&format!("/servers/{id}")).await.ok(200)["groups"].clone();
-    assert_eq!(
-        (&groups[0]["id"], &groups[0]["permissions"]),
-        (&json!(made), &json!(["manage_channels"]))
-    );
+    assert_eq!((&groups[0]["id"], &groups[0]["permissions"]), (&json!(made), &managing));
     let renamed = bob.patch(&path, json!({ "name": "x" })).await.ok(200);
-    assert_eq!(renamed["permissions"], json!(["manage_channels"]));
+    assert_eq!(renamed["permissions"], managing);
     let inside = channel(&bob, &id, &made).await;
     assert_eq!(status(&bob, &inside).await, 404);
 
@@ -510,4 +514,149 @@ async fn a_change_applies_to_the_very_next_live_message(db: PgPool) {
             assert_eq!(heard[1], ["tested", "after"], "{number}: {method} {path}");
         }
     }
+}
+
+#[sqlx::test]
+async fn the_settings_of_a_channel_are_copied_in_one_step(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, open) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let base = everyone(&ann, &id).await;
+    let helpers = ann.give_role(&id, &cat, json!([])).await;
+    let private = group(&ann, &id).await;
+    let rules = format!("/servers/{id}/groups/{private}/overrides");
+    let part = json!({ "allow": ["view_channel", "remove_reactions"], "knows_parts": true });
+    ann.put(&format!("{rules}/{helpers}"), part).await.ok(204);
+    ann.put(&format!("{rules}/{base}"), hide()).await.ok(204);
+    ann.put(&format!("{rules}/members/{}", bob.id), show()).await.ok(204);
+    let own = format!("/channels/{open}/overrides");
+    let quiet = json!({ "deny": ["send_messages"] });
+    ann.put(&format!("{own}/members/{}", cat.id), quiet.clone()).await.ok(204);
+    let before = ann.get(&own).await.ok(200);
+
+    // The trial run saves nothing, and says who loses access.
+    let copy = format!("{own}/copy");
+    let from = json!({ "group_id": private });
+    let effect = ann.post(&format!("{copy}?dry_run=true"), from.clone()).await.ok(200);
+    assert_eq!(ann.get(&own).await.ok(200), before);
+    let of = |who: &Client| {
+        let people = effect["people"].as_array().unwrap();
+        people.iter().find(|p| p["user_id"] == json!(who.id)).cloned().unwrap()
+    };
+    assert!(of(&bob)["lost"].as_array().unwrap().contains(&json!("view_channel")));
+    assert_eq!(
+        (&of(&cat)["lost"], &of(&cat)["gained"]),
+        (&json!([]), &json!(["remove_reactions"]))
+    );
+    let stale = format!("{copy}?expect=something");
+    ann.post(&stale, from.clone()).await.ok(409);
+    let expect = format!("{copy}?expect={}", text(&effect["check"]));
+    ann.post(&expect, from.clone()).await.ok(204);
+    // The exceptions for people stay, unless those are copied too.
+    assert_eq!((status(&bob, &open).await, status(&cat, &open).await), (404, 200));
+    cat.post_message(&open, json!({ "body": "hi" })).await.ok(403);
+    ann.post(&copy, json!({ "group_id": private, "people": true })).await.ok(204);
+    assert_eq!((status(&bob, &open).await, status(&cat, &open).await), (200, 200));
+    cat.post_message(&open, json!({ "body": "hi" })).await.ok(201);
+    assert_eq!(ann.get(&own).await.ok(200), ann.get(&rules).await.ok(200));
+
+    // Whoever left keeps what the target has for them, unless the source has nothing.
+    let dan = server.join(&ann, &id, "dan").await;
+    let eve = server.join(&ann, &id, "eve").await;
+    let of = |who: &Client| format!("members/{}", who.id);
+    ann.put(&format!("{own}/{}", of(&dan)), quiet.clone()).await.ok(204);
+    ann.put(&format!("{rules}/{}", of(&dan)), hide()).await.ok(204);
+    ann.put(&format!("{own}/{}", of(&eve)), quiet.clone()).await.ok(204);
+    let theirs = |all: &Value, who: &Client| {
+        all.as_array().unwrap().iter().find(|o| o["user_id"] == json!(who.id)).cloned()
+    };
+    let kept = theirs(&ann.get(&own).await.ok(200), &dan);
+    for who in [&dan, &eve] {
+        ann.delete(&format!("/servers/{id}/members/{}", who.id)).await.ok(204);
+    }
+    ann.post(&copy, json!({ "group_id": private, "people": true })).await.ok(204);
+    let now = ann.get(&own).await.ok(200);
+    assert_eq!((theirs(&now, &dan), theirs(&now, &eve)), (kept, None));
+
+    // Each change takes what it would take by itself, and all of them are refused together.
+    let other = text(
+        &ann.post(&format!("/servers/{id}/channels"), json!({ "name": "o", "kind": "text" }))
+            .await
+            .ok(201)["id"],
+    );
+    let to = format!("/channels/{other}/overrides/copy");
+    bob.post(&to, from.clone()).await.ok(403);
+    let may = json!({ "allow": ["change_channel_permissions"], "knows_parts": true });
+    ann.put(&format!("/channels/{other}/overrides/members/{}", bob.id), may).await.ok(204);
+    // He may not see the settings of the group.
+    bob.post(&to, from.clone()).await.ok(403);
+    let may = json!({ "allow": ["view_channel", "change_channel_permissions"],
+        "knows_parts": true });
+    ann.put(&format!("{rules}/members/{}", bob.id), may).await.ok(204);
+    bob.post(&to, from).await.ok(403);
+    let left = ann.get(&format!("/channels/{other}/overrides")).await.ok(200);
+    assert_eq!(left.as_array().unwrap().len(), 1);
+
+    let (elsewhere, theirs) = ann.create_server().await;
+    ann.post(&copy, json!({ "channel_id": theirs })).await.ok(404);
+    let theirs = group(&ann, &elsewhere).await;
+    ann.post(&copy, json!({ "group_id": theirs })).await.ok(404);
+    ann.post(&copy, json!({})).await.ok(400);
+}
+
+/// Older apps send back all the names they got, and know only the broad ones.
+#[sqlx::test]
+async fn an_older_app_keeps_the_parts_it_does_not_know(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, open) = ann.create_server().await;
+    let base = everyone(&ann, &id).await;
+    let roles = format!("/servers/{id}/roles");
+    let make = json!({ "name": "Makers", "permissions": ["make_channels"], "knows_parts": true });
+    let made = ann.post(&roles, make).await.ok(201);
+    assert_eq!(made["permissions"], json!(["make_channels"]));
+    let role = format!("{roles}/{}", text(&made["id"]));
+
+    let save = async |permissions: Value, expected: &Value| {
+        let body = json!({ "permissions": permissions, "expected_permissions": expected });
+        ann.patch(&role, body).await
+    };
+    let mut now = made["permissions"].clone();
+    for (sent, saved) in [
+        // It changes something else, with and without the name it does not know.
+        (json!(["kick_members", "make_channels"]), json!(["kick_members", "make_channels"])),
+        (json!(["view_log"]), json!(["view_log", "make_channels"])),
+        // It gives the broad one, and takes it away.
+        (
+            json!(["manage_channels", "make_channels"]),
+            json!([
+                "manage_channels",
+                "make_channels",
+                "delete_channels",
+                "arrange_channels",
+                "change_channel_sound"
+            ]),
+        ),
+        (json!(["make_channels", "delete_channels"]), json!([])),
+    ] {
+        let stale = json!(["ban_members"]);
+        save(sent.clone(), &stale).await.ok(409);
+        now = save(sent, &now).await.ok(200)["permissions"].clone();
+        assert_eq!(now, saved);
+    }
+
+    let own = format!("/channels/{open}/overrides");
+    let part = json!({ "deny": ["share_sound"], "knows_parts": true });
+    ann.put(&format!("{own}/{base}"), part).await.ok(204);
+    ann.put(&format!("{own}/{base}"), json!({ "deny": ["speak"] })).await.ok(204);
+    assert_eq!(ann.get(&own).await.ok(200)[0]["deny"], json!(["speak", "share_sound"]));
+    ann.put(&format!("{own}/{base}"), json!({ "allow": ["share_screen"] })).await.ok(204);
+    let saved = ann.get(&own).await.ok(200)[0].clone();
+    assert_eq!(saved["allow"], json!(["share_screen", "start_streams", "share_sound"]));
+    assert_eq!(saved["deny"], json!([]));
+    // Some parts are only for the whole server.
+    let everywhere = json!({ "allow": ["give_roles"], "knows_parts": true });
+    ann.put(&format!("{own}/{base}"), everywhere).await.ok(400);
 }
