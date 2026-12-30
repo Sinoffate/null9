@@ -141,6 +141,7 @@ void main() {
               hasGames: false,
               hasCardDecoding: false,
               hasTray: has,
+              hasDirect: false,
               hasStatuses: false,
             ),
           ),
