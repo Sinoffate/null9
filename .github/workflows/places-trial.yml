@@ -1,0 +1,101 @@
+# A trial that never merges: can each voice come from its own side (issue 594)?
+name: Places trial
+on:
+  push:
+    branches: ["claude/project-thread-xo7hlg"]
+    paths: ["trial/**", ".github/workflows/places-trial.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: places-trial
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Add a sound cable
+        shell: powershell
+        run: |
+          Set-Service audiosrv -StartupType Automatic
+          Start-Service audiosrv
+          git init --quiet $env:RUNNER_TEMP\sound
+          cd $env:RUNNER_TEMP\sound
+          git fetch --quiet --depth 1 https://github.com/LABSN/sound-ci-helpers.git 19599c3a177e6420c061a473b5aa63d1bc73c925
+          git checkout --quiet FETCH_HEAD
+          & windows\setup_sound.ps1
+          Start-Sleep 5
+          Get-CimInstance Win32_SoundDevice | Format-List Name,Status
+      - name: Get the library
+        run: |
+          curl -fsSL -o webrtc.zip https://github.com/Sinoffate/null9/releases/download/webrtc-m150.7871.10-2/libwebrtc-win-x64-release.zip
+          echo "d4e5c2eefe96d84870012d9e00470926e52d22d982cfa1a381ab31d2fa1a5ec4  webrtc.zip" | sha256sum --check
+          mkdir webrtc && cmake -E chdir webrtc cmake -E tar xf ../webrtc.zip
+          pip install --quiet numpy
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          copy webrtc\libwebrtc-x64-release\lib\libwebrtc.dll . || exit /b 1
+          cl /nologo /std:c++17 /O2 /EHsc /MD /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /FIcstdint /FImap /FIstring /FIvector /external:W0 /external:I webrtc\libwebrtc-x64-release\include trial\trial.cc /Fe:trial.exe webrtc\libwebrtc-x64-release\lib\libwebrtc.dll.lib ole32.lib || exit /b 1
+          cl /nologo /std:c++17 /O2 /EHsc /MD /DNOMINMAX /DUNICODE /D_UNICODE /I app\native\share_sound trial\record.cc app\native\share_sound\mixer.cc app\native\share_sound\windows.cc /Fe:record.exe mmdevapi.lib ole32.lib runtimeobject.lib user32.lib winmm.lib || exit /b 1
+      - name: Try
+        run: |
+          one() { echo "== $*"; ./record.exe $(($3 + 4)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | grep -E 'speakers|sinks|sink added|hook:|mic:|failed' || true; wait; }
+          one plain plain 6 sides; python -I trial/ears.py plain.raw
+          one placed inplace 6 sides; python -I trial/ears.py placed.raw
+          one hook placed 6 sides; python -I trial/ears.py hook.raw
+          one hookmic hook 5 high
+          export LOOK=1; one silence inplace 8 sides; unset LOOK
+          one delay inplace 24 delay; python -I trial/delay.py delay.raw | awk 'NR%2==0'
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 29, image: default}
+          - {api: 34, image: default}
+          - {api: 36, image: google_apis}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        working-directory: trial/android
+        run: |
+          curl -fsSL --retry 5 -o webrtc.aar https://repo1.maven.org/maven2/io/github/webrtc-sdk/android/150.7871.10/android-150.7871.10.aar
+          echo "a7fce0bd117e52e7dcf5f89a8a706ff4b7c03fb54f496fb404a03f87b215e343  webrtc.aar" | sha256sum --check
+          bash build.sh webrtc.aar
+      - name: Start the emulator
+        env:
+          ANDROID_AVD_HOME: /tmp/avd
+          IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          mkdir -p /tmp/avd
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | "$tools/sdkmanager" --install emulator "$IMAGE" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_5
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > /tmp/emulator.log 2>&1 &
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+      - name: Try
+        working-directory: trial/android
+        run: |
+          adb=$ANDROID_HOME/platform-tools/adb
+          $adb install -g w/b.apk
+          one() {
+            $adb logcat -c; $adb shell am force-stop trial.places; $adb shell am start -W -n trial.places/.Trial --es mode $1 --ez stereo $2 > /dev/null
+            for i in $(seq 60); do $adb logcat -d -s PLACES | grep -q DONE && break; sleep 1; done
+            $adb logcat -d -s PLACES | sed 's/.*PLACES *: //'
+            $adb logcat -d | grep -E "FATAL|AndroidRuntime|libc  " | tail -20 || true
+          }
+          one plain true; one placed true; one placed false; one hook true; one delay true
