@@ -50,6 +50,9 @@ Everywhere: a client with a secret, the code flow with PKCE (S256), Null9's exac
    **The press counts only from the browser that got the page:** the page has a random value for one use, once in the form and once in a cookie with `Secure`, `HttpOnly` and `SameSite=Strict`. Without both there is no ticket.
 5. After the press, the server trades the code for the tokens, checks them, and sends the browser on to the app with a ticket that works once, for one minute.
 6. The app hands in the ticket together with its secret, and gets an ordinary Null9 session.
+7. **If only something from the person is missing,** the server uses up the ticket and says what it needs: the second step, another username, or the right code after [`untie-all`](#which-account-it-is). It keeps the finished sign-in for 5 minutes, because
+   a minute is short for finding a phone. That is no session and opens nothing: it needs the app's secret each time, stays with the same `iss` and `sub`, and the server looks at the account anew before it gives a session.
+   Wrong codes count towards the same limits as today, and the 5 minutes never start again.
 
 **Why the ticket goes through the person's own device:** someone could start an attempt on their own device and send the link to a friend. If the
 app only waited for the server, that friend's sign-in would open the account for the sender. Here the ticket arrives on the friend's device, where nobody has the
@@ -58,6 +61,10 @@ Android can hand such a link to another app. That app has no secret either.
 
 **Nothing counts before the ticket is handed in with the secret.** That holds for all three uses: signing in, [tying an account](#which-account-it-is) and [a fresh sign-in](#steps-that-need-more). For the last two, the session that started the attempt has to hand it in. An answer of the
 login service alone changes nothing.
+
+**What the app offers before that:** the server names the host of its login service in what strangers can read already, next to who runs it. So "Sign in with login.example.com" shows only where it exists. The app asks for it once someone typed a whole address and left the field.
+With an address from an invite link, it asks only after their press, as today. It shows the host from the address it would open, never a name that the server chose, and letters outside ASCII in their encoded form (`xn--`).
+If the address to open later has another host, the app stops. In streamer mode it hides the host's name, as it hides the address of the server.
 
 **Limits:** 20 attempts an hour from one address, and 1,000 that wait at the same time.
 
@@ -73,14 +80,14 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **One id has one account,** and one account one id. The database enforces both.
 - **Someone who has an account** ties it while signed in, with their Null9 password and their second step if they have one. The app shows which account gets tied. The other
   way round, "we found an account with your name", does not exist.
-- **Someone new** needs an invite, as today. The app sends it when the attempt starts, and the server checks it again when it makes the account. They pick a username and see the youngest age as
-  everyone does. With `NULL9_LOGIN_NEW_PEOPLE=everyone`, no invite is needed for the account. **Until the server has its first account,** nobody can use the login service. That account is made with the setup code, or a stranger could be first.
+- **Someone new** needs an invite, as today. They pick a username and a display name and see the youngest age before the browser opens. The app sends these when the attempt starts, and the server says at once if the invite isn't valid or the username is taken. It answers about the username only with a valid invite, where one is needed.
+  It keeps and reserves nothing of it. The app sends all of it again with the ticket, and only that counts. If someone took the username meanwhile, the person picks another without the browser. With `NULL9_LOGIN_NEW_PEOPLE=everyone`, no invite is needed for the account. **Until the server has its first account,** nobody can use the login service. That account is made with the setup code, or a stranger could be first.
 - **Tying ends the Null9 password** of that account. Otherwise someone who was removed there would still get in with it. The app says so before. "Change password" is gone for tied accounts.
 - **Tying also ends every session of the account,** and gives the app that did it a new one. The others have no renewal token, so someone who was removed at the service would stay in on another device. **A tied account never has a session without such a token.**
 - **A second step in Null9 stays** if the person has one, and is asked after the login service. It protects them from whoever runs that service.
 - **Deleting a Null9 account** deletes the tie. Changing the address of the login service makes all ties useless, because the ids belong to the old one. The command from above says so.
 - **`untie-all`,** a second command, is for a new login service. It takes off all ties and **ends all sessions of those accounts,** because nobody would check them any more. It makes a code for each account with 128 random bits, which works once within 7 days and is stored
-  only as a hash. The host hands them out. Someone signs in at the new service, and the code ties the account, but only together with the ticket and the second step if there is one. Setting a new password with `reset-password`, or tying the account in another way, makes its unused code worthless. This is the only way to tie an account without being signed in to it.
+  only as a hash. The host hands them out. Someone types the code, signs in at the new service, and the app sends the code with the ticket, never when the attempt starts. It ties the account, but only together with the ticket and the second step if there is one. Setting a new password with `reset-password`, or tying the account in another way, makes its unused code worthless. This is the only way to tie an account without being signed in to it.
 
 ## When someone is removed there
 
@@ -127,13 +134,14 @@ app opens the browser once more, for a **fresh sign-in**:
 
 | What | Happens |
 | --- | --- |
-| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again. The app says "Your login service can't confirm your sign-in right now", and offers to sign in anew |
+| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again. The app says "Your login service can't confirm your sign-in right now", and offers to sign in anew. An hour ahead it says when that will be |
 | Signing in, serious steps | Not possible, and the app says why |
 | Someone who was removed there meanwhile | Is still in, for 24 hours at most. The host can [remove or ban](security-model.md) them in Null9 at once |
 | The host | Has one account that keeps its Null9 password |
 
 - **At least one account that can host keeps its password.** The server refuses to tie the last one, to delete it, and to take its right to host away. The app advises a long password, a second step, and to keep it for emergencies.
 - **On the machine,** `reset-password` works as today. For an account that is tied, it also takes off the tie, and says so.
+- **For the hour ahead,** the server tells a session only its own time, and never why. Someone who was removed sees it too. That is all right: they can't put it off without a sign-in that works, and would notice soon anyway. A session that rests because of [a server error for one person](#authelia) gets no warning.
 - An answer that is broken, late or not signed counts as "down", never as a yes and never as "removed". The one exception is [a server error for one person](#authelia).
 - **On a [spare server](spare-server.md)** people have to get in too. So it gets the client secret and the key that seals the renewal tokens, as it gets `two-factor-key`. Its address has to be allowed at the login service as well.
 
@@ -144,6 +152,7 @@ app opens the browser once more, for a **fresh sign-in**:
 | `iss` and `sub` of a tied account | Database | It is untied or deleted |
 | The renewal token of each session, sealed | Database | The session ends |
 | An attempt, with the name of the device | Memory | 10 minutes, or it is used |
+| A finished sign-in that waits for a code or a username, with its renewal token | Memory | 5 minutes, or it is used |
 | When a sign-in ended because the service said so | Log of the server | 90 days |
 
 These go into the table in [children's privacy](childrens-privacy.md) when it is built.
@@ -152,6 +161,7 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 
 - **Whoever runs the login service can sign in as anyone who is tied,** also as a host. The same goes for someone who breaks into it. In private messages and calls, others then see
   [a new device](direct-messages.md) that nobody vouched for. Text channels show nothing. That is why the page for the host says to protect it at least as well as Null9.
+- **Anyone who knows the server's address** can read the host name of its login service. They could also see it by starting a sign-in.
 - **The login service learns** when someone signs in, from which address, and that they have a session in Null9. It doesn't learn what they do there.
 - **An hour is an hour.** For someone who has to be out now, remove them in Null9 too.
 
@@ -171,7 +181,9 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 12. Before the first account exists, a sign-in through the service makes none, also with `everyone`. The last host account with a password can't be tied or deleted, and can't lose the right to host.
 13. After `untie-all`, no session of those accounts works, also not one that rested. A code is refused when it is used twice, after 7 days, without a ticket without the second step, and after a new password was set.
 14. A made-up service answers `500` for one person and renews others: that session rests within 20 minutes. It answers `500` for everyone, or only one account exists: nobody rests before 24 hours. Then it works again, and the sessions go on.
-15. The test command fails for a service that goes on renewing for a disabled person, one that asks only once in a browser session, and one without `auth_time`.
+15. A sign-in that waits for the second step gives nothing without the app's secret, after 5 minutes, after a second use, or when the account was deleted, untied or got a new second step meanwhile. Wrong codes run into the limit, also over several sign-ins.
+16. A taken username is told only with a valid invite, where one is needed. Someone new who loses their username to another person picks a new one, and the invite is used once.
+17. The test command fails for a service that goes on renewing for a disabled person, one that asks only once in a browser session, and one without `auth_time`.
 
 ## For whoever builds it
 
