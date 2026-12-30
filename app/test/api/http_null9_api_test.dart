@@ -1278,7 +1278,7 @@ void main() {
     );
   });
 
-  test('knows an away channel, also from an older server', () {
+  test('knows an away channel and a Seerr, also from an older server', () {
     ServerDetails read(Json more) => ServerDetails.fromJson({
       'id': 's1',
       'name': 'nullHybrid',
@@ -1305,6 +1305,18 @@ void main() {
       }).away!.channelId,
       isNull,
     );
+
+    const seerr = 'https://requests.example.com';
+    expect(read({}).knowsSeerr, isFalse);
+    expect(read({'seerr_address': null}).knowsSeerr, isTrue);
+    expect(
+      read({'seerr_address': seerr}).withChannels(const []).seerrAddress,
+      seerr,
+    );
+    // A changed server can say anything.
+    for (final bad in ['http://requests.example.com', '$seerr/a', 7]) {
+      expect(read({'seerr_address': bad}).seerrAddress, isNull);
+    }
   });
 
   group('a profile', () {

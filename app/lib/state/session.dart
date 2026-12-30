@@ -1151,6 +1151,9 @@ class Session extends ChangeNotifier {
   GameActivity? activityOf(String userId) => _activities[_serverId]?[userId];
 
   /// Whether the person sees and sets statuses. The server may be too old for them.
+  /// The Seerr of the server on screen, once the person sees what comes with 0.5.0.
+  String? get seerrAddress => triesNext ? server?.seerrAddress : null;
+
   bool get showsStatuses => triesNext && account.hasStatuses;
 
   /// What someone on the server on screen says about themselves, as others see it.

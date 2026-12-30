@@ -935,6 +935,8 @@ class _Pages extends StatelessWidget {
         if (host.session.server case final server?
             when host.session.streams.of(server.id) != null)
           (InterfacePage.streams, Icons.podcasts, 'Streams'),
+        if (host.session.seerrAddress != null)
+          (InterfacePage.requests, Icons.movie_outlined, 'Requests'),
         (InterfacePage.people, Icons.people_outline, 'People'),
       ])
         MenuRow(icon: icon, text: text, onPressed: () => host.openPage(page)),

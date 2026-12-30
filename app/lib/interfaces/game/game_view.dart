@@ -832,6 +832,8 @@ class _GameViewState extends State<GameView> {
           InterfacePage.threads,
         ),
         ('Streams', '', InterfacePage.streams),
+        if (_host.session.seerrAddress != null)
+          ('Requests', '', InterfacePage.requests),
         ('Server settings', '', InterfacePage.serverSettings),
         ('Settings', '', InterfacePage.settings),
       ])
