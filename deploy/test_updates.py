@@ -378,7 +378,7 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "clear-files.sh", "compose.yaml", "database-setup.sh", "livekit.yaml", "restore.sh",
+            "Caddyfile", "clear-files.sh", "compose.yaml", "database-setup.sh", "invite.html", "livekit.yaml", "restore.sh",
             "setup.sh")))
     }
     with tempfile.TemporaryDirectory() as temporary:
