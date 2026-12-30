@@ -1346,7 +1346,7 @@ A pass ends when one of these happens, and the log says which `reason` it was:
 | --- | --- |
 | `expired`, `used_up` | Its time is over, or every use is taken and every guest has left |
 | `maker_left`, `maker_lost_permission` | Whoever made it left or was removed, or lost `invite_guests` or `connect` there, also through a timeout |
-| `nobody_there` | No member was in the call for 60 seconds, while a guest was |
+| `nobody_there` | A guest was in the call without a member, and no member came back within 60 seconds |
 | `ended`, `taken_out` | Someone ended it, or took out one of its guests |
 | `channel_deleted`, `turned_off` | The channel is gone, or the host turned guests off |
 

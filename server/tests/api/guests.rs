@@ -819,6 +819,52 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     assert_eq!(s.reasons().await, ["nobody_there"]);
 }
 
+#[sqlx::test]
+async fn the_minute_alone_counts_only_while_it_matters(db: PgPool) {
+    let s = Scene::start(db).await;
+    let code = text(&s.make(&s.ann, json!({ "max_uses": 3 })).await["code"]);
+    let is_counting = async || {
+        s.look_around().await;
+        let query = "SELECT alone_since IS NOT NULL FROM guest_passes";
+        sqlx::query_scalar::<_, bool>(query).fetch_one(&s.server.db).await.unwrap()
+    };
+    let long_ago = async || {
+        let query = "UPDATE guest_passes SET alone_since = now() - interval '2 minutes'";
+        sqlx::query(query).execute(&s.server.db).await.unwrap();
+    };
+    let gus = s.guest(&code, "Gus").await;
+    let of_gus = gus.device(microphone());
+    let alone = json!({ (s.lounge.as_str()): [of_gus] });
+    // Gus only closed the app, so nobody is in the call.
+    s.media.set(json!({}));
+    assert!(!is_counting().await);
+    // Once it counts, closing the app for a moment does not start it again.
+    s.media.set(alone.clone());
+    assert!(is_counting().await);
+    s.media.set(json!({}));
+    assert!(is_counting().await);
+    // Gus leaves, and Ann comes back later than a minute after she dropped out.
+    gus.client.post("/guest/leave", Value::Null).await.ok(204);
+    assert!(!is_counting().await);
+    s.room(&[]);
+    s.look_around().await;
+
+    // While the media server is away, nobody knows who is there.
+    let tav = s.guest(&code, "Tav").await;
+    let of_tav = tav.device(microphone());
+    s.media.set(json!({ (s.lounge.as_str()): [of_tav] }));
+    assert!(is_counting().await);
+    s.media.fail();
+    s.look_around().await;
+    long_ago().await;
+    s.look_around().await;
+    tav.client.post("/guest/call", Value::Null).await.ok(200);
+    // Ann was there all the time.
+    s.room(&[&of_tav]);
+    assert!(!is_counting().await);
+    tav.client.post("/guest/call", Value::Null).await.ok(200);
+}
+
 /// Number 9.
 #[sqlx::test]
 async fn a_guest_sees_the_recording_sign_before_any_keys(db: PgPool) {

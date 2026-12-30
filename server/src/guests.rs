@@ -562,21 +562,41 @@ async fn end_passes(app: &App, devices: Option<&Vec<Device>>) -> Result<bool> {
     }
     let mut db = app.db.acquire().await?;
     if let Some(devices) = devices {
-        let devices = devices.iter().filter_map(|device| {
-            let (user, session) = device.owner()?;
-            Some((device.channel_id, user, session))
-        });
-        let channels = with_members(&mut db, devices).await?;
-        // Only passes in use. A new one has time until its guest comes.
+        let devices: Vec<(Uuid, Uuid, Uuid)> = devices
+            .iter()
+            .filter_map(|device| {
+                let (user, session) = device.owner()?;
+                Some((device.channel_id, user, session))
+            })
+            .collect();
+        let sessions: Vec<Uuid> = devices.iter().map(|device| device.2).collect();
+        let channels = with_members(&mut db, devices.into_iter()).await?;
+        let channels: Vec<Uuid> = channels.into_iter().collect();
+        // It starts with a guest in the call and no member. It goes on if that guest drops out,
+        // or a changed app could start it again and again. It stops when a member is there, or
+        // when the last guest has left for good.
         sqlx::query(
-            "UPDATE guest_passes p
-             SET alone_since = CASE WHEN channel_id = ANY($1) THEN NULL ELSE now() END
-             WHERE (alone_since IS NULL) <> (channel_id = ANY($1))
-                 AND EXISTS (SELECT FROM guests WHERE pass_id = p.id)",
+            "UPDATE guest_passes p SET alone_since = NULL
+             WHERE alone_since IS NOT NULL
+                 AND (channel_id = ANY($1) OR NOT EXISTS (SELECT FROM guests WHERE pass_id = p.id))",
         )
-        .bind(channels.into_iter().collect::<Vec<_>>())
+        .bind(&channels)
         .execute(&mut *db)
         .await?;
+        sqlx::query(
+            "UPDATE guest_passes p SET alone_since = now()
+             WHERE alone_since IS NULL AND channel_id <> ALL($1)
+                 AND EXISTS (SELECT FROM guests WHERE pass_id = p.id AND session_id = ANY($2))",
+        )
+        .bind(&channels)
+        .bind(sessions)
+        .execute(&mut *db)
+        .await?;
+    } else {
+        // Nobody knows who is there, so the minute starts again once the media server answers.
+        sqlx::query("UPDATE guest_passes SET alone_since = NULL WHERE alone_since IS NOT NULL")
+            .execute(&mut *db)
+            .await?;
     }
     let passes: Vec<Row> = sqlx::query_as(
         "SELECT id, server_id, channel_id, made_by, expires_at <= now() AS is_expired,
