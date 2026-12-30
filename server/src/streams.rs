@@ -288,6 +288,16 @@ pub async fn list(
 
 /// Answers false if it had ended already. What was watched is forgotten.
 pub async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<bool> {
+    let server: Option<Uuid> = sqlx::query_scalar(
+        "SELECT c.server_id FROM streams s JOIN channels c ON c.id = s.channel_id
+         WHERE s.message_id = $1 AND s.ended_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(server) = server else { return Ok(false) };
+    // Before the rows, as whoever pauses a video does. Otherwise each could wait for the other.
+    events::lock_server(db, server).await?;
     let ended: Option<(Uuid, Uuid)> = sqlx::query_as(
         "UPDATE streams s SET ended_at = now() FROM channels c
          WHERE s.message_id = $1 AND s.ended_at IS NULL AND c.id = s.channel_id

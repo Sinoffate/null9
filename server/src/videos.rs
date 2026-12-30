@@ -230,11 +230,11 @@ impl Videos {
     }
 
     fn send(&self, connection: Uuid, message: &ToApp) {
-        Self::send_to(&mut lock(&self.lines), &[connection], message);
+        self.send_to(&mut lock(&self.lines), &[connection], message);
     }
 
-    /// Whoever is too slow loses the connection.
-    fn send_to(lines: &mut HashMap<Uuid, Line>, connections: &[Uuid], message: &ToApp) {
+    /// Whoever is too slow loses the connection, and does not watch any more.
+    fn send_to(&self, lines: &mut HashMap<Uuid, Line>, connections: &[Uuid], message: &ToApp) {
         let text: Arc<str> = match serde_json::to_string(message) {
             Ok(text) => text.into(),
             Err(error) => return tracing::error!(%error, "could not write about a video"),
@@ -243,7 +243,8 @@ impl Videos {
             let is_sent =
                 lines.get(connection).is_none_or(|l| l.to_app.try_send(Arc::clone(&text)).is_ok());
             if !is_sent {
-                lines.remove(connection);
+                let line = lines.remove(connection);
+                self.tell(line.and_then(|line| line.watching).map(|watching| watching.0));
             }
         }
     }
@@ -263,7 +264,7 @@ impl Videos {
                 &ToApp::VideoClosed { video_id: id, reason: Reason::Over }
             }
         };
-        Self::send_to(&mut lines, &connections, message);
+        self.send_to(&mut lines, &connections, message);
     }
 
     /// Stops these people from watching it.
@@ -275,7 +276,7 @@ impl Videos {
             lines.entry(*connection).and_modify(|line| line.watching = None);
         }
         let message = ToApp::VideoClosed { video_id: id, reason: Reason::NotAllowed };
-        Self::send_to(&mut lines, &connections, &message);
+        self.send_to(&mut lines, &connections, &message);
         drop(lines);
         self.tell((!connections.is_empty()).then_some(id));
     }
@@ -687,15 +688,66 @@ mod tests {
         assert!(heard.recv().await.is_none(), "only `tell` says how a video is");
     }
 
+    /// Fails if ending one changes its rows before it has locked the server.
+    #[sqlx::test]
+    async fn ending_waits_for_someone_who_pauses(db: PgPool) {
+        let [server, ann, channel, video] = std::array::from_fn(|_| Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO users (id, username, display_name, password_hash)
+                 VALUES ('{ann}', 'ann', 'ann', '');
+             INSERT INTO servers (id, name, owner_id) VALUES ('{server}', 's', '{ann}');
+             INSERT INTO channels (id, server_id, name, topic, position, kind)
+                 VALUES ('{channel}', '{server}', 'c', '', 0, 'voice');
+             INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
+                 VALUES ('{video}', '{channel}', 0, '{ann}', '', gen_random_uuid());
+             INSERT INTO streams (message_id, channel_id, video_from)
+                 VALUES ('{video}', '{channel}', 'youtube');
+             INSERT INTO videos (message_id, youtube_id, viewers_control, position_ms, moved_at)
+                 VALUES ('{video}', 'dQw4w9WgXcQ', true, 0, now())"
+        )))
+        .execute(&db)
+        .await
+        .unwrap();
+        let mut pausing = db.begin().await.unwrap();
+        crate::events::lock_server(&mut pausing, server).await.unwrap();
+        let ending = tokio::spawn({
+            let db = db.clone();
+            async move {
+                let mut tx = db.begin().await.unwrap();
+                let has_ended = streams::end_one(&mut tx, video).await.unwrap();
+                tx.commit().await.unwrap();
+                has_ended
+            }
+        });
+        // Until it waits for the lock.
+        let waits = "SELECT EXISTS (SELECT FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock')";
+        while !sqlx::query_scalar::<_, bool>(waits).fetch_one(&db).await.unwrap() {
+            clock::sleep(Duration::from_millis(10)).await;
+        }
+        sqlx::query("UPDATE videos SET playing = false").execute(&mut *pausing).await.unwrap();
+        pausing.commit().await.unwrap();
+        assert!(ending.await.unwrap());
+    }
+
     #[tokio::test]
     async fn an_app_that_is_too_slow_loses_its_connection() {
         let videos = Videos::default();
         let caller = Caller { user_id: Uuid::now_v7(), session_id: Uuid::now_v7() };
         let connection = Uuid::now_v7();
         let mut heard = videos.connect(&caller, connection);
-        for sent in 0..=QUEUE as i64 {
+        let video = Uuid::now_v7();
+        videos.set(connection, Some((video, Uuid::now_v7())));
+        lock(&videos.changed).clear();
+        for sent in 0..QUEUE as i64 {
             videos.send(connection, &ToApp::VideoClock { sent, now: 0 });
         }
+        assert_eq!(videos.viewers_of(video).len(), 1);
+        assert!(lock(&videos.changed).is_empty());
+        videos.send(connection, &ToApp::VideoClock { sent: 0, now: 0 });
+        // The others hear that this person does not watch any more.
+        assert!(videos.viewers_of(video).is_empty());
+        assert_eq!(*lock(&videos.changed), [video].into());
         for _ in 0..QUEUE {
             assert!(heard.recv().await.is_some());
         }
