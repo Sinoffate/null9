@@ -11,6 +11,7 @@ import 'package:null9/interfaces/grim/hatch.dart';
 import 'package:null9/interfaces/grim/parts.dart';
 import 'package:null9/interfaces/interface_frame.dart';
 import 'package:null9/interfaces/interface_host.dart';
+import 'package:null9/interfaces/power/power_interface.dart';
 import 'package:null9/interfaces/radio/radio_look.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_people.dart';
@@ -426,6 +427,19 @@ void main() {
   group('Power lines on a phone', () {
     late SceneApp it;
     setUp(() => it = SceneApp('power_lines'));
+
+    testWidgets('has no switch for the light while the themes follow the day', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      expect(find.byType(LightSwitch), findsOne);
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true
+        ..followsDay = true;
+      await tester.pumpAndSettle();
+      expect(find.byType(LightSwitch), findsNothing);
+    });
 
     testWidgets('joins only from the tag, which says who records', (
       tester,
