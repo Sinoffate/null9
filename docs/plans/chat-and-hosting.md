@@ -224,7 +224,7 @@ opening each channel.
 | From | How | What the person does |
 | --- | --- | --- |
 | **Discord** | A [server template](https://docs.discord.com/developers/resources/guild-template), which Discord makes itself. It holds roles, channels, topics and permissions, and no people or messages | Someone who manages the server makes the template in Discord, and pastes its link |
-| **TeamSpeak** | Its query interface. Servers [from 3.13 on](https://cp.nas.segfault.party/sam/server/opt/teamspeak/doc/webquery.md) have it over HTTP unless turned off, and [TeamSpeak 6](https://www.mintlify.com/teamspeak/teamspeak6-server/server-query/overview) over HTTP, HTTPS and SSH | Someone who runs the server enters its address and a key. Without encryption, the app sends the key only within the home network. It keeps the key in no log, and forgets it once the preview is there |
+| **TeamSpeak** | Its query interface. Servers from 3.13 on have it over HTTP unless turned off (from `doc/webquery.md`, which comes with TeamSpeak's server), and [TeamSpeak 6](https://www.mintlify.com/teamspeak/teamspeak6-server/server-query/overview) over HTTP, HTTPS and SSH | Someone who runs the server enters its address and a key. Without encryption, the app sends the key only within the home network. It keeps the key in no log, and forgets it once the preview is there |
 
 - **TeamSpeak's deeper trees** have no match, because Null9 has one level of groups. The preview shows how they are flattened. Its spacers become Null9's
   spacers.

@@ -52,6 +52,9 @@ built yet.** The order among everything else is on
   that database away.
 - **The host hears about it** when a backup or a test fails, or none was made for 3 days. The page for the host shows the last good one.
 - **It is a small program next to the server,** off at first, without network and without control over Docker.
+- **What stays out:** the same tables as in a [backup by hand](../self-hosting.md#back-up-and-restore), so the keys of calls, and those of private messages once they exist. The test doesn't count them as missing.
+- **Deleted things stay in old backups,** for up to 4 weeks with the start value. The page for the host and the [security model](../security-model.md) say so.
+- **Who can read them:** only the host's account on the machine, in the second folder too.
 - **Copies elsewhere:** a backup on the same disk doesn't survive that disk. The host can name a second folder, such as another disk or a network drive. The app says so until there is one.
 - **The key for two-factor sign-in** [stays out](../self-hosting.md#back-up-and-restore) of backups, as today, and the page reminds the host of it.
 - **Not the same as a [spare server](chat-and-hosting.md#a-spare-server).** A copy that follows along also copies a mistake. A backup doesn't.
@@ -86,6 +89,7 @@ built yet.** The order among everything else is on
   [security model](../security-model.md#what-the-app-contacts) says so.
 - **It can't be led into the home network.** It uses the same guarded way of fetching as [link previews](https://github.com/Sinoffate/null9/issues/471).
 - **Who may** add one: a new permission. At most 10 for each channel, asked every 30 minutes, and no more than 5 messages at once.
+- **A feed is a stranger's text.** It shows as plain text, mentions nobody, and has a size limit. The reader for it loads nothing from outside and doesn't expand entities.
 - **No pictures** from the page, because each reader's device or the server would have to fetch them.
 
 ## Ask your own AI
@@ -105,6 +109,8 @@ built yet.** The order among everything else is on
 - **What it does:** someone in a call opens a pull request from GitHub. Everyone sees the changes side by side, and follows whoever leads: the file, the place and the line they point at. Anyone can look around alone
   and come back.
 - **Each person's own app gets the changes from GitHub.** The call carries only what is open and where someone points, sealed like the call. So the Null9 server learns nothing, and nobody sees code that they may not see on GitHub.
+- **What arrives through the call comes from someone else's app.** So it holds only owner, repository, number, version, file and line, each in a fixed form, and never a web address. Each app builds the address itself,
+  and sends the person's key only to GitHub's own, also when an answer points elsewhere.
 - **Public code needs no sign-in,** for up to [60 requests an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). For private code or more, a person adds a key of their own that can only read. It stays in the key store of the device.
 - **GitHub sees** each person's internet address. The app asks before the first time.
 - **Everyone looks at the same version.** If a new one comes in, the app says so and doesn't jump.
