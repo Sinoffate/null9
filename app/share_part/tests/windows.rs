@@ -131,7 +131,7 @@ fn start_with(what: Value, encoder: &str) -> Value {
 fn knows_which_encoders_work() {
     let mut app = run();
     app.write(json!("encoders"));
-    app.expect(json!({ "is": "encoders", "work": ["card"] }));
+    app.expect(json!({ "is": "encoders", "work": ["card"], "newer": [] }));
     app.expect(json!({ "is": "done", "n": 1 }));
     app.expect(json!({ "is": "ended", "why": "stopped" }));
     app.end();

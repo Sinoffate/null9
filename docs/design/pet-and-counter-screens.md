@@ -236,7 +236,7 @@ It has no issue for building yet, because it needs the [events](https://github.c
   game if the person also [shows which one they play](../security-model.md#which-game-someone-plays).
   Turning it off takes the name out of earlier recaps too.
 - **The offer in a recap** is seen only by someone who said "I'm coming". The server doesn't know whether
-  they came. "Include me" turns the switch on for the next ones. Closing it ends the offer for good.
+  they came. "Include me" opens the switch with its text, and changes nothing by itself. Closing it ends the offer for good.
 - **Taking something out** works at once, for everyone, without a question and without a sign that
   something was there:
   - one's own name, and a quote of oneself
@@ -256,20 +256,20 @@ It has no issue for building yet, because it needs the [events](https://github.c
 ### Which game someone played
 
 Today the server [never stores](../security-model.md#which-game-someone-plays) which game someone
-plays. A recap changes that, so `security-engineer` has to agree, and the security model and the table in
-[children's privacy](../childrens-privacy.md) have to say so when it is built. This is the proposal:
+plays. A recap changes that. `security-engineer` agreed on 2026-12-30, with the conditions below. The security
+model and the table in [children's privacy](../childrens-privacy.md) have to say so when it is built.
 
-- **A game is in the recap only if at least two people** who want to be in recaps showed it during the event.
+- **A game is in the recap only if at least three people** who want to be in recaps showed it during the event.
 - **The recap has the game's name and never who played it.** Until the recap is made, the server keeps
   in memory which of these people showed which game. Then it forgets that. A restart in between
   loses the games.
 - **Who was there** is stored from the event on, and only for people with the switch on.
 - **How long:** the recap is a message, and its names and games stay until it is deleted, by a
-  moderator or together with its channel. Deleting an account takes the name out.
-- **If fewer than two names are left,** the games are taken out as well.
+  moderator or together with its channel. Deleting an account or leaving the server takes the name out.
+- **If fewer than three names are left,** the games are taken out as well.
 - **Turning off "show which game"** stops it for the next recaps. It changes no earlier one, because
   the server no longer knows whose game it was.
-- **The switch says this** in short: the name, the game, that it doesn't say whose it was, and that the server keeps the
+- **The switch says this** before someone turns it on, in short: the name, the game, that it doesn't say whose it was, and that the server keeps the
   recap until it is deleted.
 
 ![A recap, a picture, the menu and the settings on Android](android-recap.png)
@@ -290,8 +290,8 @@ Counters and recaps open in the normal view, with the usual way back. The comman
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to the first eight on 2026-12-30. The ninth waits
-for `security-engineer`.
+These points came up while drawing. `planner` agreed to the first eight on 2026-12-30. `security-engineer`
+agreed to the ninth on the same day, with conditions.
 
 1. **A stream shows only counters of its own voice channel.** Otherwise someone could see the name
    and number of a counter from a channel that is closed to them.
@@ -307,5 +307,5 @@ for `security-engineer`.
 7. **Anyone can take out a picture that shows them,** without proof. The worst that can happen is a
    recap with one picture less.
 8. **"And others" always stands there,** also when it is not true. It gives nothing away then.
-9. **A recap stores which games were played,** which the server does not do today. The limits are under
+9. **A recap stores which games were played,** which the server does not do today. The conditions are under
    [which game someone played](#which-game-someone-played).

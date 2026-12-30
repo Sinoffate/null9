@@ -190,9 +190,24 @@ impl Change<'_> {
         Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Forgets a new group that never came to be.
+    pub fn never_started(&self, nonce: Uuid) -> Result<()> {
+        let new = self.unanswered()?.into_iter().find(|new| new.nonce == nonce);
+        let Some(NewGroup { group_id, .. }) = new else { return Ok(()) };
+        self.db.execute("DELETE FROM starting WHERE nonce = ?1", [nonce])?;
+        self.delete_group(group_id)
+    }
+
     /// Takes the server's answer: which conversation it is, which group it has now, and the
     /// last number before this group.
-    pub fn started(&self, nonce: Uuid, id: Uuid, group_id: Uuid, before: u64) -> Result<()> {
+    pub fn started(
+        &self,
+        nonce: Uuid,
+        id: Uuid,
+        group_id: Uuid,
+        before: u64,
+        now: i64,
+    ) -> Result<()> {
         let new = self.unanswered()?.into_iter().find(|new| new.nonce == nonce);
         let Some(NewGroup { group_id: ours, commit, welcome, .. }) = new else { return Ok(()) };
         let kind: String =
@@ -205,7 +220,7 @@ impl Change<'_> {
             return self.delete_group(ours);
         }
         let kind = read_kind(&kind)?;
-        self.enter(id, kind, group_id, before, before == 0)?;
+        self.enter(id, kind, group_id, before, before, now)?;
         if matches!(kind, Kind::Own(_)) {
             // The server lets only the first device or an approved one start it.
             self.set_approved(true)?;
@@ -222,16 +237,19 @@ impl Change<'_> {
         self.note_members(id, &self.group(group_id)?.ok_or(Error::Storage)?)
     }
 
-    /// Puts a conversation at the start of a group that this device is in.
+    /// Puts a conversation at the start of a group that this device is in. It has nothing of
+    /// what came after its own last entry, up to `missed`.
     fn enter(
         &self,
         id: Uuid,
         kind: Kind,
         group_id: Uuid,
         number: u64,
-        from_the_start: bool,
+        missed: u64,
+        now: i64,
     ) -> Result<()> {
-        if let Some(before) = self.find(id)? {
+        let before = self.find(id)?;
+        if let Some(before) = &before {
             if kind_text(before.kind) != kind_text(kind) {
                 return Err(Rule::NotAllowed.into());
             }
@@ -254,13 +272,14 @@ impl Change<'_> {
         self.db.execute("DELETE FROM counted WHERE conversation = ?1", [id])?;
         self.db.execute(
             "UPDATE conversation SET from_the_start = ?2 WHERE id = ?1",
-            params![id, from_the_start],
+            params![id, missed == 0],
         )?;
-        Ok(())
+        self.tell_entering(before.as_ref(), id, kind, missed, now)
     }
 
-    /// Joins with a welcome, and checks that it leads where the server says.
-    pub fn join(&self, id: Uuid, kind: Kind, joining: &Joining) -> Result<()> {
+    /// Joins with a welcome, and checks that it leads where the server says. Returns who made
+    /// the welcome, which the signature proves.
+    pub fn join(&self, id: Uuid, kind: Kind, joining: &Joining, now: i64) -> Result<Identity> {
         let before = self.find(id)?;
         if let Some(before) = &before {
             if before.state == State::NotPrivate {
@@ -289,6 +308,8 @@ impl Change<'_> {
             .ok_or(Rule::Invalid)?;
         let staged = builder.build().map_err(|_| Rule::Invalid)?;
         joining.call.check_group(staged.group_context())?;
+        let maker = staged.welcome_sender().map_err(|_| Rule::Invalid)?.credential().clone();
+        let maker = Identity::from_credential(&maker)?;
         check_members(staged.members(), std::iter::empty())?;
         let group = staged.into_group(&self.provider).map_err(|_| Rule::Invalid)?;
         let tag = group.confirmation_tag().tls_serialize_detached().map_err(|_| Error::Internal)?;
@@ -316,12 +337,20 @@ impl Change<'_> {
             // Another own group than before, where this device waits like any new one.
             self.wait_for_approval()?;
         }
-        self.enter(id, kind, joining.call.group_id, joining.number, joining.number == 1)?;
+        let missed = joining.number.saturating_sub(1);
+        self.enter(id, kind, joining.call.group_id, joining.number, missed, now)?;
         self.db.execute(
             "UPDATE conversation SET owes_keys = ?2, owes_devices = ?3 WHERE id = ?1",
             params![id, last_resort, !matches!(kind, Kind::Own(_))],
         )?;
-        self.note_members(id, &group)
+        self.note_members(id, &group)?;
+        Ok(maker)
+    }
+
+    /// Whether a device that wants to come in is one that the person approved before.
+    pub fn is_known(&self, offered: &Offered) -> Result<bool> {
+        let package = self.check_offer(Kind::Own(self.me.identity.user), offered)?;
+        self.is_own(package.leaf_node().signature_key().as_slice())
     }
 
     /// Makes a commit of every open proposal, and of these that are written out. It takes

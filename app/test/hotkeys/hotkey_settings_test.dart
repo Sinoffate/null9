@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/voice_input/game_voice.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -240,6 +241,20 @@ void main() {
     expect(hotkeys.choices[HotkeyAction.mute]?.id, 'shift+f9');
   });
 
+  testWidgets('taking the talk key of a game leaves the normal one', (
+    tester,
+  ) async {
+    await open(tester, talkKey: HoldKey.f8, mode: VoiceMode.pushToTalk);
+    voice.useForGame(const GameVoice(talkKey: HoldKey.f9));
+    await tester.pump();
+    await set(tester, 'Set a key for Mute or unmute');
+    await press(tester, LogicalKeyboardKey.f9, [LogicalKeyboardKey.shiftLeft]);
+    await tester.tap(find.text('Use it here'));
+    await tester.pump(Hotkeys.afterChoosing);
+    expect(voice.settings.talkKey, HoldKey.f8);
+    expect(find.text('Push to talk uses F8 now.'), findsOneWidget);
+  });
+
   testWidgets('the talk key can be a key that is no hotkey', (tester) async {
     await open(tester);
     await set(tester, 'Set a key for Push to talk');
@@ -341,6 +356,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(hotkeys.choices, const HotkeyChoices());
     expect(voice.settings.talkKey, HoldKey.f9);
+  });
+
+  testWidgets('resetting during a game keeps the normal talk key too', (
+    tester,
+  ) async {
+    await open(tester, talkKey: HoldKey.k, choices: const HotkeyChoices.none());
+    voice.useForGame(const GameVoice(talkKey: HoldKey.f9));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Reset hotkeys'));
+    await tester.tap(find.text('Reset hotkeys'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset hotkeys'));
+    await tester.pumpAndSettle();
+    expect(hotkeys.choices[HotkeyAction.search], isNull);
+    expect(voice.normalKey, HoldKey.k);
   });
 
   group('says what will not work', () {
