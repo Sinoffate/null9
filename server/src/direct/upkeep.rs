@@ -268,7 +268,8 @@ pub async fn account_closes(db: &mut PgConnection, user: Uuid) -> Result<()> {
         // Empty ones stay, or the numbers would have gaps. Commits stay as they are, because
         // nobody could go on without them.
         "UPDATE direct_entries SET kind = 'erased', user_id = NULL, session_id = NULL,
-             nonce = NULL, data = '', sha256 = NULL, size = NULL, file_ids = '{}' WHERE user_id = $1 AND kind = 'message'",
+             nonce = NULL, data = '', sha256 = NULL, size = NULL, file_ids = '{}'
+         WHERE user_id = $1 AND kind = 'message'",
         "DELETE FROM files WHERE uploader_id = $1 AND conversation_id IS NOT NULL",
         "DELETE FROM conversations c USING conversation_people p
          WHERE p.conversation_id = c.id AND p.user_id = $1 AND c.kind <> 'group'",

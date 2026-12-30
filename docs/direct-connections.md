@@ -1,7 +1,7 @@
 # Direct connections
 
 How calls, messages and files between two people go straight from one device to the other, without
-passing through the Null9 server. Planned for release 0.5.0. Nothing of it is built yet. It adds to
+passing through the Null9 server. Planned for release 0.5.0. The server's part is built, the apps' is not. It adds to
 [direct messages](direct-messages.md): keys, codes, devices, blocking and history stay as they are there.
 [Decision 0017](decisions/0017-direct-connections.md) has the choices behind it.
 
@@ -155,9 +155,13 @@ the server.
 | --- | --- | --- |
 | `GET /me/direct`, `PUT /me/direct` | One more field, `connect_directly`: `null` until the person chose, then `true` or `false` | |
 | `POST /conversations/{id}/signal` | `to`: a session id, `connection`: a UUID, `data`: up to 16 KB | `204`, always the same |
-| `POST /conversations/{id}/messages` | `sha256` and `size` in the place of `message` | `number`, `sent_at` |
+| `POST /conversations/{id}/messages` | `sha256` and `size` in the place of `message` | `number`, `sent_at`, or `409` with `stale` while `direct` is `false` |
 | `PUT /conversations/{id}/entries/{number}/message` | The sealed bytes. Only from the device that has that place, and only with that hash | `204`, or `409` with `stale` when the place has ended |
 
+- [The interface](direct-message-interface.md#direct-connections) has the details, and what was added when it was built.
+- `POST /files/{file}/have` says that a device has a file or doesn't want it. The server deletes the file after the last one.
+- A file is announced before the message is sealed, because its id is inside. If its contents reach the server later than the message,
+  `direct_file` on `/live` tells the devices.
 - An entry whose contents travel directly has `data: null`, `sha256` and `size`. One that ended has the kind `ended`.
 - `direct_signal` on `/live` carries `conversation_id`, `from`: a session id, `connection` and `data`. It is never stored. `POST` answers
   `204` whether or not it was passed on, so it says nothing about blocks or who is there.

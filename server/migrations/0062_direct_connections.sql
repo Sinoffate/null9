@@ -25,3 +25,9 @@ CREATE TABLE file_waits (
     PRIMARY KEY (file_id, session_id)
 );
 CREATE INDEX ON file_waits (session_id);
+-- Nobody noted who has the files that were sent before this. Each device says so again.
+INSERT INTO file_waits (file_id, session_id)
+SELECT f.id, m.session_id FROM files f
+JOIN direct_members m ON m.conversation_id = f.conversation_id
+JOIN sessions s ON s.id = m.session_id
+WHERE f.sent_direct;
