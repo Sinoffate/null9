@@ -226,6 +226,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ReceivedWelcome dco_decode_box_autoadd_received_welcome(dynamic raw);
 
   @protected
+  SealedFile dco_decode_box_autoadd_sealed_file(dynamic raw);
+
+  @protected
   StoredConversation dco_decode_box_autoadd_stored_conversation(dynamic raw);
 
   @protected
@@ -262,6 +265,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FoundMessage dco_decode_found_message(dynamic raw);
 
   @protected
+  HistoryCopy dco_decode_history_copy(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -290,6 +296,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FoundMessage> dco_decode_list_found_message(dynamic raw);
+
+  @protected
+  List<HistoryCopy> dco_decode_list_history_copy(dynamic raw);
 
   @protected
   List<LineEntry> dco_decode_list_line_entry(dynamic raw);
@@ -370,6 +379,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  PackedHistory dco_decode_packed_history(dynamic raw);
 
   @protected
   ReceivedWelcome dco_decode_received_welcome(dynamic raw);
@@ -601,6 +613,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SealedFile sse_decode_box_autoadd_sealed_file(SseDeserializer deserializer);
+
+  @protected
   StoredConversation sse_decode_box_autoadd_stored_conversation(
     SseDeserializer deserializer,
   );
@@ -643,6 +658,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FoundMessage sse_decode_found_message(SseDeserializer deserializer);
 
   @protected
+  HistoryCopy sse_decode_history_copy(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -675,6 +693,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<FoundMessage> sse_decode_list_found_message(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<HistoryCopy> sse_decode_list_history_copy(SseDeserializer deserializer);
 
   @protected
   List<LineEntry> sse_decode_list_line_entry(SseDeserializer deserializer);
@@ -771,6 +792,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  PackedHistory sse_decode_packed_history(SseDeserializer deserializer);
 
   @protected
   ReceivedWelcome sse_decode_received_welcome(SseDeserializer deserializer);
@@ -1035,6 +1059,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_sealed_file(
+    SealedFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_stored_conversation(
     StoredConversation self,
     SseSerializer serializer,
@@ -1095,6 +1125,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_found_message(FoundMessage self, SseSerializer serializer);
 
   @protected
+  void sse_encode_history_copy(HistoryCopy self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -1130,6 +1163,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_found_message(
     List<FoundMessage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_history_copy(
+    List<HistoryCopy> self,
     SseSerializer serializer,
   );
 
@@ -1264,6 +1303,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_packed_history(PackedHistory self, SseSerializer serializer);
 
   @protected
   void sse_encode_received_welcome(

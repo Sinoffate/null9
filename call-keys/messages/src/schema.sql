@@ -24,8 +24,10 @@ CREATE TABLE conversation (
     group_id BLOB NOT NULL,
     -- The last entry of the line that is in this file.
     number INTEGER NOT NULL,
-    -- When the server got that entry.
+    -- When the server got that entry, or the last one of a copy.
     seen_at INTEGER,
+    -- How far a copy from another device goes, if this one was not in the group then.
+    copied_to INTEGER NOT NULL DEFAULT 0,
     -- What the person has read, and what they emptied on this device.
     read INTEGER NOT NULL DEFAULT 0,
     emptied INTEGER NOT NULL DEFAULT 0,
@@ -95,7 +97,8 @@ CREATE TABLE message (
     session BLOB,
     key BLOB,
     id BLOB,
-    -- 'text', 'edit', 'delete', 'react' and 'name' are in the interface. 'broken' and 'newer'
+    -- 'text', 'edit', 'delete', 'react', 'name' and 'history' are in the interface. The last
+    -- keeps its content only on the device that it is for. 'broken' and 'newer'
     -- can't be read, 'erased' was taken away by the server, and 'other' shows nowhere.
     kind TEXT NOT NULL,
     -- The id of the message that this one corrects, deletes or reacts to. That one may still
@@ -129,7 +132,9 @@ CREATE TABLE news (
     by_user BLOB,
     -- User ids, as JSON.
     about TEXT NOT NULL DEFAULT '[]',
-    until INTEGER
+    until INTEGER,
+    -- The first entry that this device doesn't have. `number` is the one behind the last.
+    first INTEGER
 ) STRICT;
 CREATE INDEX news_number ON news (conversation, number);
 

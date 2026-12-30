@@ -33,3 +33,15 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   and signing out deletes them there.
 - A new device of yours can read private messages once you compare a code on it and on one that
   you already use. If someone's device was let in by nobody, Null9 asks you before it sends.
+- Turn on your camera in a call. You see your own picture first, and nobody else does until you say
+  so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
+  in the menu of its tray icon.
+- Make a camera large with a click, hide one or all of them, and choose in the settings how good
+  your own picture is. On a phone, cameras wait on mobile data until you ask for them.
+- Cameras are encrypted like voices: the server passes them on and can't see them. Roles decide who
+  may use one, moderators can stop a camera, and a server can set how many may be on at once.
+- Ask for films and series for the group's Plex server. If whoever runs your server connected Seerr,
+  open Requests on Plex above the channels, sign in with Plex, and search. You see what is there already and
+  how far your requests are. Null9 asks you first whether you trust that Seerr, because it gets access
+  to your Plex account.
+- If you run a server, enter the address of your Seerr in the server's settings.

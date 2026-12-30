@@ -4,6 +4,8 @@ import '../api/null9_api.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'limit_fields.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
@@ -152,6 +154,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   /// Only what the person changed, so that a change by someone else in the
   /// meantime is not undone.
   final Map<String, bool> _changes = {};
+  final Map<RoleLimit, int?> _limits = {};
   ({Color? to})? _newColour;
   bool _isBusy = false;
 
@@ -178,6 +181,9 @@ class _RoleEditorState extends State<_RoleEditor> {
   bool _has(String permission) =>
       _changes[permission] ?? _role.permissions.contains(permission);
 
+  int? _limit(RoleLimit limit) =>
+      _limits.containsKey(limit) ? _limits[limit] : _role.limits[limit.id];
+
   Color? get _colour => switch (_newColour) {
     (:final to) => to,
     null => _role.color,
@@ -188,7 +194,8 @@ class _RoleEditorState extends State<_RoleEditor> {
       _colour != _role.color ||
       _changes.entries.any(
         (change) => change.value != _role.permissions.contains(change.key),
-      );
+      ) ||
+      _limits.entries.any((entry) => entry.value != _role.limits[entry.key.id]);
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -196,6 +203,10 @@ class _RoleEditorState extends State<_RoleEditor> {
     final name = _name.text.trim();
     // The page follows changes by others, so this may be newer than when it opened.
     final loaded = _role.permissions;
+    final limits = {
+      for (final MapEntry(:key, :value) in _limits.entries)
+        if (value != _role.limits[key.id]) key.id: value,
+    };
     try {
       await _session.api.permissions.updateRole(
         _session.serverId!,
@@ -211,9 +222,12 @@ class _RoleEditorState extends State<_RoleEditor> {
               },
         expected: _changes.isEmpty ? null : loaded,
         color: _colour == _role.color ? null : _newColour,
+        limits: limits,
+        expectedLimits: {for (final id in limits.keys) id: _role.limits[id]},
       );
       await _session.reload();
       _changes.clear();
+      _limits.clear();
       _newColour = null;
       messenger.showSnackBar(const SnackBar(content: Text('Role saved.')));
     } on ApiException catch (error) {
@@ -233,6 +247,7 @@ class _RoleEditorState extends State<_RoleEditor> {
     await _session.reload();
     if (mounted) {
       _changes.clear();
+      _limits.clear();
       _newColour = null;
       _name.text = _session.roleOf(_role.id)?.name ?? _role.name;
     }
@@ -272,8 +287,36 @@ class _RoleEditorState extends State<_RoleEditor> {
       setState(() {
         for (final permission in permissions) {
           _changes[permission.name] = isAllowed;
+          if (isAllowed) _keepToMine(permission);
         }
       });
+
+  /// The server lets nobody allow something with a higher limit than their own.
+  void _keepToMine(PermissionInfo permission) {
+    for (final limit in RoleLimit.of(permission.name)) {
+      final own = _session.server!.limits?[limit.id];
+      final now = _limit(limit);
+      if (own != null && (now == null || now > own)) _limits[limit] = own;
+    }
+  }
+
+  /// The limits in the row of a permission. None on a server that is too old for them.
+  List<RoleLimit> _limitsOf(PermissionInfo permission) => [
+    if (_session.server!.limits != null) ...RoleLimit.of(permission.name),
+  ];
+
+  /// What the row says of its limits while it is closed.
+  String? _limitsInShort(Iterable<PermissionInfo> permissions) {
+    final set = [
+      for (final permission in permissions)
+        for (final limit in _limitsOf(permission))
+          if (_limit(limit) case final most?) limit.atMost(most),
+    ];
+    return set.isEmpty ? null : set.join(', ');
+  }
+
+  void _toggle(String row) =>
+      setState(() => _open.contains(row) ? _open.remove(row) : _open.add(row));
 
   /// Null stands for some of them.
   Widget _box(
@@ -293,12 +336,20 @@ class _RoleEditorState extends State<_RoleEditor> {
   Widget _permission(PermissionInfo permission, bool mayChange) {
     final mayGive = _mayGive(permission);
     final has = _has(permission.name);
-    return PermissionRow(
-      title: permission.onServer,
-      detail: mayChange && !mayGive
+    final limits = _limitsOf(permission);
+    final isOpen = _open.contains(permission.name);
+    final detail = [
+      ?mayChange && !mayGive
           ? 'You cannot give this, because you do not have it'
           : permission.detail,
+      ?_limitsInShort([permission]),
+    ].join('. ');
+    final row = PermissionRow(
+      title: permission.onServer,
+      detail: detail.isEmpty ? null : detail,
       keepsBeside: true,
+      isOpen: limits.isEmpty ? null : isOpen,
+      onOpen: () => _toggle(permission.name),
       control: _box(
         permission.onServer,
         has,
@@ -306,6 +357,22 @@ class _RoleEditorState extends State<_RoleEditor> {
             ? () => _set([permission], !has)
             : null,
       ),
+    );
+    if (limits.isEmpty || !isOpen) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        LimitFields(
+          session: _session,
+          limits: limits,
+          valueOf: _limit,
+          isAllowed: has,
+          onChanged: mayChange && !_isBusy
+              ? (limit, most) => setState(() => _limits[limit] = most)
+              : null,
+        ),
+      ],
     );
   }
 
@@ -330,12 +397,11 @@ class _RoleEditorState extends State<_RoleEditor> {
               'You can give ${mine.length} of them'
             else
               ?row.detail,
+            if (!isOpen) ?_limitsInShort(row.parts),
           ].join('. '),
           keepsBeside: true,
           isOpen: isOpen,
-          onOpen: () => setState(
-            () => isOpen ? _open.remove(row.title) : _open.add(row.title),
-          ),
+          onOpen: () => _toggle(row.title),
           control: row.isHeading
               ? null
               : _box(
@@ -375,12 +441,20 @@ class _RoleEditorState extends State<_RoleEditor> {
   );
 
   Future<void> _copy() async {
-    final changes = await showDialog<Map<String, bool>>(
+    final copied = await showDialog<_Copied>(
       context: context,
-      builder: (_) =>
-          _CopyRoleDialog(session: _session, role: _role, has: _has),
+      builder: (_) => _CopyRoleDialog(
+        session: _session,
+        role: _role,
+        has: _has,
+        limitNow: _limit,
+      ),
     );
-    if (changes != null && mounted) setState(() => _changes.addAll(changes));
+    if (copied == null || !mounted) return;
+    setState(() {
+      _changes.addAll(copied.permissions);
+      _limits.addAll(copied.limits);
+    });
   }
 
   @override
@@ -491,6 +565,12 @@ class _RoleEditorState extends State<_RoleEditor> {
   }
 }
 
+/// What to take over from another role.
+typedef _Copied = ({
+  Map<String, bool> permissions,
+  Map<RoleLimit, int?> limits,
+});
+
 /// Asks which role to take over, and says what that changes. Answers with the changes, which
 /// are not saved yet.
 class _CopyRoleDialog extends StatefulWidget {
@@ -498,6 +578,7 @@ class _CopyRoleDialog extends StatefulWidget {
     required this.session,
     required this.role,
     required this.has,
+    required this.limitNow,
   });
 
   final Session session;
@@ -505,6 +586,7 @@ class _CopyRoleDialog extends StatefulWidget {
 
   /// What [role] allows now, with what was changed on the page.
   final bool Function(String permission) has;
+  final int? Function(RoleLimit limit) limitNow;
 
   @override
   State<_CopyRoleDialog> createState() => _CopyRoleDialogState();
@@ -555,9 +637,26 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
             .add(permission);
       }
     }
+    final limits = <RoleLimit, int?>{};
+    final heldBack = <String>[];
+    if (from != null && session.server!.limits != null) {
+      for (final limit in RoleLimit.values) {
+        var most = from.limits[limit.id];
+        final own = session.server!.limits![limit.id];
+        final isTooMuch = own != null && (most == null || most > own);
+        // Something that it now allows needs a limit that is not above their own.
+        if (isTooMuch && more.contains(limit.permission)) {
+          most = own;
+        } else if (isTooMuch) {
+          if (most != widget.limitNow(limit)) heldBack.add(limit.title);
+          continue;
+        }
+        if (most != widget.limitNow(limit)) limits[limit] = most;
+      }
+    }
     List<String> words(Set<String> names) =>
         session.wordsFor(names, isHere: false);
-    final isSame = more.isEmpty && fewer.isEmpty;
+    final isSame = more.isEmpty && fewer.isEmpty && limits.isEmpty;
     return AlertDialog(
       title: const Text('Copy from another role'),
       scrollable: true,
@@ -605,6 +704,17 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
                   'Left out, because you may not give it',
                   words(leftOut),
                 ),
+              if (limits.isNotEmpty)
+                _line(Icons.speed, 'Limits', [
+                  for (final MapEntry(:key, :value) in limits.entries)
+                    '${key.title}: ${value == null ? 'not set' : key.inWords(value)}',
+                ]),
+              if (heldBack.isNotEmpty)
+                _line(
+                  Icons.lock_outline,
+                  'Limits left as they are, because yours are lower',
+                  heldBack,
+                ),
             ],
             const Muted(
               'The name, color and place in the list are not copied. Nothing is '
@@ -621,10 +731,13 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
         FilledButton(
           onPressed: isSame
               ? null
-              : () => Navigator.pop(context, {
-                  for (final permission in more) permission: true,
-                  for (final permission in fewer) permission: false,
-                }),
+              : () => Navigator.pop(context, (
+                  permissions: {
+                    for (final permission in more) permission: true,
+                    for (final permission in fewer) permission: false,
+                  },
+                  limits: limits,
+                )),
           child: Text('Copy into $name'),
         ),
       ],
@@ -678,11 +791,19 @@ class _MakeRoleDialogState extends State<_MakeRoleDialog> {
     final session = widget.session;
     final name = _name.text.trim();
     if (name.isEmpty) throw const FormatException('Give the role a name.');
+    final server = session.server!;
+    final permissions = {...?_start?.permissions}
+        .intersection(server.permissions);
     await session.api.permissions.createRole(
-      session.serverId!,
+      server.id,
       name: name,
-      permissions: {...?_start?.permissions}
-          .intersection(session.server!.permissions),
+      permissions: permissions,
+      // The server lets nobody allow something with a higher limit than their own.
+      limits: {
+        for (final limit in RoleLimit.values)
+          if (permissions.contains(limit.permission))
+            limit.id: ?server.limits?[limit.id],
+      },
     );
     await session.reload();
   }

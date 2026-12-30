@@ -39,7 +39,7 @@ class SettingsPage {
 final hotkeysPage = SettingsPage(
   'Hotkeys',
   Icons.keyboard_outlined,
-  (_, _, _) => const HotkeysPage(),
+  (settings, _, _) => HotkeysPage(settings: settings),
 );
 
 /// Only where the app can decode streams on the graphics card.

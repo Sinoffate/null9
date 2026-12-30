@@ -3,14 +3,13 @@
 How people can ask for a film or a series to be added to the group's Plex server, without
 leaving Null9. [Seerr](https://docs.seerr.dev/) already handles such requests: it knows what the
 Plex server has, who may ask for what, and hands approved requests on. Null9 becomes another way
-to use it. **The Null9 server can hold the address already. The app part of
-[#542](https://github.com/Sinoffate/null9/issues/542) has only the sign-in to Plex, which nothing
-uses yet.** It shares its Plex
-sign-in with watching videos together ([#529](https://github.com/Sinoffate/null9/issues/529)).
+to use it. **Test versions have it behind the switch for 0.5.0, and searching and asking were not
+tried with a real Seerr yet** ([#542](https://github.com/Sinoffate/null9/issues/542)). It shares
+its Plex sign-in with watching videos together ([#529](https://github.com/Sinoffate/null9/issues/529)).
 
 ## What people get
 
-- **A "Requests" page** in servers whose host has connected Seerr. Other servers don't show it.
+- **A page "Requests on Plex"** in servers whose host has connected Seerr. Other servers don't show it.
 - **Search** for a film or a series. Each result says whether it is on the Plex server already,
   asked for, on its way, or can be asked for.
 - **"Request"** asks for a film, or for the seasons that the person picks. The app says at once
@@ -40,10 +39,12 @@ setting "Enable New Plex Sign-In", or has to be added in Seerr first.
 The host enters Seerr's address in the Null9 server's settings. The Null9 server only keeps that
 address and gives it to members. It never contacts Seerr, also not on the same machine.
 
-1. The person signs in to Plex in their browser, as for watching together. An earlier sign-in is
+1. The app asks about this Seerr by its address, as described [below](#the-plex-sign-in). Before
+   the yes, it contacts neither Seerr nor Plex for this.
+2. The person signs in to Plex in their browser, as for watching together. An earlier sign-in is
    used again.
-2. The app asks about this Seerr by its address, as described [below](#the-plex-sign-in).
-3. The app sends the Plex token to Seerr, which checks it with Plex and starts a session.
+3. The app asks Seerr whether it works with Plex. Then it sends the Plex token to Seerr, which checks
+   it with Plex and starts a session.
 4. Everything after that uses the session. It lasts 30 days, and the app then does step 3 again.
 
 So Seerr needs an address with HTTPS that members can reach, like the Null9 server. The project
@@ -73,7 +74,8 @@ holds the conditions.
   receive a token that can open your entire Plex account: your libraries, your watch history and
   your devices. Only continue if you trust them."
 - **The answer counts for exactly that address,** on that device, for that Null9 server. If the
-  host changes the address, the app forgets the session and asks the same question again.
+  host changes the address, the app forgets the session and asks the same question again, also if
+  the first address comes back later.
 - **The password stays with Plex.** People type it only on Plex's own page in their browser.
 - **A limited account is safer.** The question links to a page of the guide that suggests a
   separate, free Plex account that has only the group's library shared with it. A managed user of
@@ -88,7 +90,8 @@ holds the conditions.
   their devices at Plex, Seerr can lose Plex until they sign in on Seerr's own page again. The app
   says this beside that link.
 
-Watching together sends this token only to Plex. A Plex server gets one that is only for it.
+Watching together never sends this token to a Plex server of someone else. Such a server gets one
+that is only for it.
 Seerr is the one exception, and only after this question.
 
 If Plex gives no such token for someone else's server, or the account's own, the app leaves that
@@ -121,11 +124,13 @@ account's token, because its owner has that already.
 - **Other members** see nothing. Those whom Seerr allows to see all requests see them there.
 
 [Streamer mode](security-model.md#streamer-mode) hides Seerr's address, as it hides the Null9
-server's.
+server's. Nobody can say yes to an address while it is hidden.
 
 ## Not in the first version
 
-- Approving other people's requests, and asking for 4K. Seerr's own page has both.
+- Approving other people's requests, and asking for 4K or for the specials of a series. Seerr's own
+  page has all of that.
+- A way to it in the command line interface, which people switch to the normal view for.
 - A notification when something is ready. The page shows it, and Seerr can send its own.
 - Going from a film that is ready straight to watching it together. That fits once
   [#529](https://github.com/Sinoffate/null9/issues/529) is built.
@@ -167,4 +172,4 @@ Each part is its own pull request. What people can notice stays behind the switc
 6. A Seerr that answers with something huge, broken or endless does no harm to the app.
 7. The token and the session are in no log, no file and no request to the Null9 server.
 8. Someone who may not change the server's settings can't change the address.
-9. A server without Seerr, and an older server, show no "Requests" page.
+9. A server without Seerr, and an older server, show no "Requests on Plex" page.

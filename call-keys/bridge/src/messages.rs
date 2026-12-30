@@ -40,6 +40,8 @@ pub enum MessageError {
     OnItsWay,
     /// A sealed file was changed, or cut short.
     Damaged,
+    /// A copy of the history was packed by a later version of the app.
+    NewerApp,
     /// The file can't be written, such as when the disk is full. Nothing changed.
     Failed,
 }
@@ -58,6 +60,7 @@ impl From<Error> for MessageError {
             Error::TooLarge => Self::TooLarge,
             Error::OnItsWay => Self::OnItsWay,
             Error::Damaged => Self::Damaged,
+            Error::NewerApp => Self::NewerApp,
             Error::Storage | Error::Internal => Self::Failed,
         }
     }
@@ -558,6 +561,8 @@ pub enum ConversationState {
 pub struct StoredConversation {
     pub id: String,
     pub kind: ConversationKind,
+    /// Both people of a pair. Empty for the other kinds.
+    pub people: Vec<String>,
     pub state: ConversationState,
     pub number: i64,
     pub name: String,
@@ -574,6 +579,10 @@ impl From<library::Summary> for StoredConversation {
                 Kind::Pair(..) => ConversationKind::Pair,
                 Kind::Group => ConversationKind::Group,
             },
+            people: match one.kind {
+                Kind::Pair(one, other) => texts(vec![one, other]),
+                Kind::Own(_) | Kind::Group => vec![],
+            },
             state: match one.state {
                 State::Open => ConversationState::Open,
                 State::PutBack => ConversationState::PutBack,
@@ -586,6 +595,25 @@ impl From<library::Summary> for StoredConversation {
             unread: signed(one.unread),
         }
     }
+}
+
+/// A copy of the history that was packed for another device.
+pub struct PackedHistory {
+    /// Goes into the message to that device, and nowhere else.
+    pub key: Vec<u8>,
+    /// Of the readable file.
+    pub size: i64,
+    pub messages: i64,
+}
+
+/// A copy of the history that waits for this device.
+pub struct HistoryCopy {
+    /// Its entry in the own conversation.
+    pub number: i64,
+    pub sent_at: i64,
+    /// `<user id>:<session id>`.
+    pub from: String,
+    pub file: SealedFile,
 }
 
 /// How this app sees a device. Never show one of them as another.
@@ -1007,6 +1035,52 @@ impl MessageStore {
         even_if_behind: bool,
     ) -> Answer<Vec<Vec<u8>>> {
         Ok(self.library()?.revoke(id(&own)?, &device_key, now, even_if_behind)?)
+    }
+
+    /// Packs the history for another device of this person into a new file at `path`. It is
+    /// sealed already, so upload it as it is.
+    pub fn pack_history(&self, own: String, other: String, path: String) -> Answer<PackedHistory> {
+        let (own, other) = (id(&own)?, device(&other)?);
+        let packed = self.library()?.pack_history(own, other, Path::new(&path))?;
+        Ok(PackedHistory {
+            key: packed.key.to_vec(),
+            size: signed(packed.size),
+            messages: signed(packed.messages),
+        })
+    }
+
+    pub fn send_history(
+        &mut self,
+        own: String,
+        other: String,
+        file: SealedFile,
+        now: i64,
+    ) -> Answer<()> {
+        let (own, other) = (id(&own)?, device(&other)?);
+        Ok(self.library()?.send_history(own, other, &file.read()?, now)?)
+    }
+
+    /// Oldest first. Read every line that has a welcome for this device before taking one.
+    pub fn copies(&self, own: String) -> Answer<Vec<HistoryCopy>> {
+        let copy = |one: library::Copy| HistoryCopy {
+            number: signed(one.number),
+            sent_at: one.sent_at,
+            from: one.from.to_string(),
+            file: one.file.into(),
+        };
+        Ok(self.library()?.copies(id(&own)?)?.into_iter().map(copy).collect())
+    }
+
+    /// Takes everything from the sealed file at `path`, or nothing after an error. Answers how
+    /// many messages are new.
+    pub fn take_copy(&mut self, own: String, number: i64, path: String) -> Answer<i64> {
+        let number = self::number(number)?;
+        Ok(signed(self.library()?.take_copy(id(&own)?, number, Path::new(&path))?))
+    }
+
+    pub fn drop_copy(&mut self, own: String, number: i64) -> Answer<()> {
+        let number = self::number(number)?;
+        Ok(self.library()?.drop_copy(id(&own)?, number)?)
     }
 }
 

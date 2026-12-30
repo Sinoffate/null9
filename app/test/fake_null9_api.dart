@@ -766,6 +766,11 @@ class FakeNull9Api implements Null9Api {
     onUpdateServer?.call();
   }
 
+  bool invitePage = true;
+
+  @override
+  Future<bool> hasInvitePage() async => invitePage;
+
   @override
   Future<HostInfo> about() async {
     _check('about');

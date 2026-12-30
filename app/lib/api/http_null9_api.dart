@@ -218,6 +218,27 @@ class HttpNull9Api implements Null9Api {
   };
 
   @override
+  Future<bool> hasInvitePage() async {
+    HttpClientRequest? request;
+    try {
+      return await () async {
+        final opened = request = await _client.getUrl(address.invitePage);
+        opened.followRedirects = false;
+        final response = await opened.close();
+        final isPage =
+            response.statusCode == HttpStatus.ok &&
+            response.headers.contentType?.mimeType == ContentType.html.mimeType;
+        // What it says does not matter.
+        await response.listen((_) {}).cancel();
+        return isPage;
+      }().timeout(timeout);
+    } on Exception {
+      request?.abort();
+      return false;
+    }
+  }
+
+  @override
   Future<HostInfo> about() async {
     final (status, text) = await _guard(
       (request) => () async {

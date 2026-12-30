@@ -45,6 +45,10 @@ class SystemSecret implements SecretStore {
   SystemSecret.plex(Settings settings)
     : this(settings, const SystemKeyEntry('plex'), note: 'plex.saved');
 
+  /// The sign-ins to the Seerr of each server.
+  SystemSecret.seerr(Settings settings)
+    : this(settings, const SystemKeyEntry('seerr'), note: 'seerr.saved');
+
   final Settings _settings;
   final SystemKeyEntry _entry;
   final String _note;

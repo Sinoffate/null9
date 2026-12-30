@@ -161,6 +161,11 @@ impl Change<'_> {
         match conversation.state {
             State::Open | State::PutBack => {}
             State::NotPrivate => return Err(Error::NotPrivate),
+            // It came with a copy, and this device was never there. So it has no list of people
+            // to compare, like for a conversation that it never heard of.
+            State::Out if self.was_never_in(id)? => {
+                return self.start(conversation.kind, offered, server_key);
+            }
             State::Out => return Err(Error::NotInConversation),
         }
         if matches!(conversation.kind, Kind::Own(_)) && !self.am_approved()? {
