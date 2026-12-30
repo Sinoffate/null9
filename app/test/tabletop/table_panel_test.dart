@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/tabletop/dice.dart';
@@ -482,6 +483,36 @@ void main() {
       await hearRoll(tester, rollOf('1d6', [3], total: 103));
       expect(find.text('103'), findsOneWidget);
     });
+
+    testDesktop('a hidden roll does not fall over a shared screen', (
+      tester,
+    ) async {
+      await join(tester);
+      await it.calls.startShare(
+        const ShareSource(id: '0', name: 'Screen 1', kind: ShareKind.screen),
+        frameRate: 30,
+      );
+      await tester.pumpAndSettle();
+      await hearRoll(
+        tester,
+        rollOf('1d6', [3], total: 103, by: 'ann', isHidden: true),
+      );
+      expect(find.text('103'), findsNothing);
+      await hearRoll(tester, rollOf('2d6', [3], total: 104));
+      expect(find.text('104'), findsOneWidget);
+    });
+  });
+
+  testDesktop('the page of the call stays the same one beside it', (
+    tester,
+  ) async {
+    await join(tester);
+    Element page() => tester.element(find.byType(VoiceView));
+    final before = page();
+    await open(tester);
+    expect(page(), same(before));
+    await tapOn(tester, find.byTooltip('Close dice and turns'));
+    expect(page(), same(before));
   });
 
   testWidgets('can be opened while someone has a camera on', (tester) async {

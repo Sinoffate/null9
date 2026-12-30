@@ -297,7 +297,8 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
-  static const _turnId = -4;
+  // Between them stand the ones of other work that is under way.
+  static const _turnId = -8;
 
   /// Says that it is this person's turn at the table of their call.
   Future<void> yourTurn() => _inOrder(

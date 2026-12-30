@@ -62,12 +62,12 @@ class StreamerMode extends ChangeNotifier {
   bool get holdsBack => _isOn && wantsHolding(_settings);
 
   /// Also before anyone watches, because the first one may join at any moment.
-  bool get _isSharing =>
+  bool get isSharing =>
       _calls.streaming.state.value.isOn ||
       _calls.state.value.shares.any((share) => share.isMine);
 
   bool _find() => switch (useIn(_settings)) {
-    StreamerModeUse.whileSharing => _isSharing,
+    StreamerModeUse.whileSharing => isSharing,
     StreamerModeUse.always => true,
     StreamerModeUse.never => false,
   };

@@ -193,6 +193,16 @@ void main() {
     },
   );
 
+  test('an own turn that ends at once is not told afterwards', () async {
+    await connect();
+    isInFront = false;
+    await Future.wait([
+      notifications.myTurn(isIt: true),
+      notifications.myTurn(isIt: false),
+    ]);
+    expect(system.visible, isEmpty);
+  });
+
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();
     await arrive('nothing special');

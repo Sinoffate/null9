@@ -192,11 +192,15 @@ class FallenDice extends StatefulWidget {
     super.key,
     required this.session,
     required this.table,
+    required this.shows,
     required this.child,
   });
 
   final Session session;
   final CallTable table;
+
+  /// Whether that roll may fall here now.
+  final bool Function(DiceRoll roll) shows;
   final Widget child;
 
   static const stays = Duration(seconds: 6);
@@ -219,6 +223,7 @@ class _FallenDiceState extends State<FallenDice> {
   }
 
   void _show(DiceRoll roll) {
+    if (!widget.shows(roll)) return;
     setState(() {
       _shown.add(roll);
       if (_shown.length > FallenDice.most) _shown.removeAt(0);
@@ -245,7 +250,8 @@ class _FallenDiceState extends State<FallenDice> {
     fit: StackFit.expand,
     children: [
       widget.child,
-      if (_shown.isNotEmpty)
+      if (_shown.where(widget.shows).toList() case final shown
+          when shown.isNotEmpty)
         Positioned(
           right: 16,
           // Above the buttons at the bottom of the page.
@@ -256,7 +262,7 @@ class _FallenDiceState extends State<FallenDice> {
               mainAxisSize: MainAxisSize.min,
               spacing: 8,
               children: [
-                for (final roll in _shown)
+                for (final roll in shown)
                   _Falling(
                     key: ValueKey(roll.id),
                     child: DecoratedBox(

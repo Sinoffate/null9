@@ -1249,11 +1249,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Has rolls fall over the page of the call that this person is in, unless the panel shows
-  /// them.
-  Widget _withDice(Channel channel, Widget page) =>
-      _isTableShown || channel.id != _session.callChannel?.id
-      ? page
-      : FallenDice(session: _session, table: _table, child: page);
+  /// them. Always around it, because the page would start again without.
+  Widget _withDice(Channel channel, Widget page) => FallenDice(
+    session: _session,
+    table: _table,
+    shows: (roll) =>
+        !_isTableShown &&
+        channel.id == _session.callChannel?.id &&
+        !(roll.isHidden && _isSeenByOthers),
+    child: page,
+  );
+
+  /// Whether others may be watching this screen.
+  bool get _isSeenByOthers =>
+      widget.app.streamerMode.isOn || widget.app.streamerMode.isSharing;
 
   Widget _threadView({required bool isPhone}) {
     final session = _session;
