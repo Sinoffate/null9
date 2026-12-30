@@ -384,7 +384,8 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
-- The server then erases messages, files and reactions, a few hundred at a time. A deleted
+- Their answers to [events](#events) go with the memberships.
+- The server then erases messages, files, reactions and the events they planned, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -428,7 +429,8 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, `has_events`, for servers with [events](#events), and `has_counters`, for those with [counters](#counters). `has_dice` is
+there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
@@ -596,6 +598,7 @@ or name of a person.
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
 | `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
@@ -624,7 +627,7 @@ or name of a person.
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
-names of files, themes or sound packs, invite codes, internet addresses or devices.
+names of files, themes, sound packs or events, invite codes, internet addresses or devices.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
@@ -721,12 +724,14 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `make_events` lets someone plan [events](#events), and also change and call off those of others.
+  Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
 - `give_badges` covers making, changing and deleting [badges](#badges) too. At first only the owner
@@ -769,8 +774,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke` and `give_badges` belong to none either, but
-  any app can change them.
+  screen, and denied it wherever `share_screen` was denied. `poke`, `give_badges` and `make_events`
+  belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1029,7 +1034,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1054,6 +1059,11 @@ time, because saying it only sometimes would give a hidden channel away.
   copy instead of posting twice.
 - **Text.** Up to 8,000 characters, stored as typed. The app does the formatting and
   must treat the text as untrusted.
+- **Dice.** Send `roll` such as `2d6+3 climbing` instead of `body` and `file_ids`, and the server
+  rolls. The rules for dice are those of [dice in a call](#dice-and-turns). The message then has
+  `roll` with `dice`, `what_for`, `rolled` and `total`, and its `body` says the same for older
+  apps: `Rolled 2d6+3 climbing: 14 (5, 6)`. It can be deleted, but not edited. Sending it again
+  with the same `nonce` does not roll again.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
@@ -1239,6 +1249,7 @@ limit.
 | `GET /me/notifications` | | |
 | `PUT /me/do-not-disturb` | `on` | |
 | `PUT /me/pokes` | `on` | |
+| `PUT /me/event-reminders` | `on` | |
 | `POST /servers/{server}/members/{user}/poke` | `message` | `poke` |
 | `PUT /servers/{server}/notifications` | `level` | Membership |
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
@@ -1251,10 +1262,11 @@ The app decides from them which live updates to show as notifications.
 
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
-- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers`, `channels`, `muted_servers`,
-  `muted_channels` and `stream_follows`. `servers` and `channels` hold levels by id. The last three
-  are lists of ids. `stream_follows` has the people [whose streams](#following-someones-streams)
-  the person wants to hear of. An older server leaves it out.
+- `GET` returns `do_not_disturb`, `accepts_pokes`, `event_reminders`, `servers`, `channels`,
+  `muted_servers`, `muted_channels` and `stream_follows`. `servers` and `channels` hold levels by id.
+  The last three are lists of ids. `stream_follows` has the people
+  [whose streams](#following-someones-streams) the person wants to hear of. An older server leaves
+  it out.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
 - A muted channel notifies about nothing, not even mentions, and neither does any channel of a
@@ -1338,6 +1350,9 @@ kind of message, at the start and whenever it changes:
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
   drops an app that is silent for two and a half times as long, and the app should do the
   same.
+- `events` is there only if there is something to tell about an [event](#notices-about-events). It
+  has the same notices as `event_notice`, also those that another device has shown already. They go
+  once the event starts, and a day after it was called off. Do not disturb holds them back.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -1347,6 +1362,89 @@ kind of message, at the start and whenever it changes:
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
   nothing about the notifications.
 - The close codes are those of `/live`. This connection does not make someone online.
+
+## Events
+
+An event is something that people plan to do together. It has a title, a time, a voice channel and a
+list of who comes. Live updates also carry an `event`, which is something else.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/events` | | Membership |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce` | `make_events` |
+| `PUT /events/{event}` | The same without `nonce` | Having planned it, or `make_events` |
+| `DELETE /events/{event}` | | The same |
+| `PUT /events/{event}/answer` | `coming` | |
+| `PUT /events/{event}/reminder` | `on` | Coming to it |
+
+**All of these also need `view_channel` in the event's voice channel.** Whoever can't see that
+channel gets nothing of the event: it is not in the list, and every request about it answers
+`404`, as for one that does not exist. Someone who said yes and then lost sight of the channel
+stays on the list, and is told nothing more.
+
+An event looks like this:
+
+```json
+{
+  "id": "<event id>",
+  "channel_id": "<channel id>",
+  "made_by": "<user id>",
+  "title": "Deep Rock Galactic",
+  "words": "Bring a friend who has never dug before.",
+  "starts_at": "2026-12-31T05:00:00Z",
+  "ends_at": null,
+  "old_starts_at": null,
+  "called_off": false,
+  "called_off_by": null,
+  "people": ["<user id>"],
+  "reminder": true,
+  "may_change": false
+}
+```
+
+- **Times** are moments, so an app shows each person their own local time. The server cuts off
+  parts of a second.
+- `title` is one line of up to 100 characters, and `words` up to 1,000 characters in 20 lines.
+- `starts_at` is later than now and within a year. `ends_at` is after it, within a week. Without
+  one, the event is over 4 hours after its start.
+- `channel_id` is a voice channel that stays, so no temporary one. Deleting that channel deletes
+  its events, and tells nobody.
+- When someone deletes their account, the events that they planned go too. Those who said yes are
+  not told.
+- The list has the events that are not over, the next one first, and one that was called off for a
+  day. Nothing says when an event gets over, so the app takes it away by itself.
+- `people` is everyone who comes, in the order in which they said so. Saying it again
+  changes nothing. During a timeout someone can only take it back. Leaving the server does so too.
+- `reminder` is whether the caller wants one, or `null` if they don't come.
+- `old_starts_at` is the start before the last change of it. `PUT` replaces everything else.
+- `DELETE` calls the event off, which is final. A `409` says that it is called off or over.
+- A server holds 100 events that are to come, counting those that the person can see.
+- The server deletes an event with its answers a day after it is over.
+
+### Notices about events
+
+People who come are told three things, on `/live` as an `event_notice` and on
+[the quiet connection](#the-quiet-connection-for-phones):
+
+| `kind` | When | Who is told |
+| --- | --- | --- |
+| `reminder` | 15 minutes before the start, by the server's clock | Those who want a reminder |
+| `moved` | At once. `old_starts_at` is the time that they know | Everyone but whoever moved it |
+| `called_off` | At once | Everyone but whoever called it off |
+
+Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
+`starts_at` and `old_starts_at`.
+
+- **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
+  the first one that connects, as long as the event has not started. A restart of the server
+  neither loses nor repeats it.
+- An app remembers the `id`, because a phone can get the same notice on both connections.
+- A newer notice about an event replaces one that was not told yet.
+- Whoever says yes, or gets a new time, within the last 15 minutes gets no reminder on top.
+- `PUT /me/event-reminders` turns the reminders of all events off. New times and events that are
+  called off are still told.
+- A muted channel or server does not hold them back. Do not disturb does so on the quiet connection.
+- The server checks what the person may see at the moment when it tells them.
 
 ## Calls
 
@@ -1522,6 +1620,68 @@ While a priority speaker talks, each app plays the others more quietly for its o
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
 
+### Dice and turns
+
+For playing at a table together: dice that everyone in the call sees, a game master with rolls
+that only they see, and whose turn it is. The app does not use this yet.
+
+| Request | Body | Needs, besides this device in the call |
+| --- | --- | --- |
+| `GET /channels/{channel}/table` | | |
+| `POST /channels/{channel}/table/rolls` | `dice`, and optionally `hidden` | `send_messages`. To hide it, being the game master |
+| `PUT /channels/{channel}/table/game-master` | | `send_messages`, and no other game master |
+| `PUT /channels/{channel}/table/turns` | `revision`, `turns`, and optionally `current` and `round` | `send_messages`. If there is a game master, being them |
+| `POST /channels/{channel}/table/turns/next` | `revision` | The same, or that it is the person's own turn |
+| `DELETE /channels/{channel}/table/game-master` | | Being the game master, or `move_members`. It also works from outside the call |
+
+`GET` answers with everything. `rolls` has the oldest first:
+
+```json
+{
+  "game_master": "<user id>",
+  "revision": 4,
+  "round": 1,
+  "current": "<turn id>",
+  "turns": [
+    { "id": "<turn id>", "name": "Bob the Bard", "user_id": "<user id>", "initiative": 17 },
+    { "id": "<turn id>", "name": "Goblin" }
+  ],
+  "rolls": [
+    {
+      "id": "<roll id>", "user_id": "<user id>", "rolled_at": "2026-12-30T12:00:00Z",
+      "dice": "2d6+3", "what_for": "climbing",
+      "rolled": [{ "sides": 6, "faces": [2, 5], "minus": false }],
+      "total": 10, "hidden": false
+    }
+  ]
+}
+```
+
+- **Dice** are parts such as `2d6`, `d20`, `d%` and `3`, joined by `+` or `-`. There is at least
+  one die and there are at most 100, with 2 to 1,000 sides, in 20 parts and 100 characters. Each
+  number that is added is at most 10,000. Behind a space can stand what they are for, in up to
+  50 characters: `2d6+3 climbing`. The answer is `201` with the roll, or `400` with the reason.
+- **The server rolls,** with random numbers that are made for secrets. So nobody can change
+  their app to roll better, or work out the next roll. Whoever runs the server could.
+- **A hidden roll** reaches only the game master who made it, on their devices in the call. Nothing
+  tells the others that there was one. It is deleted when their part ends.
+- **The part of the game master** ends when they step down, when someone with `move_members` ends it,
+  or 5 minutes after their last device left the call.
+- **The list of turns** is replaced as a whole. Its order is what counts, and `initiative`, from
+  -1,000 to 1,000, is only shown. The app makes up each `id`. `user_id` is for a turn that a person
+  plays, who has to be in the call when they are added. There are at most 50 turns, with names of
+  up to 64 characters. Without a game master, everyone in the call who has `send_messages` can
+  change it.
+- **`revision`** is that of the list that the person sees. If someone changed it since, the answer is
+  `409`, and the app loads the table again. Otherwise the answer is the new list.
+- **`next`** goes to the first turn if there is no `current`, and starts a new `round` after the last.
+- Devices in the call get `dice_rolled` with `roll`, and `table_changed` with everything but
+  `rolls`. After a lost connection or a `resync`, load the table again.
+- The server keeps this in memory only, with the last 50 open and the last 50 hidden rolls. It is
+  never stored or logged. It goes 10 minutes after the last person left the call, and when this
+  server restarts. Deleting an account takes out that person's rolls and turns.
+- Dice in a text channel are a [message](#messages) instead.
+
 ### Raised hands and breaks
 
 | Request | Needs |
@@ -1671,6 +1831,10 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
+| `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
+| `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
+| `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
@@ -1692,9 +1856,10 @@ start from now. The server then sends:
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
-| `member_joined`, `member_left` | `user_id` | Update the member list |
+| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) again: the person comes to none of them any more |
 | `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
-| `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
+| `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
+| `planned_events_changed` | | Load the [events](#events) again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
@@ -1933,10 +2098,14 @@ nobody else, not even the person themselves:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Events planned or changed by one person | 10, then 1 every 20 seconds |
+| Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
+| Dice rolled by one person | 30, then 1 a second |
+| Changes to the game master and the turns by one person | 30, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | News about its connection from one device | 5, then 1 every 2 seconds |

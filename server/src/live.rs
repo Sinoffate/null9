@@ -25,17 +25,17 @@ use crate::{
     access::Access,
     activity,
     auth::Caller,
-    batches::Batch,
+    batches::{Batch, Row},
     counters,
     direct::{self, News},
     error::{Error, Result},
-    events::{self, Wake},
+    events::{self, Personal, Wake},
     health, keys,
     messages::Message,
-    pokes,
+    planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses,
+    reactions, statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -116,6 +116,11 @@ enum ToApp {
     Poke {
         #[serde(flatten)]
         news: Arc<pokes::News>,
+    },
+    /// Something about an event that this person comes to.
+    EventNotice {
+        #[serde(flatten)]
+        notice: planned::Notice,
     },
 }
 
@@ -214,6 +219,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
@@ -256,7 +262,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                     Ok(Wake::Personal(id, change)) => {
                         if id == feed.wire.caller.user_id {
-                            feed.wire.send(&change).await?;
+                            feed.tell(change).await?;
                         }
                     }
                     Ok(Wake::Direct(id, news)) => {
@@ -268,12 +274,17 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     // These come by themselves, below.
                     Ok(Wake::Counters(..)) => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
-                    Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
+                    Ok(Wake::User(_)) => feed.update_all().await?,
+                    Ok(Wake::Everyone) => {
+                        feed.update_all().await?;
+                        feed.tell_devices().await?;
+                    }
                     // Events are still in the database. What only this person's devices
                     // hear is not, so have the app load that again.
                     Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
                         feed.resync_all().await?;
+                        feed.tell_devices().await?;
                         feed.show_standing().await?;
                     }
                 },
@@ -317,6 +328,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
                     }
                 }
+                Ok(news) = tables.recv() => feed.show_table(news).await?,
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -402,7 +414,30 @@ impl Feed {
         self.update_talkers().await?;
         self.update_qualities().await?;
         self.show_standing().await?;
-        self.update_warnings().await
+        self.update_warnings().await?;
+        self.tell_devices().await
+    }
+
+    /// Passes on something that is only for this person.
+    async fn tell(&mut self, change: Personal) -> Result<(), End> {
+        match change {
+            Personal::EventNews => self.tell_devices().await,
+            Personal::EventNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = planned::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::EventNotice { notice }).await?;
+                }
+                Ok(())
+            }
+            change => self.wire.send(&change).await,
+        }
+    }
+
+    async fn tell_devices(&self) -> Result<(), End> {
+        Ok(planned::tell_devices(&self.app.db, &self.app.wakes, self.wire.caller.user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.
@@ -535,6 +570,15 @@ impl Feed {
         self.wire.send(&ToApp::Talking { server_id, channels: seen }).await
     }
 
+    /// Only for a device in that call.
+    async fn show_table(&mut self, news: table::News) -> Result<(), End> {
+        let device = (self.wire.caller.user_id, self.wire.caller.session_id);
+        if news.is_for(device.0) && self.app.keys.is_in_call(device, news.channel_id) {
+            self.wire.send(&*news.change).await?;
+        }
+        Ok(())
+    }
+
     /// Goes to whoever would get the message, apart from the person's own devices.
     async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
         let Typing { server_id, user_id, news } = typing;
@@ -635,7 +679,29 @@ impl Feed {
                 self.cursors.insert(server_id, last.seq);
             }
 
+            // Rows about a channel that are not a message. A deleted channel took along the
+            // rules for who sees it. Asked after `access`, so that no channel goes in between.
+            let is_message = |row: &Row| row.kind.starts_with("message_");
+            let places: Vec<Uuid> = batch
+                .rows
+                .iter()
+                .filter(|row| !is_message(row))
+                .filter_map(|row| row.channel_id)
+                .collect();
+            let still_there: Vec<Uuid> = if places.is_empty() {
+                vec![]
+            } else {
+                sqlx::query_scalar("SELECT id FROM channels WHERE id = ANY($1)")
+                    .bind(places)
+                    .fetch_all(&self.app.db)
+                    .await?
+            };
+
             for row in &batch.rows {
+                let is_message = is_message(row);
+                if !is_message && row.channel_id.is_some_and(|id| !still_there.contains(&id)) {
+                    continue;
+                }
                 if row.channel_id.is_some_and(|id| !access.can_view(id)) {
                     continue;
                 }
@@ -644,7 +710,6 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
-                let is_message = row.channel_id.is_some();
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
@@ -659,7 +724,7 @@ impl Feed {
                         server_id,
                         seq: row.seq,
                         kind: row.kind.clone(),
-                        user_id: row.subject_id.filter(|_| !is_message),
+                        user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
                     })
                     .await?;

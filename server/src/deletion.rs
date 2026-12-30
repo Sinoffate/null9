@@ -200,6 +200,7 @@ async fn erase_all(app: &App) -> Result<()> {
     let accounts: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
+        app.tables.forget(user_id);
         // One that keeps failing must not hold up the others.
         match erase(&app.db, user_id).await {
             Ok(()) => app.wake_file_removal(),
@@ -239,6 +240,7 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE m.author_id = $1 LIMIT 1",
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
+        "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
@@ -260,7 +262,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     // Empty records stay, so that threads hold together. Those that were deleted before
     // lose their author too.
     let messages: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = '', emoji = NULL, author_id = NULL, edited_at = NULL,
+        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, author_id = NULL, edited_at = NULL,
              deleted_at = coalesce(deleted_at, now())
          WHERE id = ANY(ARRAY(
              SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id
@@ -291,6 +293,11 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         .bind(server_id)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2")
+            .bind(user_id)
+            .bind(server_id)
+            .execute(&mut *tx)
+            .await?;
         // With the reactions that others made with them.
         sqlx::query("DELETE FROM emoji WHERE added_by = $1 AND server_id = $2")
             .bind(user_id)

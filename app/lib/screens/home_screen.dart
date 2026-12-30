@@ -12,6 +12,11 @@ import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../call/card_decoding.dart';
 import '../call/watching.dart';
+import '../direct/chat_view.dart';
+import '../direct/direct_list.dart';
+import '../direct/direct_messages.dart';
+import '../direct/new_chat.dart';
+import '../direct/own_devices.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -64,6 +69,7 @@ import 'channel_settings.dart';
 import '../requests/requests_view.dart';
 import 'join_call.dart';
 import 'more_below.dart';
+import 'page_header.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'people_sidebar.dart';
@@ -95,6 +101,7 @@ enum _Pane {
   settings,
   server,
   watching,
+  direct,
 }
 
 /// Servers, channels and what is open in them.
@@ -136,11 +143,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The share that is large, of those that this person watches. Null for none of them.
   int? _watchedId;
 
+  /// The private conversation on screen. Null for the list of all of them.
+  DirectChat? _chat;
+
+  /// The message to show in it, in place of the newest one.
+  String? _chatTarget;
+
+  /// Whether [_chat] was opened from the list of all of them.
+  bool _isChatFromAll = false;
+
+  /// Who can read [_chat], beside it or on a phone in its place.
+  bool _areDetailsOpen = false;
+
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
+  late final StreamSubscription<DirectChat> _fromWindows;
+  late final StreamSubscription<DirectChat> _fromChatNotices;
   late final StreamSubscription<LivePoke> _fromPokes;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
@@ -192,6 +213,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
     });
+    void showChat(DirectChat chat) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openChat(chat);
+    }
+
+    _fromWindows = _session.chatRequests.listen(showChat);
+    _fromChatNotices = widget.notifications.openedChats.listen(showChat);
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
@@ -346,6 +375,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    unawaited(_fromWindows.cancel());
+    unawaited(_fromChatNotices.cancel());
     unawaited(_fromPokes.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
@@ -546,6 +577,87 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         all.singleOrNull;
   }
 
+  /// Whether there is anything to show about private conversations.
+  bool get _hasDirect => switch (_session.direct?.access) {
+    null || DirectAccess.loading || DirectAccess.notOnServer => false,
+    _ => true,
+  };
+
+  void _openChat(DirectChat chat, {String? target, bool isFromAll = false}) =>
+      setState(() {
+        if (chat != _chat) _areDetailsOpen = false;
+        _pane = _Pane.direct;
+        _chat = chat;
+        _chatTarget = target;
+        _isChatFromAll = isFromAll;
+      });
+
+  void _openAllChats() => setState(() {
+    _pane = _Pane.direct;
+    _chat = null;
+  });
+
+  void _newChat() => unawaited(showNewChat(context, _session));
+
+  Widget? _directSection() => switch (_session.direct) {
+    final direct? => DirectSection(
+      session: _session,
+      settings: widget.settings,
+      direct: direct,
+      open: _pane == _Pane.direct ? _chat : null,
+      isAllOpen: _pane == _Pane.direct && _chat == null,
+      onChat: _openChat,
+      onAll: _openAllChats,
+      onNew: _newChat,
+    ),
+    null => null,
+  };
+
+  /// A private conversation, or the list of all of them.
+  Widget _directView(DirectMessages direct, {required bool isPhone}) =>
+      ListenableBuilder(
+        listenable: direct,
+        builder: (context, _) {
+          final chat = _chat;
+          final isReady = direct.access == DirectAccess.ready;
+          if (chat != null && isReady) {
+            return ChatView(
+              key: ValueKey(chat.key),
+              session: _session,
+              chat: chat,
+              target: _chatTarget,
+              areDetailsOpen: _areDetailsOpen,
+              onDetails: ({required open}) =>
+                  setState(() => _areDetailsOpen = open),
+              onBack: isPhone ? _back : null,
+              onGone: _openAllChats,
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: isReady ? 'All conversations' : 'Direct messages',
+                detail: '',
+                onBack: isPhone ? _back : null,
+                onClose: isPhone ? null : _closePane,
+                closeTooltip: 'Close direct messages',
+              ),
+              Expanded(
+                child: isReady
+                    ? AllChats(
+                        session: _session,
+                        direct: direct,
+                        onChat: (chat) => _openChat(chat, isFromAll: true),
+                        onNew: _newChat,
+                      )
+                    : AddThisDevice(session: _session, direct: direct),
+              ),
+            ],
+          );
+        },
+      );
+
   void _showStreams() => setState(() {
     _pane = _Pane.streams;
     _openedStream = null;
@@ -745,7 +857,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _back() {
-    if (_pane == _Pane.settings && _settingsPage != null) {
+    if (_pane == _Pane.direct && _chat != null && _areDetailsOpen) {
+      setState(() => _areDetailsOpen = false);
+    } else if (_pane == _Pane.direct && _chat != null && _isChatFromAll) {
+      _openAllChats();
+    } else if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
     } else if (_pane == _Pane.server && _serverPlace != null) {
       _openServer(null);
@@ -858,6 +974,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
               BlockedNotes(session: _session),
               TrustNote(checks: _session.codeChecks),
+              DirectNotes(
+                session: _session,
+                open: _pane == _Pane.direct ? _chat : null,
+                onChat: _openChat,
+              ),
               PriorityNote(
                 priority: _priority,
                 onSettings: () => _showSettings(soundPage),
@@ -964,7 +1085,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(
+        PageHeader(
           title: channel.name,
           detail: hasTopic ? channel.topic : '',
           onBack: isPhone ? _back : null,
@@ -1053,7 +1174,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(
+        PageHeader(
           title: 'Thread',
           detail: 'in ${channel.name}',
           inset: context.palette.threadInset,
@@ -1115,6 +1236,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onBack: isPhone ? _back : null,
       );
     }
+    if (_pane == _Pane.direct) {
+      final direct = _session.direct;
+      return direct == null ? null : _directView(direct, isPhone: isPhone);
+    }
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
@@ -1161,6 +1286,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           key: ValueKey(_session.serverId),
           session: _session,
           onOpen: _openMessage,
+          onOpenChat: (chat, message) => _openChat(chat, target: message.id),
         ),
       ),
       _Pane.settings when page != null => (
@@ -1178,7 +1304,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(
+        PageHeader(
           title: title,
           detail: detail!,
           onBack: isPhone ? _back : null,
@@ -1244,6 +1370,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasGames: _session.games != null,
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
+                          hasDirect: _hasDirect,
                           hasStatuses: _session.showsStatuses,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
@@ -1316,6 +1443,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 session: _session,
                 onSettings: () => _openSettings(isPhone: true),
                 onNormal: () => widget.settings.interface = null,
+                onDirect: _hasDirect ? _openAllChats : null,
                 isPhone: true,
               ),
             )
@@ -1558,6 +1686,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onNormal: interface.isEdgeBar
             ? null
             : () => widget.settings.interface = null,
+        onDirect: _hasDirect ? _openAllChats : null,
       ),
       notices: _notices(),
       board: _boardCard(),
@@ -1610,6 +1739,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInRequests: _pane == _Pane.requests,
       onSettings: () => _openServerSettings(isPhone: isPhone),
       onPeople: isPhone ? _showPeople : null,
+      above: _directSection(),
+      isElsewhere: _pane == _Pane.direct,
       showSelection: !isPhone,
     ),
   );
@@ -1638,6 +1769,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // The tiles need all the room.
             (_shownShare == null || areViewersShown(widget.settings))) &&
         _shownStream == null &&
+        _pane != _Pane.direct &&
         _pane != _Pane.settings &&
         _pane != _Pane.server &&
         peopleRoom >= PeopleSidebar.minWidth;
@@ -1665,6 +1797,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasGames: _session.games != null,
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
+                      hasDirect: _hasDirect,
                       hasStatuses: _session.showsStatuses,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
@@ -1925,95 +2058,6 @@ class _CamerasButton extends StatelessWidget {
   );
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.title,
-    required this.detail,
-    this.inset,
-    this.onBack,
-    this.actions = const [],
-    this.onClose,
-    this.closeTooltip = 'Close thread',
-  });
-
-  final String title;
-  final String detail;
-
-  /// Lines the title up with the messages below it.
-  /// Null for the usual one.
-  final double? inset;
-  final VoidCallback? onBack;
-  final List<Widget> actions;
-  final VoidCallback? onClose;
-  final String closeTooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    // Turned around in the command line, so that nobody takes it for a message.
-    if (!palette.hasLines) return _bar(context, detailColour: palette.muted);
-    return ColoredBox(
-      color: palette.text,
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: palette.main),
-        child: IconButtonTheme(
-          data: IconButtonThemeData(
-            style: IconButton.styleFrom(foregroundColor: palette.main),
-          ),
-          child: _bar(context, detailColour: palette.main),
-        ),
-      ),
-    );
-  }
-
-  Widget _bar(BuildContext context, {required Color detailColour}) => Container(
-    constraints: BoxConstraints(minHeight: context.palette.headerHeight),
-    padding: EdgeInsets.fromLTRB(
-      onBack == null ? inset ?? context.palette.inset : 8,
-      2,
-      12,
-      2,
-    ),
-    child: Row(
-      children: [
-        if (onBack case final onBack?)
-          IconButton(
-            tooltip: 'Back',
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back),
-          ),
-        Expanded(
-          child: Wrap(
-            spacing: 14,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: context.palette.heading(context.palette.titleSize),
-                ),
-              ),
-              if (detail.isNotEmpty)
-                Text(
-                  detail,
-                  style: TextStyle(fontSize: 15, color: detailColour),
-                ),
-            ],
-          ),
-        ),
-        ...actions,
-        if (onClose case final onClose?)
-          IconButton(
-            tooltip: closeTooltip,
-            onPressed: onClose,
-            icon: const Icon(Icons.close),
-          ),
-      ],
-    ),
-  );
-}
-
 /// The servers as tabs, the app's settings, and the person's own menu.
 class _TopBar extends StatelessWidget {
   const _TopBar({
@@ -2117,7 +2161,11 @@ class _TopBar extends StatelessWidget {
               hasWord: !isPhone && !hasLargeText(context),
             ),
             const SizedBox(width: 4),
-            OwnMenu(session: session, onSignOut: app.signOut, isPhone: isPhone),
+            OwnMenu(
+              session: session,
+              onSignOut: () => unawaited(signOutOf(context, app, session)),
+              isPhone: isPhone,
+            ),
           ],
         ),
       ),

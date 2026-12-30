@@ -57,6 +57,10 @@ updates:
     directory: "/app/packages/voice_messages/rust"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/app/terminal_part"
+    schedule:
+      interval: "weekly"
   # Not app/share_part: Dependabot needs the kit that prepare_kit.py makes there. Its README
   # says how to look for new versions by hand.
   - package-ecosystem: "docker"

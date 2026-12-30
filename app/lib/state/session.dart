@@ -19,6 +19,7 @@ import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
+import '../direct/direct_messages.dart';
 import '../permissions/models.dart';
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
@@ -117,6 +118,7 @@ class Session extends ChangeNotifier {
     bool Function()? triesNext,
     bool Function()? triesLater,
     this.games,
+    this._makeDirect,
     Idleness? idleness,
     SecretStore? deviceKey,
   }) : _triesNext = triesNext ?? (() => false),
@@ -201,6 +203,32 @@ class Session extends ChangeNotifier {
 
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
+
+  final DirectMessages Function(Session session)? _makeDirect;
+  DirectMessages? _direct;
+  bool _isDirectClosed = false;
+
+  /// Private conversations. Null in an app without them, and as long as the person does not
+  /// see what is coming.
+  DirectMessages? get direct => triesNext && !_isDirectClosed
+      ? _direct ??= _makeDirect?.call(this)
+      : null;
+
+  /// The conversations whose newest message is on screen.
+  final Set<DirectChat> chatsInView = {};
+
+  final _chatRequests = StreamController<DirectChat>.broadcast();
+
+  /// Conversations to bring on screen, from a window or a menu.
+  Stream<DirectChat> get chatRequests => _chatRequests.stream;
+  void showChat(DirectChat chat) => _chatRequests.add(chat);
+
+  /// Ends private conversations before the rest. See [DirectMessages.close].
+  Future<void> closeDirect({required bool erases}) async {
+    if (_isDirectClosed) return;
+    _isDirectClosed = true;
+    await _direct?.close(erases: erases);
+  }
 
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
@@ -443,6 +471,24 @@ class Session extends ChangeNotifier {
           a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
     );
 
+  /// Everyone who shares a server with this person, by name.
+  List<Member> get everyone =>
+      [
+        ...{
+          for (final members in _members.values)
+            for (final member in members.values) member.id: member,
+        }.values,
+      ]..sort(
+        (a, b) =>
+            a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+      );
+
+  /// The names of the servers that [userId] is on too.
+  List<String> serversWith(String userId) => [
+    for (final server in servers)
+      if (_members[server.id]?.containsKey(userId) ?? false) server.name,
+  ];
+
   /// Null for someone who is not on the server on screen.
   Member? memberOf(String userId) => _members[_serverId]?[userId];
 
@@ -492,12 +538,17 @@ class Session extends ChangeNotifier {
   }
 
   /// Ends the live updates, for when nobody looks at the app. Answers the last event
-  /// seen in each server, unless there were no live updates yet.
+  /// seen in each server, unless there were no live updates yet, and the newest number in
+  /// each private conversation.
   Map<String, int> pause() {
     _isPaused = true;
     _live.stop();
     _callDisconnections.add(null);
-    return _wasReady ? Map.of(_cursors) : const {};
+    return {
+      if (_wasReady) ..._cursors,
+      for (final chat in direct?.chats ?? const <DirectChat>[])
+        ?chat.id: chat.newest,
+    };
   }
 
   void _onLiveStatus() {
@@ -570,7 +621,7 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _watchTimeout(details);
         if (serverId == _callServerId) {
-          _limitShare(details.screenLimits);
+          _limitShare(details.myScreenLimits);
           if (callChannel case final channel?) {
             final before = _channel(old, channel.id)?.sound;
             if (before != null && before.mode != channel.sound.mode) {
@@ -1828,7 +1879,8 @@ class Session extends ChangeNotifier {
   /// The same for the stream of this device, which can be on another server.
   void _limitStream() {
     final channelId = calls.streaming.state.value.channelId;
-    if (_details[_serverOf(channelId ?? '')]?.screenLimits case final limits?) {
+    if (_details[_serverOf(channelId ?? '')]?.myScreenLimits
+        case final limits?) {
       unawaited(calls.streaming.limit(shareLimitsOf(limits)));
     }
   }
@@ -1921,7 +1973,7 @@ class Session extends ChangeNotifier {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
     await calls.streaming.limit(
-      shareLimitsOf(_details[serverId]!.screenLimits),
+      shareLimitsOf(_details[serverId]!.myScreenLimits),
     );
     return streams.start(
       serverId,
@@ -2475,8 +2527,10 @@ class Session extends ChangeNotifier {
     for (final timeline in _open) {
       timeline.dispose();
     }
+    unawaited(closeDirect(erases: false));
     for (final stream in [
       _arrivals,
+      _chatRequests,
       _pokes,
       _reads,
       _deletions,

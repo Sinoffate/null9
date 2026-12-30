@@ -67,9 +67,13 @@ pub struct Limits {
     reactions: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    plans: Bucket<Uuid>,
+    plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
+    dice: Bucket<Uuid>,
+    table_changes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
     activity: Bucket<Uuid>,
@@ -121,9 +125,14 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            plans: Bucket::new(10.0, 1.0 / 20.0),
+            plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
+            // A game master may roll for a dozen monsters at once.
+            dice: Bucket::new(30.0, 1.0),
+            table_changes: Bucket::new(30.0, 1.0),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
@@ -258,6 +267,15 @@ impl Limits {
         self.pokes.take(user)
     }
 
+    /// Planning or changing an event, which tells the people who come.
+    pub fn plan(&self, user: Uuid) -> Result<()> {
+        self.plans.take(user)
+    }
+
+    pub fn plan_answer(&self, user: Uuid) -> Result<()> {
+        self.plan_answers.take(user)
+    }
+
     /// Every app that shares a server with this person hears of it.
     pub fn activity(&self, session: Uuid) -> Result<()> {
         self.activity.take(session)
@@ -311,6 +329,15 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    pub fn dice(&self, user: Uuid) -> Result<()> {
+        self.dice.take(user)
+    }
+
+    /// For a change to the turns, or becoming the game master.
+    pub fn table_change(&self, user: Uuid) -> Result<()> {
+        self.table_changes.take(user)
     }
 
     /// For raising a hand or taking a break. Others may hear a sound.
