@@ -121,6 +121,7 @@ Future<void> main() async {
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectBoard: connectBoard,
     settings: settings,
     soundPlayer: soundPlayer,
     // Nobody can turn this one off, or make it quieter.

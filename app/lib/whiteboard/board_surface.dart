@@ -22,6 +22,7 @@ class BoardSurface extends StatefulWidget {
     this.movesView = false,
     this.onPress,
     this.background,
+    this.hasGrid = false,
   });
 
   final BoardController controller;
@@ -38,6 +39,9 @@ class BoardSurface extends StatefulWidget {
   /// The person pressed the board, or is done with writing on it.
   final VoidCallback? onPress;
   final ui.Image? background;
+
+  /// Whether squares show behind what is drawn.
+  final bool hasGrid;
 
   @override
   State<BoardSurface> createState() => _BoardSurfaceState();
@@ -393,6 +397,7 @@ class _BoardSurfaceState extends State<BoardSurface>
                                 _controller,
                                 _look,
                                 widget.background,
+                                widget.hasGrid,
                                 _finished,
                                 MediaQuery.devicePixelRatioOf(context),
                               ),
@@ -473,6 +478,7 @@ class _FinishedPainter extends CustomPainter {
     this.controller,
     this.look,
     this.background,
+    this.hasGrid,
     this.picture,
     this.pixelRatio,
   ) : super(repaint: controller);
@@ -480,27 +486,33 @@ class _FinishedPainter extends CustomPainter {
   final BoardController controller;
   final _Look look;
   final ui.Image? background;
+  final bool hasGrid;
   final _FinishedPicture picture;
   final double pixelRatio;
 
   @override
-  void paint(Canvas canvas, Size size) => picture.paint(
-    canvas,
-    controller.shapes.toList(),
-    (look: look, background: background, size: size, pixelRatio: pixelRatio),
-  );
+  void paint(Canvas canvas, Size size) =>
+      picture.paint(canvas, controller.shapes.toList(), (
+        look: look,
+        background: background,
+        hasGrid: hasGrid,
+        size: size,
+        pixelRatio: pixelRatio,
+      ));
 
   @override
   bool shouldRepaint(_FinishedPainter old) =>
       old.controller != controller ||
       old.look != look ||
       old.background != background ||
+      old.hasGrid != hasGrid ||
       old.pixelRatio != pixelRatio;
 }
 
 typedef _Setup = ({
   _Look look,
   ui.Image? background,
+  bool hasGrid,
   Size size,
   double pixelRatio,
 });
@@ -513,7 +525,7 @@ class _FinishedPicture {
   List<BoardShape> _drawn = const [];
 
   void paint(Canvas canvas, List<BoardShape> shapes, _Setup setup) {
-    final (:look, :background, :size, :pixelRatio) = setup;
+    final (:look, :background, :hasGrid, :size, :pixelRatio) = setup;
     final width = (size.width * pixelRatio).ceil();
     final height = (size.height * pixelRatio).ceil();
     if (width == 0 || height == 0) return;
@@ -531,7 +543,7 @@ class _FinishedPicture {
           shape.paint(all);
         }
       } else {
-        paintBoard(all, shapes, background: background);
+        paintBoard(all, shapes, background: background, hasGrid: hasGrid);
       }
       final picture = recorder.endRecording();
       _image = picture.toImageSync(width, height);

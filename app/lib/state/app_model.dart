@@ -36,6 +36,7 @@ class AppModel extends ChangeNotifier {
     required this.voice,
     required this.makeApi,
     required this.connectLive,
+    this.connectBoard,
     required this.settings,
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
@@ -99,6 +100,14 @@ class AppModel extends ChangeNotifier {
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
+
+  /// The same for one whiteboard.
+  final Future<LiveSocket> Function(
+    ServerAddress address,
+    String token,
+    String boardId,
+  )?
+  connectBoard;
 
   /// What this device keeps, some of it about people.
   final Settings settings;
@@ -227,6 +236,10 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, token),
+      connectBoard: switch (connectBoard) {
+        final connect? => (boardId) => connect(address, token, boardId),
+        null => null,
+      },
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),

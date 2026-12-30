@@ -431,6 +431,10 @@ class Session extends ChangeNotifier {
   String nameOf(String userId, {String? serverId}) =>
       _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
 
+  /// The name that the server of this channel gives them.
+  String nameIn(String channelId, String userId) =>
+      nameOf(userId, serverId: _serverOf(channelId));
+
   /// The name that any server here gives them now, or null.
   String? currentNameOf(String userId) => [
     ?_members[_callServerId]?[userId],

@@ -36,7 +36,7 @@ class BoardController extends ChangeNotifier {
     required this.send,
     Iterable<BoardShape> shapes = const [],
     this._mayDraw = true,
-    this.mayClear = false,
+    this._mayClear = false,
     DateTime Function()? now,
   }) : _board = Board(shapes),
        _now = now ?? DateTime.now;
@@ -47,7 +47,13 @@ class BoardController extends ChangeNotifier {
   final DateTime Function() _now;
 
   /// Whether this person may take away what others drew.
-  final bool mayClear;
+  bool get mayClear => _mayClear;
+  bool _mayClear;
+  set mayClear(bool may) {
+    if (may == _mayClear) return;
+    _mayClear = may;
+    notifyListeners();
+  }
 
   bool _mayDraw;
   bool get mayDraw => _mayDraw;

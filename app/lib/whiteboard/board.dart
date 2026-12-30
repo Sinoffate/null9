@@ -12,9 +12,15 @@ const boardSize = Size(16000, 9000);
 
 /// What a board holds at most, so that it stays fast for everyone.
 const maxShapes = 3000;
+
+/// The sides of the squares that a board can show. They are the same for everyone, so that
+/// people can say how far something is.
+const gridStep = 500.0;
+
 const maxBoardPoints = 100000;
 const maxStrokePoints = 1000;
 const maxTextCharacters = 200;
+const maxBoardName = 60;
 
 /// The nearest place on the board.
 Offset onBoard(Offset place) => Offset(
@@ -414,6 +420,7 @@ void paintBoard(
   Canvas canvas,
   Iterable<BoardShape> shapes, {
   ui.Image? background,
+  bool hasGrid = false,
 }) {
   final all = Offset.zero & boardSize;
   canvas
@@ -428,6 +435,17 @@ void paintBoard(
       filterQuality: FilterQuality.medium,
     );
   }
+  if (hasGrid) {
+    final line = Paint()
+      ..color = const Color(0x40A9B7B9)
+      ..strokeWidth = 8;
+    for (var x = gridStep; x < boardSize.width; x += gridStep) {
+      canvas.drawLine(Offset(x, 0), Offset(x, boardSize.height), line);
+    }
+    for (var y = gridStep; y < boardSize.height; y += gridStep) {
+      canvas.drawLine(Offset(0, y), Offset(boardSize.width, y), line);
+    }
+  }
   for (final shape in shapes) {
     shape.paint(canvas);
   }
@@ -437,11 +455,17 @@ void paintBoard(
 Future<Uint8List> pictureOfBoard(
   Iterable<BoardShape> shapes, {
   ui.Image? background,
+  bool hasGrid = false,
   int width = 1920,
 }) async {
   final scale = width / boardSize.width;
   final recorder = ui.PictureRecorder();
-  paintBoard(Canvas(recorder)..scale(scale), shapes, background: background);
+  paintBoard(
+    Canvas(recorder)..scale(scale),
+    shapes,
+    background: background,
+    hasGrid: hasGrid,
+  );
   final picture = recorder.endRecording();
   try {
     final image = await picture.toImage(
