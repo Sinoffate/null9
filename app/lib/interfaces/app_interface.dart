@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
+import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
 import 'interface_host.dart';
@@ -52,6 +53,7 @@ final interfaces = <AppInterface>[
   commandLineInterface,
   radioInterface,
   diveInterface,
+  campfireInterface,
 ];
 
 /// Whether there is anything to choose from. A phone has its own layout.

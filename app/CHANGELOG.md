@@ -89,6 +89,8 @@ The first version of the app, for testing calls between a few people.
   top always leads back.
 - Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
   messages come in bottles. Pick "Dive" in the same place.
+- Or sit around a campfire: the people in your call are around the fire, which leans to whoever
+  talks. Pick "Campfire" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
