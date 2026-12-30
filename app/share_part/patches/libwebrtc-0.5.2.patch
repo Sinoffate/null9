@@ -1,0 +1,76 @@
+--- a/src/native/video_source.rs
++++ b/src/native/video_source.rs
+@@ -213,6 +213,45 @@
+         )
+     }
+ 
++    /// Null9: one picture in two sizes. Without `light`, the lower layer skips it.
++    pub fn capture_encoded_pair(
++        &self,
++        frame: &EncodedVideoFrame<'_>,
++        light: Option<&EncodedVideoFrame<'_>>,
++    ) -> bool {
++        self.captured_frames.fetch_add(1, Ordering::Relaxed);
++        let about = |frame: &EncodedVideoFrame<'_>| vt_sys::ffi::EncodedVideoFrameData {
++            codec: frame.codec.into(),
++            frame_type: frame.frame_type.into(),
++            timestamp_us: frame.timestamp_us,
++        };
++        let small = light.unwrap_or(frame);
++        self.sys_handle.capture_encoded_pair(
++            frame.resolution.width as i32,
++            frame.resolution.height as i32,
++            &about(frame),
++            frame.payload,
++            small.resolution.width as i32,
++            small.resolution.height as i32,
++            &about(small),
++            light.map_or(&[], |light| light.payload),
++        )
++    }
++
++    /// Null9: as `take_keyframe_request`, for the lower layer.
++    pub fn take_light_keyframe_request(&self) -> bool {
++        self.sys_handle.take_light_keyframe_request()
++    }
++
++    /// Null9: as `take_rate_control_request`, for the lower layer.
++    pub fn take_light_rate_control_request(&self) -> Option<EncodedRateControl> {
++        let request = self.sys_handle.take_light_rate_control_request();
++        request.has_request.then_some(EncodedRateControl {
++            target_bitrate_bps: request.target_bitrate_bps,
++            framerate_fps: request.framerate_fps,
++        })
++    }
++
+     /// Returns and clears the pending keyframe request raised by the
+     /// pass-through encoder (PLI/FIR or reconfiguration). Poll from the
+     /// capture loop and forward the request to the upstream encoder.
+--- a/src/video_source.rs
++++ b/src/video_source.rs
+@@ -161,6 +161,25 @@
+             self.handle.capture_encoded_frame(frame)
+         }
+ 
++        /// Null9: one picture in two sizes. Without `light`, the lower layer skips it.
++        pub fn capture_encoded_pair(
++            &self,
++            frame: &EncodedVideoFrame<'_>,
++            light: Option<&EncodedVideoFrame<'_>>,
++        ) -> bool {
++            self.handle.capture_encoded_pair(frame, light)
++        }
++
++        /// Null9: as `take_keyframe_request`, for the lower layer.
++        pub fn take_light_keyframe_request(&self) -> bool {
++            self.handle.take_light_keyframe_request()
++        }
++
++        /// Null9: as `take_rate_control_request`, for the lower layer.
++        pub fn take_light_rate_control_request(&self) -> Option<EncodedRateControl> {
++            self.handle.take_light_rate_control_request()
++        }
++
+         /// Returns and clears the pending keyframe request raised by the
+         /// pass-through encoder (PLI/FIR or reconfiguration).
+         pub fn take_keyframe_request(&self) -> bool {

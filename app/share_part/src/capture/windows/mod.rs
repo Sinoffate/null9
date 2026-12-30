@@ -184,7 +184,7 @@ impl Taker<'_> {
         // It leaves out what would not be encrypted, such as the name of the encoder.
         let frame = self.rebuilder.rebuild(data).ok()??;
         let size = self.rebuilder.size?;
-        Some(Picture::Encoded { encoder, frame, size, captured, time: raw.time })
+        Some(Picture::Encoded { encoder, frame, size, light: None, captured, time: raw.time })
     }
 }
 
@@ -237,6 +237,7 @@ impl super::Source for super::Desktop {
             height: settings.limits.height,
             kbps: settings.limits.kbps,
             key_frame: false,
+            light: None,
         };
         let mut taker = Taker {
             show,

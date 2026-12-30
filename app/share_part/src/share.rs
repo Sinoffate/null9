@@ -1,6 +1,7 @@
 //! One share: the keys, the pictures and the connection to the media server.
 
 use std::future::{Future, pending};
+use std::io::Write as _;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProvid
 use livekit::e2ee::manager::E2eeManager;
 use livekit::e2ee::{E2eeOptions, EncryptionType};
 use livekit::options::{
-    AudioEncoding, FecProtection, TrackPublishOptions, VideoCodec, VideoEncoding,
+    AudioEncoding, FecProtection, TrackPublishOptions, VideoCodec, VideoEncoding, VideoPreset,
 };
 use livekit::prelude::*;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
@@ -23,19 +24,22 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
-use crate::capture::{KeyFrames, Picture, Wanted};
+use crate::capture::{KeyFrames, Picture, Wanted, WantedLight};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
-use crate::protocol::{Encoder, KEY_SLOTS, Key, Limits, Report, Token, Why, WhyNoSound};
+use crate::protocol::{Encoder, KEY_SLOTS, Key, Light, Limits, Report, Token, Why, WhyNoSound};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
 
 /// An encoder gets no lower goal than this. WebRTC asks for 0 when it wants a pause.
 const LEAST_KBPS: u32 = 100;
+
+/// What the kit calls the smaller of two sizes.
+const LIGHT: &str = "q";
 
 /// The most that WebRTC may look for, in kilobits per second. A server without a limit of its
 /// own allows more, but WebRTC then tests the connection with that much.
@@ -92,6 +96,15 @@ struct Encoded {
     keys: KeyFrames,
     /// What the media library thinks that the connection can take. Nothing before it says so.
     kbps: Option<u32>,
+    /// The same for the smaller of two sizes.
+    light: EncodedLight,
+}
+
+#[derive(Default)]
+struct EncodedLight {
+    goes_on: bool,
+    keys: KeyFrames,
+    kbps: Option<u32>,
 }
 
 /// What we know of a stream from OBS.
@@ -115,6 +128,8 @@ struct Outlet {
     source: NativeVideoSource,
     /// Whether it takes pictures that are encoded already.
     is_encoded: bool,
+    /// Whether it takes two sizes.
+    has_light: bool,
     sound: Option<FrameCryptor>,
 }
 
@@ -175,6 +190,7 @@ impl State {
         &mut self,
         frame: &Frame,
         size: (u32, u32),
+        light: Option<&(Frame, (u32, u32))>,
         follows: bool,
         time: i64,
         now: Instant,
@@ -184,6 +200,7 @@ impl State {
         // A frame that builds on one that never went out would only show a broken picture.
         encoded.goes_on = is_open && (frame.is_key || encoded.goes_on && follows);
         if !encoded.goes_on {
+            encoded.light.goes_on = false;
             return;
         }
         if frame.is_key {
@@ -191,22 +208,31 @@ impl State {
             self.checks.gave_key_frame(now);
         }
         let Some(outlet) = &self.outlet else { return };
-        outlet.source.capture_encoded_frame(&EncodedVideoFrame {
-            codec: EncodedVideoCodec::H264,
-            payload: &frame.data,
-            // It takes 0 to mean now.
-            timestamp_us: time.max(1),
-            frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
-            resolution: VideoResolution { width: size.0, height: size.1 },
-            frame_metadata: None,
-        });
+        // It takes 0 to mean now.
+        let time = time.max(1);
+        if outlet.has_light {
+            let state = &mut encoded.light;
+            let light = light.filter(|(frame, _)| {
+                state.goes_on = frame.is_key || state.goes_on;
+                if frame.is_key {
+                    state.keys.came();
+                }
+                state.goes_on
+            });
+            let light = light.map(|(frame, size)| to_kit(frame, *size, time));
+            outlet.source.capture_encoded_pair(&to_kit(frame, size, time), light.as_ref());
+        } else {
+            outlet.source.capture_encoded_frame(&to_kit(frame, size, time));
+        }
         self.gave_encoded = Some(Instant::now());
     }
 
     /// What we want from whoever captures from now on.
     fn wanted(&mut self, now: Instant) -> Wanted {
-        let Limits { frame_rate, height, kbps } = self.limits;
-        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false };
+        let Limits { frame_rate, height, kbps, light } = self.limits;
+        let light =
+            light.map(|Light { height, kbps }| WantedLight { height, kbps, key_frame: false });
+        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false, light };
         let source = self.open().map(|outlet| outlet.source.clone());
         let (Some(source), Some(encoded)) = (source, &mut self.encoded) else { return wanted };
         if let Some(rate) = source.take_rate_control_request() {
@@ -220,6 +246,19 @@ impl State {
             .kbps
             .map_or(first_kbps(self.limits, true), |now| now.clamp(LEAST_KBPS.min(kbps), kbps));
         wanted.key_frame = encoded.keys.ask(now);
+        if let Some(light) = &mut wanted.light {
+            let state = &mut encoded.light;
+            if let Some(rate) = source.take_light_rate_control_request() {
+                state.kbps = Some((rate.target_bitrate_bps / 1000).try_into().unwrap_or(u32::MAX));
+            }
+            if source.take_light_keyframe_request() || !state.goes_on {
+                state.keys.need();
+            }
+            light.kbps = state
+                .kbps
+                .map_or(light.kbps, |now| now.clamp(LEAST_KBPS.min(light.kbps), light.kbps));
+            light.key_frame = state.keys.ask(now);
+        }
         wanted
     }
 }
@@ -336,7 +375,7 @@ impl Share {
         let mut state = self.state();
         state.limits = limits;
         if let Some(outlet) = &state.outlet {
-            limit(&outlet.sender, limits);
+            limit(&outlet.sender, limits, outlet.is_encoded);
         }
     }
 
@@ -381,8 +420,8 @@ impl Share {
         }
         match picture {
             Picture::Plain(picture) => state.send_plain(picture),
-            Picture::Encoded { frame, size, time, .. } => {
-                state.send_encoded(&frame, size, true, time, now);
+            Picture::Encoded { frame, size, light, time, .. } => {
+                state.send_encoded(&frame, size, light.as_ref(), true, time, now);
             }
         }
         state.wanted(now)
@@ -417,7 +456,7 @@ impl Share {
             (self.report)(Report::Chosen { width: size.0, height: size.1 });
         }
         if !is_held {
-            state.send_encoded(frame, size, follows, time, now);
+            state.send_encoded(frame, size, None, follows, time, now);
         } else if let Some(encoded) = &mut state.encoded {
             encoded.goes_on = false;
         }
@@ -570,17 +609,39 @@ impl Share {
                 },
                 () = sleep(Duration::from_millis(500)) => {}
             }
+            self.trial_pause();
             if self.has_changed() {
                 return Ended::Lost;
             }
             if self.has_failed(sound.is_some()) {
                 return Ended::Wrong(Why::NotEncrypted);
             }
-            let is_wrong = codec_in_use(&track).await.is_some_and(|codec| !is_allowed(&codec));
+            let is_wrong = codecs_in_use(&track).await.iter().any(|codec| !is_allowed(codec));
             if is_wrong || sound.as_ref().is_some_and(|sound| !has_only_opus(&sound.sender)) {
                 return Ended::Wrong(Why::WrongCodec);
             }
         }
+    }
+
+    /// TRIAL ONLY, never on `main`: stops and starts the light size every few seconds, to see
+    /// whether a nonce ever comes back.
+    fn trial_pause(&self) {
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        if std::env::var_os("TRIAL_PAUSE").is_none() {
+            return;
+        }
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(3) {
+            return;
+        }
+        *last = Some(Instant::now());
+        let state = self.state();
+        let Some(outlet) = &state.outlet else { return };
+        let mut parameters = outlet.sender.parameters();
+        for encoding in parameters.encodings.iter_mut().filter(|encoding| encoding.rid == LIGHT) {
+            encoding.active = !encoding.active;
+        }
+        let _ = outlet.sender.set_parameters(parameters);
     }
 
     /// Whether the pictures are now of a kind that the connection can't take.
@@ -617,6 +678,12 @@ impl Share {
         };
         let track =
             LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()));
+        let (shown, is_stream) = {
+            let state = self.state();
+            (if is_encoded { size } else { (width, height) }, state.stream.is_some())
+        };
+        let light = limits.light.filter(|light| !is_stream && is_worth_it(*light, shown));
+        let light = light.map(|light| (light, shrink(shown.0, shown.1, Some(light.height))));
         let options = TrackPublishOptions {
             source: TrackSource::Screenshare,
             video_codec: if is_encoded { VideoCodec::H264 } else { VideoCodec::VP8 },
@@ -627,9 +694,15 @@ impl Share {
             },
             video_encoding: Some(VideoEncoding {
                 max_bitrate: u64::from(first_kbps(limits, is_encoded)) * 1000,
-                max_framerate: f64::from(limits.frame_rate),
+                max_framerate: most_frames(limits, is_encoded, light.is_some()),
             }),
-            simulcast: false,
+            // Two sizes at most, and one encryptor for both. Its nonces hold the number of the
+            // stream, and each size is a stream of its own.
+            simulcast: light.is_some(),
+            simulcast_layers: light.map(|(light, (width, height))| {
+                let frames = most_frames(limits, is_encoded, true);
+                vec![VideoPreset::new(width, height, u64::from(light.kbps) * 1000, frames)]
+            }),
             fec: FecProtection::default(),
             ..TrackPublishOptions::default()
         };
@@ -644,6 +717,9 @@ impl Share {
             return Err(Ended::Wrong(Why::NotEncrypted));
         };
         let codec = timeout(AGREEING, agreed_codec(&sender)).await?;
+        if sender.parameters().encodings.len() != if light.is_some() { 2 } else { 1 } {
+            return Err(Ended::Wrong(Why::WrongCodec));
+        }
         if !is_allowed(&codec) {
             return Err(Ended::Wrong(Why::WrongCodec));
         }
@@ -653,11 +729,17 @@ impl Share {
         };
         let mut state = self.state();
         // It may have changed since we asked for the track.
-        limit(&sender, state.limits);
+        limit(&sender, state.limits, is_encoded);
         let encryptor_of_sound = sound.as_ref().map(|sound| sound.encryptor.clone());
         let is_right = state.encoded.is_some() == is_encoded;
-        state.outlet =
-            Some(Outlet { encryptor, sender, source, is_encoded, sound: encryptor_of_sound });
+        state.outlet = Some(Outlet {
+            encryptor,
+            sender,
+            source,
+            is_encoded,
+            has_light: light.is_some(),
+            sound: encryptor_of_sound,
+        });
         if !is_right {
             // The pictures changed while we connected.
             return Err(Ended::Lost);
@@ -753,14 +835,41 @@ fn first_kbps(limits: Limits, is_encoded: bool) -> u32 {
     limits.kbps.min(if is_encoded { FIRST_ENCODED_KBPS } else { MOST_KBPS })
 }
 
-fn limit(sender: &RtpSender, limits: Limits) {
+fn limit(sender: &RtpSender, limits: Limits, is_encoded: bool) {
     let mut parameters = sender.parameters();
+    let has_light = parameters.encodings.len() > 1;
     for encoding in &mut parameters.encodings {
-        encoding.max_bitrate = Some(u64::from(limits.kbps.min(MOST_KBPS)) * 1000);
-        encoding.max_framerate = Some(f64::from(limits.frame_rate));
+        let kbps = match limits.light {
+            Some(light) if has_light && encoding.rid == LIGHT => light.kbps,
+            _ => limits.kbps,
+        };
+        encoding.max_bitrate = Some(u64::from(kbps.min(MOST_KBPS)) * 1000);
+        encoding.max_framerate = Some(most_frames(limits, is_encoded, has_light));
     }
     // It can only fail when the connection is on its way out.
     let _ = sender.set_parameters(parameters);
+}
+
+/// With two sizes, WebRTC drops frames of each that come faster than this. An encoded one that
+/// is dropped would cost a key frame, and whoever captures keeps to the limit already.
+fn most_frames(limits: Limits, is_encoded: bool, has_light: bool) -> f64 {
+    f64::from(limits.frame_rate) * if is_encoded && has_light { 4.0 } else { 1.0 }
+}
+
+/// Whether the smaller size is clearly smaller than what is shown.
+fn is_worth_it(light: Light, shown: (u32, u32)) -> bool {
+    light.height * 4 <= shown.1 * 3 && shown.0.max(shown.1) >= 480
+}
+
+fn to_kit(frame: &Frame, size: (u32, u32), time: i64) -> EncodedVideoFrame<'_> {
+    EncodedVideoFrame {
+        codec: EncodedVideoCodec::H264,
+        payload: &frame.data,
+        timestamp_us: time,
+        frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
+        resolution: VideoResolution { width: size.0, height: size.1 },
+        frame_metadata: None,
+    }
 }
 
 /// The codec that we and the media server agreed on, once they have. WebRTC encodes with the
@@ -780,17 +889,51 @@ fn has_only_opus(sender: &RtpSender) -> bool {
     sender.parameters().codecs.iter().all(|codec| is_allowed_for_sound(&codec.mime_type))
 }
 
-/// The codec that pictures really go out with, or nothing before the first one.
-async fn codec_in_use(track: &LocalVideoTrack) -> Option<String> {
-    let stats = track.get_stats().await.ok()?;
-    let used = stats.iter().find_map(|stats| match stats {
-        RtcStats::OutboundRtp(outbound) => Some(outbound.stream.codec_id.clone()),
+/// The codecs that pictures really go out with, in each size, or nothing before the first one.
+async fn codecs_in_use(track: &LocalVideoTrack) -> Vec<String> {
+    let Ok(stats) = track.get_stats().await else { return vec![] };
+    let used: Vec<_> = stats
+        .iter()
+        .filter_map(|stats| match stats {
+            RtcStats::OutboundRtp(outbound) => Some(outbound.stream.codec_id.clone()),
+            _ => None,
+        })
+        .collect();
+    trial_stats(&stats);
+    let codecs = stats.into_iter().filter_map(|stats| match stats {
+        RtcStats::Codec(codec) if used.contains(&codec.rtc.id) => Some(codec.codec.mime_type),
         _ => None,
-    })?;
-    stats.into_iter().find_map(|stats| match stats {
-        RtcStats::Codec(codec) if codec.rtc.id == used => Some(codec.codec.mime_type),
-        _ => None,
-    })
+    });
+    codecs.collect()
+}
+
+/// TRIAL ONLY, never on `main`: what goes out in each size, for tests/two_sizes.
+fn trial_stats(stats: &[RtcStats]) {
+    let Some(path) = std::env::var_os("TRIAL_STATS") else { return };
+    let Ok(mut file) = std::fs::File::options().create(true).append(true).open(path) else {
+        return;
+    };
+    for stats in stats {
+        if let RtcStats::OutboundRtp(out) = stats {
+            let at = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs_f64();
+            let _ = writeln!(
+                file,
+                "{}",
+                serde_json::json!({
+                    "at": at,
+                    "rid": out.outbound.rid,
+                    "ssrc": out.stream.ssrc,
+                    "height": out.outbound.frame_height,
+                    "frames": out.outbound.frames_encoded,
+                    "keys": out.outbound.key_frames_encoded,
+                    "bytes": out.sent.bytes_sent,
+                    "encode_s": out.outbound.total_encode_time,
+                    "target": out.outbound.target_bitrate,
+                    "active": out.outbound.active,
+                })
+            );
+        }
+    }
 }
 
 #[cfg(test)]

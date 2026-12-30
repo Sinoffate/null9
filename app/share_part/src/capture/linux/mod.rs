@@ -99,6 +99,7 @@ impl super::Source for super::Desktop {
                 height: settings.limits.height,
                 kbps: settings.limits.kbps,
                 key_frame: false,
+                light: None,
             },
         };
         capturer.start_capture(None, move |captured| {

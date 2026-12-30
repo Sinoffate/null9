@@ -31,6 +31,8 @@ KIT = HERE / "kit"
 # Cargo.lock would hold it if we did not patch the crate.
 CRATES = {
     "livekit": ("0.15.0", "fbf8598a862e3e47b872dc1352c0f532feac5e9904a11476d02d546f47d00b6f"),
+    "libwebrtc": ("0.5.2", "d5b5ed20500bf16a6b0574153de34bc487f5c50a54a0d8ac84d44c7e8a8f4cea"),
+    "webrtc-sys": ("0.4.2", "1b84005da1a0089470a5f3ff18b99ac1166f8feee5bd5d6e802059697befba09"),
     "str0m-rust-crypto": ("0.7.0", "298554811ee24adbfee0bf8628c2e220989543c83c55c3869437dc1f3a43e340"),
 }
 

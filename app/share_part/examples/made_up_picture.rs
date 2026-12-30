@@ -39,6 +39,7 @@ impl Source for MadeUp {
                     encoder: Encoder::Nvenc,
                     frame: Frame { data: data.clone(), is_key: *is_key },
                     size: (640, 360),
+                    light: None,
                     captured: (640, 360),
                     time: start.elapsed().as_micros() as i64,
                 })

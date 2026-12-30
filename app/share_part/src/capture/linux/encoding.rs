@@ -170,6 +170,7 @@ impl<C: Card + Send + 'static> Encoding<C> {
                 encoder: open.encoder,
                 frame,
                 size,
+                light: None,
                 captured: picture.size,
                 time,
             });
@@ -312,7 +313,7 @@ pub(super) mod tests {
     }
 
     pub const WANTED: Wanted =
-        Wanted { frame_rate: 60, height: None, kbps: 8000, key_frame: false };
+        Wanted { frame_rate: 60, height: None, kbps: 8000, key_frame: false, light: None };
 
     /// Encodes one white picture. Gives what came out, and whether the card did it.
     fn encode(

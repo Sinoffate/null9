@@ -29,6 +29,8 @@ pub enum Picture {
         size: (u32, u32),
         /// The size before the card made it smaller.
         captured: (u32, u32),
+        /// The same picture in the smaller size and that size, if there are two.
+        light: Option<(Frame, (u32, u32))>,
         /// When it was captured, in microseconds.
         time: i64,
     },
@@ -44,6 +46,15 @@ pub struct Wanted {
     /// What the connection can take now.
     pub kbps: u32,
     /// The next picture must be a key frame.
+    pub key_frame: bool,
+    /// The same for the smaller of two sizes.
+    pub light: Option<WantedLight>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WantedLight {
+    pub height: u32,
+    pub kbps: u32,
     pub key_frame: bool,
 }
 
