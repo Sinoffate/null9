@@ -333,3 +333,40 @@ async fn a_badge_can_have_an_emoji_of_the_server(db: PgPool) {
     let seen = &seen["badges"][0];
     assert_eq!((&seen["emoji"], &seen["custom_id"]), (&json!(":dance:"), &Value::Null));
 }
+
+#[sqlx::test]
+async fn rank_and_a_timeout_do_not_matter_for_taking_one_away(db: PgPool) {
+    let s = Scene::start(db).await;
+    let badge = s.make("Lost again").await;
+    s.ann.give_role(&s.id, &s.cy, json!(["give_badges"])).await;
+    for person in [&s.ann, &s.bob] {
+        s.give(&badge, person).await;
+        answer(person, &badge, true).await;
+    }
+    let timeout = format!("/servers/{}/timeouts/{}", s.id, s.bob.id);
+    s.ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
+    for person in [&s.ann, &s.bob] {
+        s.cy.delete(&format!("{}/{badge}", s.of(person))).await.ok(204);
+        assert_eq!(s.seen(person, person).await, []);
+    }
+    // Nobody gives or takes badges during a timeout of their own.
+    let timeout = format!("/servers/{}/timeouts/{}", s.id, s.cy.id);
+    s.ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
+    s.cy.delete(&format!("{}/{badge}", s.of(&s.bob))).await.ok(403);
+}
+
+#[sqlx::test]
+async fn of_two_who_give_the_same_badge_at_once_one_is_refused(db: PgPool) {
+    let s = Scene::start(db).await;
+    let badge = s.make("Lost again").await;
+    s.ann.give_role(&s.id, &s.cy, json!(["give_badges"])).await;
+    let path = format!("{}/{badge}", s.of(&s.bob));
+    let (one, other) = tokio::join!(
+        s.ann.put(&path, json!({ "reason": "ann" })),
+        s.cy.put(&path, json!({ "reason": "cy" }))
+    );
+    let mut statuses = [one.status, other.status];
+    statuses.sort();
+    assert_eq!(statuses, [204, 409]);
+    assert_eq!(s.seen(&s.bob, &s.bob).await.len(), 1);
+}

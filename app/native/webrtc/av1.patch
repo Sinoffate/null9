@@ -1,0 +1,53 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 6cfd468..473c122 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -136,6 +136,8 @@ rtc_shared_library("libwebrtc") {
+     "src/rtc_dtmf_sender_impl.h",
+     "src/rtc_field_trials.cc",
+     "src/rtc_field_trials_impl.h",
++    "src/av1_frames.h",
++    "src/av1_steps.h",
+     "src/rtc_frame_cryptor_impl.cc",
+     "src/rtc_frame_cryptor_impl.h",
+     "src/rtc_ice_candidate_impl.cc",
+diff --git a/src/rtc_frame_cryptor_impl.cc b/src/rtc_frame_cryptor_impl.cc
+index 1bbbb06..3f705d1 100644
+--- a/src/rtc_frame_cryptor_impl.cc
++++ b/src/rtc_frame_cryptor_impl.cc
+@@ -1,5 +1,6 @@
+ #include "rtc_frame_cryptor_impl.h"
+ 
++#include "av1_steps.h"
+ #include "rtc_peerconnection_factory_impl.h"
+ 
+ namespace libwebrtc {
+@@ -56,7 +57,13 @@ RTCFrameCryptorImpl::RTCFrameCryptorImpl(
+           mediaType, AlgorithmToFrameCryptorAlgorithm(algorithm),
+           keyImpl->rtc_key_provider()));
+   e2ee_transformer_->RegisterFrameCryptorTransformerObserver(observer_);
+-  impl->rtc_rtp_sender()->SetFrameTransformer(e2ee_transformer_);
++  // Null9: encrypted AV1 needs a step of its own. See app/native/av1_frames in Null9.
++  if (mediaType == webrtc::FrameCryptorTransformer::MediaType::kVideoFrame) {
++    impl->rtc_rtp_sender()->SetFrameTransformer(
++        webrtc::make_ref_counted<null9::Av1Steps>(e2ee_transformer_, true));
++  } else {
++    impl->rtc_rtp_sender()->SetFrameTransformer(e2ee_transformer_);
++  }
+   e2ee_transformer_->SetEnabled(false);
+ }
+ 
+@@ -85,7 +92,12 @@ RTCFrameCryptorImpl::RTCFrameCryptorImpl(
+           mediaType, AlgorithmToFrameCryptorAlgorithm(algorithm),
+           keyImpl->rtc_key_provider()));
+   e2ee_transformer_->RegisterFrameCryptorTransformerObserver(observer_);
+-  impl->rtp_receiver()->SetFrameTransformer(e2ee_transformer_);
++  if (mediaType == webrtc::FrameCryptorTransformer::MediaType::kVideoFrame) {
++    impl->rtp_receiver()->SetFrameTransformer(
++        webrtc::make_ref_counted<null9::Av1Steps>(e2ee_transformer_, false));
++  } else {
++    impl->rtp_receiver()->SetFrameTransformer(e2ee_transformer_);
++  }
+   e2ee_transformer_->SetEnabled(false);
+ }
+ 
