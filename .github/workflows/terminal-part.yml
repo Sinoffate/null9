@@ -47,6 +47,26 @@ jobs:
       - name: Test
         run: cargo test --release --locked --workspace --no-fail-fast
 
+  # Viewers read what a stranger's device sends, so something looks for messages that break that.
+  random-input:
+    name: Random input for the reader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Read random messages for a minute
+        working-directory: app/terminal_part/picture
+        env:
+          # The usual version of Rust, with its test features.
+          RUSTC_BOOTSTRAP: 1
+        run: cargo fuzz run read -s none -- -max_len=61440 -max_total_time=60
+
   dependencies:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
