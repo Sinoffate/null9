@@ -39,6 +39,7 @@ use crate::{
     events::{self, Personal, Wake},
     extract::{Json, Path},
     files,
+    limits::Limits,
     live::{self, End, PING_EVERY, RESTARTING, SILENCE_LIMIT, TRY_AGAIN, Wire},
     log::Entry,
     overrides::Place,
@@ -68,8 +69,11 @@ pub const EMPTY_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// Room for the ids of everything on a full board.
 const MESSAGE_BYTES: usize = 192 * 1024;
-/// In points and characters. So that no single message is too large for a slow connection.
+/// In what `weight` counts. So that no single message is too large for a slow connection.
 const SENT_AT_ONCE: usize = 5_000;
+/// A change counts once more for each of these that everyone is sent. The largest that there
+/// can be still fits into the limit of someone who did nothing before.
+const WEIGHT_OF_A_CHANGE: usize = 2_000;
 /// Whoever falls further behind than this gets the whole board again.
 const NEWS_KEPT: usize = 512;
 
@@ -177,6 +181,12 @@ impl Look {
             None => self.points.len() / 2,
         }
     }
+}
+
+/// How much there is to send, in points: this many shapes, with this size together. The rest
+/// of a shape takes about as much as 20 points.
+fn weight(shapes: usize, size: usize) -> usize {
+    size + shapes * 20
 }
 
 /// Something that an app wants to put on the board.
@@ -390,6 +400,22 @@ impl Room {
         let _ = self.news.send(News { text: message.text()?, not_to });
         Ok(())
     }
+
+    /// A large undo goes out in parts, as a whole board does. `order` is held meanwhile, so
+    /// no other change comes in between.
+    fn tell_change(&self, done: ToApp) -> Result<()> {
+        let ToApp::Restored { id, user_id, mut shapes } = done else {
+            return self.tell(&done, None);
+        };
+        loop {
+            let rest = shapes.split_off(part(&shapes).min(shapes.len()));
+            self.tell(&ToApp::Restored { id, user_id, shapes }, None)?;
+            if rest.is_empty() {
+                return Ok(());
+            }
+            shapes = rest;
+        }
+    }
 }
 
 /// What someone may do with one board.
@@ -594,6 +620,12 @@ pub async fn set_background(
     Path(id): Path<Uuid>,
     Json(body): Json<Background>,
 ) -> Result<Json<Board>> {
+    let (board, access) = look_up(&mut *app.db.acquire().await?, id, caller.user_id).await?;
+    if !Rights::of(&access, &board).manage {
+        return Err(NOT_YOURS);
+    }
+    // Before anything is locked, because a disk can be slow.
+    files::require_board_picture(&app, body.file_id, caller.user_id).await?;
     let mut tx = app.db.begin().await?;
     let (board, _, rights) = lock(&mut tx, id, caller.user_id).await?;
     if !rights.manage {
@@ -604,8 +636,7 @@ pub async fn set_background(
         return Ok(Json(board));
     }
     remove_file(&mut tx, id).await?;
-    files::put_under_board(&app, &mut tx, body.file_id, board.channel_id, caller.user_id, id)
-        .await?;
+    files::put_under_board(&mut tx, body.file_id, board.channel_id, caller.user_id, id).await?;
     let board = find(&mut tx, id).await?;
     events::wake_board(&mut tx, id).await?;
     tx.commit().await?;
@@ -809,7 +840,7 @@ async fn make(
 ) -> Result<ToApp<'static>, Not> {
     let Change { id, step } = change;
     let user_id = caller.user_id;
-    app.limits.board_change(user_id)?;
+    app.limits.board_changes(user_id, 1)?;
     let mut tx = app.db.begin().await?;
     let (board, access, rights) = lock(&mut tx, board_id, user_id).await?;
     if !board.is_open || !(rights.draw || rights.manage) {
@@ -830,15 +861,18 @@ async fn make(
             if !rights.draw {
                 return Err(Not::Refused(Refusal::NotAllowed));
             }
-            let shapes = add(&mut tx, board_id, user_id, shapes).await?;
+            let shapes = add(&mut tx, &app.limits, board_id, user_id, shapes).await?;
             ToApp::Added { id, user_id, shapes }
         }
         Step::Remove { shape_ids } => {
+            // Everyone is sent the ids, and each takes about as much as 4 points.
+            app.limits.board_changes(user_id, shape_ids.len() * 4 / WEIGHT_OF_A_CHANGE)?;
             let shape_ids = remove(&mut tx, board_id, user_id, rights, shape_ids).await?;
             ToApp::Removed { id, user_id, shape_ids }
         }
         Step::Restore { shape_ids } => {
-            let shapes = restore(&mut tx, board_id, user_id, rights, shape_ids).await?;
+            let shapes =
+                restore(&mut tx, &app.limits, board_id, user_id, rights, shape_ids).await?;
             ToApp::Restored { id, user_id, shapes }
         }
         Step::Clear => {
@@ -862,6 +896,7 @@ async fn make(
 
 async fn add(
     db: &mut PgConnection,
+    limits: &Limits,
     board_id: Uuid,
     user_id: Uuid,
     drawn: Vec<Drawn>,
@@ -878,6 +913,7 @@ async fn add(
     }
     let sizes: Vec<i32> = shapes.iter().map(|shape| shape.look.size() as i32).collect();
     require_room(db, board_id, &sizes).await?;
+    limit_size(limits, user_id, &sizes)?;
     // Also what was taken away, or there could be two versions of a shape.
     let is_used: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM board_shapes WHERE board_id = $1 AND id = ANY($2))",
@@ -920,6 +956,12 @@ async fn require_room(db: &mut PgConnection, board_id: Uuid, sizes: &[i32]) -> R
         return Err(Not::Refused(Refusal::Full));
     }
     Ok(())
+}
+
+/// Everyone who has the board open is sent these, so a large change counts as several.
+fn limit_size(limits: &Limits, user_id: Uuid, sizes: &[i32]) -> Result<()> {
+    let size = sizes.iter().map(|&size| size as usize).sum();
+    limits.board_changes(user_id, weight(sizes.len(), size) / WEIGHT_OF_A_CHANGE)
 }
 
 /// Reserves this many, and returns the first.
@@ -973,12 +1015,16 @@ async fn remove(
     // Only the newest can come back, so that drawing and erasing for hours takes no more
     // space than a full board.
     sqlx::query(
-        "DELETE FROM board_shapes WHERE board_id = $1 AND removed_at <= (
-             SELECT removed_at FROM board_shapes WHERE board_id = $1 AND removed_at IS NOT NULL
-             ORDER BY removed_at DESC OFFSET $2 LIMIT 1)",
+        "DELETE FROM board_shapes s USING (
+             SELECT id, row_number() OVER newest AS number, sum(size) OVER newest AS total
+             FROM board_shapes WHERE board_id = $1 AND removed_at IS NOT NULL
+             WINDOW newest AS (ORDER BY removed_at DESC, id ROWS UNBOUNDED PRECEDING)
+         ) old
+         WHERE s.board_id = $1 AND s.id = old.id AND (old.number > $2 OR old.total > $3)",
     )
     .bind(board_id)
     .bind(MOST_SHAPES)
+    .bind(LARGEST_BOARD)
     .execute(db)
     .await?;
     Ok(ids)
@@ -987,6 +1033,7 @@ async fn remove(
 /// Brings back what the same person took away. Moderators can bring back anything.
 async fn restore(
     db: &mut PgConnection,
+    limits: &Limits,
     board_id: Uuid,
     user_id: Uuid,
     rights: Rights,
@@ -1010,6 +1057,7 @@ async fn restore(
     }
     let sizes: Vec<i32> = gone.iter().map(|(.., size)| *size).collect();
     require_room(db, board_id, &sizes).await?;
+    limit_size(limits, user_id, &sizes)?;
     // In the order that the app asked for.
     let mut gone: HashSet<Uuid> = gone.into_iter().map(|(id, ..)| id).collect();
     let ids: Vec<Uuid> = ids.into_iter().filter(|id| gone.remove(id)).collect();
@@ -1039,8 +1087,7 @@ async fn restore(
 fn part(shapes: &[Shape]) -> usize {
     let mut size = 0;
     let fits = |shape: &&Shape| {
-        // The rest of a shape takes about as much as 20 points.
-        size += shape.look.size() + 20;
+        size += weight(1, shape.look.size());
         size <= SENT_AT_ONCE
     };
     shapes.iter().take_while(fits).count().max(1)
@@ -1267,7 +1314,7 @@ impl Viewer {
         let made = {
             let _order = self.room.order.lock().await;
             match make(&self.app, &self.wire.caller, self.board.id, change).await {
-                Ok(done) => return Ok(self.room.tell(&done, None)?),
+                Ok(done) => return Ok(self.room.tell_change(done)?),
                 Err(not) => not,
             }
         };

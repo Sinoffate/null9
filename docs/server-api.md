@@ -1102,7 +1102,9 @@ The app sends a change with an `id` of its own, a new random UUID:
 - `remove` takes the person's own shapes, or anyone's from people who manage the board. Those that
   are gone already are left out of the answer.
 - `restore` brings back what the same person took away, or anything for people who manage the
-  board. The 3,000 newest can come back while the board is open.
+  board. The newest can come back while the board is open: 3,000 shapes, and 100,000 points and
+  characters together. A large `restored` comes in several messages with the same `id`, one right
+  after the other.
 - `clear` is for people who manage the board. Nothing comes back after it.
 
 While someone draws, their app can show it to the others. Nobody stores this:
@@ -1762,7 +1764,7 @@ nobody else, not even the person themselves:
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
-| Changes on whiteboards by one person | 100, then 10 a second |
+| Changes on whiteboards by one person | 100, then 10 a second. A large one counts as more: once more for every 2,000 points and characters, with 20 added for each shape, or for every 500 shapes that are taken away |
 | Points shown while drawing, from one device. Each message counts as 5 more | 3,000, then 500 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | News about its connection from one device | 5, then 1 every 2 seconds |
