@@ -894,6 +894,33 @@ It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.d
 it does not follow the person's theme. A test checks that its text can be read. All drawings
 are our own.
 
+### Power lines
+
+![A night street in a cartoon style with three people under a red wire, and old monitors on a desk](desktop-power-lines.png)
+
+- Voice channels are wires over a street, seen from a dark room with old screens. The wire of this
+  person's call is red. Only the tag of a wire joins a call, and it says first who records.
+  In a low window people stand beside the tags instead of below them.
+  When many warnings take the room, the server's name and the light switch go before any person
+  or sign.
+- Everyone else in the call is a made-up character. The look comes only from the account's id, so it
+  is always the same and says nothing about the person. Whoever talks has full color, a moving
+  mouth, a wave on the wire and the sign of sound waves. Everyone else is dim.
+- Mutes, recordings and warnings have the usual signs above the name, and a click opens the usual
+  menu. Whoever is quieter for this person stands further away. In a full call the places go as on
+  the old radio.
+- The reflection in the glass is this person. It has no mouth while they are muted. The usual panel
+  about the call says the same in words.
+- Text channels are small monitors. Noise and a number mean something new, and those come first.
+- The light switch changes between day and night in the street, on this device only.
+- On the way to another wire, a short line shows on black over the street for 1.7 seconds. It lets
+  clicks through. It stays away with less motion, and while anyone records or has a warning.
+- That line and the one beside the light switch are only for the mood. They are about places,
+  weather and time, never about the call, encryption or who is here. A new one needs a security
+  review (`app/lib/interfaces/power/power_words.dart`).
+- Mouths, eyelids, the wave and the fan move only while someone in the call talks, as the fish of
+  the dive.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

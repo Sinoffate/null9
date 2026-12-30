@@ -88,6 +88,10 @@ flutter:
     - fonts/OFL-Grenze.txt
     - fonts/GrenzeGotisch.ttf
     - fonts/OFL-GrenzeGotisch.txt
+    - fonts/DotGothic16-Regular.ttf
+    - fonts/OFL-DotGothic16.txt
+    - fonts/ZenOldMincho-Medium.ttf
+    - fonts/OFL-ZenOldMincho.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

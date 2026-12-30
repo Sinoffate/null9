@@ -39,6 +39,24 @@ WANTED = [
         # Its 5 looks like an S and its 2 like a Z, so numbers show in the app's font.
         "0123456789",
     ),
+    (
+        "dotgothic16",
+        "6.0.1",
+        "fa527a85591cd6a59dea0c84ff0298f5c4e643ef8864355b475172437a30255a",
+        400,
+        "DotGothic16-Regular.ttf",
+        None,
+        "",
+    ),
+    (
+        "zen-old-mincho",
+        "6.0.1",
+        "5ddcd11f3f8f6b0f7b84b4590989d1d10e9389bd66b6f7f72fa7cfcbb17e269b",
+        500,
+        "ZenOldMincho-Medium.ttf",
+        None,
+        "",
+    ),
 ]
 
 # Fonts with every weight in one file, from Google Fonts: folder, hash of the font, file. Their
@@ -134,7 +152,7 @@ def main() -> None:
             rename(font, family)
         save(font, file)
         licence = files.extractfile("package/LICENSE").read()
-        (FONTS / f"OFL-{file.split('.')[0]}.txt").write_bytes(licence)
+        (FONTS / f"OFL-{file.split('.')[0].split('-')[0]}.txt").write_bytes(licence)
     for folder, sha256, file in CUT:
         name = file.replace(".", "%5Bwght%5D.")
         font = TTFont(io.BytesIO(download(f"{GOOGLE}/{folder}/{name}", sha256)))

@@ -9,6 +9,7 @@ import 'edge_bar_interface.dart';
 import 'game/game_interface.dart';
 import 'grim/grim_engine.dart';
 import 'interface_host.dart';
+import 'power/power_interface.dart';
 import 'radio/radio_interface.dart';
 
 /// Another way to lay out the whole app on a computer.
@@ -66,6 +67,7 @@ final interfaces = <AppInterface>[
   campfireInterface,
   gameInterface,
   grimEngine,
+  powerInterface,
 ];
 
 /// Whether there is anything to choose from. A phone has its own layout.
