@@ -265,7 +265,8 @@ impl Phone {
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
-            | Personal::FriendsChanged => false,
+            | Personal::FriendsChanged
+            | Personal::BadgesChanged { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;

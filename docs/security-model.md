@@ -22,6 +22,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
+| Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
@@ -244,6 +245,11 @@ People can choose to get [test versions](decisions/0009-test-versions.md). GitHu
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
 never gets one unless the person turns that on.
 
+The Updates page also has a button for the list of planned features, a page on claude.ai. The
+app itself does not contact that website. The person's browser opens the page after the press,
+and claude.ai then sees their internet address. The address holds nothing about them or their
+server.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by
@@ -362,6 +368,15 @@ No other company passes notifications on, so none can see them, or that there ar
   choose to show them.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+
+## Planned, not built
+
+These have a security design. Nothing of them is built yet:
+
+- [Guests](guests.md), who join one call for one evening without an account
+- [Linked servers](linked-servers.md), where two groups share a channel
+- [A spare server](spare-server.md), which holds a copy of everything the server can read
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
 
 ## What we do not promise
 

@@ -26,3 +26,6 @@ decision, and what follows from it.
 | [0016](0016-direct-messages-with-mls.md) | Encrypt direct messages with MLS, one line for each conversation | Proposed |
 | [0017](0017-direct-connections.md) | Connect two people directly for calls, messages and files | Proposed |
 | [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
+| [0021](0021-guests-without-an-account.md) | Keep guests apart from accounts | Proposed |
+| [0022](0022-spare-server-with-one-in-charge.md) | Follow with spare servers, and keep one in charge | Proposed |
+| [0023](0023-linked-servers-with-signed-statements.md) | Link servers with signed statements that the visitor's app carries | Proposed |
