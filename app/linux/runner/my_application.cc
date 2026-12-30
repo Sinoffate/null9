@@ -6,6 +6,7 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "stream_windows.h"
 #include "tray.h"
+#include "window_frame.h"
 #include "window_memory.h"
 
 struct _MyApplication {
@@ -101,6 +102,7 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->window_channel, window_call_cb, g_object_ref(window),
       g_object_unref);
+  window_frame_start(window, view);
   stream_windows_start(window, view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

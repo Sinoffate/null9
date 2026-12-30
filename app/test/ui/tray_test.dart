@@ -87,14 +87,14 @@ void main() {
   ) async {
     support = {'canClose': false, 'canMinimize': false};
     await open(tester);
-    expect(usable(tester), [false, false]);
+    expect(usable(tester), [false, false, true]);
     expect(find.textContaining('shows no tray icons'), findsNWidgets(2));
   }, variant: onLinux);
 
   testWidgets('under Wayland, closing to the tray still works', (tester) async {
     support = {'canClose': true, 'canMinimize': false};
     await open(tester);
-    expect(usable(tester), [false, true]);
+    expect(usable(tester), [false, true, true]);
     expect(find.textContaining('X11 session'), findsOneWidget);
   }, variant: onLinux);
 

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
 import '../../screens/menu_parts.dart';
@@ -42,6 +43,7 @@ final grimEngine = AppInterface(
     page: (settings) => grimPalette(GrimColours.paperLook, settings),
   ),
   pages: GrimColours.pages.of,
+  trim: grimTrim,
   fonts: const [SceneFont.grenze, SceneFont.grenzeGotisch],
 );
 

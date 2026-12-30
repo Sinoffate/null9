@@ -15,6 +15,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/ui/window_frame.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
@@ -195,6 +196,9 @@ class OpenApp {
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
 
+  /// Null leaves the frame of the window to the system.
+  WindowFrame? frame;
+
   final store = FakeSettingsStore();
   late final settings = Settings(store);
 
@@ -256,6 +260,7 @@ class OpenApp {
         settings: settings,
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
+        frame: frame,
       ),
     );
     await app.start();

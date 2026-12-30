@@ -12,6 +12,7 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/backdrop.dart';
 import 'app_interface.dart';
+import 'title_trims.dart';
 import 'interface_host.dart';
 import 'scene_theme.dart';
 
@@ -28,6 +29,7 @@ final commandLineInterface = AppInterface(
     showsText: true,
   ),
   pages: _linesOf,
+  trim: lineTrim,
   hasOwnColours: false,
   showsPages: true,
   leastSize: const Size(800, 600),

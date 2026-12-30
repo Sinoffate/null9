@@ -256,6 +256,8 @@ The first version of the app, for testing calls between a few people.
   with who is in the call and the call buttons. Not under Wayland.
 - The settings, search, streams and every menu and window now match the interface you chose,
   with its colors, headings and backdrop.
+- The title bar of the window has the colors of your theme too, or the look of your interface.
+  To get the system's own back, go to Window in Null9 settings.
 
 ### For people who run a server
 

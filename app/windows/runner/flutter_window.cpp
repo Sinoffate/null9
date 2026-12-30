@@ -87,6 +87,8 @@ bool FlutterWindow::OnCreate() {
   stream_windows_ = std::make_unique<StreamWindows>(
       flutter_controller_->engine(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  frame_.Start(GetHandle(), flutter_controller_->view()->GetNativeWindow(),
+               flutter_controller_->engine()->messenger());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show(edge_.is_on() ? SW_SHOWNOACTIVATE : memory_.show_command());
@@ -101,6 +103,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  frame_.Stop();
   tray_.Stop();
   stream_windows_ = nullptr;
   window_channel_ = nullptr;
@@ -120,6 +123,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return *result;
   }
   if (std::optional<LRESULT> result = tray_.OnMessage(message, wparam, lparam)) {
+    return *result;
+  }
+  if (std::optional<LRESULT> result =
+          frame_.OnMessage(message, wparam, lparam)) {
     return *result;
   }
 
