@@ -133,7 +133,7 @@ that waits in a message can be marked up with the same tools, on Android too.
 | Android | Not there. Phones have a key of their own for it | |
 
 - The key also closes the frozen picture, as Escape does. If another program keeps the mouse or
-  the keyboard for 2 seconds, it closes by itself, and the app says why. On Windows, Null9
+  the keyboard for about 2 seconds, it closes by itself, and the app says why. On Windows, Null9
   shares the input of the program in front for a moment (`AttachThreadInput`), because Windows
   lets no other program take the keyboard. It reads nothing of what is typed there.
 - On Windows, the windows of a screenshot stay out of shared screens and recordings, so that

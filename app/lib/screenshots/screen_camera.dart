@@ -164,24 +164,31 @@ class _WindowsCamera implements ScreenCamera {
     try {
       final answer = take(withoutOwnWindows ? 1 : 0, 0, place);
       if (answer <= 0) return (answer, const []);
-      final screens = [
-        for (var i = 0; i < answer; i++)
-          if ((place.value + i).ref case final screen)
-            ScreenPicture(
-              left: screen.left,
-              top: screen.top,
-              scale: screen.scale,
-              pixels: Pixels(
-                screen.width,
-                screen.height,
-                Uint8List.fromList(
-                  screen.pixels.asTypedList(screen.width * screen.height * 4),
+      try {
+        return (
+          answer,
+          [
+            for (var i = 0; i < answer; i++)
+              if ((place.value + i).ref case final screen)
+                ScreenPicture(
+                  left: screen.left,
+                  top: screen.top,
+                  scale: screen.scale,
+                  pixels: Pixels(
+                    screen.width,
+                    screen.height,
+                    Uint8List.fromList(
+                      screen.pixels.asTypedList(
+                        screen.width * screen.height * 4,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-      ];
-      free(place.value, answer);
-      return (answer, screens);
+          ],
+        );
+      } finally {
+        free(place.value, answer);
+      }
     } finally {
       calloc.free(place);
     }

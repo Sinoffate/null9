@@ -190,6 +190,7 @@ class CallWindow extends StatelessWidget {
                   priority: places.priority,
                   recordings: places.recordings,
                   settings: places.settings,
+                  whispers: places.whispers,
                   onOpen: places.openCall,
                   onWatch: places.openWatched,
                   isPhone: true,

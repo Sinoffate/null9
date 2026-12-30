@@ -120,6 +120,7 @@ class _MarkUpPageState extends State<MarkUpPage> {
             priority: here.priority,
             recordings: here.recordings,
             settings: here.settings,
+            whispers: here.whispers,
             onOpen: here.openCall,
             onWatch: here.openWatched,
             isPhone: true,
