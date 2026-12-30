@@ -46,6 +46,8 @@ pub struct Call {
     screen_limits: ScreenLimits,
     /// Whether this server can split a call into teams. Older ones leave it out.
     has_teams: bool,
+    /// The same for a timer.
+    has_timer: bool,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -127,7 +129,14 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits, has_teams: true }))
+    Ok(Json(Call {
+        url: config.public_url.clone(),
+        room,
+        token,
+        screen_limits,
+        has_teams: true,
+        has_timer: true,
+    }))
 }
 
 /// What this person's app has to keep to.

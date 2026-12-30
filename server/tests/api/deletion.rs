@@ -75,6 +75,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
+    ("timers.name", "goes with the row"),
+    ("timers.started_by", "goes with the row"),
+    ("timers.stopped_by", "emptied"),
     ("two_factor.user_id", "goes with the row"),
     ("users.about", "goes with the row"),
     ("users.display_name", "goes with the row"),
@@ -135,6 +138,7 @@ const OTHERS: &str = "
     themes: id server_id created_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
+    timers: channel_id started_at round_seconds break_seconds rounds ends_at stopped_at
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes
@@ -282,7 +286,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         "INSERT INTO teams (channel_id, split_from)
              SELECT t.channel_id, '{voice}' FROM temporary_channels t;
          INSERT INTO team_people (team_id, user_id) SELECT channel_id, '{0}' FROM teams;
-         INSERT INTO team_people SELECT channel_id, '{1}', '{0}', now() FROM teams",
+         INSERT INTO team_people SELECT channel_id, '{1}', '{0}', now() FROM teams;
+         INSERT INTO timers VALUES ('{voice}', '{0}', 'zanzibar', now(), 60, 0, 1,
+             now() + interval '1 hour', '{0}', now())",
         zan.id, eve.id
     )))
     .execute(&server.db)

@@ -34,6 +34,7 @@ before opening a server to the public.
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | Which team they were put into when a call was split, and who asked them to move | The channel of the team is deleted, 5 minutes after the last person left the teams, or soon after everyone was brought back. It ends sooner if their account is deleted |
+| Which timer they started in a voice channel, its name, and who stopped it | A minute after it ends, 10 seconds after someone stops it, or 30 seconds after everyone left. It ends sooner if the account of the person who started it is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |

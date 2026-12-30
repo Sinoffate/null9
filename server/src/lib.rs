@@ -80,6 +80,7 @@ pub mod text;
 mod themes;
 mod threads;
 mod timeouts;
+mod timers;
 pub mod two_factor;
 mod typing;
 mod updates;
@@ -224,6 +225,7 @@ pub async fn serve(
 fn router(app: App) -> Router {
     let api = Router::new()
         .route("/about", get(about::show))
+        .route("/clock", get(timers::clock))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
         .route("/setup", post(setup::set_up))
@@ -338,6 +340,7 @@ fn router(app: App) -> Router {
             put(voice::take_out).delete(voice::let_in),
         )
         .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
+        .route("/channels/{channel}/timer", put(timers::start).delete(timers::stop))
         .route("/channels/{channel}/teams", post(teams::split))
         .route("/channels/{channel}/teams/end", post(teams::end))
         .route("/channels/{channel}/teams/answer", post(teams::answer))

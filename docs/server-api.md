@@ -1273,6 +1273,35 @@ minute, stays. An answer that comes too late gets `409`.
 only, and go when the person who shows them leaves the call, or when the call is split.
 Someone else can only replace or take them away with `move_members`.
 
+### Timer
+
+A countdown that everyone in a voice channel sees. It can repeat, with breaks.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/timer` | `round_seconds`, `break_seconds`?, `rounds`?, `name`? | This device in the call |
+| `DELETE /channels/{channel}/timer` | | Having started it, or `move_members` |
+| `GET /clock` | | Nothing, not even a session. Answers `now` |
+
+- The answer to [joining a call](#calls) has `has_timer` set to `true`. Older servers leave it out, and
+  the app then offers no timer.
+- A round takes from 60 to 14400 seconds, a break up to 3600, and there can be 20 rounds. Without
+  `rounds` there is one. There is no break after the last round. `name` has up to 40 characters.
+- There is one in each voice channel. While it runs, starting another answers `409`.
+- **The server keeps only when it began.** `presence` has that for people in the call, as
+  `started_at` in milliseconds since 1970 by the server's clock. Each app works out the rest.
+- **An app must not trust its own clock.** It asks `GET /clock` a few times, takes the answer that
+  came back fastest, and counts by the difference. A countdown must not jump when someone changes
+  the time of their computer.
+- **After the end** it stays in `presence` for a minute, so that apps can say that time is up. After
+  someone stopped it, it stays for 10 seconds with `stopped` and `stopped_by`. A new one can start
+  at once in both cases.
+- **With [teams](#teams)** there is one timer for the channel and all of its teams, whichever of them it
+  was started in. `presence` has it under the channel that the person is in.
+- It goes once the channel and all of its teams have been empty for 30 seconds, or when the person who
+  started it deletes their account. It outlives a restart of the server.
+- The sound at the end is each app's own. An app must never play it into the call.
+
 ### Priority speakers
 
 While a priority speaker talks, each app plays the others more quietly for its own person.
@@ -1453,7 +1482,8 @@ start from now. The server then sends:
   "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } },
   "idle": ["<user id>"],
   "splits": { "<channel id>": { "teams": ["<channel id>"], "is_ending": false, "waiting": ["<user id>"], "question": { "to_channel_id": "<channel id>", "by": "<user id>" } } },
-  "shown_teams": { "<channel id>": { "by": "<user id>", "teams": [{ "name": "Team 1", "people": ["<user id>"] }] } }
+  "shown_teams": { "<channel id>": { "by": "<user id>", "teams": [{ "name": "Team 1", "people": ["<user id>"] }] } },
+  "timers": { "<channel id>": { "by": "<user id>", "name": "Round", "started_at": 1767000000000, "round_seconds": 900, "break_seconds": 300, "rounds": 4 } }
 }
 ```
 
@@ -1478,6 +1508,8 @@ start from now. The server then sends:
   people with `move_members` get it. `question` is what this person is asked. Both are left out
   when there is nothing in them, and so is `splits`.
 - `shown_teams` has [teams that someone shows](#teams), only for people in that call.
+- `timers` has the [timer](#timer) of a call, only for people in it. `name` is left out when it is
+  empty, and `stopped` and `stopped_by` unless someone stopped it.
 - `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own

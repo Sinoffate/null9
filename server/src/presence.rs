@@ -23,7 +23,9 @@ use crate::{
     priority,
     talking::Talkers,
     teams::{self, Shown, SplitNow},
-    temporary, voice_state,
+    temporary,
+    timers::{self, Timer},
+    voice_state,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -97,6 +99,9 @@ pub struct Present {
     /// Teams that someone shows without moving anyone. Only to those in the same call.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     shown_teams: BTreeMap<Uuid, Shown>,
+    /// By channel, and again for each team. Only to those in the same call.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    timers: BTreeMap<Uuid, Timer>,
 }
 
 impl Present {
@@ -107,9 +112,12 @@ impl Present {
             |id: &Uuid| self.calls.get(id).is_some_and(|c| c.contains_key(&access.user_id));
         let mut shown_teams = visible(&self.shown_teams, access);
         shown_teams.retain(|id, _| is_in_call(id));
+        let mut timers = visible(&self.timers, access);
+        timers.retain(|id, _| is_in_call(id));
         Self {
             splits: splits.map(|(id, split)| (*id, split.seen_by(*id, access))).collect(),
             shown_teams,
+            timers,
             online: self.online.clone(),
             calls: visible(&self.calls, access),
             streams: visible(&self.streams, access),
@@ -244,7 +252,8 @@ async fn correct(
     let watching = calls::end_watching(app, media, &rooms.watching).await;
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
-        temporary::delete_empty(app, seen, Instant::now()).await
+        temporary::delete_empty(app, seen, Instant::now()).await?;
+        timers::delete_old(app, seen, Instant::now()).await
     };
     enforced.and(whispers).and(watching).and(tidied.await)
 }
@@ -321,9 +330,14 @@ async fn find(
             present.idle.insert(user);
         }
     }
-    for (server, channel, split) in teams::find(&mut *app.db.acquire().await?).await? {
+    let mut db = app.db.acquire().await?;
+    for (server, channel, split) in teams::find(&mut db).await? {
         found.entry(server).or_default().splits.insert(channel, split);
     }
+    for (server, channel, timer) in timers::find(&mut db).await? {
+        found.entry(server).or_default().timers.insert(channel, timer);
+    }
+    drop(db);
     let mut shown_teams = app
         .shown_teams
         .now(|channel, user| calls.get(&channel).is_some_and(|people| people.contains_key(&user)));

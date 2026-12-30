@@ -78,6 +78,7 @@ pub struct Limits {
     temporary_channels: Bucket<Uuid>,
     teams: Bucket<Uuid>,
     teams_shown: Bucket<Uuid>,
+    timers: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
     whisper_messages: Bucket<Uuid>,
@@ -122,6 +123,7 @@ impl Default for Limits {
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
             teams: Bucket::new(10.0, 1.0 / 20.0),
             teams_shown: Bucket::new(20.0, 0.5),
+            timers: Bucket::new(10.0, 0.1),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
             // Someone may have to set up 10 groups at once, or answer 50 invites.
@@ -266,6 +268,10 @@ impl Limits {
 
     pub fn teams_shown(&self, user: Uuid) -> Result<()> {
         self.teams_shown.take(user)
+    }
+
+    pub fn timer(&self, user: Uuid) -> Result<()> {
+        self.timers.take(user)
     }
 
     pub fn call_message(&self, session: Uuid) -> Result<()> {
