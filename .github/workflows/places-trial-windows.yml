@@ -47,10 +47,20 @@ jobs:
           cl /nologo /std:c++17 /O2 /EHsc /MD /DNOMINMAX /DUNICODE /D_UNICODE /I app\native\share_sound trial\record.cc app\native\share_sound\mixer.cc app\native\share_sound\windows.cc /Fe:record.exe mmdevapi.lib ole32.lib runtimeobject.lib user32.lib winmm.lib || exit /b 1
       - name: Let the two sides reach each other
         shell: powershell
-        run: Set-NetFirewallProfile -All -DefaultInboundAction Allow
+        run: Set-NetFirewallProfile -All -Enabled False; Get-NetIPAddress | Format-Table IPAddress,InterfaceAlias
       - name: Try
         run: |
-          one() { echo "== $*"; ./record.exe $(($3 + 12)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | grep -E 'speakers|sinks|sink added|state|hook:|mic:|failed' || true; wait; }
+          one() { echo "== $*"; ./record.exe $(($3 + 12)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | tr -d '\r' | grep -E 'speakers|sinks|sink added|state|hook:|mic:|failed' || true; wait; }
+          python -I -c '
+          import socket
+          ip = [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+          for x in ip:
+              a, b = socket.socket(2, 2), socket.socket(2, 2); a.bind((x, 0)); b.bind((x, 0)); b.settimeout(2)
+              a.sendto(b"hello", b.getsockname())
+              try: print("sinks: own address reached", b.recv(9))
+              except Exception as e: print("sinks: own address not reached", e)
+          '
+          LOGS=1 ./trial.exe plain 2 sides 2>&1 | grep -iE "port|conn|stun|socket|network|dtls|ice" | cut -c1-260 | head -150 || true
           one plain plain 6 sides; python -I trial/ears.py plain.raw
           one placed inplace 6 sides; python -I trial/ears.py placed.raw
           one hookvoice hook 5 sides

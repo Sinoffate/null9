@@ -15,6 +15,7 @@
 #include "libwebrtc.h"
 #include "rtc_audio_processing.h"
 #include "rtc_audio_device.h"
+#include "rtc_logging.h"
 #include "rtc_peerconnection.h"
 #include "base/refcountedobject.h"
 using namespace libwebrtc;
@@ -161,6 +162,7 @@ static void Set(scoped_refptr<RTCPeerConnection> pc, bool local, const std::stri
 }
 int main(int argc, char** argv) {
   std::string mode = argc > 1 ? argv[1] : "plain"; double seconds = argc > 2 ? atof(argv[2]) : 8;
+  if (getenv("LOGS")) LibWebRTCLogging::setMinDebugLogLevel(RTCLoggingSeverity::Info);
   LibWebRTC::Initialize();
   auto factory = LibWebRTC::CreateRTCPeerConnectionFactory(); factory->Initialize();
   auto dev = factory->GetAudioDevice(); printf("speakers: %d\n", dev->PlayoutDevices());
