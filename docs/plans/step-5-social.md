@@ -45,8 +45,8 @@ Three places need care:
 - **`app/lib/call/`** is changed by cameras and by sharing from Android. They merge one at a
   time.
 - **The chat and `server/src/messages.rs`** are changed by [#476](https://github.com/Sinoffate/null9/issues/476) to [#480](https://github.com/Sinoffate/null9/issues/480). The same holds there.
-- **Permissions and database changes** are numbered. Each takes the next free number when it
-  merges, never one kept in advance.
+- **Permissions and database changes** are numbered. `qc-reviewer` gives out each number, so ask
+  before adding one. A number that is never used leaves a gap, which does no harm.
 
 ## Keeping it out of 0.4.0
 
