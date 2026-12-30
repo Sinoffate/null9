@@ -1,10 +1,10 @@
 // The inside of null9-decode.exe.
 #pragma once
 
-#include <string>
-#include <vector>
+#include <windows.h>
 
-#include "decoder.h"
+#include <string>
+
 #include "shared.h"
 
 namespace hw_watch {
@@ -20,7 +20,8 @@ struct Inside {
 // somebody else started the program.
 bool Enter(int count, wchar_t** arguments, Inside* inside, std::wstring* mode);
 
-// Answers until the app ends the program.
-void Serve(const Inside& inside, Where where);
+// Answers until the app ends the program. `mode` is one of the words in shared.h. Returns at
+// once if it is none of them.
+void Serve(const Inside& inside, const std::wstring& mode);
 
 }  // namespace hw_watch

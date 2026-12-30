@@ -14,7 +14,8 @@ target_include_directories(hw_watch PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hw_watch PRIVATE advapi32.lib userenv.lib)
 set_up(hw_watch)
 
-add_library(hw_watch_program STATIC decoder.cc h264_filter.cc program.cc)
+add_library(hw_watch_program STATIC
+  decoder.cc h264_filter.cc h265_decoder.cc h265_filter.cc on_card.cc program.cc)
 target_include_directories(hw_watch_program PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hw_watch_program PRIVATE
   d3d11.lib dxgi.lib dxguid.lib mfplat.lib mfuuid.lib ole32.lib strmiids.lib wmcodecdspuuid.lib)
@@ -30,7 +31,7 @@ set(static_runtime null9-decode hw_watch_program)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   # It can also decode on the processor, for machines without a graphics card.
-  target_compile_definitions(null9-decode PRIVATE NULL9_DECODE_TEST)
+  target_compile_definitions(hw_watch_program PRIVATE NULL9_DECODE_TEST)
 
   # The encoder makes the streams.
   add_subdirectory(../hw_share hw_share)

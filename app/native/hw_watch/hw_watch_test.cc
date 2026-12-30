@@ -22,10 +22,12 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "card.h"
 #include "encoder.h"
+#include "parts.h"
 #include "program.h"
 #include "shared.h"
 #include "stream.h"
@@ -610,7 +612,7 @@ void Measure(const Test& test, const std::wstring& how) {
     std::printf(", video part of the card not used\n");
   }
   std::fflush(stdout);
-  if (how != L"card") return;
+  if (how != hw_watch::kH264 && how != hw_watch::kH265) return;
   Expect(busy > 0, "Windows has to see the card's video part at work");
   Expect(static_cast<double>(took.size()) / seconds > rate * 0.95,
          "the card has to keep up");
@@ -670,6 +672,46 @@ std::vector<Maker> FindMakers() {
   return makers;
 }
 
+// Needs a graphics card, as Windows has no other decoder for it.
+void CheckH265(const std::vector<Maker>& makers) {
+  std::string failure;
+  if (!StartStream(decode_path, &failure, hw_watch::kH265)) {
+    std::printf("  No graphics card here can decode it: %s\n", failure.c_str());
+    return;
+  }
+  const std::wstring before = std::exchange(mode, hw_watch::kH265);
+  const auto wanted = [](int width, int height, int kbps) {
+    Wanted made = {width, height, 60, kbps};
+    made.format = hw_share::Format::kH265;
+    return made;
+  };
+  bool has_encoder = false;
+  for (const Maker& maker : makers) {
+    if (!maker.adapter) continue;
+    Try(maker.name, [&] {
+      const Wanted full = wanted(1920, 1080, 12000);
+      try {
+        if (!maker.open(MakeDevice(maker.adapter.Get()).Get(), full)) return;
+      } catch (const Failure&) {
+        std::printf("  can't make it\n");
+        return;
+      }
+      has_encoder = true;
+      const Test first = Encode(maker, full, 30);
+      hw_share::PrintParts(first.frames, hw_share::Format::kH265);
+      CheckOrder(first, Encode(maker, wanted(1366, 766, 8000), 12));
+      CheckDamage(first);
+      for (const Wanted& large : {wanted(2560, 1440, 20000), wanted(3840, 2160, 40000)}) {
+        const Test test = Encode(maker, large, 30);
+        if (const auto stream = MustStart()) CheckPictures(stream.get(), test);
+        Measure(test, hw_watch::kH265);
+      }
+    });
+  }
+  mode = before;
+  if (!has_encoder) std::printf("  No encoder here makes it, so nobody tried the decoder.\n");
+}
+
 int Run() {
   Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
   timeBeginPeriod(1);
@@ -702,6 +744,8 @@ int Run() {
       }
     });
   }
+
+  Try("H.265", [&] { CheckH265(makers); });
 
   Try("The switch", [&] { CheckSwitch(Encode(makers.front(), full, 2)); });
 

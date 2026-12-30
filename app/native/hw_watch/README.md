@@ -4,6 +4,9 @@ Decodes the H.264 of watched streams on the viewer's graphics card, on Windows. 
 takes over whenever that doesn't work. Streams in VP8, which come from the processor of whoever
 shares, always stay on the processor.
 
+It can decode H.265 too, but nothing sends or asks for that yet
+([#508](https://github.com/Sinoffate/null9/issues/508)).
+
 ## Why it is a program of its own
 
 The video comes from someone else, and graphics drivers are not made to take video from people
@@ -40,6 +43,16 @@ through only parameter sets and pictures, only of the plain kinds that encoders 
 and writes the parameter sets anew. It allows up to 4096 by 2304 pixels. The processor decodes
 everything else.
 
+[h265_filter.h](h265_filter.h) does the same for H.265, and is stricter, because only Null9's own
+encoders will send it. It lets through one kind of video: the Main profile, so 8 bits and 4:2:0,
+with slices made only from earlier pictures. It refuses anything else that would make a decoder do
+more, such as tiles, weights, tables of their own and pictures that are kept for long. It leaves
+out every message beside the picture. It also refuses a frame whose first slice begins after byte
+255, because the media library encrypts from there on and counts it in one byte.
+
+Windows has a decoder for H.265 only on some computers. So `h265_decoder.h` gives the slices to the
+driver itself, together with the values that the filter read and checked.
+
 ## The parts
 
 | File | Runs in | What it does |
@@ -49,8 +62,11 @@ everything else.
 | `connect.cc` | App | Gives this to WebRTC. Needs [our own build of it](../webrtc/README.md) |
 | `shared.h` | Both | The block of memory |
 | `program.h`, `main.cc` | Program | Takes a frame, gives a picture |
-| `h264_filter.h` | Program | The filter |
+| `h264_filter.h`, `h265_filter.h` | Program | The filters |
+| `bits.h`, `shape.h` | Program | What both filters use |
 | `decoder.h` | Program | Windows' H.264 decoder, with the driver of the card |
+| `h265_decoder.h` | Program | The card's H.265 decoder |
+| `on_card.h` | Program | Finds the card, and gets pictures out of its memory |
 
 It uses nothing but Windows, so there is no licence to add.
 
@@ -74,13 +90,16 @@ The test makes streams with the encoders of [hw_share](../hw_share/README.md) an
 
 Then it measures how much of the processor watching takes. GitHub's machines have no graphics
 card, so there Windows' decoder on the processor stands in for it. Run it on a computer with a
-real card after a change to `decoder.cc` or `stream.cc`. The run of "Hardware watch" on a pull
+real card after a change to `decoder.cc`, `h265_decoder.cc`, `on_card.cc` or `stream.cc`. Only such
+a run tries H.265. The run of "Hardware watch" on a pull
 request has the finished test: put both of its files into one folder.
 
-`fuzz.cc` tries the filter with random input, on any system with clang:
+The filters are tested on Linux, with clang and ffmpeg:
 
 ```sh
-clang++ -std=c++17 -g -O1 -fsanitize=fuzzer,address,undefined \
-  app/native/hw_watch/fuzz.cc app/native/hw_watch/h264_filter.cc -o fuzz
-./fuzz -max_total_time=60 app/share_part/tests
+app/native/hw_watch/test_filters.sh
 ```
+
+This passes real streams through the H.265 filter, checks that their pictures stay the same, and
+that it refuses changed and unusual ones. Then it tries both filters with random input for 40
+seconds. The streams in `streams/` show ffmpeg's own test picture, encoded with x265.

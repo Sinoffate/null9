@@ -29,6 +29,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What stands in front of the graphics card, also with random streams.
+  filters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install what the test needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang ffmpeg libclang-rt-18-dev
+      - name: Test
+        run: app/native/hw_watch/test_filters.sh
+
   windows:
     runs-on: windows-2025
     timeout-minutes: 15
