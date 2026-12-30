@@ -500,6 +500,9 @@ or name of a person.
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
 | `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |
+| `badge_created`, `badge_deleted` | `emoji`, `name` |
+| `badge_updated` | Changed: `emoji`, `name` |
+| `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
@@ -533,6 +536,55 @@ Entries about a channel or group that the reader cannot see are left out without
 so an app should always say that such entries are not listed. After a channel or group is
 deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
 of it. Otherwise only the owner and administrators still see them.
+
+### Badges
+
+A server can make up badges and give them to its members. They show on a person's profile in that
+server.
+
+| Request | Body | Permission |
+| --- | --- | --- |
+| `GET /servers/{server}/badges` | | `give_badges` |
+| `POST /servers/{server}/badges` | `emoji` or `custom_id`, `name` | `give_badges` |
+| `PATCH /servers/{server}/badges/{badge}` | `emoji`? or `custom_id`?, `name`? | `give_badges` |
+| `DELETE /servers/{server}/badges/{badge}` | | `give_badges` |
+| `GET /servers/{server}/badges/{badge}/people` | | `give_badges` |
+| `GET /servers/{server}/members/{user}/badges` | | |
+| `PUT /servers/{server}/members/{user}/badges/{badge}` | `reason` | `give_badges` |
+| `DELETE /servers/{server}/members/{user}/badges/{badge}` | | `give_badges` |
+| `PUT /me/badges/{badge}` | `shown` | |
+| `DELETE /me/badges/{badge}` | | |
+
+- **A badge** has an `id`, a single `emoji`, `custom_id`, a `name` of 1 to 30 characters and `is_given`. No two in a server
+  have the same name, and a server has up to 50. They come in the order in which they were made.
+- **An emoji of the [server](#emoji)** goes in `custom_id`, as in a reaction. In the answers, `emoji` is then
+  the name between colons that it had. Show that if the id is not in the list of the server. Without one,
+  `custom_id` is `null`.
+- **It can't change once someone was given it:** `PATCH` then answers `409`. Otherwise someone who agreed to
+  one badge could end up with another.
+- **Giving one** takes a `reason` of 1 to 150 characters, which says what it is for. One can give
+  oneself a badge.
+- **It waits for the person.** Until they send `shown: true`, it is on no profile. `shown: false` hides it,
+  and `DELETE /me/badges/{badge}` refuses it or gives it back for good.
+- **A profile** has `badges`, the oldest first, each with `id`, `emoji`, `custom_id`, `name`, `state`, `reason`, `given_by`,
+  `given_by_name` and `given_at`. `given_by` and `given_by_name` are `null` once that person deleted their account.
+  Others get only those with the state `shown`. The person also gets those that are `waiting` or
+  `hidden`.
+- **Nobody gets the same badge twice.** For people with `give_badges`, the answer also has
+  `given_before`, the ids of badges that the person has or had. Giving one of those answers `409`.
+- **A no looks like no answer.** `people` lists each `user_id` with `shown`, and with `given_at` if it is
+  shown. One that the person refused, gave back or hid stays there with `shown: false`, like one they did
+  not answer. No event tells others about it either. An app must not let the
+  difference show.
+- **Someone who is blocked** by the person gets the same answers, but the badge counts as refused and the
+  person hears nothing. So nobody else can give them that badge either. Telling others why would give
+  the block away.
+- **Rank does not matter.** Anyone with `give_badges` can give a badge to every member and take it away,
+  also from the owner.
+- `reason` and `name` are untrusted, like a message, and an app opens no link in them.
+- **Leaving the server** deletes the person's badges. Deleting a badge takes it from everyone, and
+  `server_updated` announces that.
+- An older server answers `404` to all of this, so an app then leaves badges out.
 
 ### Requests for films and series
 
@@ -575,7 +627,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -585,6 +637,8 @@ A few reach further than their name says:
   someone who doesn't rank below, or from a channel that the person can't see.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
+- `give_badges` covers making, changing and deleting [badges](#badges) too. At first only the owner
+  and administrators have it.
 
 These hold for all of them:
 
@@ -623,8 +677,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke` and `handle_reports`
-  belong to none either, but any app can change them.
+  screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports` and
+  `give_badges` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1132,7 +1186,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -1529,6 +1583,7 @@ start from now. The server then sends:
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `reports_changed` | A report in `server_id` changed that the person may read. `is_new` is true for one that just came in | Load the list again if it is open. Say that there is a new report |
 | `report_handled` | Something that the person reported in `server_id` was closed | Say so once, without an outcome |
+| `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 | `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
@@ -1537,7 +1592,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, picture, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
 
@@ -1775,6 +1830,7 @@ nobody else, not even the person themselves:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |

@@ -260,7 +260,8 @@ impl Phone {
             | Personal::WhispersChanged
             | Personal::FriendsChanged
             | Personal::ReportsChanged { .. }
-            | Personal::ReportHandled { .. } => false,
+            | Personal::ReportHandled { .. }
+            | Personal::BadgesChanged { .. } => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true
