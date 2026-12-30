@@ -187,9 +187,31 @@ def main(code):
     tap("Join Workshop", 5); say("pressed")
     print(subprocess.run("grep -E 'channels/.*call' /tmp/server.log | tail -5", shell=True, capture_output=True).stdout.decode())
     sh("input keyevent KEYCODE_HOME"); time.sleep(3)
+    # Numbers.
+    sh(f"am start -n {APP}/.MainActivity"); time.sleep(3)
+    for _ in range(4):
+        if find("Null9 settings", 1): break
+        sh("input keyevent KEYCODE_BACK"); time.sleep(2)
+        if not find("Null9", 1): sh(f"am start -n {APP}/.MainActivity"); time.sleep(3)
+    tap("Null9 settings"); tap("Notifications"); tap("Show numbers on your home screen")
+    sh("input keyevent KEYCODE_HOME"); time.sleep(3)
+    check("numbers in place of names", widget_says("Join Workshop, 1 person", 5) and not find("Tess", 1)); say("numbers")
+    # Half an hour without a connection.
+    subprocess.run(["pkill", "-STOP", "null9-server"])
+    print(adb("root")); time.sleep(4); adb("reverse", "tcp:8080", "tcp:8080")
+    sh("settings put global auto_time 0; date @$(( $(date +%s) + 1900 ))"); time.sleep(2)
+    print(sh(f"am broadcast -n {APP}/.VoiceWidgetProvider -a {APP}.LOOK_AGAIN"))
+    check("it no longer says who is there", widget_says("Join Workshop, Not known", 10) and bool(find("Since", 1))); say("unknown")
+    subprocess.run(["pkill", "-CONT", "null9-server"])
+    check("it is right again", widget_says("Join Workshop, 1 person", 100))
+    sh(f"am start -n {APP}/.MainActivity"); time.sleep(3); sh("input keyevent KEYCODE_BACK"); time.sleep(2)
+    tap("Account"); say("account"); tap("Sign out", scroll=3)
+    if find("Sign out", 1): say("sign-out"); tap("Sign out")
+    sh("input keyevent KEYCODE_HOME"); time.sleep(3)
+    check("signed out", widget_says("Sign in to see who is there", 10)); say("signed-out")
     # The app is ended by the system: nothing old stays on the screen.
     print(sh("dumpsys alarm | grep -A3 LOOK_AGAIN | head -8"))
-    sh(f"am force-stop {APP}"); time.sleep(3); say("ended")
+    sh(f"am force-stop {APP}"); time.sleep(3)
 
 
 main(sys.argv[1])
