@@ -8,12 +8,33 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `device`, `id`, `ids`, `kind`, `library`, `number`, `offered`, `read`, `read`, `read`, `server`, `signed`, `texts`, `write`
+// These functions are ignored because they are not marked as `pub`: `device`, `id`, `ids`, `kind`, `library`, `number`, `offered`, `read`, `read`, `read`, `server`, `signed`, `texts`, `typed_code`, `write`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+
+/// Whether this can be the code of a locked backup. Only opening one shows if it is right.
+bool canBeBackupCode({required String typed}) =>
+    RustLib.instance.api.crateMessagesCanBeBackupCode(typed: typed);
 
 /// How large a file is once it was sealed.
 PlatformInt64 sealedFileSize({required PlatformInt64 size}) =>
     RustLib.instance.api.crateMessagesSealedFileSize(size: size);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BackupCode>>
+abstract class BackupCode implements RustOpaqueInterface {
+  /// Whether this is the group at `place`, counted from 0.
+  bool isGroup({required int place, required String typed});
+
+  factory BackupCode() => RustLib.instance.api.crateMessagesBackupCodeNew();
+
+  /// Eight groups of four. Show it once, and keep it nowhere.
+  String text();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BackupDraft>>
+abstract class BackupDraft implements RustOpaqueInterface {
+  /// Upload them as they are, and then delete the files.
+  List<DraftPart> parts();
+}
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<FileOpener>>
 abstract class FileOpener implements RustOpaqueInterface {
@@ -66,6 +87,14 @@ abstract class MessageStore implements RustOpaqueInterface {
     required PlatformInt64 now,
   });
 
+  /// The parts to load. `typed` is the code from the person, or nothing for the key that this
+  /// device has. A wrong one gives `wrongKey`.
+  Future<List<BackupPart>> backupParts({
+    required String own,
+    String? typed,
+    required List<int> index,
+  });
+
   Future<void> caughtUp({
     required String conversation,
     required PlatformInt64 last,
@@ -112,6 +141,10 @@ abstract class MessageStore implements RustOpaqueInterface {
   Future<void> forget({required String conversation});
 
   Future<void> forgetOldPackages({required PlatformInt64 now});
+
+  /// Whether this device can add to the locked backup. Not after a device was revoked,
+  /// until there is a new code.
+  Future<bool> hasBackup({required String own});
 
   /// Whether the person approved this device of theirs before, with the same key.
   Future<bool> isKnown({required OfferedDevice device});
@@ -162,6 +195,15 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<WaitingMessage>> outgoing({required String conversation});
 
+  /// Seals what is new into files in `folder`. `old` are the parts that the plan asked for,
+  /// as far as they could be loaded.
+  Future<BackupDraft> packBackup({
+    required String own,
+    Uint8List? index,
+    required List<LoadedPart> old,
+    required String folder,
+  });
+
   /// Packs the history for another device of this person into a new file at `path`. It is
   /// sealed already, so upload it as it is.
   Future<PackedHistory> packHistory({
@@ -173,6 +215,10 @@ abstract class MessageStore implements RustOpaqueInterface {
   Future<NewPackages> packages({required int left, required PlatformInt64 now});
 
   Future<void> packagesKept();
+
+  /// `index` is the sealed one from the server, if it has one. Fails with `wrongKey` if
+  /// this device can't open it. Never replace it then without asking the person.
+  Future<BackupPlan> planBackup({required String own, Uint8List? index});
 
   Future<List<LineEvent>> receive({
     required String conversation,
@@ -195,6 +241,14 @@ abstract class MessageStore implements RustOpaqueInterface {
     required List<int> deviceKey,
     required PlatformInt64 now,
     required bool evenIfBehind,
+  });
+
+  /// `ids` are those that the server gave to the parts of the draft, in the same order. The
+  /// draft can't be used again.
+  Future<SealedIndex> sealBackupIndex({
+    required String own,
+    required BackupDraft draft,
+    required List<String> ids,
   });
 
   Future<List<FoundMessage>> search({required String words, required int most});
@@ -245,6 +299,15 @@ abstract class MessageStore implements RustOpaqueInterface {
     required PlatformInt64 now,
   });
 
+  /// Takes everything from the sealed part at `path`, or nothing after an error.
+  Future<TakenBack> takeBackup({
+    required String own,
+    String? typed,
+    required List<int> index,
+    required String part_,
+    required String path,
+  });
+
   /// Takes everything from the sealed file at `path`, or nothing after an error. Answers how
   /// many messages are new.
   Future<PlatformInt64> takeCopy({
@@ -256,6 +319,16 @@ abstract class MessageStore implements RustOpaqueInterface {
   Future<void> takeOut({required String conversation, required String userId});
 
   Future<void> tryAgain({required String conversation});
+
+  Future<void> turnOffBackup({required String own, required PlatformInt64 now});
+
+  /// Only after the person wrote the code down. Refuses one that they typed. Make a whole
+  /// new backup then, without an index.
+  Future<void> turnOnBackup({
+    required String own,
+    required BackupCode code,
+    required PlatformInt64 now,
+  });
 
   Future<List<StartedGroup>> unanswered();
 
@@ -293,6 +366,47 @@ abstract class MessageStore implements RustOpaqueInterface {
     required WrittenText text,
     required PlatformInt64 now,
   });
+}
+
+/// A part of the locked backup on the server.
+class BackupPart {
+  final String id;
+  final PlatformInt64 size;
+
+  const BackupPart({required this.id, required this.size});
+
+  @override
+  int get hashCode => id.hashCode ^ size.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BackupPart &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          size == other.size;
+}
+
+/// What there is to do for the locked backup.
+class BackupPlan {
+  /// The parts to load first, because they are packed again.
+  final List<String> again;
+
+  /// Whether this device has something that isn't in the backup.
+  final bool hasNew;
+
+  const BackupPlan({required this.again, required this.hasNew});
+
+  @override
+  int get hashCode => again.hashCode ^ hasNew.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BackupPlan &&
+          runtimeType == other.runtimeType &&
+          again == other.again &&
+          hasNew == other.hasNew;
 }
 
 /// What kind of conversation it is.
@@ -349,6 +463,25 @@ enum DeviceStanding {
 
   /// Under the person's own name, and not approved. Nothing is sent.
   ownUnknown,
+}
+
+/// A sealed file for the server.
+class DraftPart {
+  final String path;
+  final PlatformInt64 size;
+
+  const DraftPart({required this.path, required this.size});
+
+  @override
+  int get hashCode => path.hashCode ^ size.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DraftPart &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          size == other.size;
 }
 
 class FoundMessage {
@@ -513,6 +646,25 @@ enum LineEventKind {
 }
 
 enum LineKind { proposal, commit, message, erased }
+
+/// A part of the locked backup that was loaded into a file.
+class LoadedPart {
+  final String id;
+  final String path;
+
+  const LoadedPart({required this.id, required this.path});
+
+  @override
+  int get hashCode => id.hashCode ^ path.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoadedPart &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          path == other.path;
+}
 
 /// Why something was not done, as far as the app has to know.
 enum MessageError {
@@ -771,6 +923,27 @@ class SealedFile {
           key == other.key;
 }
 
+/// What to put in place of the old index.
+class SealedIndex {
+  final Uint8List index;
+
+  /// The ids of all parts that it names.
+  final List<String> parts;
+
+  const SealedIndex({required this.index, required this.parts});
+
+  @override
+  int get hashCode => index.hashCode ^ parts.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SealedIndex &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          parts == other.parts;
+}
+
 /// A `group` for the server, with its `nonce`.
 class StartedGroup {
   final String nonce;
@@ -1022,6 +1195,28 @@ class StoredReaction {
           runtimeType == other.runtimeType &&
           emoji == other.emoji &&
           userIds == other.userIds;
+}
+
+/// What came back from one part.
+class TakenBack {
+  /// How many messages are new here.
+  final PlatformInt64 messages;
+
+  /// When the newest one in it was sent.
+  final PlatformInt64? newest;
+
+  const TakenBack({required this.messages, this.newest});
+
+  @override
+  int get hashCode => messages.hashCode ^ newest.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TakenBack &&
+          runtimeType == other.runtimeType &&
+          messages == other.messages &&
+          newest == other.newest;
 }
 
 /// Someone whom the person verified in calls.

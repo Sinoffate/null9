@@ -328,7 +328,7 @@ Explained in [direct-messages.md](direct-messages.md#the-locked-backup). For app
   goes after 24 hours.
 
 **The keys.** The code is 20 random bytes, written in Crockford's Base32 as 32 characters. When reading it, the app ignores
-spaces, hyphens and capitals. All keys are made with HKDF-SHA256, and have 32 bytes:
+spaces, hyphens and capitals, and takes an O for a 0 and an I or L for a 1. All keys are made with HKDF-SHA256, and have 32 bytes:
 
 | Key | Secret | Salt | Info |
 | --- | --- | --- | --- |
@@ -341,15 +341,29 @@ No slow function for passwords is needed, because nobody chooses the code and 16
 **The sealed form,** version 2, for the index and each part: the byte `0x02`, 32 random bytes, then the pieces as in version 1. The
 random bytes are new each time that anything is sealed, so no key seals two things.
 
-**A part** has the lines of the history file. **The index** is one JSON text: `{ "v": 1, "parts": [...] }`, and for each part
-`id`, `sha256` of the sealed part, and `numbers`: for each conversation id a list of `[from, to]`, the entries that it covers.
+**A part** has the lines of the history file. **The index** is one JSON text, with every part:
 
-- Both are filled up with spaces to a multiple of 16 KB before sealing. The app refuses a part whose `sha256` doesn't fit.
+```json
+{ "v": 1, "parts": [{ "id": "<part id>", "sha256": "<base64>", "size": 16433, "numbers": { "<conversation id>": [[1, 340]] }, "deleted": { "<conversation id>": [[17, 17]] } }] }
+```
+
+- `sha256` and `size` are those of the sealed part.
+- `numbers` are the entries that the part covers, as a list of `[from, to]` for each conversation. That includes entries without a
+  line in it, such as commits.
+- `deleted` are those among them that the part leaves out because they were deleted. It is left out when empty.
+- The line of a conversation about itself can come more than once in a part. `numbers` counts instead of its `number` and `missing`.
+
+- Both are filled up with spaces to a multiple of 16 KB before sealing. The app refuses a part whose `sha256` or
+  `size` doesn't fit, and one with an entry that `numbers` doesn't have.
 - An app adds only entries that it has itself and that no part covers. An entry that it couldn't read isn't covered,
   so that another device can add it.
-- It packs small parts into one when there are more than 100. A message that was deleted is left out when its part is packed again,
-  which happens the next time that the app adds something.
-- **The key for the person's other devices** goes through the own conversation as `backup`, also after each `device_approved`.
+- A part ends at 8 MB, so that little has to be sent again for one deletion.
+- No part changes. To pack one again, the app loads it and makes a new one from it. It does that with small parts when there are more
+  than 100, which become one, and with up to 5 at a time that still have a message that was deleted.
+- **The key for the person's other devices** goes through the own conversation as `backup`, also after each `device_approved`. The
+  last one from an approved device counts. A key never counts again once another one, or `null`, came after it, nor does a key that a
+  device sent which is revoked now. An app that sent such a key in the same moment sends what counts now once more.
+- `null` goes out also while an unapproved device is in the own group. A key waits until it is gone or approved.
 
 ## Live updates
 
