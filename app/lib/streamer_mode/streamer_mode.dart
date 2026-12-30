@@ -96,12 +96,12 @@ class StreamerMode extends ChangeNotifier {
     );
   }
 
-  /// A server's address and a code, as in `Invitation`, or the link of one. An address with
+  /// A server's address and a code, as in `Invitation`, or the link of one or of a guest pass. An address with
   /// any other path is an ordinary link.
   static final _invite = RegExp(
     r'(?<![\w./:-])(?:(?:https?|null9)://)?'
     r'(?:\[[0-9a-f:]+\]|localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+)'
-    r'(?::\d+)?(?:/|/invite)?#[^\s<>()\[\]*`"]+',
+    r'(?::\d+)?(?:/|/invite|/guest)?#[^\s<>()\[\]*`"]+',
     caseSensitive: false,
   );
 

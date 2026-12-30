@@ -322,13 +322,10 @@ class PassNote extends StatelessWidget {
         color: palette.panel,
         borderRadius: palette.corners,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
+      child: LayoutBuilder(
+        builder: (context, box) {
           // Said once, and not again with each second.
-          Semantics(
+          final words = Semantics(
             container: true,
             liveRegion: true,
             label: spoken,
@@ -349,9 +346,23 @@ class PassNote extends StatelessWidget {
               ),
               style: TextStyle(fontSize: 15, color: palette.text),
             ),
-          ),
-          OutlinedButton(onPressed: action, child: Text(button)),
-        ],
+          );
+          final press = OutlinedButton(onPressed: action, child: Text(button));
+          return box.maxWidth < 480
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [words, press],
+                )
+              : Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(child: words),
+                    press,
+                  ],
+                );
+        },
       ),
     );
   }

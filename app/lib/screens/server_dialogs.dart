@@ -17,6 +17,7 @@ import '../state/session.dart';
 import '../streamer_mode/covered.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import 'call_places.dart';
 import 'parts.dart';
 import 'temporary_channel.dart';
 
@@ -27,19 +28,21 @@ Future<void> showInviteDialog(
   Channel? guestIn,
 }) {
   final open = ServerNavigation.maybeOf(context);
-  return showDialog<void>(
-    context: context,
-    builder: (context) => _InviteDialog(
-      session: session,
-      guestIn: guestIn,
-      onShowOpen: open == null
-          ? null
-          : () {
-              Navigator.pop(context);
-              open(const InvitesPlace());
-            },
-    ),
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final dialog = _InviteDialog(
+    session: session,
+    guestIn: guestIn,
+    onShowOpen: open == null
+        ? null
+        : () {
+            navigator.pop();
+            open(const InvitesPlace());
+          },
   );
+  // On a phone it stands above the buttons of the call, like all that a call leads to.
+  return CallPlaces.maybeOf(context) == null
+      ? showDialog<void>(context: context, builder: (_) => dialog)
+      : showCallWindow(context, dialog);
 }
 
 class _InviteDialog extends StatefulWidget {
@@ -96,29 +99,33 @@ class _InviteDialogState extends State<_InviteDialog> {
   Widget build(BuildContext context) {
     void close() => Navigator.pop(context);
     final kinds = [if (_mayInviteGuests && _maySendInvites) _kinds(context)];
+    final title = _isGuest ? 'Invite a guest' : 'Invite people';
+    final content = _isGuest
+        ? PassMaker(
+            session: widget.session,
+            channel: widget.guestIn,
+            above: kinds,
+            onCancel: close,
+            onShowOpen: widget.onShowOpen,
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
+            children: [
+              ...kinds,
+              InviteMaker(session: widget.session),
+            ],
+          );
+    if (MediaQuery.sizeOf(context).width < phoneWidth &&
+        _mayInviteGuests &&
+        CallPlaces.maybeOf(context) != null) {
+      return CallWindow(title: title, children: [content]);
+    }
     return AlertDialog(
-      title: Text(_isGuest ? 'Invite a guest' : 'Invite people'),
+      title: Text(title),
       scrollable: true,
-      content: SizedBox(
-        width: 520,
-        child: _isGuest
-            ? PassMaker(
-                session: widget.session,
-                channel: widget.guestIn,
-                above: kinds,
-                onCancel: close,
-                onShowOpen: widget.onShowOpen,
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
-                children: [
-                  ...kinds,
-                  InviteMaker(session: widget.session),
-                ],
-              ),
-      ),
+      content: SizedBox(width: 520, child: content),
       actions: [
         if (!_isGuest) TextButton(onPressed: close, child: const Text('Close')),
       ],

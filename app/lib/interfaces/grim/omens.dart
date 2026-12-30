@@ -148,7 +148,12 @@ class Omens extends StatelessWidget {
     final talkers = [
       for (final person in call.people)
         if (person.isTalking && !person.isMuted)
-          person.isMe ? 'You' : session.nameInWords(person.userId),
+          person.isMe
+              ? 'You'
+              : switch (session.guestSignOf(person.userId)) {
+                  final sign? => '${person.name} (${sign.inText})',
+                  null => person.name,
+                },
     ];
     final isLive = isIn && call.isMicrophoneOpen && !call.isMuted;
     final encryption = EncryptionStatus.of(call);

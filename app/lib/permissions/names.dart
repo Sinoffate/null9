@@ -116,8 +116,9 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
-    // No server without the parts knows poking or cameras.
-    if (const {_poke, _camera}.contains(parts.first.name)) return const [];
+    // No server without the parts knows poking, cameras or guests.
+    if (const {_poke, _camera, _guests}.contains(parts.first.name))
+      return const [];
     if (!hasParts) return [this];
     final first = parts.first;
     return [
@@ -169,6 +170,7 @@ class PermissionGroup {
 /// Permissions that everyone had before there was a name for them.
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
+const _guests = 'invite_guests';
 const _camera = 'use_camera';
 
 const _messages = PermissionSection.messages;
@@ -392,7 +394,7 @@ const _groups = [
   ]),
   PermissionGroup._(_people, 'Invite guests', [
     PermissionInfo._(
-      'invite_guests',
+      _guests,
       _Reach.voice,
       'Invite guests',
       detail: 'Into one call, without an account, for a day at most',

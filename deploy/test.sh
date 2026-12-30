@@ -176,6 +176,7 @@ echo "ok: people can see who runs the server, exactly as typed"
 
 expect "the admin API is not public" 404 "https://$site/twirp/livekit.RoomService/ListRooms"
 expect "an invite has a page to open" 200 "https://$site/invite"
+expect "a guest pass has a page to open" 200 "https://$site/guest"
 expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-a-token"
 
 keys_before=$(cat secrets/livekit-keys.yaml)
