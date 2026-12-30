@@ -143,6 +143,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The interface that could not be drawn. It is tried again once it is chosen again, and
   /// at the next start.
   AppInterface? _broken;
+
+  /// Whether an edge bar was the last to be shown, so that the window may still be as narrow.
+  bool _isEdgeBack = false;
   String _whyBroken = '';
 
   /// The text channel that was open last, by server.
@@ -1530,12 +1533,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       _session.hasRoomForThread = box.maxWidth >= 1040;
                       final (shown, chosen) = _interfaceFor(box.biggest);
                       if (shown != null) {
+                        _isEdgeBack = shown.isEdgeBar;
                         return _interface(palette, shown, box.biggest);
                       }
-                      if (box.maxWidth < 300) {
-                        // The window of an edge bar, about to be as wide as before.
-                        return ColoredBox(color: palette.bar);
+                      if (_isEdgeBack && box.maxWidth < 300) {
+                        return _EdgeGoesBack(
+                          onLate: () => setState(() => _isEdgeBack = false),
+                        );
                       }
+                      _isEdgeBack = false;
                       if (box.maxWidth < phoneWidth) return _phone(palette);
                       final normal = _desktop(palette, box.maxWidth);
                       // While a server loads or can't be reached, it says so itself.
@@ -1997,4 +2003,34 @@ class _OfflineNoteState extends State<_OfflineNote> {
       ),
     );
   }
+}
+
+/// Stands in the window of an edge bar for the moment until it is as wide as before.
+class _EdgeGoesBack extends StatefulWidget {
+  const _EdgeGoesBack({required this.onLate});
+
+  /// The window was this narrow before the bar too.
+  final VoidCallback onLate;
+
+  @override
+  State<_EdgeGoesBack> createState() => _EdgeGoesBackState();
+}
+
+class _EdgeGoesBackState extends State<_EdgeGoesBack> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 500), () => widget.onLate());
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(color: context.palette.bar);
 }

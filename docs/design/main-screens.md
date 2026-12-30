@@ -757,9 +757,12 @@ shows only those who talk or want to be noticed.
 - The bar says in words whether others hear this person, as the call does elsewhere. Someone
   muted by a moderator sees that in red, with a button that can't be pressed. Folded, there are
   only the signs, with the words on hover.
-- If not everyone fits, those who talk come first and the rest are "+3".
+- Pressing a person shows the same words about them as the page of the call. Whoever records or
+  has a warning has a sign on the bar, folded too, and gets a place first if not everyone fits.
+  Then come those who talk. The rest are "+3", in red if one of them has a warning too.
 - A press on the bar leaves the keyboard with the game. Only a panel that the person opened
-  takes it, to write in.
+  takes it, to write in. On Linux the bar therefore can't be reached with the keyboard while no
+  panel is open. It takes a mouse to open one or to go back to the normal view.
 - "Normal view" puts the window back where it was. The app also remembers that place,
   not the one of the bar. To move the bar to another monitor, move the normal window there first.
 - No app can stand above a game in exclusive full screen on Windows, or above any full-screen

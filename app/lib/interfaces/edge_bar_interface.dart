@@ -10,14 +10,14 @@ import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../screens/call_bar.dart';
 import '../screens/caller_menu.dart';
-import '../screens/closed_sign.dart';
 import '../screens/encryption_sign.dart';
+import '../screens/watch_parts.dart' show WatchButton;
 import '../screens/who_is_here.dart';
-import '../state/closed.dart';
 import '../theme/palette.dart';
 import '../ui/edge_window.dart';
 import 'app_interface.dart';
 import 'interface_host.dart';
+import 'scene_people.dart';
 
 final edgeBarInterface = AppInterface(
   id: 'edge_bar',
@@ -95,6 +95,8 @@ class _EdgeBarViewState extends State<EdgeBarView> {
   bool get _isFolded => _host.settings.choice<bool>(_isFoldedName) ?? false;
 
   bool get _hasNotice => _noticeHeight > 0;
+
+  final _places = Places();
 
   @override
   void dispose() {
@@ -250,7 +252,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
               child: _host.callBar(hasButtons: false),
             ),
           ),
-          _Person(:final id) => _person(palette, id),
+          _Person(:final id) => _person(id),
         },
       ),
     ],
@@ -299,78 +301,111 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     );
   }
 
-  Widget _person(Palette palette, String id) {
+  /// Someone in the call, in the same words as on the page of the call.
+  Widget _person(String id) {
     final session = _host.session;
     final channel = session.callChannel;
-    final name = session.nameOf(id, serverId: session.callServerId);
-    return Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
-        children: [
-          Row(
+    return ListenableBuilder(
+      listenable: _changes,
+      builder: (context, _) {
+        final caller = channel == null
+            ? null
+            : sceneCallers(
+                _host,
+                channel,
+              ).where((one) => one.id == id).firstOrNull;
+        if (channel == null || caller == null) {
+          return const Center(child: Text('They are no longer in the call.'));
+        }
+        final entries = [
+          for (final device in caller.devices) ...device.deviceEntries(context),
+        ];
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 12,
             children: [
-              PersonPicture(id: id, name: name, size: 48, opensProfile: true),
-              Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
+              CallerMenu.withButton(
+                session: session,
+                userId: id,
+                channel: channel,
+                volumes: _host.volumes,
+                before: entries,
+                builder: (menu) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    PersonPicture(
+                      id: id,
+                      name: caller.name,
+                      size: 48,
+                      opensProfile: true,
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final device in caller.devices)
+                            ...device.words(context),
+                          // Until their device is there.
+                          if (caller.devices.isEmpty)
+                            Text(caller.inWords)
+                          else if (caller.isRecording &&
+                              !caller.devices.any((one) => one.isRecording))
+                            RecordingMark(
+                              colour: context.palette.danger,
+                              fontSize: 14,
+                            ),
+                        ],
+                      ),
+                    ),
+                    menu,
+                  ],
                 ),
+              ),
+              WatchButton(session: session, channelId: channel.id, userId: id),
+              PersonVolume(
+                key: ValueKey(id),
+                volumes: _host.volumes,
+                userId: id,
+                name: caller.name,
               ),
             ],
           ),
-          if (channel != null)
-            ListenableBuilder(
-              listenable: session.talking,
-              builder: (_, _) => Text(
-                _stateOf(channel, id),
-                style: TextStyle(color: palette.muted),
-              ),
-            ),
-          PersonVolume(
-            key: ValueKey(id),
-            volumes: _host.volumes,
-            userId: id,
-            name: name,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  bool _isMutedByModerator(Channel channel, String id) =>
-      _host.session.callersInCall[id]?.isMuted ?? false;
+  /// What changes about a call without the session.
+  late Listenable _changes = _listen();
 
-  String _stateOf(Channel channel, String id) => switch (_host.session.closedIn(
-    channel.id,
-    id,
-  )) {
-    _ when _isMutedByModerator(channel, id) => 'Muted by a moderator',
-    Closed.everything => 'Deafened',
-    Closed.microphone => 'Muted',
-    Closed.nothing when _host.session.isTalkingIn(channel.id, id) => 'Talking',
-    Closed.nothing => 'Quiet',
-  };
+  Listenable _listen() {
+    final session = _host.session;
+    return Listenable.merge([
+      session.talking,
+      session.codeChecks,
+      session.voice,
+      session.calls.state,
+      session.calls.streaming.state,
+      session.calls.viewerVoice.state,
+      session.calls.watching.state,
+      _host.recordings,
+      _host.priority,
+    ]);
+  }
+
+  @override
+  void didUpdateWidget(EdgeBarView old) {
+    super.didUpdateWidget(old);
+    _changes = _listen();
+  }
 
   /// The bar itself. It listens to the call, which changes without the session.
   Widget _strip(BuildContext context) {
-    final session = _host.session;
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        session.talking,
-        session.codeChecks,
-        session.voice,
-        session.calls.streaming.state,
-        session.calls.viewerVoice.state,
-        session.calls.watching.state,
-        _host.recordings,
-        _host.priority,
-      ]),
+      listenable: _changes,
       builder: (context, _) => LayoutBuilder(
         builder: (context, box) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -380,8 +415,12 @@ class _EdgeBarViewState extends State<EdgeBarView> {
               Expanded(child: _people(context)),
               ConstrainedBox(
                 constraints: BoxConstraints(
-                  // Leaves room for the channel and for two people.
-                  maxHeight: max(box.maxHeight - 206, box.maxHeight * 0.6),
+                  // Leaves room for the channel and for two people, or three where some have
+                  // a warning.
+                  maxHeight: max(
+                    box.maxHeight - 90 - 58 * _leastPlaces,
+                    box.maxHeight * 0.6,
+                  ),
                 ),
                 child: SingleChildScrollView(
                   reverse: true,
@@ -393,6 +432,13 @@ class _EdgeBarViewState extends State<EdgeBarView> {
         ),
       ),
     );
+  }
+
+  int get _leastPlaces {
+    final channel = _host.session.callChannel;
+    if (channel == null) return 2;
+    final warnings = sceneCallers(_host, channel).where((one) => one.mustShow);
+    return (warnings.length + 1).clamp(2, 3);
   }
 
   Widget _rooms(BuildContext context) {
@@ -428,27 +474,25 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     final session = _host.session;
     final channel = session.callChannel;
     if (channel == null) return const SizedBox();
-    bool talks(String id) => session.isTalkingIn(channel.id, id);
-    String nameOf(String id) =>
-        session.nameOf(id, serverId: session.callServerId);
     final all = [
-      for (final id in session.callersInCall.keys)
-        if (id != session.account.id && (!_isFolded || talks(id))) id,
-    ]..sort((a, b) => nameOf(a).compareTo(nameOf(b)));
+      for (final one in sceneCallers(_host, channel))
+        // Folded, only who has something to hear or to know.
+        if (!one.isMe && (!_isFolded || one.isTalking || one.mustShow)) one,
+    ];
     final palette = context.palette;
     return LayoutBuilder(
       builder: (context, box) {
         const each = 58.0;
         final room = (box.maxHeight / each).floor();
-        var shown = all;
-        if (all.length > room) {
-          // Who can be heard comes first where there is no room for all.
-          shown = [
-            ...all.where(talks),
-            ...all.where((id) => !talks(id)),
-          ].take(room == 1 ? 1 : max(0, room - 1)).toList();
-        }
-        final more = all.length - shown.length;
+        final shown = _places.pick(
+          all,
+          all.length > room && room > 1 ? room - 1 : max(0, room),
+        );
+        final hidden = all.length - shown.length;
+        // The places can be fewer than the people with a warning.
+        final hidesWarning =
+            all.where((one) => one.mustShow).length >
+            shown.where((one) => one.mustShow).length;
         return ClipRect(
           child: OverflowBox(
             alignment: Alignment.topCenter,
@@ -456,39 +500,51 @@ class _EdgeBarViewState extends State<EdgeBarView> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final id in shown)
+                for (final one in shown)
                   SizedBox(
                     height: each,
                     child: _Face(
-                      id: id,
-                      name: nameOf(id),
-                      about: _stateOf(channel, id),
-                      isTalking: talks(id),
+                      caller: one,
                       isOpen: switch (_panel) {
-                        _Person(id: final open) => open == id,
+                        _Person(:final id) => id == one.id,
                         _ => false,
                       },
-                      signs: closedSigns(
-                        session.closedIn(channel.id, id),
-                        isMutedByModerator: _isMutedByModerator(channel, id),
-                        colour: palette.listText,
-                        moderatorColour: palette.listDanger,
-                      ),
                       onTap: () => switch (_panel) {
-                        _Person(id: final open) when open == id => _show(null),
-                        _ => _show(_Person(id)),
+                        _Person(:final id) when id == one.id => _show(null),
+                        _ => _show(_Person(one.id)),
                       },
                     ),
                   ),
-                if (more > 0 && room > 1)
+                if (hidden > 0 && room > 1)
                   SizedBox(
                     height: each,
                     child: TextButton(
                       onPressed: () => _show(const _Rooms()),
-                      child: Text(
-                        '+$more',
-                        semanticsLabel: 'And $more more people',
-                        style: TextStyle(color: palette.listText),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '+$hidden',
+                            semanticsLabel: hidesWarning
+                                ? 'And $hidden more people, some with a warning'
+                                : 'And $hidden more people',
+                            style: TextStyle(
+                              fontWeight: hidesWarning ? FontWeight.bold : null,
+                              color: hidesWarning
+                                  ? palette.listDanger
+                                  : palette.listText,
+                            ),
+                          ),
+                          if (all.any(
+                            (one) => one.isTalking && !shown.contains(one),
+                          ))
+                            Icon(
+                              Icons.graphic_eq,
+                              size: 16,
+                              color: palette.listAccent,
+                              semanticLabel: 'One of them talks',
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -742,52 +798,42 @@ class _SmallButton extends StatelessWidget {
 /// Someone in the call. Whoever talks has a ring and a wave.
 class _Face extends StatelessWidget {
   const _Face({
-    required this.id,
-    required this.name,
-    required this.about,
-    required this.isTalking,
+    required this.caller,
     required this.isOpen,
-    required this.signs,
     required this.onTap,
   });
 
-  final String id;
-  final String name;
-  final String about;
-  final bool isTalking;
+  final SceneCaller caller;
   final bool isOpen;
-  final List<Widget> signs;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final mark = isTalking
-        ? Icon(Icons.graphic_eq, size: 16, color: palette.bar)
-        : signs.lastOrNull;
     return Tooltip(
-      message: '$name, ${about.toLowerCase()}',
+      message: caller.inWords,
       excludeFromSemantics: true,
       child: Semantics(
         button: true,
         expanded: isOpen,
-        label: '$name, ${about.toLowerCase()}',
+        label: caller.inWords,
         excludeSemantics: true,
         onTap: onTap,
         child: InkWell(
           onTap: onTap,
           child: Center(
-            child: SizedBox.square(
-              dimension: 50,
+            child: SizedBox(
+              width: 52,
+              height: 58,
               child: Stack(
-                alignment: Alignment.center,
+                alignment: Alignment.topCenter,
                 children: [
                   DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         width: 3,
-                        color: isTalking
+                        color: caller.isTalking
                             ? palette.listAccent
                             : isOpen
                             ? palette.listText
@@ -797,28 +843,27 @@ class _Face extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(2),
                       child: PersonPicture(
-                        id: id,
-                        name: name,
+                        id: caller.id,
+                        name: caller.name,
                         size: 38,
                         takesFocus: false,
                       ),
                     ),
                   ),
-                  if (mark != null)
+                  if (caller.isTalking)
                     Positioned(
                       right: 0,
-                      bottom: 0,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: isTalking ? palette.listAccent : palette.bar,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: mark,
-                        ),
+                      top: 0,
+                      child: TalkingSign(
+                        colour: palette.listAccent,
+                        ink: palette.bar,
+                        size: 20,
                       ),
                     ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: CallerSigns(caller),
+                  ),
                 ],
               ),
             ),

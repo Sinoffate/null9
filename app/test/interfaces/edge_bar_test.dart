@@ -3,15 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/interfaces/edge_bar_interface.dart';
+import 'package:null9/recording/recording_parts.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/caller_menu.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/screens/trust_sign.dart' show soundBlocked;
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
 import 'fake_edge.dart';
+import 'scene_app.dart';
 
 void main() {
   late OpenApp it;
@@ -114,9 +117,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.graphic_eq), findsOne);
-    await tapOn(tester, labelled('Tess, talking'));
+    await tapOn(tester, labelled('Tess. Talking').first);
     expect(find.byType(PersonVolume), findsOne);
-    await tapOn(tester, labelled('Tess, talking').first);
+    await tapOn(tester, labelled('Tess. Talking').first);
     expect(edge.width, bar);
     semantics.dispose();
   });
@@ -303,5 +306,74 @@ void main() {
     expect(find.byType(EdgeBarView), findsNothing);
     expect(find.byType(ChannelList), findsOne);
     expect(find.textContaining('does not let apps place'), findsOne);
+  });
+
+  for (final isFolded in [false, true]) {
+    testDesktop('Warnings about people are never out of sight, '
+        '${isFolded ? 'folded' : 'open'}', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final it = SceneApp(edgeBarInterface.id);
+      if (isFolded) it.settings.setChoice('edge_bar.folded', true);
+      await it.open(tester, size: const Size(1440, 760));
+      await it.joinWorkshop(tester, {
+        for (var n = 0; n < 30; n++) 'p$n': {if (n == 29) 'recording': true},
+      });
+      it.connect(
+        [for (var n = 0; n < 30; n++) personOf('p$n', isEncrypted: n != 28)],
+        overdue: {'p28:1'},
+      );
+      await tester.pumpAndSettle();
+      // The notice about the recording opens by itself.
+      if (find
+          .byTooltip('Close the panel')
+          .hitTestable()
+          .evaluate()
+          .isNotEmpty) {
+        await tapOn(tester, find.byTooltip('Close the panel'));
+      }
+      final blocked = labelled('Person number 28.*$soundBlocked');
+      final recording = labelled('Person number 29.*Recording');
+      expect(blocked.hitTestable(), findsOne);
+      expect(recording.hitTestable(), findsOne);
+      await tapOn(tester, blocked);
+      expect(find.text(soundBlocked).hitTestable(), findsOne);
+      expect(find.text('Quiet'), findsNothing);
+      await tapOn(tester, recording);
+      expect(
+        find
+            .descendant(
+              of: find.byType(Scaffold),
+              matching: find.byType(RecordingMark),
+            )
+            .hitTestable(),
+        findsOne,
+      );
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
+
+  testDesktop('A narrow window without the bar still shows the app', (
+    tester,
+  ) async {
+    it.settings.interface = null;
+    await it.open(tester, size: const Size(280, 700));
+    // It is too narrow for some rows, as it was before there was a bar.
+    tester.takeException();
+    expect(find.text('Staff room'), findsOne);
+  });
+
+  testDesktop('A window that was narrow before the bar shows the app again', (
+    tester,
+  ) async {
+    await it.open(tester, size: const Size(280, 700));
+    expect(edge.width, bar);
+    it.settings.interface = null;
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    tester.takeException();
+    expect(edge.isOn, isFalse);
+    expect(find.text('Staff room'), findsOne);
   });
 }
