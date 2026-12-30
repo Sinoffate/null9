@@ -340,6 +340,7 @@ class MessageFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final small = TextStyle(fontSize: 13, color: palette.muted);
+    if (palette.hasLines) return _line(context, small);
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -399,6 +400,63 @@ class MessageFrame extends StatelessWidget {
             child: row,
           )
         : row;
+  }
+
+  /// The time, the name and what was written, in columns.
+  Widget _line(BuildContext context, TextStyle small) {
+    final palette = context.palette;
+    final scaler = MediaQuery.textScalerOf(context);
+    final when = timeOf(context, time);
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        SizedBox(
+          width: scaler.scale(66),
+          child: Padding(
+            // On the line of the name, whose letters are larger.
+            padding: const EdgeInsets.only(top: 3),
+            child: follows
+                ? null
+                : Text(when, maxLines: 1, softWrap: false, style: small),
+          ),
+        ),
+        SizedBox(
+          width: scaler.scale(96),
+          child: follows
+              ? null
+              : Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: authorId == deletedAccountId
+                        ? palette.muted
+                        : nameColour ?? palette.warning,
+                  ),
+                ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: palette.nameGap,
+            children: [
+              ...children,
+              if (detail case final detail?) Text(detail, style: small),
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    );
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: follows ? '$name, $when' : null,
+      child: row,
+    );
   }
 }
 
