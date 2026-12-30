@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../files/outgoing_file.dart';
 import '../message_body/message_copying.dart';
 import '../files/attach_files.dart';
 import '../permissions/navigation.dart';
@@ -586,6 +587,7 @@ class _TimelineViewState extends State<TimelineView>
                           : _isThread
                           ? 'Reply'
                           : 'Message ${widget.channel.name}',
+                      files: _timeline.draftFiles,
                       timeline: _timeline,
                       maxFileBytes: widget.channel.may('attach_files')
                           ? _session.server?.maxFileBytes
@@ -884,7 +886,10 @@ class Composer extends StatelessWidget {
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (maxFileBytes case final max?)
+                          if ((timeline, maxFileBytes) case (
+                            final timeline?,
+                            final max?,
+                          ))
                             RecordVoiceButton(
                               timeline: timeline,
                               maxFileBytes: max,

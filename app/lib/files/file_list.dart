@@ -353,7 +353,7 @@ class _Voice extends StatefulWidget {
     required this.player,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
   final Duration claimed;
