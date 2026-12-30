@@ -450,3 +450,15 @@ fn on_windows_nobody_is_asked_about_new_or_known_text() {
         assert!(!screen.was_hidden(), "{output:?}");
     }
 }
+
+#[test]
+fn a_piece_of_what_the_call_has_is_nothing_new() {
+    let mut screen = on_windows();
+    screen.print(b"All work and");
+    screen.print(b" no play");
+    screen.go_on(false);
+    screen.see(Side::Call, false);
+    // The rest is still on its way.
+    screen.print(b"\x1b[2J\x1b[HAll work a");
+    assert!(!screen.was_hidden());
+}

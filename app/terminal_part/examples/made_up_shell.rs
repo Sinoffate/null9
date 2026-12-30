@@ -128,6 +128,7 @@ fn shell(me: &str, arguments: &[String]) {
         }
         "flood" => {
             note("shell", &std::process::id().to_string());
+            wait_for("go");
             loop {
                 print(&b"All work and no play makes a very long build log.\r\n".repeat(100));
             }

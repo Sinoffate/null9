@@ -82,13 +82,20 @@ impl OldText {
     /// Whether this row can be one that the call was never shown.
     pub fn is_old(&self, row: &str) -> bool {
         let row = row.trim();
-        if row.is_empty() || self.known.contains(row) {
+        // A piece of what the call has says nothing new. Rows also come in pieces.
+        let is_known = |row: &str| {
+            self.known.contains(row) || self.known.iter().any(|known| known.contains(row))
+        };
+        if row.is_empty() || is_known(row) {
             return false;
         }
         let is_part =
             |long: &str, short: &str| short.chars().count() >= PIECE && long.contains(short);
         self.has_too_many
             || self.hidden.contains(row)
-            || self.hidden.difference(&self.known).any(|old| is_part(old, row) || is_part(row, old))
+            || self
+                .hidden
+                .iter()
+                .any(|old| (is_part(old, row) || is_part(row, old)) && !is_known(old))
     }
 }

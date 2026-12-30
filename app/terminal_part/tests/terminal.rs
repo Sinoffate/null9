@@ -361,8 +361,8 @@ fn a_program_that_never_reads_answers_can_still_be_stopped() {
 fn a_flood_never_holds_up_the_app() {
     let mut app = App::new("flood", &[]);
     app.expect(STARTED);
-    // Nobody could agree to a screen that is another one at once.
-    app.say(r#"{"show":"empty"}"#);
+    app.agree();
+    app.tell("go");
     app.wait_for_text("call", "All work");
     let mut longest = Duration::ZERO;
     for _ in 0..50 {
@@ -455,6 +455,7 @@ fn a_program_that_can_say_nothing_ends_too() {
     let mut program = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut to = program.stdin.take().unwrap();
     writeln!(to, "{START}").unwrap();
+    std::fs::write(folder.join("go"), "").unwrap();
     for _ in 0..200 {
         writeln!(to, r#"{{"picture":{{"for":"window","whole":true}}}}"#).unwrap();
         sleep(Duration::from_millis(5));

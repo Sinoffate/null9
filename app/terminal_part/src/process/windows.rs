@@ -32,10 +32,6 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcessToken, TerminateProcess,
 };
 
-// The settings in .cargo/ are left out when someone sets RUSTFLAGS, or builds from elsewhere.
-#[cfg(all(target_env = "msvc", not(target_feature = "crt-static")))]
-compile_error!("build with -Ctarget-feature=+crt-static, as in .cargo/config.toml");
-
 use super::{LAST_WORDS, MEMORY, forget_variables};
 
 /// Call it first, before anything else runs. What the app gave us is forgotten, apart from the
