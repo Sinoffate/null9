@@ -193,7 +193,7 @@ fn cut(plain: &str) -> Vec<String> {
     for word in plain.split_ascii_whitespace() {
         // Plain text has only letters of one byte.
         for word in word.as_bytes().chunks(WORD) {
-            if piece.len() + 1 + word.len() > PIECE {
+            while piece.len() + 1 + word.len() > PIECE {
                 let end = if sentence > 0 { sentence } else { piece.len() };
                 let left = piece.split_off(end).trim_start().to_string();
                 pieces.push(std::mem::replace(&mut piece, left));
@@ -266,6 +266,12 @@ mod tests {
         let many = pieces(&sentence.repeat(50));
         assert!(many.iter().all(|piece| piece.ends_with("left.")));
         assert_eq!(many.join(" "), sentence.repeat(50).trim());
+
+        // What is left after a sentence can be nearly a whole piece itself.
+        let short_first = format!("Hi. {}{}", "abcdefghi ".repeat(29), "b".repeat(WORD));
+        let many = pieces(&short_first);
+        assert!(many.iter().all(|piece| piece.len() <= PIECE));
+        assert_eq!(many.join(" "), short_first);
 
         let mut nasty = "a".repeat(5000);
         nasty += &"7".repeat(5000);
