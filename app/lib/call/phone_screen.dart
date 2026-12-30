@@ -71,6 +71,16 @@ class PhoneScreen {
   static Future<bool> canBeOneApp() async =>
       await _channel.invokeMethod<bool>('canBeOneApp') ?? false;
 
+  static bool _usesMicrophone = false;
+
+  /// Says whether the person is in a call, or lets those who watch hear them. During a share,
+  /// the phone keeps the microphone for that while other apps are in front, and only then.
+  static void useMicrophone(bool isUsed) {
+    if (_usesMicrophone == isUsed) return;
+    _usesMicrophone = isUsed;
+    _channel.invokeMethod<void>('useMicrophone', isUsed).ignore();
+  }
+
   static Future<void> _onCall(MethodCall call) async {
     if (call.method != 'ended') return;
     final {'track': String id, 'why': String why} = call.arguments as Map;

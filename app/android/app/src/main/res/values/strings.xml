@@ -7,6 +7,8 @@
     <string name="connection_text">This keeps notifications working. You can hide it in the phone\'s settings.</string>
     <string name="share">Screen sharing</string>
     <string name="share_title">You are sharing your screen</string>
-    <string name="share_text">Others can also see your notifications. It ends when the screen turns off.</string>
+    <string name="share_text">Others may see your notifications. It ends when the screen turns off.</string>
+    <string name="share_asking_title">Not sharing yet</string>
+    <string name="share_asking_text">Android asks what you want to share.</string>
     <string name="share_stop">Stop sharing</string>
 </resources>

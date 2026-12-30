@@ -51,6 +51,10 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
                 if (now?.trackId == call.arguments) stop()
                 result.success(null)
             }
+            "useMicrophone" -> {
+                BackgroundService.useMicrophone(context, call.arguments as Boolean)
+                result.success(null)
+            }
             // Some phones offer it since Android 14 already, but nothing tells the app which.
             "canBeOneApp" -> result.success(
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM,
@@ -61,16 +65,20 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
 
     /** Answers with the id of the track, or with null if the person does not want to. */
     private fun start(streamId: String, result: MethodChannel.Result) {
-        val screen = AppEngine.screen
-        if (isStarting || now != null || screen == null) {
+        if (isStarting || now != null || AppEngine.screen == null) {
             return result.error("busy", "The screen can't be shared now", null)
         }
         isStarting = true
-        screen.askToCapture { permission ->
+        BackgroundService.prepareShare(context) { ask(streamId, result) }
+    }
+
+    private fun ask(streamId: String, result: MethodChannel.Result) {
+        val onAnswer = fun(permission: Intent?) {
             if (permission == null || isClosed) {
                 isStarting = false
+                BackgroundService.releaseShare()
                 if (!isClosed) result.success(null)
-                return@askToCapture
+                return
             }
             // Android wants to see the service first, and allows it only after the question.
             BackgroundService.holdShare(context) { runs ->
@@ -86,6 +94,8 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
                 }
             }
         }
+        // It can have gone while the service started.
+        AppEngine.screen?.askToCapture(onAnswer) ?: onAnswer(null)
     }
 
     private fun capture(permission: Intent, streamId: String): Capture? {

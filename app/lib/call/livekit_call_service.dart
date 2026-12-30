@@ -98,6 +98,16 @@ class LiveKitCallService implements CallService {
       streaming.keysChanged();
       viewerVoice.keysChanged();
     };
+    if (this.shareSupport.isPhone) {
+      void tellPhone() => PhoneScreen.useMicrophone(
+        // Before that, the person may not have allowed the microphone yet.
+        state.value.phase == CallPhase.inCall ||
+            state.value.phase == CallPhase.reconnecting ||
+            viewerVoice.state.value.isOn,
+      );
+      state.addListener(tellPhone);
+      viewerVoice.state.addListener(tellPhone);
+    }
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(

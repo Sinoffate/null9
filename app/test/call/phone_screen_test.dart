@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/phone_screen.dart';
+import 'package:null9/call/share_support.dart';
+import 'package:null9/call/viewer_voice.dart';
 
 /// Stands in for Android and for the media library.
 class _Phone {
@@ -10,6 +14,9 @@ class _Phone {
     _messenger
       ..setMockMethodCallHandler(_share, (call) async {
         calls.add(call.method);
+        if (call.method == 'useMicrophone') {
+          microphone.add(call.arguments as bool);
+        }
         if (call.method == 'start') return answer();
         return null;
       })
@@ -44,6 +51,9 @@ class _Phone {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   final calls = <String>[];
+
+  /// What Android was told about the microphone.
+  final microphone = <bool>[];
 
   /// What Android says to "start": the id of the track, or null if the person refused.
   FutureOr<String?> Function() answer = () => 'track';
@@ -121,6 +131,27 @@ void main() {
     final screen = await PhoneScreen.open();
     await screen!.stop();
     expect(phone.calls.last, 'stop');
+  });
+
+  test('a phone keeps the microphone only for a call or for viewers', () async {
+    final phone = _Phone();
+    final service = LiveKitCallService(
+      shareSupport: ShareSupport.detect(
+        operatingSystem: 'android',
+        environment: {},
+      ),
+    );
+    final voice = service.viewerVoice.state;
+    service.state.value = const CallState(phase: CallPhase.joining);
+    expect(phone.microphone, isEmpty);
+    service.state.value = const CallState(phase: CallPhase.inCall);
+    service.state.value = const CallState(phase: CallPhase.reconnecting);
+    expect(phone.microphone, [true]);
+    voice.value = const ViewerVoiceState(isOn: true);
+    service.state.value = const CallState();
+    expect(phone.microphone, [true]);
+    voice.value = const ViewerVoiceState();
+    expect(phone.microphone, [true, false]);
   });
 
   test('only someone who did not end it themselves is told why', () {
