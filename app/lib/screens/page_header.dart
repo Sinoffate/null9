@@ -85,10 +85,7 @@ class PageHeader extends StatelessWidget {
                 header: true,
                 child: Text(
                   title,
-                  style: TextStyle(
-                    fontSize: context.palette.titleSize,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: context.palette.heading(context.palette.titleSize),
                 ),
               ),
               ?beside,

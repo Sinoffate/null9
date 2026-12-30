@@ -198,7 +198,7 @@ class NormalForNow extends StatelessWidget {
                   child: Text(
                     problem ??
                         (fits
-                            ? 'This page is from the normal view.'
+                            ? 'This page has the layout of the normal view.'
                             : 'The window is too small for $name.'),
                     style: TextStyle(fontSize: 14, color: palette.listMuted),
                   ),

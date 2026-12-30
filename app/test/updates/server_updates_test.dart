@@ -133,6 +133,20 @@ void main() {
     expect(find.text('Show how to update'), findsNothing);
   });
 
+  testDesktop('shows test versions for a server that was built by hand', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    it.api.version = _runs('9999.0.0', isReleased: false);
+    it.releases.versions = ['9999.0.0-test.2', '9999.0.0-test.1'];
+    await it.openSettings(tester, 'Updates');
+    await tapOn(tester, find.text('Check for updates'));
+    expect(find.text('Null9 9999.0.0-test.2 is out.'), findsOneWidget);
+    expect(find.text('No newer version is out.'), findsNothing);
+    expect(find.textContaining('may already have this'), findsOneWidget);
+    expect(find.text('Show how to update'), findsOneWidget);
+  });
+
   testDesktop('helps with a server that is too old to tell', (tester) async {
     final it = OpenApp();
     it.api.version = null;

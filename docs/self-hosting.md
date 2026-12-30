@@ -62,6 +62,9 @@ limit on a home connection. These are estimates, not measurements yet:
 - **Screen sharing:** about 5 Mbit/s for each viewer of a sharp, moving picture.
   One share to nine viewers needs about 45 Mbit/s, which is beyond many home
   connections.
+- **Cameras:** measured, about 0.1 Mbit/s for each camera in a small tile and each person who sees
+  it. Ten people who all have a camera on need about 11 Mbit/s. A camera that someone makes large
+  is up to 2.5 Mbit/s more for them. [More numbers](cameras.md).
 
 ## Start it
 
@@ -235,7 +238,8 @@ ls -lh null9.backup null9-files.tar
 
 The last line lists both files. `null9.backup` must not have the size 0.
 
-**2. Download the new version** over the old one:
+**2. Download the new version** over the old one. Don't leave out the first line: in another
+folder this makes a second copy, and your server stays as it is.
 
 ```sh
 cd /mnt/user/appdata/null9
@@ -354,7 +358,8 @@ Good to know:
   `git pull`. It drops the files that the helper put there.
 - A new main version of PostgreSQL has to be installed by hand. The app says so, and nothing
   changes until then.
-- To see what it did, run `docker logs null9-updater-updater-1`.
+- To see what it did, run `docker logs null9-updater-updater-1`. If a version did not start, the
+  last lines of its log are in there too.
 - To turn it off, run `./app-updates.sh off`.
 
 #### If going back failed too
@@ -423,6 +428,23 @@ NULL9_PRIVACY_URL="https://example.org/privacy"
   for you. Ask a lawyer before you lower it.
 - The last one is optional.
 - Put a backslash before any `"`, `\` or `$` in the text.
+
+### Let people ask for films and series
+
+If you run [Seerr](https://docs.seerr.dev/) with a Plex server, a Null9 server can tell its members
+where it is, so that they can [ask for films and series](media-requests.md) in the app. **The app
+part is not built yet.** What it will need:
+
+- **An HTTPS address for Seerr that members can reach,** without a path, such as
+  `https://requests.example.com`.
+- **Only enter the address of a Seerr that you, or someone you trust, controls.** Everyone who signs in
+  there gives it a token that opens their entire Plex account. If the name ever ends up with
+  someone else, they could collect those tokens, so take the address out before you give up the name.
+- Seerr's setting "Enable New Plex Sign-In" lets in people who have access to your Plex server and are
+  new to Seerr. Without it, add them there first.
+
+**If you are a member:** a separate, free Plex account that has only the group's library shared with
+it is safer than your main one. Whoever misuses its token then gets little.
 
 ### Delete an account
 

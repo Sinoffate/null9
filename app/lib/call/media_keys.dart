@@ -24,9 +24,18 @@ String soundKeyOf(String person) => '$_soundOf$person';
 /// Whether [name] is the name of such a key.
 bool isSoundKey(String name) => name.startsWith(_soundOf);
 
-/// The person whose key has this name, for their voice or for their sounds.
-String personOfKey(String name) =>
-    isSoundKey(name) ? name.substring(_soundOf.length) : name;
+const _cameraOf = 'camera:';
+
+/// The name of the key for the picture from the camera of [person].
+String cameraKeyOf(String person) => '$_cameraOf$person';
+
+/// The person whose key has this name, for their voice, their sounds or their camera.
+String personOfKey(String name) {
+  for (final kind in const [_soundOf, _cameraOf]) {
+    if (name.startsWith(kind)) return name.substring(kind.length);
+  }
+  return name;
+}
 
 /// Gives the media library the keys of a call at the right moments, and overwrites them
 /// when they are no longer needed. See "Media keys" in `docs/call-keys.md`.
@@ -37,6 +46,7 @@ class MediaKeys {
   MediaKeys({
     required this.me,
     this.sound,
+    this.camera,
     required this._write,
     required this._use,
     required this._onFailed,
@@ -57,6 +67,9 @@ class MediaKeys {
   /// The name of our other key, for the sounds from our soundboard, if there is one. We
   /// send with both at the same time.
   final String? sound;
+
+  /// The same for the picture from our camera.
+  final String? camera;
   final Future<void> Function(String place, int slot, Uint8List key) _write;
   final Future<void> Function(int slot) _use;
   final void Function() _onFailed;
@@ -70,7 +83,11 @@ class MediaKeys {
 
   /// Whose keys each place in the library holds. We encrypt with those named after us.
   /// Each receiver has its own, because it can carry someone else later.
-  late final _places = <String, String>{me: me, ?sound: ?sound};
+  late final _places = <String, String>{
+    me: me,
+    ?sound: ?sound,
+    ?camera: ?camera,
+  };
 
   /// The slots of each place that hold a real key.
   final _filled = <String, Set<int>>{};
@@ -241,7 +258,7 @@ class MediaKeys {
   void _rewriteCurrent() {
     final epoch = _sending;
     if (epoch == null) return;
-    for (final own in [me, ?sound]) {
+    for (final own in [me, ?sound, ?camera]) {
       _run(() => _fill(own, epoch));
     }
   }

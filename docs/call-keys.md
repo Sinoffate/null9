@@ -195,7 +195,9 @@ The server checks the same things before it lets a second person in.
 
 - For each epoch, every app works out one 32-byte key for each sender with the MLS
   exporter: label `null9 media v1`, context the sender's identity. A second key for each
-  sender, label `null9 sound v1`, is only for the sounds from their soundboard.
+  sender, label `null9 sound v1`, is only for the sounds from their soundboard. A third,
+  label `null9 camera v1`, is only for the picture from their camera. It has the same
+  context, epochs and slots. See [Cameras](#cameras).
 - That key goes to LiveKit's key provider in slot *epoch modulo 16*. Our own is stored under
   our name. Someone else's is stored under each receiver that carries something from them,
   because decryption is there before the app knows whose it will be. A receiver that goes
@@ -224,6 +226,37 @@ Set LiveKit up like this:
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
 | Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
 | Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
+
+## Cameras
+
+A camera goes over the connection of the call, to everyone in it. It has the group and the
+epochs of the voice, so whoever loses the keys of the call loses every camera with them.
+
+- **Its own key,** because it goes out at the same time as the voice, and two tracks must
+  never encrypt with one key. A key for a voice, a soundboard or a share never opens a camera,
+  and the key of a camera opens nothing else.
+- **How others know it:** a track with the name `camera` and the source `camera`. The app opens
+  it only as a picture, and only with the camera key of the person whose connection sends it.
+  If one of the two is different, it is never opened. There is no second try with another key.
+- **Two or three sizes at once** (180 and 360 lines, and the size that the person chose), so
+  that nobody receives more than they show. All of them use one key. That is safe only with a
+  single encryptor for the track: the nonce has the number of the stream, its time and a counter
+  that the encryptor keeps for each stream, so no two frames have the same. A second encryptor
+  with this key would start counting again, so the app refuses to make one on the same
+  connection.
+- **Dynacast and backup codecs stay off.** Dynacast stops and starts single sizes when the media
+  server says so, and a backup codec brings a second encryptor. If the media server picks another
+  codec than VP8, the camera goes off.
+- **Only the person turns it on,** after seeing their own picture, which is not published. Then
+  the picture goes dark, and stays so until the app has confirmed the encryption, as under
+  [Failing safely](#failing-safely). The media server can't turn it on: if it mutes the track or
+  lets go of it, the camera is off, and unmuting does nothing.
+- **It is off in every new call.** After a reconnect in the same call it goes on, once its
+  encryption has been checked again.
+- **If it can't be encrypted,** only the camera goes off, and the call goes on.
+- **What the media server learns:** that a camera is on, its sizes and frame rate, how much
+  data it sends, and who receives it in which size. How much data a picture needs says something
+  about how much moves in it.
 
 ## Sharing from a separate part
 
@@ -483,7 +516,7 @@ Encryption must be proved by the app, never assumed or taken from the server's w
 - If the kit cannot guarantee one of these, we carry a small patch and offer it to
   LiveKit.
 - If a check fails, stop sending, stop playing sound and pictures from the call, and say
-  so. Never fall back to an unencrypted call.
+  so. Never fall back to an unencrypted call. A [camera](#cameras) or a share fails alone.
 - Do not trust LiveKit data messages. The kit accepts unencrypted ones.
 - Never log keys, key packages, welcomes or tokens. Log only epoch numbers and error
   types.

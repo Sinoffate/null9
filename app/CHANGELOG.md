@@ -55,6 +55,9 @@ The first version of the app, for testing calls between a few people.
 - Find your way in menus faster: they are smaller, say at the top who or what they are about,
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
+- Close a group of channels with a press on its heading, and open it again the same way. Null9
+  remembers it on this device. A closed group still shows the channel you have open and the
+  call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
@@ -196,6 +199,8 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- The share window starts with the settings you used last, for shares and streams alike. You only
+  pick the screen or window again.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
@@ -249,6 +254,8 @@ The first version of the app, for testing calls between a few people.
   brings you back.
 - Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
   with who is in the call and the call buttons. Not under Wayland.
+- The settings, search, streams and every menu and window now match the interface you chose,
+  with its colors, headings and backdrop.
 
 ### For people who run a server
 
@@ -257,6 +264,13 @@ The first version of the app, for testing calls between a few people.
 - Update the server from there with one button, once you turned that on. It backs up the
   database first, and goes back by itself if the new version does not start. "Update from
   the app" in the guide for running your own server says how.
+- A server that you built by hand hears about new test versions too, instead of "No newer
+  version is out".
+- Updating from the app no longer tries to install an older version on a server that you built by
+  hand, if its machine is set to a time zone west of Greenwich. To get this, update by hand and
+  turn updates from the app on again.
+- The setup scripts stop when you run them in a second copy of the server's folder, and name
+  the right one.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 
