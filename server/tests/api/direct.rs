@@ -1746,7 +1746,10 @@ async fn a_place_that_stays_empty_ends_and_holds_up_nobody(db: PgPool) {
     assert_eq!(hers.has[&id], places[1].as_i64().unwrap());
 
     // An old one ends with the next request, also when nobody looked yet.
-    desk.place_for(&id, "four", json!([])).await.2.ok(200);
+    let (body, sealed, reply) = desk.place_for(&id, "four", json!([])).await;
+    let four = reply.ok(200)["number"].clone();
+    // The app did not hear the answer, so it asks again.
+    assert_eq!(desk.send(&id, body.clone()).await.ok(200)["number"], four);
     sqlx::query("UPDATE direct_entries SET sent_at = now() - interval '31 seconds'")
         .execute(&db)
         .await
@@ -1755,6 +1758,14 @@ async fn a_place_that_stays_empty_ends_and_holds_up_nobody(db: PgPool) {
     assert_eq!(count(&db, "direct_entries WHERE data IS NULL AND kind = 'message'").await, 0);
     hers.sync(&id).await;
     assert_eq!(hers.read, ["one", "lost", "five"]);
+
+    // It asks once more, and that place has ended by now. It gets a new one.
+    let new = desk.send(&id, body).await.ok(200)["number"].clone();
+    assert!(new.as_i64() > four.as_i64());
+    assert_eq!(desk.fill(&id, &four, &sealed).await, (409, "stale".into()));
+    assert_eq!(desk.fill(&id, &new, &sealed).await.0, 204);
+    hers.sync(&id).await;
+    assert_eq!(hers.read, ["one", "lost", "five", "four"]);
 }
 
 #[sqlx::test]
@@ -1809,6 +1820,8 @@ async fn a_file_goes_once_every_device_has_it(db: PgPool) {
     assert_eq!(count(&db, "files").await, 0);
 
     // One that a device never fetches goes after 30 days.
+    let removals = format!("direct_entries WHERE kind = 'proposal' AND conversation_id = '{id}'");
+    wait_until(async || count(&db, &removals).await == 1).await;
     desk.sync(&id).await;
     desk.add_waiting(&id).await.ok(200);
     let old = announce().await;
