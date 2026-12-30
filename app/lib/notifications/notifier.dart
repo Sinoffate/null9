@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../state/session.dart';
+import 'direct_notice.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
 import 'system_notices.dart';
@@ -26,6 +27,7 @@ class Notifier {
     required this._settings,
     required this._isOnScreen,
     required this._open,
+    this._openDirect,
     required this._textOf,
     this._now = DateTime.now,
   });
@@ -39,12 +41,16 @@ class Notifier {
   final bool Function(ArrivedMessage arrival) _isOnScreen;
   final void Function(ArrivedMessage arrival) _open;
 
+  /// Opens the private conversation with this id.
+  final void Function(String chatId)? _openDirect;
+
   /// The message as plain text, with names in place of user ids.
   final String Function(ArrivedMessage arrival) _textOf;
   final DateTime Function() _now;
 
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
+  final _shownDirect = <String, ({int id, DirectNotice notice})>{};
   final _read = <String, int>{};
 
   /// The newest message in each conversation that was shown.
@@ -71,7 +77,12 @@ class Notifier {
   /// Shows [wanted] and nothing else. The server chose them, so the settings and the
   /// read marks are not looked at. [known] has the newest event that the app saw in each
   /// server: it decided about messages up to there by itself.
-  Future<void> replace(List<ArrivedMessage> wanted, Map<String, int> known) {
+  /// It also has the newest number that it knew in each of the private conversations.
+  Future<void> replace(
+    List<ArrivedMessage> wanted,
+    Map<String, int> known, {
+    List<DirectNotice> direct = const [],
+  }) {
     final conversations = {
       for (final arrival in wanted) arrival.conversationId,
     };
@@ -80,6 +91,69 @@ class Notifier {
       // The newest is first, and should also be the last to appear.
       for (final arrival in wanted.reversed)
         if (_isChange(arrival, known[arrival.serverId] ?? 0)) _show(arrival),
+      _clearDirect(
+        (old) => !direct.any((notice) => notice.chatId == old.chatId),
+      ),
+      for (final notice in direct.reversed)
+        if (_isDirectChange(notice, known[notice.chatId] ?? 0))
+          _showDirect(notice),
+    ]);
+  }
+
+  /// A private message arrived at [at] while the app was connected.
+  Future<void> directArrived(DirectNotice notice, DateTime at) =>
+      _mayShow(at) && _isDirectNews(notice)
+      ? _showDirect(notice)
+      : Future.value();
+
+  bool _isDirectNews(DirectNotice notice) =>
+      notice.number > (_alerted[notice.chatId] ?? 0);
+
+  bool _isDirectChange(DirectNotice notice, int known) {
+    final shown = _shownDirect[notice.chatId]?.notice;
+    if (shown == null) return _isDirectNews(notice) && notice.number > known;
+    return shown.number != notice.number || shown.isRequest != notice.isRequest;
+  }
+
+  Future<void> _showDirect(DirectNotice direct) {
+    final isNews = _isDirectNews(direct);
+    if (isNews) _alerted[direct.chatId] = direct.number;
+    final id = _ids.putIfAbsent(direct.chatId, () => _ids.length + 1);
+    _shownDirect[direct.chatId] = (id: id, notice: direct);
+    // Nobody can put their name on this screen before the person accepts them.
+    final notice = direct.isRequest
+        ? Notice(
+            id: id,
+            title: 'Someone wants to write to you',
+            body: 'Open Null9 to see who.',
+            alerts: false,
+          )
+        : Notice(
+            id: id,
+            title: noticeText(direct.author),
+            body: direct.isGroup ? 'Wrote in a group' : 'New private message',
+            alerts: isNews,
+          );
+    return _inOrder(() => _system.show(notice));
+  }
+
+  /// The person read this private conversation, or it is gone.
+  Future<void> directCleared(String chatId) =>
+      _clearDirect((notice) => notice.chatId == chatId);
+
+  /// For when the app shows no private messages any more.
+  Future<void> clearDirect() => _clearDirect((_) => true);
+
+  Future<void> _clearDirect(bool Function(DirectNotice notice) test) {
+    final gone = [
+      for (final shown in _shownDirect.values)
+        if (test(shown.notice)) shown,
+    ];
+    for (final shown in gone) {
+      _shownDirect.remove(shown.notice.chatId);
+    }
+    return Future.wait([
+      for (final shown in gone) _inOrder(() => _system.clear(shown.id)),
     ]);
   }
 
@@ -214,18 +288,23 @@ class Notifier {
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
     _shown.clear();
+    _shownDirect.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();
     return _inOrder(_system.clearAll);
   }
 
+  /// Whether any notification about something that was written at [at] may show. Whatever
+  /// keeps all of them back belongs here.
+  bool _mayShow(DateTime at) =>
+      !_settings.value.doNotDisturb && _now().difference(at) <= _fresh;
+
   bool _wanted(ArrivedMessage arrival) {
     final message = arrival.message;
     final settings = _settings.value;
-    if (settings.doNotDisturb ||
+    if (!_mayShow(message.createdAt) ||
         message.seq <= (_read[arrival.conversationId] ?? 0) ||
-        _now().difference(message.createdAt) > _fresh ||
         _isOnScreen(arrival)) {
       return false;
     }
@@ -245,6 +324,9 @@ class Notifier {
   void _opened(int id) {
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);
+    }
+    for (final shown in _shownDirect.values) {
+      if (shown.id == id) return _openDirect?.call(shown.notice.chatId);
     }
   }
 

@@ -504,12 +504,17 @@ class Session extends ChangeNotifier {
   }
 
   /// Ends the live updates, for when nobody looks at the app. Answers the last event
-  /// seen in each server, unless there were no live updates yet.
+  /// seen in each server, unless there were no live updates yet, and the newest number in
+  /// each private conversation.
   Map<String, int> pause() {
     _isPaused = true;
     _live.stop();
     _callDisconnections.add(null);
-    return _wasReady ? Map.of(_cursors) : const {};
+    return {
+      if (_wasReady) ..._cursors,
+      for (final chat in direct?.chats ?? const <DirectChat>[])
+        ?chat.id: chat.newest,
+    };
   }
 
   void _onLiveStatus() {

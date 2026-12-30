@@ -152,6 +152,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<DirectChat> _fromWindows;
+  late final StreamSubscription<DirectChat> _fromChatNotices;
   late final StreamSubscription<LivePoke> _fromPokes;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
@@ -201,11 +202,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
     });
-    _fromWindows = _session.chatRequests.listen((chat) {
+    void showChat(DirectChat chat) {
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _openChat(chat);
-    });
+    }
+
+    _fromWindows = _session.chatRequests.listen(showChat);
+    _fromChatNotices = widget.notifications.openedChats.listen(showChat);
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
@@ -326,6 +330,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromWindows.cancel());
+    unawaited(_fromChatNotices.cancel());
     unawaited(_fromPokes.cancel());
     _pokes.dispose();
     _away?.dispose();
