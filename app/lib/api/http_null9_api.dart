@@ -1112,5 +1112,13 @@ class HttpNull9Api implements Null9Api {
       _ask('PATCH', '/me/settings', body: {'settings': settings});
 
   @override
+  Future<void> muteServer(String serverId, bool on) =>
+      _ask('PUT', '/servers/$serverId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) =>
+      _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
+
+  @override
   void close() => _client.close(force: true);
 }

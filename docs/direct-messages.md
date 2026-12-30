@@ -547,6 +547,7 @@ rest for the app.
 | Where | What |
 | --- | --- |
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
+| `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from the locked backup and calls |
 | `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, and whose device is whose. It talks to no server. Not in the app yet |
 
 What the library decides where this page leaves it open:
