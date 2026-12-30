@@ -63,12 +63,15 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
 
 - **Hotkeys** belong to one person on one device. None is set at first. A key that Null9 already uses
   is refused, with what it does. They work while Null9 is connected, also outside the call.
+- **On a Wayland desktop** they work only during a call, and the window says so. The desktop has to be
+  asked for all of Null9's keys at once. Outside a call that would keep the key for talking from every other app.
 - **A short sound** tells the person that a hotkey counted, and a lower one that it did not, for
   example without a connection. The sounds never go into the call, and have a switch with the other
   sounds. A press without a connection is not sent later.
-- **"Text file for OBS"** writes the file again at every change, and while Null9 runs. It turns into
-  "Stop the text file" then. The name of the file has only letters and numbers of the counter's name. If the file
-  can't be written, the window says so and why.
+- **"Text file for OBS"** writes the file again at every change, while Null9 runs. It goes on after Null9
+  restarts, until "Stop the text file", which takes the entry's place in the menu. The file is named after the
+  counter, with only its letters and numbers, and keeps that name if the counter is renamed, so
+  that OBS still finds it. If the file can't be written, the window says so and why.
 - **Removing** asks first, because it can't be undone.
 
 ### On a stream
