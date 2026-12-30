@@ -12,6 +12,7 @@ constexpr wchar_t kHidden[] = L"Null9.HiddenInTray";
 constexpr UINT kIconId = 1;
 constexpr UINT kOpenEntry = 1;
 constexpr UINT kQuitEntry = 2;
+constexpr UINT kStopCameraEntry = 3;
 
 // Named messages, because Flutter's plugins may use any number for theirs.
 UINT IconMessage() {
@@ -51,6 +52,7 @@ bool Tray::OpenOther(const wchar_t* window_class) {
 }
 
 void Tray::Stop() {
+  on_stop_camera_ = nullptr;
   RemoveIcon();
   if (window_) RemoveProp(window_, kHidden);
   window_ = nullptr;
@@ -158,6 +160,10 @@ bool Tray::Hide() {
 
 void Tray::ShowMenu(int x, int y) {
   HMENU menu = CreatePopupMenu();
+  if (on_stop_camera_) {
+    AppendMenu(menu, MF_STRING | MF_GRAYED, 0, L"Others see you");
+    AppendMenu(menu, MF_STRING, kStopCameraEntry, L"Stop camera");
+  }
   AppendMenu(menu, MF_STRING, kOpenEntry, L"Open Null9");
   AppendMenu(menu, MF_STRING, kQuitEntry, L"Quit Null9");
   SetMenuDefaultItem(menu, kOpenEntry, FALSE);
@@ -169,6 +175,9 @@ void Tray::ShowMenu(int x, int y) {
   DestroyMenu(menu);
   if (entry == kOpenEntry) {
     Open();
+  } else if (entry == kStopCameraEntry) {
+    // It may have gone off while the menu was open.
+    if (on_stop_camera_) on_stop_camera_();
   } else if (entry == kQuitEntry) {
     // The same way as without a tray.
     is_ending_ = true;

@@ -439,7 +439,8 @@ The runners also hide the window in the tray (`tray` in `linux/runner` and `wind
 On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
 extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
 what they always did. Starting the app while it is hidden brings that window back, instead of a
-second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
+camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

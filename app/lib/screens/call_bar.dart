@@ -628,7 +628,9 @@ class CallBar extends StatelessWidget {
             : null;
         final cameraProblems = CameraProblems(session: session);
         // A phone has a line of its own for it.
-        final seen = isSeen && !isPhone ? opens(const SeenSign()) : null;
+        final seen = isSeen && !isPhone
+            ? opens(SeenSign(session: session))
+            : null;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -758,7 +760,7 @@ class CallBar extends StatelessWidget {
                   ),
                 WhoSign(checks: session.codeChecks),
                 cameraProblems,
-                if (isSeen && !hasButtons) const SeenSign(),
+                if (isSeen && !hasButtons) SeenSign(session: session),
                 if (isIn &&
                     isTyping &&
                     (!maySpeak ||
@@ -778,7 +780,7 @@ class CallBar extends StatelessWidget {
         }
         final perRow = palette.hasLines ? 2 : buttons.length;
         final seenLine = isSeen && isPhone
-            ? SeenLine(onStop: actions.stopCamera)
+            ? SeenLine(session: session, onStop: actions.stopCamera)
             : null;
         return _CallPanel(
           padding: const EdgeInsets.all(14),

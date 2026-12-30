@@ -7,9 +7,15 @@ import '../theme/palette.dart';
 
 /// Says that this person's camera is on.
 class SeenSign extends StatelessWidget {
-  const SeenSign({super.key, this.fontSize = 14});
+  const SeenSign({super.key, required this.session, this.fontSize = 14});
 
+  final Session session;
   final double fontSize;
+
+  /// Whether the camera is on, but does not get through to anyone.
+  bool get _hasProblem => session.camerasOfCall.any(
+    (camera) => camera.isMine && camera.sign == CameraSign.problem,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +27,7 @@ class SeenSign extends StatelessWidget {
         Icon(Icons.videocam_outlined, size: fontSize + 2, color: colour),
         Flexible(
           child: Text(
-            'Others see you',
+            _hasProblem ? 'Your camera is on' : 'Others see you',
             style: TextStyle(
               fontSize: fontSize,
               color: colour,
@@ -36,8 +42,9 @@ class SeenSign extends StatelessWidget {
 
 /// The same on a phone, with the way to end it.
 class SeenLine extends StatelessWidget {
-  const SeenLine({super.key, required this.onStop});
+  const SeenLine({super.key, required this.session, required this.onStop});
 
+  final Session session;
   final VoidCallback? onStop;
 
   @override
@@ -55,7 +62,7 @@ class SeenLine extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           children: [
-            const SeenSign(fontSize: 16),
+            SeenSign(session: session, fontSize: 16),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: palette.accent,

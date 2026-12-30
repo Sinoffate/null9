@@ -128,13 +128,20 @@ class CameraTile extends StatelessWidget {
     CameraSign.shown || CameraSign.reconnecting || null => null,
   };
 
+  /// The height of the plate with the name, which nothing may lie under.
+  static const _plateHeight = 38.0;
+
   Widget _avatar() => LayoutBuilder(
-    builder: (context, box) => Center(
-      child: PersonPicture(
-        id: facts.person.userId,
-        name: facts.person.name,
-        size: (box.biggest.shortestSide * 0.4).clamp(24, 96),
-        opensProfile: !isSmall,
+    builder: (context, box) => Padding(
+      // In a low tile the plate takes the middle too.
+      padding: EdgeInsets.only(bottom: box.maxHeight < 110 ? _plateHeight : 0),
+      child: Center(
+        child: PersonPicture(
+          id: facts.person.userId,
+          name: facts.person.name,
+          size: (box.biggest.shortestSide * 0.4).clamp(24, 96),
+          opensProfile: !isSmall,
+        ),
       ),
     ),
   );
@@ -143,6 +150,7 @@ class CameraTile extends StatelessWidget {
     final state = _state;
     if (state == null) return _avatar();
     final palette = context.palette;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final (title, more, isWrong) = state;
     final icon = switch (camera!.sign) {
       CameraSign.checking => CheckingRing(colour: palette.muted, size: 24),
@@ -161,11 +169,11 @@ class CameraTile extends StatelessWidget {
     return Tooltip(
       message: [title, ?more].join('. '),
       excludeFromSemantics: true,
-      child: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 32),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, _plateHeight),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
@@ -173,7 +181,10 @@ class CameraTile extends StatelessWidget {
                 icon,
                 if (!isSmall) ...[
                   Text(
-                    title,
+                    // The button for the menu is large there, and beside the words.
+                    camera!.sign == CameraSign.hidden && isTouch && !isLarge
+                        ? 'Hidden'
+                        : title,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,

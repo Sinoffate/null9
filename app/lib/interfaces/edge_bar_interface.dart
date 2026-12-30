@@ -679,7 +679,8 @@ class _EdgeBarViewState extends State<EdgeBarView> {
           sign(WhoSign(checks: session.codeChecks)),
           if (state.phase == CallPhase.inCall)
             _microphone(palette, (child) => sign(child, isIcon: hasIcons)),
-          if (session.isCameraOn) sign(const SeenSign(), isIcon: hasIcons),
+          if (session.isCameraOn)
+            sign(SeenSign(session: session), isIcon: hasIcons),
           for (final control in callControls(
             _host.call,
             session,

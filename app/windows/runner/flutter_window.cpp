@@ -58,6 +58,17 @@ bool FlutterWindow::OnCreate() {
           tray_.Set(std::get<bool>(about.at(EncodableValue("minimizes"))),
                     std::get<bool>(about.at(EncodableValue("closes"))));
           result->Success();
+        } else if (call.method_name() == "setTrayCamera") {
+          if (std::get<bool>(*call.arguments())) {
+            tray_.SetCamera([this] {
+              if (window_channel_) {
+                window_channel_->InvokeMethod("stopCamera", nullptr);
+              }
+            });
+          } else {
+            tray_.SetCamera(nullptr);
+          }
+          result->Success();
         } else if (call.method_name() == "traySupport") {
           result->Success(EncodableValue(EncodableMap{
               {EncodableValue("canClose"), EncodableValue(true)},

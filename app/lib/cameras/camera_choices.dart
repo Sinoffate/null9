@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../call/cameras.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../ui/tray.dart';
 
 /// What this person chose about cameras. It stays on this device.
 extension CameraChoices on Settings {
@@ -78,7 +79,7 @@ class CallCameraChoices {
     }
     if (_isDisposed) return;
     take(found);
-    _connection = system.onConnectivityChanged.listen(take);
+    _connection = system.onConnectivityChanged.listen(take, onError: (_) {});
   }
 
   /// Shows cameras again, also on mobile data until this call ends.
@@ -104,6 +105,10 @@ class CallCameraChoices {
     if (limits == null && channelId != null && cameras.isOn) {
       unawaited(cameras.turnOff());
     }
+    Tray.here?.showCamera(
+      isOn: _session.isCameraOn,
+      onStop: () => unawaited(cameras.turnOff()),
+    );
   }
 
   void dispose() {
@@ -111,5 +116,6 @@ class CallCameraChoices {
     _session.removeListener(_apply);
     _settings.removeListener(_apply);
     unawaited(_connection?.cancel());
+    Tray.here?.showCamera(isOn: false);
   }
 }
