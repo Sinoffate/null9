@@ -12,6 +12,7 @@ import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
+import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
@@ -32,6 +33,7 @@ class TimelineView extends StatefulWidget {
     required this.channel,
     this.whenEmpty,
     this.isInWindow = false,
+    this.writer,
   });
 
   final Session session;
@@ -44,6 +46,9 @@ class TimelineView extends StatefulWidget {
   /// Whether it stands beside a stream in a window of its own.
   final bool isInWindow;
 
+  /// Where messages are written, if that is not here.
+  final LineWriter? writer;
+
   @override
   State<TimelineView> createState() => _TimelineViewState();
 }
@@ -51,8 +56,12 @@ class TimelineView extends StatefulWidget {
 class _TimelineViewState extends State<TimelineView>
     with WidgetsBindingObserver {
   final _scroll = ScrollController();
-  late final _text = TextEditingController(text: widget.timeline.draft);
-  final _writing = FocusNode();
+  late final _text =
+      widget.writer?.text ?? TextEditingController(text: widget.timeline.draft);
+  late final _writing = widget.writer?.focus ?? FocusNode();
+
+  /// How many messages were on their way at the last change.
+  late int _pendingBefore = _timeline.pending.length;
 
   /// The newest message shown while someone reads further up. Newer ones wait,
   /// so that nothing moves under their eyes.
@@ -104,7 +113,9 @@ class _TimelineViewState extends State<TimelineView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_onScroll);
-    _text.addListener(() => _timeline.draft = _text.text);
+    if (widget.writer == null) {
+      _text.addListener(() => _timeline.draft = _text.text);
+    }
     _timeline.addListener(_onChange);
     _onChange();
   }
@@ -131,12 +142,14 @@ class _TimelineViewState extends State<TimelineView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _session.typing.stopped(_timeline);
+    if (widget.writer == null) _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
     _timeline.removeListener(_onChange);
     _scroll.dispose();
-    _text.dispose();
-    _writing.dispose();
+    if (widget.writer == null) {
+      _text.dispose();
+      _writing.dispose();
+    }
     super.dispose();
   }
 
@@ -156,6 +169,10 @@ class _TimelineViewState extends State<TimelineView>
       _target = _timeline.target;
       _heldAt = null;
     }
+    final pending = _timeline.pending.length;
+    // Written somewhere else, so nothing here has gone to the newest message.
+    final isSent = widget.writer != null && pending > _pendingBefore;
+    _pendingBefore = pending;
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -164,6 +181,7 @@ class _TimelineViewState extends State<TimelineView>
         final low = _scroll.position.minScrollExtent;
         _scroll.jumpTo(_target == null ? 0 : max(low, -200));
       }
+      if (isSent) _toNewest();
       _markRead();
       // A short page may leave no room to scroll for more.
       if (_scroll.hasClients) _onScroll();
@@ -205,18 +223,7 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _send() {
-    final text = _text.text.trim();
-    final files = _timeline.draftFiles.value;
-    if (text.isEmpty && files.isEmpty ||
-        files.length > filesPerMessage ||
-        _tooLong(text) > 0) {
-      return;
-    }
-    _text.clear();
-    _session.typing.stopped(_timeline);
-    _timeline.draftFiles.value = const [];
-    final body = writeMentions(text, _session.members);
-    unawaited(_timeline.send(body, files: files));
+    if (!sendWritten(_session, _timeline, _text)) return;
     _toNewest();
     _writing.requestFocus();
   }
@@ -529,37 +536,43 @@ class _TimelineViewState extends State<TimelineView>
             ],
           ),
         ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: inset),
-          child: widget.channel.may('send_messages')
-              ? _Composer(
-                  session: _session,
-                  channelId: widget.channel.id,
-                  controller: _text,
-                  focusNode: _writing,
-                  hint: _timeline.root?.isStream ?? false
-                      ? 'Message the stream chat'
-                      : _isThread
-                      ? 'Reply'
-                      : 'Message ${widget.channel.name}',
-                  files: _timeline.draftFiles,
-                  maxFileBytes: widget.channel.may('attach_files')
-                      ? _session.server?.maxFileBytes
-                      : null,
-                  onSend: _send,
-                  onTyped: (text) => _session.typing.typed(
-                    _timeline,
-                    isEmpty: text.trim().isEmpty,
+        if (widget.writer == null)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: widget.channel.may('send_messages')
+                ? _Composer(
+                    session: _session,
+                    channelId: widget.channel.id,
+                    controller: _text,
+                    focusNode: _writing,
+                    hint: _timeline.root?.isStream ?? false
+                        ? 'Message the stream chat'
+                        : _isThread
+                        ? 'Reply'
+                        : 'Message ${widget.channel.name}',
+                    files: _timeline.draftFiles,
+                    maxFileBytes: widget.channel.may('attach_files')
+                        ? _session.server?.maxFileBytes
+                        : null,
+                    onSend: _send,
+                    // Otherwise it would take the keyboard from the command line.
+                    takesFocus: _isThread || !context.palette.hasLines,
+                    onTyped: (text) => _session.typing.typed(
+                      _timeline,
+                      isEmpty: text.trim().isEmpty,
+                    ),
+                  )
+                : _session.server?.timedOutUntil != null
+                ? TimeoutNote(until: _session.server!.timedOutUntil!)
+                : Text(
+                    'You can read this channel but not write in it. Ask someone '
+                    'who manages the server.',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: context.palette.muted,
+                    ),
                   ),
-                )
-              : _session.server?.timedOutUntil != null
-              ? TimeoutNote(until: _session.server!.timedOutUntil!)
-              : Text(
-                  'You can read this channel but not write in it. Ask someone '
-                  'who manages the server.',
-                  style: TextStyle(fontSize: 15, color: context.palette.muted),
-                ),
-        ),
+          ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: inset),
           child: TypingSign(session: _session, timeline: _timeline),
@@ -702,8 +715,30 @@ class _ThreadTop extends StatelessWidget {
 
 const _longest = 8000;
 
+/// Sends what is written in [field] and the files beside it, and empties both. Answers false,
+/// and changes nothing, if there is nothing to send or too much of it.
+bool sendWritten(
+  Session session,
+  Timeline timeline,
+  TextEditingController field,
+) {
+  final text = field.text.trim();
+  final files = timeline.draftFiles.value;
+  if (text.isEmpty && files.isEmpty ||
+      files.length > filesPerMessage ||
+      tooLong(text) > 0) {
+    return false;
+  }
+  field.clear();
+  session.typing.stopped(timeline);
+  timeline.draftFiles.value = const [];
+  final body = writeMentions(text, session.members);
+  unawaited(timeline.send(body, files: files));
+  return true;
+}
+
 /// How many characters [text] is over the server's limit.
-int _tooLong(String text) => text.runes.length - _longest;
+int tooLong(String text) => text.runes.length - _longest;
 
 class _Composer extends StatelessWidget {
   const _Composer({
@@ -716,6 +751,7 @@ class _Composer extends StatelessWidget {
     required this.maxFileBytes,
     required this.onSend,
     required this.onTyped,
+    required this.takesFocus,
   });
 
   final Session session;
@@ -732,6 +768,9 @@ class _Composer extends StatelessWidget {
   /// What the person wrote so far. Not called for changes that they did not type.
   final ValueChanged<String> onTyped;
 
+  /// Whether someone can write here as soon as it opens.
+  final bool takesFocus;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -739,7 +778,7 @@ class _Composer extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, files]),
       builder: (context, _) {
-        final over = _tooLong(controller.text);
+        final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
         final isEmpty = controller.text.trim().isEmpty && files.value.isEmpty;
         return Column(
@@ -767,7 +806,7 @@ class _Composer extends StatelessWidget {
                     controller: controller,
                     focusNode: focusNode,
                     onChanged: onTyped,
-                    autofocus: hasKeyboard,
+                    autofocus: takesFocus && hasKeyboard,
                     minLines: 1,
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
@@ -893,7 +932,7 @@ class _EditDialogState extends State<_EditDialog> {
             onPressed:
                 _isSaving ||
                     text.isEmpty && !widget.mayBeEmpty ||
-                    _tooLong(text) > 0
+                    tooLong(text) > 0
                 ? null
                 : _save,
             child: const Text('Save'),

@@ -1,0 +1,43 @@
+import 'package:flutter/widgets.dart';
+
+import 'session.dart';
+import 'timeline.dart';
+
+/// Whether [text] is something to do, and not a message.
+bool isCommand(String text) => text.startsWith('/');
+
+/// The one line that writes to whichever text channel is open, and takes commands.
+///
+/// Each channel keeps what was begun there, so that nothing is sent to another one.
+class LineWriter {
+  LineWriter(this._session) {
+    _session.addListener(_follow);
+    text.addListener(_keep);
+    _follow();
+  }
+
+  final Session _session;
+  final text = TextEditingController();
+  final focus = FocusNode();
+  Timeline? _timeline;
+
+  void _follow() {
+    final next = _session.timeline;
+    if (identical(next, _timeline)) return;
+    if (_timeline case final old?) _session.typing.stopped(old);
+    // First, or the old one would keep the text of the new one.
+    _timeline = next;
+    if (!isCommand(text.text)) text.text = next?.draft ?? '';
+  }
+
+  void _keep() {
+    if (!isCommand(text.text)) _timeline?.draft = text.text;
+  }
+
+  void dispose() {
+    _session.removeListener(_follow);
+    if (_timeline case final open?) _session.typing.stopped(open);
+    text.dispose();
+    focus.dispose();
+  }
+}

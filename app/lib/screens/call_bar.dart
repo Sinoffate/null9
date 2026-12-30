@@ -358,6 +358,7 @@ class CallBar extends StatelessWidget {
                 : state.isMuted
                 ? 'Unmute'
                 : 'Mute',
+            command: state.isMuted ? 'unmute' : 'mute',
             label: maySpeak ? null : session.muteReason(channel),
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
@@ -368,6 +369,7 @@ class CallBar extends StatelessWidget {
                 ? Icons.headset_off_outlined
                 : Icons.headset_outlined,
             text: state.isDeafened ? 'Undeafen' : 'Deafen',
+            command: state.isDeafened ? 'undeafen' : 'deafen',
             label: state.isDeafened
                 ? 'Undeafen, to hear the call again, and be heard unless you were '
                       'muted before'
@@ -382,6 +384,7 @@ class CallBar extends StatelessWidget {
               _CallButton(
                 icon: Icons.stop_screen_share_outlined,
                 text: 'Stop',
+                command: 'stop',
                 label: 'Stop sharing',
                 back: palette.accent,
                 front: palette.onAccent,
@@ -391,6 +394,7 @@ class CallBar extends StatelessWidget {
               _CallButton(
                 icon: Icons.monitor,
                 text: 'Share',
+                command: 'share',
                 label: 'Share your screen',
                 back: palette.selection,
                 front: palette.listText,
@@ -399,6 +403,7 @@ class CallBar extends StatelessWidget {
           _CallButton(
             icon: Icons.logout,
             text: isJoining ? 'Cancel' : 'Leave',
+            command: 'leave',
             label: isJoining ? 'Cancel joining' : 'Leave call',
             back: palette.leave,
             front: palette.onLeave,
@@ -558,6 +563,7 @@ class CallBar extends StatelessWidget {
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
+        final perRow = palette.hasLines ? 2 : buttons.length;
         return Semantics(
           container: true,
           explicitChildNodes: true,
@@ -604,13 +610,16 @@ class CallBar extends StatelessWidget {
                           WhisperPanel(whispers: whispers, session: session),
                         ?recorded,
                         ...shares,
-                        Row(
-                          spacing: 6,
-                          children: [
-                            for (final button in buttons)
-                              Expanded(child: button),
-                          ],
-                        ),
+                        // Two in a row leave room for the words of commands.
+                        for (var at = 0; at < buttons.length; at += perRow)
+                          Row(
+                            spacing: 6,
+                            children: [
+                              for (final button
+                                  in buttons.skip(at).take(perRow))
+                                Expanded(child: button),
+                            ],
+                          ),
                       ],
                     ),
             ),
@@ -795,6 +804,7 @@ class _CallButton extends StatelessWidget {
   const _CallButton({
     required this.icon,
     required this.text,
+    required this.command,
     required this.back,
     required this.front,
     required this.onTap,
@@ -803,6 +813,9 @@ class _CallButton extends StatelessWidget {
 
   final IconData icon;
   final String text;
+
+  /// What does the same in the command line interface.
+  final String command;
   final String? label;
   final Color back;
   final Color front;
@@ -823,14 +836,17 @@ class _CallButton extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 20),
+        if (!context.palette.hasLines) Icon(icon, size: 20),
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            text,
-            semanticsLabel: label,
+            // As it is typed.
+            context.palette.hasLines ? '/$command' : text,
+            semanticsLabel: label ?? text,
             maxLines: 1,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
+            style: context.palette.hasLines
+                ? const TextStyle(fontSize: 15)
+                : const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
           ),
         ),
       ],

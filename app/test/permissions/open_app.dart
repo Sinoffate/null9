@@ -8,6 +8,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -276,6 +277,22 @@ Finder button(String label) => find.ancestor(
 
 bool isEnabled(WidgetTester tester, String label) =>
     tester.widget<ButtonStyleButton>(button(label)).enabled;
+
+/// Scrolls the page "Look" until [finder] is there. The choice of interface stands above most
+/// of it and grows with each interface.
+Future<void> findOnLook(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(
+    finder,
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byType(LookPage),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+}
 
 Future<void> tapOn(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
