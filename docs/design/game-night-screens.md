@@ -1,9 +1,12 @@
 # Screens for game nights
 
 **Status:** Proposals for release 0.5.1
-([#550](https://github.com/Sinoffate/null9/issues/550)). The project owner has not seen them
-yet. What each part does comes from the plan in
-[pull request 549](https://github.com/Sinoffate/null9/pull/549), which is still in review. What
+([#550](https://github.com/Sinoffate/null9/issues/550) and
+[#565](https://github.com/Sinoffate/null9/issues/565)). The project owner has been sent the first
+ones and has not answered yet. What each part does comes from the plan in
+[pull request 549](https://github.com/Sinoffate/null9/pull/549). The
+[ready check](#ready-check) and the [wheel](#wheel) come from
+[pull request 562](https://github.com/Sinoffate/null9/pull/562), which the project owner agreed to. What
 the screens added to it is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and
@@ -26,10 +29,19 @@ The rules from [main screens](main-screens.md) and
 | Ask for players | The plus in the message box, "Ask for players" | The same |
 | Game night vote | The plus, "Plan a game night", or "Start a vote" on an empty page of events | The plus, or the page of events |
 | Events | "Events" above the channels, below "Threads", with when the next one starts | The same |
-| Teams and timer | "Teams" and "Timer" at the bottom of a call's page | "More" on the page of the call |
+| Ready check, wheel, teams and timer | "Game night" at the bottom of a call's page | "More" on the page of the call |
 
 "Events" is there for everyone. Someone who may not plan events has neither "Plan a game night"
 nor "Plan an event".
+
+![The menu "Game night" of a call](desktop-game-night-menu.png)
+
+- **One button for all four,** so that the row stays short when more are added.
+- **While a ready check or a wheel is going on,** the entries for both are disabled, with "Mako's
+  ready check is still open" as the reason. The server allows one of them at a time in a channel.
+  Teams and the timer are separate and stay available.
+- Someone who is alone in the call has "Ready check" and "Split into teams" disabled, with "You are the
+  only one here".
 
 ## Asking for players
 
@@ -192,7 +204,7 @@ For [#554](https://github.com/Sinoffate/null9/issues/554).
 
 ![Splitting a call into teams](desktop-teams.png)
 
-- **"Teams"** opens the window with everyone already shuffled. From 2 to 8 teams, never more than
+- **"Split into teams"** opens the window with everyone already shuffled. From 2 to 8 teams, never more than
   there are people. Nothing happens in the call before "Split up".
 - **Moving someone between teams** works by dragging. With the keyboard, the arrow keys move the
   selected person to the next team. On Android, a tap on a person opens "Move to Team 2" and the
@@ -219,7 +231,7 @@ For [#554](https://github.com/Sinoffate/null9/issues/554).
 - **Without the permission to move members** the window says so at the top, and "Show everyone" is
   the main button. "Split up" is not there.
 - **Someone who shares a screen or streams** is asked, with "Stay here" as the first choice.
-  Without an answer within a minute they stay, and "Teams" can move them later. Someone with only
+  Without an answer within a minute they stay, and "Split into teams" can move them later. Someone with only
   a camera on is moved, and the camera goes off, as after
   [any other move](social-screens.md#when-the-camera-goes-off-by-itself).
 - **Arriving muted** follows the rule for [every move by someone
@@ -249,7 +261,7 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
   break can be "None".
 - The window says when all of it ends. "Start" is one press away, because 15 minutes are chosen at
   first, and then what was used last.
-- **One for each voice channel.** While one runs, "Timer" shows it in place of the window.
+- **One for each voice channel.** While one runs, "Start a timer" is disabled, with who started it.
 
 ![A timer in a call](desktop-timer.png)
 
@@ -280,12 +292,130 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
 | | Whether this person may stop it |
 | | The same timer for the teams of a channel |
 
+## Ready check
+
+For [#566](https://github.com/Sinoffate/null9/issues/566).
+
+![A ready check in a call](desktop-ready.png)
+
+- **"Ready check"** starts at once, without a window. The person who asks counts as ready.
+- **"I'm ready"** is one press. Another press on "You're ready" takes it back until the last person is
+  ready.
+- **Who is missing** is dimmed and has no tick, and "Waiting for Orrin and Vee" says it in words. Above
+  12 people only those who are missing stand there, and the number.
+- **People who come later** are added and asked. Those who leave go away, and the check doesn't
+  wait for them. People who only watch a share are not asked.
+- It stands above the people, as the [timer](#timer) does, which comes first if both are there. Beside
+  a shared screen it is one line above the screen, with the button.
+
+### Answering from anywhere
+
+![While reading a channel, the call panel asks](desktop-ready-elsewhere.png)
+
+On other pages, the question stands in the call panel, between the signs and the buttons. The panel
+grows upwards. So mute, deafen and leave stay in their place, and nothing covers "Encrypted" or a
+warning. A warning about encryption comes before the question.
+
+![A notification while a game is in front](desktop-ready-game.png)
+
+- **A hotkey** answers without leaving the game. It does nothing while no check is open, and never
+  touches the microphone. It is set on the page for hotkeys. None is set at first, because it could
+  already mean something in a game. The card offers "Set a hotkey" until the person sets one or
+  turns the offer off.
+- **When Null9 is not in front,** a notification has the question, the person's own hotkey and "I'm
+  ready". It goes away with the check. Windows can hold notifications back during a game, so a short
+  sound comes too.
+- **On Android,** the notification has the button, also on the locked screen. The one for the call stays
+  as it is.
+- **With "Do not disturb"** no notification comes. The sounds do, because they belong to the call, like
+  those for joining.
+
+### How a ready check ends
+
+![After answering, for the person who asked, everyone ready, someone missing, ended early, and without a hotkey](desktop-ready-states.png)
+
+- **Everyone is ready:** a second sound for all, and the card goes away after 10 seconds.
+- **After 2 minutes:** "Orrin did not answer", or "Orrin and 3 others", for a minute. Nobody is
+  marked, and no list is kept. "Ask again" starts a new one, for everyone in the call.
+- **"End it"** is there for the person who asked and for those who may move members.
+- **If the person who asked leaves,** the check goes on.
+- **The sounds** come from each app and never go into the call. One switch in the settings, with the
+  other sounds, turns both off. Someone who is deafened hears none.
+- **A lost connection** of this device shows "Reconnecting" in place of the button. A restart of the
+  server ends the check without a message.
+- A screen reader says "Mako asks if you are ready", with the hotkey if there is one, then "Everyone
+  is ready", or who was missing. Single answers are not read out.
+
+![In a call, on another page, on the locked screen, and with someone missing, on Android](android-ready.png)
+
+| From | What |
+| --- | --- |
+| The server | Who asked, who is asked, who is ready and when it ends, live, for the people in the call |
+| | How it ended, and who was missing |
+| | Whether this person may end it |
+| | A line of text for older apps: "Mako asks if everyone is ready. Update Null9 to answer" |
+
+## Wheel
+
+For [#567](https://github.com/Sinoffate/null9/issues/567).
+
+![Filling a wheel](desktop-wheel-make.png)
+
+- **Entries** have up to 60 characters. Enter goes to the next one, and pasting several lines makes
+  several. The list scrolls. "Spin" waits until there are two.
+- **"People in Workshop"** and **"Games of a vote"** add to the list. The second offers the votes that
+  the person can see, and is not there if there are none.
+- **The same entry twice** is refused with "Already on the wheel", because it would count more than
+  the others. Two people with the same name get their usernames added.
+- **Nobody sees anything before "Spin".** What was typed stays until it is thrown away or Null9
+  closes.
+- **The window says that everyone in the channel sees the entries.** The server reads them, as it does
+  the messages in a channel, and stores nothing.
+
+![The wheel turns for everyone](desktop-wheel.png)
+
+- **It turns for 5 seconds** and slows down on the entry that the server picked. The entry at the pointer
+  stands beside it in words. Someone who comes in the middle sees the rest of it, and later the
+  result.
+- **Everyone in the call can start one.** Only the person who did, or someone who may move members, can
+  spin it again or take it away for all.
+- **Names on the wheel** are cut off if they don't fit, and are left out above 12 entries. The result is
+  always written in full beside it. The colors mean nothing.
+- **It stands above the people** and never on the call panel. On other pages, the panel says "The wheel
+  turns" and then "The wheel chose Valheim" for 10 seconds. A press leads to it.
+- **A short sound** comes when it lands, in each app, with a switch among the other sounds. There is no
+  notification.
+
+![The result, for others, with less motion, an order, many entries, and beside a shared screen](desktop-wheel-states.png)
+
+- **"Take it out and spin again"** keeps a numbered list of what was chosen, so a group can make an
+  order. The last entry is added without a spin, and "Copy the order" takes the button's place.
+- **People who want less motion** see the result at once, by the setting of their system or of Null9.
+  It says why nothing turned. They know it 5 seconds before the others.
+- **Beside a shared screen** it is one line with "Show the wheel".
+- **It goes away** when its owner closes it, when the call ends, or 10 minutes after the last spin.
+  Everyone else can close it for themselves.
+- A screen reader says "Mako spins a wheel with 6 entries", and then "The wheel chose Valheim". It does
+  not read what passes the pointer. In the window, the wheel is a picture, and the list holds
+  everything.
+
+![Filling the wheel, turning, the result, and with less motion on Android](android-wheel.png)
+
+| From | What |
+| --- | --- |
+| The server | The entries, the picked one, when the wheel started, and what was taken out, for the people in the call |
+| | Whether this person may spin it again |
+| | A refusal with its reason, for example if a ready check is open |
+| | A line of text for older apps, with the result: "The wheel chose Valheim" |
+
 ## In the other interfaces
 
 They need a way in and nothing new to look at. The cards and the page of events open in the normal
-view, with the usual way back. "Teams" and "Timer" join the menu "More" of a call. The time left
-stands where an interface shows the state of the call. The command line gets `/players`,
-`/events`, `/teams` and `/timer 15`, and each opens its window or page. `/timer 15` starts at once.
+view, with the usual way back. The four entries of "Game night" join the menu "More" of a call. The time left
+and "Are you ready?" stand where an interface shows the state of the call, and "I'm ready" is one
+press away in each of them. The wheel opens in the normal view. The command line gets `/players`,
+`/events`, `/teams` and `/wheel`, and each opens its window or page. `/timer 15` and `/ready` start
+at once, and `/ready` also answers.
 
 ## Beyond the plan
 
@@ -300,3 +430,9 @@ These points came up while drawing. `planner` agreed on 2026-12-30, and the plan
    rounds that is one more press each time. An exception would need `security-engineer` to
    agree, and is not proposed here.
 5. **One answer to an event,** and no "maybe".
+
+For the ready check and the wheel, `planner` has not looked at these yet:
+
+1. **A yes can be taken back** until everyone is ready.
+2. **No hotkey is set at first,** and the card offers to set one.
+3. **The same entry can't be on the wheel twice.**
