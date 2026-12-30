@@ -86,7 +86,8 @@ void main() {
       ),
     );
     await tapOn(tester, find.text('Copy the time'));
-    expect(copied, 'Sunday, 3 March 2019, 8:00 PM');
+    // With its zone, for whoever gets it.
+    expect(copied, writeMoment(_moment));
   });
 
   testDesktop('the plus menu adds a time', (tester) async {

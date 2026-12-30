@@ -86,7 +86,8 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 - **In a message** the time has a border and a clock, so that it doesn't look like something someone typed. "Today", "tomorrow"
   and "yesterday" are in words, and up to 6 days ahead or back the weekday stands first.
-- **Hovering, the keyboard's focus or a long press** shows the full date. "Copy the time" is in the menu of the message.
+- **Hovering, the keyboard's focus or a long press** shows the full date. "Copy the time" is in the menu of the message, and gives
+  the time with its zone.
 - **In the message box** it is one piece: one press of Backspace takes it out, and a click opens the window
   again.
 - **On a narrow screen** it breaks between the time and "in 3 days", never inside either.
@@ -102,7 +103,7 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 | From | What |
 | --- | --- |
-| The app | The text of the time with its zone, and the exact moment beside it |
+| The app | The text of the time in UTC, which is all that says when it is |
 | The server | Nothing new. It stores the message as typed |
 
 ## Files and links

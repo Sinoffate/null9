@@ -142,7 +142,13 @@ String distanceTo(DateTime moment, {required DateTime now}) {
   if (days < 365) return count((days / 30.44).round(), 'month');
   final years = (to.year - from.year).abs();
   if (years <= 1) return isPast ? 'last year' : 'next year';
-  return count(years, 'year');
+  final (first, last) = isPast ? (to, from) : (from, to);
+  final isWhole = !DateTime(
+    first.year + years,
+    first.month,
+    first.day,
+  ).isAfter(last);
+  return count(isWhole ? years : years - 1, 'year');
 }
 
 /// Such as "Monday".

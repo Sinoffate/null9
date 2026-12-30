@@ -151,11 +151,8 @@ class _MessageTileState extends State<MessageTile> {
             onPressed: () => Clipboard.setData(
               ClipboardData(
                 text: [
-                  for (final moment in [first, ...others])
-                    longMoment(
-                      moment,
-                      has24Hours: MediaQuery.alwaysUse24HourFormatOf(context),
-                    ),
+                  // With the zone, or it would be another time for someone elsewhere.
+                  for (final moment in [first, ...others]) writeMoment(moment),
                 ].join('\n'),
               ),
             ),

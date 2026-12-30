@@ -108,6 +108,11 @@ void main() {
     expect(at(DateTime(2025, 3, 3)), 'last year');
     expect(at(DateTime(2027, 12, 3)), 'next year');
     expect(at(DateTime(2020)), '6 years ago');
+    // Whole years, and not how many times the year changes.
+    for (final (year, words) in [(2028, 'in 1 year'), (2029, 'in 2 years')]) {
+      final far = DateTime(year, 1, 5);
+      expect(distanceTo(far, now: DateTime(2026, 12, 29)), words);
+    }
     expect(
       distanceTo(DateTime(2028, 12, 31), now: DateTime(2028)),
       'next year',
