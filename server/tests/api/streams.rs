@@ -55,7 +55,8 @@ impl Scene {
 
     async fn deny(&self, permissions: Value) {
         let path = format!("/channels/{}/overrides/members/{}", self.lounge, self.bob.id);
-        self.ann.put(&path, json!({ "deny": permissions })).await.ok(204);
+        let body = json!({ "deny": permissions, "knows_parts": true });
+        self.ann.put(&path, body).await.ok(204);
     }
 
     async fn lounge_as_seen_by(&self, who: &Client) -> Value {
@@ -158,12 +159,15 @@ async fn permissions_decide_who_streams_and_who_reads(db: PgPool) {
     let made = start(&s.ann, &s.lounge, "Secret plans").await;
     let reply = json!({ "body": "secret answer", "thread_root_id": made["id"] });
     s.ann.post_message(&s.lounge, reply.clone()).await.ok(201);
-    for permission in ["connect", "share_screen"] {
+    for permission in ["connect", "share_screen", "start_streams"] {
         s.deny(json!([permission])).await;
         s.bob.post(&path, stream("")).await.ok(403);
     }
     s.deny(json!(["send_messages"])).await;
     s.bob.post_message(&s.lounge, reply.clone()).await.ok(403);
+    s.bob.post(&path, stream("")).await.ok(201);
+
+    s.deny(json!(["share_sound"])).await;
     s.bob.post(&path, stream("")).await.ok(201);
 
     s.deny(json!(["view_channel"])).await;
@@ -343,11 +347,13 @@ async fn a_stream_does_not_care_about_the_call(db: PgPool) {
 #[sqlx::test]
 async fn losing_a_permission_ends_a_stream_outside_the_call(db: PgPool) {
     let mut o = Outside::new(db).await;
-    for denied in ["share_screen", "connect"] {
+    for denied in ["share_screen", "start_streams", "connect"] {
         o.s.deny(json!([denied])).await;
         assert_eq!(o.sharer.ended().await, "removed");
         o.wait_for(&[]).await;
-        assert_eq!(o.token(&o.s.bob).await, 403);
+        // With only the stream gone, he may still share in the call. He is not in it.
+        let refused = if denied == "start_streams" { 409 } else { 403 };
+        assert_eq!(o.token(&o.s.bob).await, refused);
         o.s.deny(json!([])).await;
         // An old token lets nobody back in.
         o.media.set(json!({ (o.s.lounge.as_str()): [o.share] }));
