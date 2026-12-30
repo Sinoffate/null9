@@ -1,0 +1,65 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+/// A font that only one interface uses. It is read when that interface is first shown, so
+/// that it costs nobody else any memory.
+enum SceneFont {
+  limelight('Limelight', 'Limelight'),
+  josefinSans('Josefin Sans', 'JosefinSans');
+
+  const SceneFont(this.family, this._file);
+
+  final String family;
+  final String _file;
+
+  static final _asked = <SceneFont>{};
+
+  /// Reads it, unless that was asked before.
+  Future<void> load() async {
+    if (!_asked.add(this)) return;
+    try {
+      final font = FontLoader(family)
+        ..addFont(rootBundle.load('fonts/$_file.ttf'));
+      await font.load();
+    } on Object catch (error) {
+      // The app's own font stands in for it.
+      debugPrint('No font $family: $error');
+    }
+  }
+
+  /// Shows the licences of these fonts with the others.
+  static void registerLicences() => LicenseRegistry.addLicense(() async* {
+    for (final font in values) {
+      yield LicenseEntryWithLineBreaks([
+        font.family,
+      ], await rootBundle.loadString('fonts/OFL-${font._file}.txt'));
+    }
+  });
+}
+
+/// Reads [fonts] for [child]. Until they are there, its text has the app's own font.
+class SceneFonts extends StatefulWidget {
+  const SceneFonts({super.key, required this.fonts, required this.child});
+
+  final List<SceneFont> fonts;
+  final Widget child;
+
+  @override
+  State<SceneFonts> createState() => _SceneFontsState();
+}
+
+class _SceneFontsState extends State<SceneFonts> {
+  @override
+  void initState() {
+    super.initState();
+    for (final font in widget.fonts) {
+      unawaited(font.load());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

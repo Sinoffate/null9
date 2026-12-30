@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/recording/recording_parts.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/who_is_here.dart';
@@ -57,6 +58,11 @@ final callButtons = [
 ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // A font that arrives while a test ends would count as an animation left running.
+  setUpAll(
+    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+  );
   setUp(() => it = OpenApp()..watcher = FakeWatcher());
 
   test('Each has an id of its own', () {

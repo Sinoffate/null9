@@ -5,9 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../call/call_key_link.dart';
-import '../call/call_service.dart';
-import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
@@ -26,6 +23,7 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
 import 'caller_menu.dart';
+import 'caller_sign.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
 import 'closed_sign.dart';
@@ -186,40 +184,6 @@ class _ChannelListState extends State<ChannelList> {
       (id, session.nameOf(id), caller),
   ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
 
-  /// What stands beside someone in this person's own call. That is about their most
-  /// doubtful device, because all of them are one row here. Nothing means that nothing was
-  /// found, and the window about the call has the rest.
-  _CallerSign? _signOf(Channel channel, String userId) {
-    if (channel.id != session.callChannel?.id || userId == session.account.id) {
-      return null;
-    }
-    final state = session.calls.state.value;
-    // Nothing is known about anyone yet.
-    if (state.phase == CallPhase.idle || state.phase == CallPhase.joining) {
-      return null;
-    }
-    final checks = session.codeChecks;
-    final person = checks.sorted
-        .where((person) => person.userId == userId)
-        .firstOrNull;
-    if (person == null) {
-      return (trust: null, isBlocked: false, words: 'Connecting');
-    }
-    final isBlocked = EncryptionStatus.of(state).blocked
-        .any((one) => !one.isShare && one.id.split(':').first == userId);
-    final trust = checks.trustOf(person);
-    final hasSign = standsOut(trust);
-    if (!hasSign && !isBlocked) return null;
-    return (
-      trust: hasSign ? trust : null,
-      isBlocked: isBlocked,
-      words: [
-        if (isBlocked) soundBlocked,
-        if (hasSign) trustWords(checks, person),
-      ].join('. '),
-    );
-  }
-
   /// Someone in the call in [channel], as far as this device knows.
   Widget _callerRow(
     BuildContext context,
@@ -261,7 +225,7 @@ class _ChannelListState extends State<ChannelList> {
           : null,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
-      sign: _signOf(channel, id),
+      sign: callerSignOf(session, channel, id),
       whisper: !isInServerCall
           ? null
           : widget.whispers?.isWhisperingToMe(id) ?? false
@@ -1052,8 +1016,6 @@ class _NameFieldState extends State<_NameField> {
 /// What someone does or is right now, at the end of their row.
 typedef _CallerMark = ({IconData icon, String words, Color colour});
 
-typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
-
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
@@ -1102,7 +1064,7 @@ class _CallerRow extends StatelessWidget {
   final bool isMissing;
 
   /// Null outside this person's own call.
-  final _CallerSign? sign;
+  final CallerSign? sign;
 
   @override
   Widget build(BuildContext context) => id == session.account.id

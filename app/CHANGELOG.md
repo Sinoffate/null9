@@ -84,6 +84,9 @@ The first version of the app, for testing calls between a few people.
   settings. It goes along when you share the theme. Older versions can not read such a theme.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
+- Turn the whole app into an old radio: turn the needle to look into voice channels, and people
+  glow as they talk. Pick it on a computer in Null9 settings, under Look. "Normal view" at the
+  top always leads back.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,

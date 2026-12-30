@@ -242,6 +242,103 @@ class CallActions {
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
 }
 
+/// A button of the call: what it does now, and its words.
+typedef CallControl = ({
+  IconData icon,
+  String text,
+
+  /// What does the same in the command line interface.
+  String command,
+
+  /// What a screen reader says, where [text] is too short.
+  String? label,
+
+  /// Whether it stands out, because pressing it again undoes something.
+  bool isOn,
+  bool isLeave,
+
+  /// Null while it can't be used.
+  VoidCallback? onTap,
+});
+
+/// The buttons that every call has in every interface: mute, deafen, share and leave.
+List<CallControl> callControls(
+  CallActions actions,
+  Session session,
+  Channel channel, {
+  bool hasShare = true,
+}) {
+  final calls = session.calls;
+  final state = calls.state.value;
+  final maySpeak = actions.maySpeak;
+  final isJoining =
+      state.phase == CallPhase.joining || state.phase == CallPhase.idle;
+  return [
+    (
+      icon: state.isMuted
+          ? Icons.mic_off_outlined
+          : state.isMicrophoneOpen
+          ? Icons.mic
+          : Icons.mic_none,
+      text: !maySpeak
+          ? 'Muted'
+          : state.isMuted
+          ? 'Unmute'
+          : 'Mute',
+      command: state.isMuted ? 'unmute' : 'mute',
+      label: maySpeak ? null : session.muteReason(channel),
+      isOn: state.isMuted,
+      isLeave: false,
+      onTap: actions.mute,
+    ),
+    (
+      icon: state.isDeafened
+          ? Icons.headset_off_outlined
+          : Icons.headset_outlined,
+      text: state.isDeafened ? 'Undeafen' : 'Deafen',
+      command: state.isDeafened ? 'undeafen' : 'deafen',
+      label: state.isDeafened
+          ? 'Undeafen, to hear the call again, and be heard unless you were '
+                'muted before'
+          : 'Deafen, to hear nothing and be muted',
+      isOn: state.isDeafened,
+      isLeave: false,
+      onTap: actions.deafen,
+    ),
+    if (hasShare && canShare(calls))
+      // The panel about the share has the same button.
+      if (actions.isSharing && calls.watching.state.value.own == null)
+        (
+          icon: Icons.stop_screen_share_outlined,
+          text: 'Stop',
+          command: 'stop',
+          label: 'Stop sharing',
+          isOn: true,
+          isLeave: false,
+          onTap: actions.stopSharing,
+        )
+      else
+        (
+          icon: Icons.monitor,
+          text: 'Share',
+          command: 'share',
+          label: 'Share your screen',
+          isOn: false,
+          isLeave: false,
+          onTap: actions.share,
+        ),
+    (
+      icon: Icons.logout,
+      text: isJoining ? 'Cancel' : 'Leave',
+      command: 'leave',
+      label: isJoining ? 'Cancel joining' : 'Leave call',
+      isOn: false,
+      isLeave: true,
+      onTap: actions.leave,
+    ),
+  ];
+}
+
 /// The call this device is in. It stays on screen whatever else is open.
 class CallBar extends StatelessWidget {
   const CallBar({
@@ -258,6 +355,7 @@ class CallBar extends StatelessWidget {
     this.isPhone = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
+    this.hasButtons = true,
   });
 
   final Session session;
@@ -286,6 +384,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether a stream is on screen, whose page has all that the panels here have.
   final bool isStreamOpen;
+
+  /// False where the screen has [callControls] of its own.
+  final bool hasButtons;
 
   /// Who shares a screen in this person's own call that they don't watch yet.
   String? _nextShare(Channel channel) {
@@ -339,76 +440,20 @@ class CallBar extends StatelessWidget {
         final isIn = state.phase == CallPhase.inCall;
         final actions = CallActions(context, session, settings, priority);
         final maySpeak = actions.maySpeak;
-        final isJoining =
-            state.phase == CallPhase.joining || state.phase == CallPhase.idle;
         final title = switch (state.phase) {
           CallPhase.reconnecting => 'Reconnecting to ${channel.name}',
           CallPhase.inCall => 'In ${channel.name}',
           _ => 'Joining ${channel.name}',
         };
         final buttons = [
-          _CallButton(
-            icon: state.isMuted
-                ? Icons.mic_off_outlined
-                : state.isMicrophoneOpen
-                ? Icons.mic
-                : Icons.mic_none,
-            text: !maySpeak
-                ? 'Muted'
-                : state.isMuted
-                ? 'Unmute'
-                : 'Mute',
-            command: state.isMuted ? 'unmute' : 'mute',
-            label: maySpeak ? null : session.muteReason(channel),
-            back: state.isMuted ? palette.accent : palette.selection,
-            front: state.isMuted ? palette.onAccent : palette.listText,
-            onTap: actions.mute,
-          ),
-          _CallButton(
-            icon: state.isDeafened
-                ? Icons.headset_off_outlined
-                : Icons.headset_outlined,
-            text: state.isDeafened ? 'Undeafen' : 'Deafen',
-            command: state.isDeafened ? 'undeafen' : 'deafen',
-            label: state.isDeafened
-                ? 'Undeafen, to hear the call again, and be heard unless you were '
-                      'muted before'
-                : 'Deafen, to hear nothing and be muted',
-            back: state.isDeafened ? palette.accent : palette.selection,
-            front: state.isDeafened ? palette.onAccent : palette.listText,
-            onTap: actions.deafen,
-          ),
-          if (!isPhone && canShare(calls))
-            // The panel about the share has the same button.
-            if (actions.isSharing && calls.watching.state.value.own == null)
-              _CallButton(
-                icon: Icons.stop_screen_share_outlined,
-                text: 'Stop',
-                command: 'stop',
-                label: 'Stop sharing',
-                back: palette.accent,
-                front: palette.onAccent,
-                onTap: actions.stopSharing,
-              )
-            else
-              _CallButton(
-                icon: Icons.monitor,
-                text: 'Share',
-                command: 'share',
-                label: 'Share your screen',
-                back: palette.selection,
-                front: palette.listText,
-                onTap: actions.share,
-              ),
-          _CallButton(
-            icon: Icons.logout,
-            text: isJoining ? 'Cancel' : 'Leave',
-            command: 'leave',
-            label: isJoining ? 'Cancel joining' : 'Leave call',
-            back: palette.leave,
-            front: palette.onLeave,
-            onTap: actions.leave,
-          ),
+          if (hasButtons)
+            for (final control in callControls(
+              actions,
+              session,
+              channel,
+              hasShare: !isPhone,
+            ))
+              _CallButton(control),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -801,55 +846,51 @@ class MicrophoneSign extends StatelessWidget {
 }
 
 class _CallButton extends StatelessWidget {
-  const _CallButton({
-    required this.icon,
-    required this.text,
-    required this.command,
-    required this.back,
-    required this.front,
-    required this.onTap,
-    this.label,
-  });
+  const _CallButton(this.control);
 
-  final IconData icon;
-  final String text;
-
-  /// What does the same in the command line interface.
-  final String command;
-  final String? label;
-  final Color back;
-  final Color front;
-  final VoidCallback? onTap;
+  final CallControl control;
 
   @override
-  Widget build(BuildContext context) => FilledButton(
-    style: FilledButton.styleFrom(
-      backgroundColor: back,
-      foregroundColor: front,
-      disabledBackgroundColor: Colors.transparent,
-      disabledForegroundColor: context.palette.listMuted,
-      side: onTap == null ? BorderSide(color: context.palette.selection) : null,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      minimumSize: const Size(48, 52),
-    ),
-    onPressed: onTap,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!context.palette.hasLines) Icon(icon, size: 20),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            // As it is typed.
-            context.palette.hasLines ? '/$command' : text,
-            semanticsLabel: label ?? text,
-            maxLines: 1,
-            style: context.palette.hasLines
-                ? const TextStyle(fontSize: 15)
-                : const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final (:icon, :text, :command, :label, :isOn, :isLeave, :onTap) = control;
+    final (back, front) = isLeave
+        ? (palette.leave, palette.onLeave)
+        : isOn
+        ? (palette.accent, palette.onAccent)
+        : (palette.selection, palette.listText);
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: back,
+        foregroundColor: front,
+        disabledBackgroundColor: Colors.transparent,
+        disabledForegroundColor: palette.listMuted,
+        side: onTap == null ? BorderSide(color: palette.selection) : null,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        minimumSize: const Size(48, 52),
+      ),
+      onPressed: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!palette.hasLines) Icon(icon, size: 20),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              // As it is typed.
+              palette.hasLines ? '/$command' : text,
+              semanticsLabel: label ?? text,
+              maxLines: 1,
+              style: palette.hasLines
+                  ? const TextStyle(fontSize: 15)
+                  : const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.normal,
+                    ),
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

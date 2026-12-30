@@ -101,9 +101,12 @@ class InterfaceHost {
   })
   channels;
 
-  /// A channel as the normal view has it, with its name and where to write.
-  final Widget Function(Channel channel, {VoidCallback? onClose}) channelPart;
+  /// A channel as the normal view has it, with its name and where to write. Where there is
+  /// little room, it can leave out the topic.
+  final Widget Function(Channel channel, {VoidCallback? onClose, bool hasTopic})
+  channelPart;
 
-  /// The call as the normal view has it, with every sign and warning about it.
-  final Widget Function() callBar;
+  /// The call as the normal view has it, with every sign and warning about it. An interface
+  /// that shows the buttons in its own way, from [callControls], leaves those out here.
+  final Widget Function({bool hasButtons}) callBar;
 }
