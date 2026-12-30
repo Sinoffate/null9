@@ -394,7 +394,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
@@ -535,6 +535,7 @@ or name of a person.
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
@@ -1054,6 +1055,45 @@ time, because saying it only sometimes would give a hidden channel away.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
 
+### Counters
+
+Numbers that people in a channel count together, such as deaths or wins. Text channels and voice
+channels can both have them.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/counters` | | `view_channel` |
+| `POST /channels/{channel}/counters` | `name`, `number`? (0) | `send_messages` |
+| `POST /counters/{counter}/count` | `step`: `more`, `less` or `undo` | `send_messages` |
+| `PATCH /counters/{counter}` | `name`?, `number`? | `manage_messages` |
+| `DELETE /counters/{counter}` | | `manage_messages` |
+| `PUT /streams/{stream}/counter` | `counter_id`, `corner`: `top_left`, `top_right`, `bottom_left` or `bottom_right` | Being the person who streams |
+| `DELETE /streams/{stream}/counter` | | The same |
+
+```json
+{ "id": "<counter id>", "name": "Deaths", "number": 47, "changed_by": "<user id>", "changed_by_name": "Mako", "can_undo": true }
+```
+
+- `GET` answers with the `counters` in the order in which they were added. The other requests answer
+  with the one counter.
+- **Counting** sends a step and never a number, so two people who press at once both count. A
+  counter goes from 0 to 999,999, and a step beyond that answers `409`.
+- **A name** has 1 to 40 characters in one line. A channel has at most 20 counters, and another one
+  answers `409`.
+- **Taking back.** `undo` takes back the last change of a counter, if the caller made it: a step, or
+  a name or number that they typed in. Then it is as it was before, also in who changed it last. If
+  they had just added the counter, it is removed, and the answer is `null`. `can_undo` says whether
+  `changed_by` can do that. Otherwise `undo` answers `409`. What this needs is only in the server's
+  memory, so a restart ends it.
+- `changed_by` and `changed_by_name` are `null` if that person deleted their account.
+- **Live.** Everyone who can see the channel gets all its counters after each change, as
+  `counters`. That has no number and is not repeated, so load the counters again after a lost
+  connection or a `resync`. If one arrives while a request is under way, it is the newer one.
+- **On a stream.** Everyone who gets the stream's message sees `stream_counter` in it, with
+  `counter_id` and `corner`, and each app draws the number itself. It has to be a counter of the
+  stream's own channel. It is left out when there is none, once the counter is removed, and when the
+  stream ends. A removed counter sends no `message_updated`, only `counters`.
+
 ### Slow mode
 
 In a channel with slow mode, each person can write once every so many seconds.
@@ -1512,6 +1552,7 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
@@ -1769,6 +1810,7 @@ nobody else, not even the person themselves:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |

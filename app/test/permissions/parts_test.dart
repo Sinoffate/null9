@@ -63,6 +63,7 @@ const _onServer = {
   'manage_invites',
   'poke',
   'manage_emoji',
+  'use_camera',
 };
 
 void main() {
@@ -188,6 +189,7 @@ void main() {
           'manage_invites',
           'poke',
           'manage_emoji',
+          'use_camera',
         }),
       );
       expect(

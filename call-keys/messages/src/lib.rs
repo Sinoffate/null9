@@ -15,6 +15,7 @@
 
 mod content;
 mod conversation;
+mod copies;
 mod error;
 mod groups;
 mod history;
@@ -37,6 +38,7 @@ use uuid::Uuid;
 
 pub use content::{Content, DeviceKey, File, Text, base64};
 pub use conversation::State;
+pub use copies::{Copy, Packed};
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
 pub use history::{Message, Page, Reaction, Shown, Summary};
@@ -248,7 +250,7 @@ impl Messages {
 
     /// Puts a message into the outbox, and returns its id. `now` is this device's clock.
     pub fn write(&mut self, conversation: Uuid, content: &Content, now: i64) -> Result<Uuid> {
-        if content.is_about_devices() {
+        if content.has_own_call() {
             // Those have calls of their own, which check more.
             return Err(Rule::NotAllowed.into());
         }
@@ -265,7 +267,7 @@ impl Messages {
         content: &Content,
         now: i64,
     ) -> Result<()> {
-        if content.is_about_devices() {
+        if content.has_own_call() {
             return Err(Rule::NotAllowed.into());
         }
         self.change(|change| {
@@ -449,6 +451,45 @@ impl Messages {
             return Err(Error::NotCaughtUp);
         }
         self.change(|change| change.revoke(key, now))
+    }
+
+    /// Packs the history for another device of this person, which they approved, into a new
+    /// sealed file at `path`. Hand it to the server as it is, and then call
+    /// [`Messages::send_history`]. After an error there is no file.
+    pub fn pack_history(&self, own: Uuid, other: Identity, path: &Path) -> Result<Packed> {
+        self.store.look(|change| change.pack_history(own, other, path))
+    }
+
+    /// Tells that device where the copy is, and gives it the key. Nobody hears it while a
+    /// device that the person has not approved is in their own group.
+    pub fn send_history(
+        &mut self,
+        own: Uuid,
+        other: Identity,
+        file: &File,
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| change.send_history(own, other, file, now))
+    }
+
+    /// The copies that wait for this device, oldest first. Only from devices that the person
+    /// approved, and only once they approved this one.
+    ///
+    /// Before taking one, read every line that has a welcome for this device.
+    pub fn copies(&self, own: Uuid) -> Result<Vec<Copy>> {
+        self.store.look(|change| change.copies(own))
+    }
+
+    /// Puts everything from a copy into the history that is not there, or nothing after an
+    /// error. `number` is that of the [`Copy`], and `sealed` the file from the server.
+    /// Returns how many messages are new.
+    pub fn take_copy(&mut self, own: Uuid, number: u64, sealed: &Path) -> Result<u64> {
+        self.change(|change| change.take_copy(own, number, sealed))
+    }
+
+    /// Forgets a copy that the person doesn't want, or that the server doesn't have.
+    pub fn drop_copy(&mut self, own: Uuid, number: u64) -> Result<()> {
+        self.change(|change| change.drop_copy(own, number))
     }
 }
 

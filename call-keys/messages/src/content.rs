@@ -106,6 +106,11 @@ pub enum Content {
     DeviceRevoked {
         device_keys: Vec<DeviceKey>,
     },
+    /// A copy of the history for one device. Made by [`crate::Messages::send_history`] only.
+    History {
+        session_id: Uuid,
+        file: File,
+    },
 }
 
 impl Content {
@@ -127,6 +132,11 @@ impl Content {
         )
     }
 
+    /// Whether only a call of its own may write it, because that one checks more.
+    pub(crate) fn has_own_call(&self) -> bool {
+        self.is_about_devices() || matches!(self, Self::History { .. })
+    }
+
     /// How the history sorts it, and the message that it is about.
     pub(crate) fn place(&self) -> (&'static str, Option<Uuid>) {
         match self {
@@ -135,6 +145,7 @@ impl Content {
             Self::Delete { of } => ("delete", Some(*of)),
             Self::React { of, .. } => ("react", Some(*of)),
             Self::Name { .. } => ("name", None),
+            Self::History { .. } => ("history", None),
             _ => ("other", None),
         }
     }
@@ -142,6 +153,7 @@ impl Content {
     pub(crate) fn file_ids(&self) -> Vec<Uuid> {
         match self {
             Self::Text(text) => text.files.iter().map(|file| file.id).collect(),
+            Self::History { file, .. } => vec![file.id],
             _ => vec![],
         }
     }
