@@ -30,6 +30,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
+| How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
