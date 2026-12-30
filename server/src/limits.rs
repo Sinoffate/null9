@@ -70,6 +70,8 @@ pub struct Limits {
     friends: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
+    dice: Bucket<Uuid>,
+    table_changes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
     activity: Bucket<Uuid>,
@@ -124,6 +126,9 @@ impl Default for Limits {
             friends: Bucket::new(30.0, 0.2),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
+            // A game master may roll for a dozen monsters at once.
+            dice: Bucket::new(30.0, 1.0),
+            table_changes: Bucket::new(30.0, 1.0),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
@@ -310,6 +315,15 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    pub fn dice(&self, user: Uuid) -> Result<()> {
+        self.dice.take(user)
+    }
+
+    /// For a change to the turns, or becoming the game master.
+    pub fn table_change(&self, user: Uuid) -> Result<()> {
+        self.table_changes.take(user)
     }
 
     /// For raising a hand or taking a break. Others may hear a sound.

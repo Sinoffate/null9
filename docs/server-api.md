@@ -426,7 +426,8 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `has_dice` is
+there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
@@ -1002,7 +1003,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1027,6 +1028,11 @@ time, because saying it only sometimes would give a hidden channel away.
   copy instead of posting twice.
 - **Text.** Up to 8,000 characters, stored as typed. The app does the formatting and
   must treat the text as untrusted.
+- **Dice.** Send `roll` such as `2d6+3 climbing` instead of `body` and `file_ids`, and the server
+  rolls. The rules for dice are those of [dice in a call](#dice-and-turns). The message then has
+  `roll` with `dice`, `what_for`, `rolled` and `total`, and its `body` says the same for older
+  apps: `Rolled 2d6+3 climbing: 14 (5, 6)`. It can be deleted, but not edited. Sending it again
+  with the same `nonce` does not roll again.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
@@ -1495,6 +1501,68 @@ While a priority speaker talks, each app plays the others more quietly for its o
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
 
+### Dice and turns
+
+For playing at a table together: dice that everyone in the call sees, a game master with rolls
+that only they see, and whose turn it is. The app does not use this yet.
+
+| Request | Body | Needs, besides this device in the call |
+| --- | --- | --- |
+| `GET /channels/{channel}/table` | | |
+| `POST /channels/{channel}/table/rolls` | `dice`, and optionally `hidden` | `send_messages`. To hide it, being the game master |
+| `PUT /channels/{channel}/table/game-master` | | `send_messages`, and no other game master |
+| `PUT /channels/{channel}/table/turns` | `revision`, `turns`, and optionally `current` and `round` | `send_messages`. If there is a game master, being them |
+| `POST /channels/{channel}/table/turns/next` | `revision` | The same, or that it is the person's own turn |
+| `DELETE /channels/{channel}/table/game-master` | | Being the game master, or `move_members`. It also works from outside the call |
+
+`GET` answers with everything. `rolls` has the oldest first:
+
+```json
+{
+  "game_master": "<user id>",
+  "revision": 4,
+  "round": 1,
+  "current": "<turn id>",
+  "turns": [
+    { "id": "<turn id>", "name": "Bob the Bard", "user_id": "<user id>", "initiative": 17 },
+    { "id": "<turn id>", "name": "Goblin" }
+  ],
+  "rolls": [
+    {
+      "id": "<roll id>", "user_id": "<user id>", "rolled_at": "2026-12-30T12:00:00Z",
+      "dice": "2d6+3", "what_for": "climbing",
+      "rolled": [{ "sides": 6, "faces": [2, 5], "minus": false }],
+      "total": 10, "hidden": false
+    }
+  ]
+}
+```
+
+- **Dice** are parts such as `2d6`, `d20`, `d%` and `3`, joined by `+` or `-`. There is at least
+  one die and there are at most 100, with 2 to 1,000 sides, in 20 parts and 100 characters. Each
+  number that is added is at most 10,000. Behind a space can stand what they are for, in up to
+  50 characters: `2d6+3 climbing`. The answer is `201` with the roll, or `400` with the reason.
+- **The server rolls,** with random numbers that are made for secrets. So nobody can change
+  their app to roll better, or work out the next roll. Whoever runs the server could.
+- **A hidden roll** reaches only the game master who made it, on their devices in the call. Nothing
+  tells the others that there was one. It is deleted when their part ends.
+- **The part of the game master** ends when they step down, when someone with `move_members` ends it,
+  or 5 minutes after their last device left the call.
+- **The list of turns** is replaced as a whole. Its order is what counts, and `initiative`, from
+  -1,000 to 1,000, is only shown. The app makes up each `id`. `user_id` is for a turn that a person
+  plays, who has to be in the call when they are added. There are at most 50 turns, with names of
+  up to 64 characters. Without a game master, everyone in the call who has `send_messages` can
+  change it.
+- **`revision`** is that of the list that the person sees. If someone changed it since, the answer is
+  `409`, and the app loads the table again. Otherwise the answer is the new list.
+- **`next`** goes to the first turn if there is no `current`, and starts a new `round` after the last.
+- Devices in the call get `dice_rolled` with `roll`, and `table_changed` with everything but
+  `rolls`. After a lost connection or a `resync`, load the table again.
+- The server keeps this in memory only, with the last 50 open and the last 50 hidden rolls. It is
+  never stored or logged. It goes 10 minutes after the last person left the call, and when this
+  server restarts. Deleting an account takes out that person's rolls and turns.
+- Dice in a text channel are a [message](#messages) instead.
+
 ### Raised hands and breaks
 
 | Request | Needs |
@@ -1644,6 +1712,8 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
+| `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
@@ -1910,6 +1980,8 @@ nobody else, not even the person themselves:
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
+| Dice rolled by one person | 30, then 1 a second |
+| Changes to the game master and the turns by one person | 30, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | News about its connection from one device | 5, then 1 every 2 seconds |

@@ -48,6 +48,7 @@ mod spacers;
 mod statuses;
 mod stream_follows;
 mod streams;
+mod table;
 mod talking;
 mod temporary;
 mod themes;

@@ -36,6 +36,7 @@ mod color;
 pub mod config;
 mod counters;
 pub mod deletion;
+mod dice;
 mod direct;
 mod emoji;
 pub mod error;
@@ -81,6 +82,7 @@ mod spacers;
 mod statuses;
 mod stream_follows;
 mod streams;
+mod table;
 mod talking;
 mod temporary;
 pub mod text;
@@ -125,6 +127,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    tables: table::Tables,
     signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
@@ -155,6 +158,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
@@ -216,6 +220,7 @@ pub async fn serve(
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(table::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
@@ -365,6 +370,14 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/table", get(table::get))
+        .route("/channels/{channel}/table/rolls", post(table::roll))
+        .route(
+            "/channels/{channel}/table/game-master",
+            put(table::become_master).delete(table::end_master),
+        )
+        .route("/channels/{channel}/table/turns", put(table::set_turns))
+        .route("/channels/{channel}/table/turns/next", post(table::next_turn))
         .route(
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
