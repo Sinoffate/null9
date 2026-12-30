@@ -1159,6 +1159,8 @@ An event looks like this:
   one, the event is over 4 hours after its start.
 - `channel_id` is a voice channel that stays, so no temporary one. Deleting that channel deletes
   its events, and tells nobody.
+- When someone deletes their account, the events that they planned go too. Those who said yes are
+  not told.
 - The list has the events that are not over, the next one first, and one that was called off for a
   day. Nothing says when an event gets over, so the app takes it away by itself.
 - `people` is everyone who comes, in the order in which they said so. Saying it again
