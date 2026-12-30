@@ -444,7 +444,7 @@ Playing one:
 
 | From | What |
 | --- | --- |
-| The server | A file marked as a voice message, with its length. Apps from 0.4 show it as a file |
+| The server | Nothing new. It is a file, and its name says that it is a voice message and how long. Apps from 0.4 show it as a file |
 | The app | The chosen microphone and noise removal, without a call. No copy left on the disk |
 
 ![Choosing an emoji, the emoji of a server, recording, and listening before sending, on Android](android-emoji-voice.png)

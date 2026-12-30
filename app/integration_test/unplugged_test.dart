@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/message_recorder.dart';
 import 'package:null9/call/microphone_test.dart';
 import 'package:null9/call/system_microphone.dart';
 import 'package:null9/voice_input/sound_settings.dart';
@@ -103,6 +104,7 @@ void main() {
         calls: a,
         watcher: null,
         test: LoopbackMicrophoneTest(),
+        recorder: MicrophoneRecorder(a),
         save: (_) async {},
         settings: VoiceSettings(
           microphoneId: isChosen ? id : null,
