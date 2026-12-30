@@ -98,7 +98,8 @@ The idea list called this small. The rules about who sees what make it medium.
 - **It changes between two moments,** never in the middle of typing or while a menu is open.
 - **Other interfaces** that have a day and a night of their own can follow it too.
 - **It waits** until 3 seconds after the last key, until nothing is pressed or dragged, and until
-  every menu and window is closed. It then looks once a second, so it can come a second later.
+  every menu and window is closed. It looks
+  once a second, and after a minute every 10 seconds, so it can come that much later.
 - **Only the colors, the backdrop and the corners change.** The side of the channel list, the
   spacing and the text size are those of the theme for the day, so nothing jumps.
 - **Turning it on** puts the theme in use where its background fits. "Daylight" or "Null9 dark" takes

@@ -97,6 +97,41 @@ void main() {
     end();
   });
 
+  testWidgets('asks again when the app is back, if there was no answer', (
+    tester,
+  ) async {
+    var says = false;
+    await open(
+      tester,
+      clock: DateTime(2026, 12, 30, 21),
+      withSystem: true,
+      systemSays: () async => says,
+    );
+    expect(settings.half, HalfOfDay.night);
+    says = true;
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(settings.half, HalfOfDay.day);
+    end();
+  });
+
+  testWidgets('looks less often behind a window that stays open', (
+    tester,
+  ) async {
+    await open(tester);
+    final finger = await tester.startGesture(const Offset(100, 100));
+    await tester.pump(const Duration(minutes: 5));
+    await finger.up();
+    await tester.pump(const Duration(seconds: 10));
+    expect(settings.half, HalfOfDay.night);
+    end();
+  });
+
   testWidgets('asks the system only once, and only if it counts', (
     tester,
   ) async {
@@ -174,7 +209,7 @@ void main() {
     await open(tester);
     final finger = await tester.startGesture(const Offset(100, 100));
     await finger.moveBy(const Offset(50, 0));
-    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 30));
     expect(settings.half, HalfOfDay.day);
     await finger.up();
     await tester.pump(const Duration(seconds: 1));
@@ -195,7 +230,7 @@ void main() {
       ),
     );
     menu.open();
-    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 30));
     expect(find.text('Reply'), findsOneWidget);
     expect(settings.half, HalfOfDay.day);
     menu.close();
@@ -217,7 +252,7 @@ void main() {
         builder: (_) => const AlertDialog(title: Text('Leave?')),
       ),
     );
-    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 30));
     expect(find.text('Leave?'), findsOneWidget);
     expect(settings.half, HalfOfDay.day);
     app.pop();

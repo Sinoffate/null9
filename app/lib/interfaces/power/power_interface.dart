@@ -32,6 +32,7 @@ final powerInterface = AppInterface(
     page: (_) => PowerLook.desk,
   ),
   pages: PowerLook.pages.of,
+  dayAndNight: 'a day and a night outside the window',
   fonts: const [SceneFont.dotGothic16],
 );
 

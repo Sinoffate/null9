@@ -11,7 +11,7 @@ import 'half_of_day.dart';
 /// person has one for each.
 ///
 /// It never changes while they type, press something, or have a menu or window open. Then it
-/// looks again every second. Without two themes it does nothing at all.
+/// looks again every second, and after a minute every 10 seconds. Without two themes it does nothing at all.
 class DayChanger with WidgetsBindingObserver {
   DayChanger(
     this._settings, {
@@ -26,11 +26,12 @@ class DayChanger with WidgetsBindingObserver {
   /// Whether this system says if it is light or dark. Flutter calls it light if not.
   final Future<bool> Function() _askSystem;
 
-  /// True until the system answered, because most do say it.
-  bool _systemSays = true;
   bool _hasAsked = false;
   bool _isOn = false;
   Timer? _next;
+
+  /// How often a change that is due had to wait.
+  int _waits = 0;
 
   static const _quiet = Duration(seconds: 3);
 
@@ -94,15 +95,11 @@ class DayChanger with WidgetsBindingObserver {
 
   Future<void> _ask() async {
     _hasAsked = true;
-    final says = await _askSystem();
-    if (says == _systemSays) return;
-    _systemSays = says;
-    if (_isOn) _check();
+    // This leads to [_check] if it is news.
+    _settings.systemSaysLightOrDark = await _askSystem();
   }
 
-  bool get _usesTimes => !_settings.dayFollowsSystem || !_systemSays;
-
-  HalfOfDay get _due => _usesTimes
+  HalfOfDay get _due => _settings.dayUsesTimes
       ? HalfOfDay.at(_now(), day: _settings.dayFrom, night: _settings.nightFrom)
       : _app.platformDispatcher.platformBrightness == Brightness.dark
       ? HalfOfDay.night
@@ -114,16 +111,18 @@ class DayChanger with WidgetsBindingObserver {
     final due = _due;
     if (due != _settings.half) {
       if (_isBusy) {
-        _next = Timer(const Duration(seconds: 1), _check);
+        // A window can stay open for hours.
+        _next = Timer(Duration(seconds: _waits++ < 60 ? 1 : 10), _check);
         return;
       }
       // This leads back here once more.
       _settings.half = due;
       return;
     }
+    _waits = 0;
     // At the start of every minute, and not only at the next change, because the clock can be
     // set and a computer can sleep.
-    if (_usesTimes) {
+    if (_settings.dayUsesTimes) {
       _next = Timer(Duration(seconds: 60 - _now().second), _check);
     }
   }
@@ -197,6 +196,9 @@ class DayChanger with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _check();
+    if (state != AppLifecycleState.resumed) return;
+    // What answers on a Linux desktop can start later than this app.
+    if (!_settings.systemSaysLightOrDark) _hasAsked = false;
+    _check();
   }
 }

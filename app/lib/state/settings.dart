@@ -174,6 +174,20 @@ class Settings extends ChangeNotifier {
   set dayFollowsSystem(bool follows) =>
       setChoice(_daySystem, follows ? null : false);
 
+  bool _systemSays = true;
+
+  /// Whether the system says if it is light or dark. `DayChanger` finds that out. It is not
+  /// saved.
+  bool get systemSaysLightOrDark => _systemSays;
+  set systemSaysLightOrDark(bool says) {
+    if (says == _systemSays) return;
+    _systemSays = says;
+    notifyListeners();
+  }
+
+  /// Whether the theme changes at [dayFrom] and [nightFrom].
+  bool get dayUsesTimes => !dayFollowsSystem || !_systemSays;
+
   (int, int) get _dayTimes {
     final day = choice<int>(_dayFrom) ?? 8 * 60;
     final night = choice<int>(_nightFrom) ?? 20 * 60;
@@ -213,9 +227,14 @@ class Settings extends ChangeNotifier {
 
   /// How the app looks now. The layout is that of the day at night too, so that nothing
   /// jumps when it changes.
-  Look get shownLook => !followsDay
-      ? _look
-      : _withLayoutOf(themeFor(HalfOfDay.day), themeFor(_half));
+  Look get shownLook => followsDay ? lookFor(_half) : _look;
+
+  /// How the app looks in one half, with the layout of the day.
+  Look lookFor(HalfOfDay half) =>
+      _withLayoutOf(themeFor(HalfOfDay.day), themeFor(half));
+
+  /// The theme in use now, with a layout of its own.
+  Look get themeOfNow => followsDay ? themeFor(_half) : _look;
 
   static const _interface = 'look.interface';
 

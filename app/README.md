@@ -146,6 +146,7 @@ first.
   A person can have a theme for the day and one for the night. `day_changer.dart` decides when
   to go from one to the other, and never does it while they type or have a menu open. Draw with
   `Settings.shownLook`, which is the theme of now. `Settings.look` is the one they had before.
+  `screens/day_themes.dart` is where they choose them.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.

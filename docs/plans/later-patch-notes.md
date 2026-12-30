@@ -6,4 +6,7 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
-Nothing yet.
+## Make it yours
+
+- One theme for the day, one for the night. Null9 changes with your system, or at two times that you
+  set, and never while you type or have a menu open. You find it under Look, in the settings.
