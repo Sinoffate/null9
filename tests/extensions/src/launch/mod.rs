@@ -3,7 +3,7 @@
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
-mod windows;
+pub mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as system;
