@@ -6,6 +6,7 @@ use std::{
 
 use null9_server::{
     App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
+    version,
 };
 use sqlx::{
     ConnectOptions, Connection, PgPool,
@@ -41,6 +42,7 @@ async fn main() -> ExitCode {
         .with_ansi(std::io::stderr().is_terminal())
         .with_writer(std::io::stderr)
         .init();
+    null9_server::log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
@@ -65,6 +67,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), String> {
+    tracing::info!(version = version::running(), "starting");
     let config = config::Config::from_env()?;
     let listen = config.listen;
     if config.calls.is_none() {
@@ -97,7 +100,9 @@ async fn run() -> Result<(), String> {
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
     tracing::info!(%listen, "ready");
-    serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())
+    serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())?;
+    tracing::info!("stopped");
+    Ok(())
 }
 
 async fn stop_signal() {

@@ -36,6 +36,7 @@ mod reactions;
 mod recording;
 mod security_keys;
 mod seerr;
+mod server_log;
 mod setup;
 mod shares;
 mod sound;

@@ -18,6 +18,7 @@ use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tokio::{sync::broadcast::error::RecvError, time};
+use tracing::{Instrument, Span};
 use uuid::Uuid;
 
 use crate::{
@@ -173,17 +174,40 @@ pub fn accept<F: Future<Output = ()> + Send + 'static>(
 ) -> Result<Response> {
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
     let upgrade = upgrade.max_message_size(most_bytes).max_frame_size(most_bytes);
-    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| async move {
-        let _slot = slot;
-        run(socket).await;
+    let request = Span::current();
+    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| {
+        async move {
+            let _slot = slot;
+            run(socket).await;
+        }
+        .instrument(request)
     }))
 }
 
 /// Why a connection ended.
 pub enum End {
-    /// The app went away, so there is nobody to tell.
-    Gone,
+    /// There is nobody to tell. Says why, for the log.
+    Gone(&'static str),
     Close((u16, &'static str)),
+}
+
+/// The app closed the connection, or it broke.
+pub const LEFT: End = End::Gone("the app went away");
+/// Nothing came from the app for too long.
+pub const SILENT: End = End::Gone("the app went silent");
+/// The app did not take what we sent it.
+const STUCK: End = End::Gone("the app did not take a message");
+
+impl End {
+    /// Logs why the connection ended, but not whose it was.
+    pub fn log(&self, kind: &'static str, opened: time::Instant) {
+        let (code, why) = match self {
+            End::Gone(why) => (None, *why),
+            End::Close((code, why)) => (Some(*code), *why),
+        };
+        let seconds = opened.elapsed().as_secs();
+        tracing::info!(kind, code, why, seconds, "live connection ended");
+    }
 }
 
 impl From<Error> for End {
@@ -202,6 +226,7 @@ impl From<sqlx::Error> for End {
 }
 
 async fn run(app: App, caller: Caller, mut socket: WebSocket) {
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
@@ -224,6 +249,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         qualities: HashMap::new(),
     };
     let Some(FromApp::Resume { cursors }) = hello else {
+        End::Close(BAD_HELLO).log("app", opened);
         feed.wire.close(BAD_HELLO).await;
         return;
     };
@@ -277,7 +303,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     feed.update_qualities().await?;
                 }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
                         if let Frame::Text(text) = frame
@@ -306,7 +332,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     feed.wire.require_session().await?;
                     feed.wire.send_frame(Frame::Ping(Default::default())).await?;
@@ -315,6 +341,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("app", opened);
+    }
     app.talking.forget(feed.wire.caller.session_id);
     app.activities.forget(feed.wire.caller.session_id, connection);
     app.idle.forget(connection);
@@ -710,7 +739,7 @@ impl Wire {
     pub async fn send_frame(&mut self, frame: Frame) -> Result<(), End> {
         match time::timeout(PATIENCE, self.sink.send(frame)).await {
             Ok(Ok(())) => Ok(()),
-            _ => Err(End::Gone),
+            _ => Err(STUCK),
         }
     }
 

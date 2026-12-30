@@ -17,6 +17,8 @@ use tokio::{
     sync::{Notify, Semaphore, broadcast, watch},
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
+use tracing::Instrument;
+use uuid::Uuid;
 
 pub mod about;
 mod access;
@@ -85,7 +87,7 @@ pub mod two_factor;
 mod typing;
 mod updates;
 mod upload_test;
-mod version;
+pub mod version;
 mod voice;
 mod voice_state;
 mod whispers;
@@ -426,17 +428,39 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
     Ok("ok")
 }
 
+/// Logs where the server panicked. The message is left out, because it can hold anything.
+pub fn log_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map(ToString::to_string);
+        tracing::error!(place, "a part of the server crashed");
+    }));
+}
+
 /// Logs the route's pattern, never the address itself, a header or a body.
+///
+/// Gives the request a number, which stands on every line about it and goes to the app. One
+/// that the app sends is ignored, so that nobody can write into the log.
 async fn log_request(request: Request, next: Next) -> Response {
+    let id = Uuid::new_v4();
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
+    let route = route.as_ref().map_or("unknown", MatchedPath::as_str);
     let started = Instant::now();
-    let response = next.run(request).await;
-    tracing::info!(
-        %method,
-        route = route.as_ref().map_or("unknown", MatchedPath::as_str),
-        status = response.status().as_u16(),
-        ms = started.elapsed().as_millis() as u64,
-    );
+    // As an error, so that the number is there however little is logged.
+    let span = tracing::error_span!("request", %id);
+    let mut response = next.run(request).instrument(span.clone()).await;
+    if let Ok(id) = HeaderValue::try_from(id.to_string()) {
+        response.headers_mut().insert("x-request-id", id);
+    }
+    // Something asks every few seconds, and only a "no" is news.
+    if route != "/healthz" || !response.status().is_success() {
+        let _in_request = span.enter();
+        tracing::info!(
+            %method,
+            route,
+            status = response.status().as_u16(),
+            ms = started.elapsed().as_millis() as u64,
+        );
+    }
     response
 }

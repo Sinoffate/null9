@@ -397,6 +397,10 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
+To find out why something failed, search the logs for the number that belongs to the request,
+such as with `docker compose logs server | grep <number>`. [Debug logs](debug-logs.md) says what the
+server writes down, and what it never does.
+
 ### Check that it keeps running
 
 About a minute after installing or updating, run `docker compose ps -a`. All four, `server`,

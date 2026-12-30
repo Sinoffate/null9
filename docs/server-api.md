@@ -8,6 +8,9 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Ids are UUIDs and times are RFC 3339 text.
 - Except for `about`, `setup`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
+- Every answer has a random number in the header `x-request-id`. The server's
+  [log](debug-logs.md) has it on every line about that request, so it helps to find a fault. The
+  server ignores such a header in a request.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).

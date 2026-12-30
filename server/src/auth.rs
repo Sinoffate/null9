@@ -62,7 +62,7 @@ async fn slowly<T: Send + 'static>(
         work()
     })
     .await
-    .map_err(|e| Error::Internal(e.to_string()))
+    .map_err(Error::from)
 }
 
 pub async fn hash_password(app: &App, password: String) -> Result<String> {

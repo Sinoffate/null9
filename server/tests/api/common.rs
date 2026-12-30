@@ -95,6 +95,7 @@ impl TestServer {
     }
 
     async fn start_with(db: PgPool, max_file_bytes: i64, url: &str, two_factor: bool) -> Self {
+        crate::server_log::listen();
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {

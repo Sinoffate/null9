@@ -41,6 +41,11 @@ impl Version {
     }
 }
 
+/// The version that runs, for the log.
+pub fn running() -> &'static str {
+    VERSION.version
+}
+
 #[derive(Serialize)]
 pub struct Shown {
     #[serde(flatten)]

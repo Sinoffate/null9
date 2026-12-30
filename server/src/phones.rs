@@ -27,7 +27,7 @@ use crate::{
     error::Result,
     events::{Personal, Wake},
     extract::Query,
-    live::{self, End, RESTARTING, Wire},
+    live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
 };
@@ -100,6 +100,7 @@ pub async fn connect(
 }
 
 async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
+    let opened = time::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let (sink, mut incoming) = socket.split();
@@ -151,7 +152,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     false
                 }
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(_)) => {
                         heard = time::Instant::now();
                         false
@@ -159,7 +160,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > ping_every * 5 / 2 {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     phone.wire.require_session().await?;
                     // Not every app gets to see a ping, so it could not tell a quiet
@@ -175,6 +176,9 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("phone", opened);
+    }
     if let Err(End::Close(reason)) = ended {
         phone.wire.close(reason).await;
     }

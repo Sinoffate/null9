@@ -284,7 +284,7 @@ pub async fn upload(
         let _arriving = arriving;
         keep(&db, &store, id, &partial).await
     });
-    finished.await.map_err(|e| Error::Internal(e.to_string()))??;
+    finished.await??;
     Ok(StatusCode::NO_CONTENT)
 }
 
