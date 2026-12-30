@@ -87,6 +87,64 @@ For [#577](https://github.com/Sinoffate/null9/issues/577).
 | | For each message, whether its pictures are on the wall, and whether this person may put them up or take them off |
 | | Telling the person who posted it |
 
+## Quote book
+
+For [#579](https://github.com/Sinoffate/null9/issues/579).
+
+![Saving a message from its menu](desktop-quote-save.png)
+
+- **"Save as a quote"** stands below "Pin to this channel", for messages with 1 to 300 characters of text.
+  A longer message has no such line. It is there for everyone who may write in that channel, and not in a timeout.
+- **It takes the whole message,** word for word, and asks nothing first. A line says that it is in the book
+  and that the person is told, with "Undo" for 10 seconds, as on the wall.
+- **The book points to the message** and keeps no copy. If the message is edited, the quote has the new
+  words. If it is deleted, the quote is gone.
+
+![The quote book](desktop-quotes.png)
+
+- **The newest first,** by the day it was said. Two columns on a computer, one on a phone, and older ones
+  load while scrolling.
+- **Below each quote** stands who said it, the day, and either the channel it is from or who typed it.
+- **The search** of Null9 finds the message as before. The book has no search of its own at first.
+
+![Typing a quote](desktop-quote-add.png)
+
+- **"Add a quote"** is for something that was said out loud. It takes up to 300 characters, a member of this
+  server, and a day that is not in the future. It starts with today.
+- **Only members** can be named, because only they are told and can take it out.
+- **All members read it,** and the window says so before it is sent.
+- What was typed stays until it is sent or thrown away.
+
+![A random quote](desktop-quote-random.png)
+
+- **"Random one"** opens one of the quotes that this person can see, and "Another one" never repeats the
+  one before. It is there from two quotes on. Nothing is sent to anyone.
+
+![Being told, taking it out, the menus, not wanting to be quoted, empty, not loaded, and a name that is not here](desktop-quote-states.png)
+
+- **The person quoted** is told once for each quote, in the app and as a notification. Nobody is told about their
+  own words that they saved themselves.
+- **"Take it out"** is the one place that asks first, because it can't be undone. After it, the same message
+  can't be saved again by anyone, and the line is gone from its menu. Others are not told.
+- **A typed quote** that was taken out can be typed again, because the server keeps nothing to compare it
+  with. The person is told again, and can turn off "Others may quote me".
+- **"Others may quote me"** is one switch for each server, on the page of the profile in the settings. It is
+  on at first.
+- **Whoever saved it,** and those who may manage messages, can remove a quote. That is not for good.
+- **If the person leaves the server,** quotes that others typed are removed, because the person could no
+  longer see them. Those from messages stay, as the messages do.
+- A screen reader reads the words first, then "Dax, today, from raids".
+
+![The book, the menu, typing one and a random one on Android](android-quotes.png)
+
+| From | What |
+| --- | --- |
+| The server | The quotes that this person can see, with who said it, the day, and the channel or who typed it, live |
+| | One of them at random |
+| | For each message, whether it is in the book, and whether this person may save it |
+| | Telling the person quoted, and remembering which messages were taken out for good |
+| | Whether someone may be quoted. It refuses a quote if not |
+
 ## Beyond the plan
 
 These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
@@ -95,3 +153,8 @@ These points came up while drawing. `planner` and `security-engineer` have not a
    could put it up again at once.
 2. **"It shows me. Take it off"** is there for everyone who can see a picture. The app can't know who is in
    it, so anyone can take one down. We think that is better than a page that someone can't get off.
+3. **"Others may quote me"** is a switch that the plan does not have. A typed quote can be false or mean,
+   and every member reads it until the person takes it out. It is on at first, because the person is
+   told each time.
+4. **Quotes that others typed go away** when the person leaves the server.
+5. **Up to 300 characters.** A quote book of long messages is hard to read.
