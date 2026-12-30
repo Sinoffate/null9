@@ -8,6 +8,7 @@ import '../call/watching.dart' hide Watching;
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../share_check/share_picks.dart';
 import '../soundboard/board_sound.dart';
 import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
@@ -106,6 +107,7 @@ Future<void> pickShare(
       offersStream: session.calls.shareSupport.streams,
       startsWithSound: sharesSound(settings),
       startsWithEncoder: encoderIn(settings),
+      startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
     ),
   );
@@ -124,6 +126,7 @@ Future<void> pickShare(
   }
   rememberSound(settings, withSound: choice.withSound);
   keepEncoder(settings, choice.encoder);
+  choice.picks?.save(settings);
   await attemptCall(
     context,
     () => session.calls.startShare(

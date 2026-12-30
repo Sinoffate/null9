@@ -188,6 +188,8 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- The share window starts with the settings you used last, for shares and streams alike. You only
+  pick the screen or window again.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
