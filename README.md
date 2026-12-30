@@ -40,6 +40,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
+| How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
