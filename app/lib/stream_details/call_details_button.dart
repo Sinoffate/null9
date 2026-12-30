@@ -115,6 +115,11 @@ class CallDetailsButton extends StatelessWidget {
           ('Codec', codec.toLowerCase() == 'opus' ? 'Opus' : codec),
       ])
         DetailRow(name: name, value: value),
+      const SizedBox(height: 8),
+      const DetailWords(
+        'The owner and administrators of this server see your ping and packet '
+        'loss too.',
+      ),
     ];
   }
 }

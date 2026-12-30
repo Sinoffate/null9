@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../../theme/people_look.dart';
+import '../../state/settings.dart';
 import '../scene_fonts.dart';
 
 /// Every colour of the front page, which has two editions. It has its own instead of those
@@ -32,6 +33,16 @@ class Paper {
     red: Color(0xFFFF7A68),
   );
 
+  /// The edition that the person chose.
+  static Paper of(Settings settings) =>
+      (settings.choice<bool>(_dayEdition) ?? false) ? day : night;
+
+  /// Chooses this edition.
+  void choose(Settings settings) =>
+      settings.setChoice(_dayEdition, this == day ? true : null);
+
+  static const _dayEdition = 'front_page.day';
+
   /// Behind what is new or live, with [onStamp] on it, in both editions.
   static const stamp = Color(0xFFE4412F), onStamp = Color(0xFF160504);
 
@@ -49,17 +60,21 @@ class Paper {
   /// buttons fade from one theme to the next, even if both are the same.
   ThemeData get theme => _themes[this] ??= _makeTheme();
 
+  Palette get palette => _palettes[this] ??= Palette.of(
+    Look(
+      name: 'Front page',
+      list: sheet,
+      background: sheet,
+      text: ink,
+      accent: red,
+      corners: Corners.square,
+    ),
+    // Not red, so that "Others hear you" does not look like a problem.
+    listAccent: const Color(0xFFFFC65C),
+  );
+
   ThemeData _makeTheme() {
-    final theme = Palette.of(
-      Look(
-        name: 'Front page',
-        list: sheet,
-        background: sheet,
-        text: ink,
-        accent: red,
-        corners: Corners.square,
-      ),
-    ).theme;
+    final theme = palette.theme;
     return theme.copyWith(
       extensions: [
         ...theme.extensions.values,
@@ -69,6 +84,7 @@ class Paper {
   }
 
   static final _themes = <Paper, ThemeData>{};
+  static final _palettes = <Paper, Palette>{};
 }
 
 const mastheadFont = SceneFont.masthead;

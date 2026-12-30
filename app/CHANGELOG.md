@@ -117,6 +117,8 @@ The first version of the app, for testing calls between a few people.
   reading. "Normal view" at the top brings you back.
 - Or read your server as a newspaper, in the same place. The newest message is the headline,
   and other channels are the stories beside it. It comes as a light and a dark edition.
+- All of these also come to Android, drawn for a phone. "Edge bar" is a strip at the right there:
+  the people in the call, how much is new, and mute, deafen and leave, beside whatever you read.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
@@ -225,6 +227,10 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- As the owner or an administrator of a server, see the ping and packet loss of everyone in a
+  call: below their name in the call, and behind a right click in the list of channels. A sign
+  there marks a bad connection. Their app has to be new enough too, and the person who runs the
+  server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say

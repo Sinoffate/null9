@@ -11,6 +11,7 @@ import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/message_recorder.dart';
 import 'package:null9/call/microphone_test.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
@@ -70,10 +71,12 @@ void main() {
       appId: 'test',
       nameOf: (action) => action,
     )!;
+    final calls = LiveKitCallService();
     final voice = VoiceInput(
-      calls: LiveKitCallService(),
+      calls: calls,
       watcher: keys.talk,
       test: LoopbackMicrophoneTest(),
+      recorder: MicrophoneRecorder(calls),
       save: (choices) async => saveVoiceChoices(settings, choices),
       settings: loadVoiceChoices(settings),
     );
