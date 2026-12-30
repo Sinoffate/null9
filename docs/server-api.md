@@ -1239,9 +1239,14 @@ and the app then offers none of this. `{channel}` is always the one that was spl
   stayed at first. There can be from 2 to 8 teams in all, and 100 people. People who are not
   named stay where they are.
 - **A team's channel opens nothing for anyone.** It follows the same group as the first channel, or
-  starts with a copy of its overrides, and of its mutes, stopped cameras and removals. A later
-  change to the overrides of the first channel does not reach it. It has the same sound, and
-  stands right below the first one in the list.
+  starts with a copy of its overrides. A later change to those does not reach it. Its mutes,
+  stopped cameras and removals are copied at every split, so new ones reach it with the next.
+  It has the same sound, and stands right below the first one in the list.
+- Removals don't end while the channel is split, although its call is empty. Those of the first
+  channel end as usual once the teams are gone.
+- The channels of teams count towards the 50 temporary ones of a server, but not towards
+  anyone's [limit](#limits-for-roles) of them.
+- If the teams change at the same moment, it answers `409`, and the request can be sent again.
 - The answer has `teams`, the channel of each in the order of the request, and `people`, each with
   `user_id` and `result`:
 
@@ -1261,8 +1266,8 @@ and the app then offers none of this. `{channel}` is always the one that was spl
 walked in. It answers with the same `people`. `elsewhere` are those who were in a team and have
 left. The channels then go about 5 seconds after they are empty. Without it, they go 5 minutes
 after the last one got empty. The first channel stays for as long as it has teams, also if it is a
-temporary one itself. If a moderator deletes it, those of the teams become ordinary temporary
-channels.
+temporary one itself. Its own 5 minutes begin after that. If a moderator deletes it, those of the
+teams become ordinary temporary channels.
 
 **Being asked.** `presence` has the question, so it is there again after a lost connection or a
 restart. With `go` set to `true`, the server moves the person as above, and that ends what

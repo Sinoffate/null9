@@ -41,6 +41,7 @@ const MOST_PEOPLE: usize = 100;
 /// Whoever has not answered by then stays where they are.
 const TIME_TO_ANSWER: Duration = Duration::from_secs(60);
 
+const CHANGED: Error = Error::Conflict("The teams have just changed. Try again.");
 const UNREACHABLE: Error = Error::Unavailable("The call could not be reached. Try again.");
 
 #[derive(Deserialize)]
@@ -113,6 +114,19 @@ async fn teams_of(db: &mut PgConnection, channel_id: Uuid) -> Result<Vec<Uuid>> 
     Ok(teams)
 }
 
+/// The channel's teams and everyone in their calls, for someone who may move people there. Asked
+/// before the server is locked, so that nobody waits for a slow media server.
+async fn look_around(app: &App, channel_id: Uuid, mover: Uuid) -> Result<(Vec<Uuid>, Everyone)> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, mover).await?;
+    access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
+    let teams = teams_of(&mut db, channel_id).await?;
+    drop(db);
+    let places: Vec<Uuid> = [channel_id].into_iter().chain(teams.iter().copied()).collect();
+    let everyone = Everyone::find(media_of(app)?, &places).await?;
+    Ok((teams, everyone))
+}
+
 /// Puts people into teams, wherever they are among the channel and its teams. So it also
 /// shuffles again, and moves someone later who stayed at first.
 pub async fn split(
@@ -123,6 +137,7 @@ pub async fn split(
 ) -> Result<Json<Done>> {
     app.limits.teams(caller.user_id)?;
     check_people(&body.teams)?;
+    let (known, everyone) = look_around(&app, channel_id, caller.user_id).await?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
@@ -130,6 +145,9 @@ pub async fn split(
     let media = media_of(&app)?;
     let old = teams_of(&mut tx, channel_id).await?;
     require_not_a_team(&mut tx, channel_id).await?;
+    if old != known {
+        return Err(CHANGED);
+    }
     for team in &old {
         access.require_in(*team, Permissions::MOVE_MEMBERS)?;
     }
@@ -156,6 +174,7 @@ pub async fn split(
     if !(2..=MOST_TEAMS).contains(&all.len()) {
         return invalid(format!("There must be from 2 to {MOST_TEAMS} teams."));
     }
+    copy_limits(&mut tx, channel_id).await?;
     // One that was ending stays again.
     sqlx::query("UPDATE teams SET is_ending = false WHERE split_from = $1")
         .bind(channel_id)
@@ -171,8 +190,6 @@ pub async fn split(
     for (team, people) in teams.iter().zip(&body.teams) {
         targets.extend(people.people.iter().map(|user| (*user, *team)));
     }
-    let places: Vec<Uuid> = [channel_id].into_iter().chain(all).collect();
-    let everyone = Everyone::find(media, &places).await?;
     let people = send(&app, &mut tx, media, &mover, channel_id, &everyone, &targets).await?;
     let users: Vec<Uuid> = targets.iter().map(|target| target.0).collect();
     forget(&mut tx, channel_id, &users).await?;
@@ -198,12 +215,16 @@ pub async fn end(
     Path(channel_id): Path<Uuid>,
 ) -> Result<Json<Vec<Person>>> {
     app.limits.teams(caller.user_id)?;
+    let (known, everyone) = look_around(&app, channel_id, caller.user_id).await?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
     let teams = teams_of(&mut tx, channel_id).await?;
     if teams.is_empty() {
         return Err(Error::Conflict("That channel is not split into teams."));
+    }
+    if teams != known {
+        return Err(CHANGED);
     }
     for team in &teams {
         access.require_in(*team, Permissions::MOVE_MEMBERS)?;
@@ -228,8 +249,6 @@ pub async fn end(
     .bind(channel_id)
     .fetch_all(&mut *tx)
     .await?;
-    let places: Vec<Uuid> = [channel_id].into_iter().chain(teams).collect();
-    let everyone = Everyone::find(media, &places).await?;
     // Also who walked into a team's channel by themselves, or they would be left behind.
     let mut away: BTreeSet<Uuid> = everyone.away_from(channel_id).collect();
     away.extend(sent);
@@ -315,7 +334,7 @@ async fn require_not_a_team(db: &mut PgConnection, channel_id: Uuid) -> Result<(
 }
 
 /// Makes the channel of a team. It follows the same group, or has a copy of the same
-/// overrides, and keeps out whoever was taken out. So it opens nothing for anyone.
+/// overrides. With `copy_limits`, it opens nothing for anyone.
 async fn make(
     db: &mut PgConnection,
     access: &Access,
@@ -329,8 +348,6 @@ async fn make(
     for query in [
         "INSERT INTO overrides (server_id, channel_id, role_id, user_id, allow, deny)
          SELECT server_id, $1, role_id, user_id, allow, deny FROM overrides WHERE channel_id = $2",
-        "INSERT INTO call_limits (server_id, channel_id, user_id, kind, set_by)
-         SELECT server_id, $1, user_id, kind, set_by FROM call_limits WHERE channel_id = $2",
         "INSERT INTO teams (channel_id, split_from) VALUES ($1, $2)",
     ] {
         sqlx::query(query).bind(id).bind(split_from).execute(&mut *db).await?;
@@ -338,6 +355,22 @@ async fn make(
     let entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", name);
     entry.detail("kind", channels::Kind::Voice).detail("temporary", true).add(db, access).await?;
     Ok(id)
+}
+
+/// Whoever is muted in the first channel or was taken out of it, also since the last split, is
+/// so in the channels of its teams.
+async fn copy_limits(db: &mut PgConnection, split_from: Uuid) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO call_limits (server_id, channel_id, user_id, kind, set_by)
+         SELECT l.server_id, t.channel_id, l.user_id, l.kind, l.set_by
+         FROM call_limits l JOIN teams t ON t.split_from = l.channel_id
+         WHERE l.channel_id = $1
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(split_from)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Forgets which teams of this channel these people are in, and what they are asked.

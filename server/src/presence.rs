@@ -156,6 +156,7 @@ pub async fn watch(app: App) {
     let mut rooms = Rooms::default();
     let mut removing = HashSet::new();
     let mut seen = calls::Seen::default();
+    let mut in_calls = calls::Seen::default();
     let mut failures = 0;
     let mut database_failed = false;
     let mut enforcing_failed = false;
@@ -174,6 +175,7 @@ pub async fn watch(app: App) {
                 }
                 Err(error) => {
                     seen.lost();
+                    in_calls.lost();
                     failures = failures.saturating_add(1);
                     if failures == FAILURES_ALLOWED {
                         tracing::warn!(?error, "the media server does not answer");
@@ -183,7 +185,7 @@ pub async fn watch(app: App) {
             // Also without an answer, because moderators have to know who may still be
             // in a call.
             let media = answered.then_some(media);
-            let done = correct(&app, media, &rooms, &mut seen, &mut removing).await;
+            let done = correct(&app, media, &rooms, &mut seen, &mut in_calls, &mut removing).await;
             match done {
                 Ok(()) if enforcing_failed && answered => {
                     tracing::info!("calls are in line with permissions again");
@@ -233,6 +235,7 @@ async fn correct(
     media: Option<&Media>,
     rooms: &Rooms,
     seen: &mut calls::Seen,
+    in_calls: &mut calls::Seen,
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
     let devices = &rooms.in_calls;
@@ -251,9 +254,12 @@ async fn correct(
     let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
     let watching = calls::end_watching(app, media, &rooms.watching).await;
     let tidied = async {
-        calls::end_removals(app, seen, devices).await?;
-        temporary::delete_empty(app, seen, Instant::now()).await?;
-        timers::delete_old(app, seen, Instant::now()).await
+        let now = Instant::now();
+        calls::end_removals(app, seen, devices, now).await?;
+        temporary::delete_empty(app, seen, now).await?;
+        // `seen` counts a channel that is split as used, also when nobody is there.
+        in_calls.update(now, devices.iter().map(|device| device.channel_id));
+        timers::delete_old(app, in_calls, now).await
     };
     enforced.and(whispers).and(watching).and(tidied.await)
 }

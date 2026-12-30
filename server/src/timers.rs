@@ -235,6 +235,7 @@ pub async fn find(db: &mut PgConnection) -> Result<Vec<(Uuid, Uuid, Timer)>> {
 }
 
 /// Deletes those that are over, and those that nobody is there for any more.
+/// `seen` must know only who is in a call.
 pub async fn delete_old(app: &App, seen: &Seen, now: Instant) -> Result<()> {
     let clock = OffsetDateTime::now_utc();
     let mut db = app.db.acquire().await?;

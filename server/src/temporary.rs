@@ -372,7 +372,34 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::config::{CallConfig, Config};
+    use crate::{
+        calls,
+        config::{CallConfig, Config},
+    };
+
+    /// Its media server can't be reached.
+    fn app(db: &PgPool) -> App {
+        let calls = CallConfig {
+            public_url: String::new(),
+            url: "http://127.0.0.1:9".into(),
+            api_key: String::new(),
+            api_secret: String::new(),
+            signing_key: None,
+        };
+        let config = Config {
+            listen: ([127, 0, 0, 1], 0).into(),
+            trusted_proxies: Vec::new(),
+            calls: Some(calls),
+            files: None,
+            max_emoji_bytes: 0,
+            about: Default::default(),
+            setup_code: None,
+            two_factor_key: None,
+            update_dir: None,
+            domain: None,
+        };
+        App::new(db.clone(), config)
+    }
 
     fn guest(channel_id: Uuid, user: u128, most: i32) -> Guest {
         let user_id = Uuid::from_u128(user);
@@ -421,26 +448,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let calls = CallConfig {
-            public_url: String::new(),
-            url: "http://127.0.0.1:9".into(),
-            api_key: String::new(),
-            api_secret: String::new(),
-            signing_key: None,
-        };
-        let config = Config {
-            listen: ([127, 0, 0, 1], 0).into(),
-            trusted_proxies: Vec::new(),
-            calls: Some(calls),
-            files: None,
-            max_emoji_bytes: 0,
-            about: Default::default(),
-            setup_code: None,
-            two_factor_key: None,
-            update_dir: None,
-            domain: None,
-        };
-        let app = App::new(db.clone(), config);
+        let app = app(&db);
         let left = async || -> Vec<Uuid> {
             sqlx::query_scalar("SELECT id FROM channels ORDER BY id").fetch_all(&db).await.unwrap()
         };
@@ -468,6 +476,62 @@ mod tests {
         let logged: Vec<(String, bool)> =
             sqlx::query_as("SELECT action, by_server FROM log").fetch_all(&db).await.unwrap();
         assert_eq!(logged, vec![("channel_deleted".to_owned(), true); 2]);
+    }
+
+    #[sqlx::test]
+    async fn a_split_channel_counts_as_used(db: PgPool) {
+        let (server, user) = (Uuid::now_v7(), Uuid::now_v7());
+        let [lounge, team, other] = std::array::from_fn(|_| Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO users (id, username, display_name, password_hash)
+                 VALUES ('{user}', 'ann', 'ann', '');
+             INSERT INTO servers (id, name, owner_id) VALUES ('{server}', 's', '{user}');
+             INSERT INTO roles (id, server_id, name, position, permissions)
+                 VALUES (gen_random_uuid(), '{server}', 'everyone', 0, 0);
+             INSERT INTO channels (id, server_id, name, topic, position, kind)
+                 SELECT id::uuid, '{server}', 'c', '', 0, 'voice'
+                 FROM unnest(ARRAY['{lounge}', '{team}', '{other}']) id;
+             INSERT INTO temporary_channels (channel_id, last_joined_at) VALUES
+                 ('{lounge}', now() - interval '1 hour'), ('{team}', now() - interval '1 hour');
+             INSERT INTO teams (channel_id, split_from) VALUES ('{team}', '{lounge}');
+             INSERT INTO call_limits (server_id, channel_id, user_id, kind, created_at)
+                 SELECT '{server}', id::uuid, '{user}', 'removed', now() - interval '1 hour'
+                 FROM unnest(ARRAY['{lounge}', '{team}', '{other}']) id"
+        )))
+        .execute(&db)
+        .await
+        .unwrap();
+        let app = app(&db);
+        let removed = async || -> Vec<Uuid> {
+            let all = "SELECT channel_id FROM call_limits ORDER BY channel_id";
+            sqlx::query_scalar(all).fetch_all(&db).await.unwrap()
+        };
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut seen = Seen::default();
+
+        // Whoever was taken out stays out, although both calls are empty for a long time.
+        calls::end_removals(&app, &mut seen, &[], at(0)).await.unwrap();
+        calls::end_removals(&app, &mut seen, &[], at(1000)).await.unwrap();
+        assert_eq!(removed().await, [lounge, team]);
+
+        // Everyone has time to come back once the teams are gone.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM teams WHERE channel_id = '{team}'"
+        )))
+        .execute(&db)
+        .await
+        .unwrap();
+        calls::end_removals(&app, &mut seen, &[], at(1029)).await.unwrap();
+        assert!(removed().await.contains(&lounge));
+        let due_at = async |seconds| {
+            let all = candidates(&mut app.db.acquire().await.unwrap(), None).await.unwrap();
+            due(&all, &seen, at(seconds)).contains(&(server, lounge))
+        };
+        assert!(!due_at(1299).await);
+        assert!(due_at(1300).await);
+        calls::end_removals(&app, &mut seen, &[], at(1030)).await.unwrap();
+        assert!(!removed().await.contains(&lounge));
     }
 
     #[test]
