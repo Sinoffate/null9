@@ -499,6 +499,7 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
          LEFT JOIN users g ON g.id = t.given_by
          WHERE t.assigned_to = $1 AND t.done_at IS NULL AND t.given_at > now() - interval '1 day'
              AND coalesce(n.level, m.notify) <> 'nothing'
+             AND NOT m.notify_muted AND n.muted IS NOT TRUE
          ORDER BY t.given_at DESC, t.id",
     )
     .bind(user_id)

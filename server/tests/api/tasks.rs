@@ -275,6 +275,12 @@ async fn a_phone_stays_quiet_where_its_owner_wants_that(db: PgPool) {
     bob.put(&level, json!({ "level": "nothing" })).await.ok(204);
     assert_eq!(notices().await, Value::Null);
     bob.put(&level, json!({ "level": null })).await.ok(204);
+    for path in [format!("/servers/{id}/notifications/mute"), format!("{level}/mute")] {
+        bob.put(&path, json!({ "on": true })).await.ok(204);
+        assert_eq!(notices().await, Value::Null);
+        bob.put(&path, json!({ "on": false })).await.ok(204);
+    }
+    assert_eq!(notices().await.as_array().unwrap().len(), 1);
     bob.put("/me/do-not-disturb", json!({ "on": true })).await.ok(204);
     assert_eq!(notices().await, Value::Null);
     bob.put("/me/do-not-disturb", json!({ "on": false })).await.ok(204);
