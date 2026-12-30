@@ -104,6 +104,8 @@ The first version of the app, for testing calls between a few people.
   messages work as always, and "Normal view" at the top brings you back.
 - Parts of the Grim Engine now break, and five small games mend them. The duck also does
   repairs. Messages and the buttons of the call never break.
+- Or look out at an eerie street in a cartoon style: voice channels are wires, the people in your
+  call stand below yours, and channels are old monitors. Pick "Power lines" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Turn the whole app into an old role-playing game, under Look in the settings.
