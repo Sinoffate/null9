@@ -247,8 +247,8 @@ async fn manage_one(db: &mut PgConnection, access: &Access, id: Uuid) -> Result<
     let spacers = visible(db, access).await?;
     let spacer = spacers.into_iter().find(|s| s.id == id).ok_or(Error::NotFound)?;
     match spacer.group_id {
-        Some(group_id) => access.require_in(group_id, Permissions::MANAGE_CHANNELS)?,
-        None => access.require(Permissions::MANAGE_CHANNELS)?,
+        Some(group_id) => access.require_in(group_id, Permissions::ARRANGE_CHANNELS)?,
+        None => access.require(Permissions::ARRANGE_CHANNELS)?,
     }
     Ok(spacer)
 }
@@ -257,8 +257,8 @@ async fn manage_one(db: &mut PgConnection, access: &Access, id: Uuid) -> Result<
 /// a channel, it takes seeing the group, because they would not see the spacer otherwise.
 async fn enter(db: &mut PgConnection, access: &Access, group_id: Option<Uuid>) -> Result<()> {
     let Some(group_id) = group_id else {
-        return access.require(Permissions::MANAGE_CHANNELS);
+        return access.require(Permissions::ARRANGE_CHANNELS);
     };
-    let allowed = access.require_in(group_id, Permissions::MANAGE_CHANNELS);
+    let allowed = access.require_in(group_id, Permissions::ARRANGE_CHANNELS);
     channels::enter_group(db, access, group_id, allowed).await
 }

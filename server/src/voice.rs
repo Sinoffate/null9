@@ -45,7 +45,7 @@ impl Limit {
     fn permission(self) -> Permissions {
         match self {
             Limit::Muted => Permissions::MUTE_MEMBERS,
-            Limit::Removed => Permissions::MOVE_MEMBERS,
+            Limit::Removed => Permissions::TAKE_OUT_MEMBERS,
         }
     }
 }
@@ -72,9 +72,9 @@ pub async fn list(
 ) -> Result<Json<Vec<Limited>>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    let held = access.channel(channel_id);
-    if !held.contains(Permissions::MUTE_MEMBERS) {
-        access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
+    let any = Permissions::MUTE_MEMBERS | Permissions::MOVE_MEMBERS | Permissions::TAKE_OUT_MEMBERS;
+    if !access.channel(channel_id).has_any(any) {
+        return Err(Error::Forbidden("You do not have permission to do that."));
     }
     let limited = sqlx::query_as(
         "SELECT user_id, kind, set_by, created_at FROM call_limits

@@ -181,7 +181,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(invite)))
 }
 
-/// Codes let people in, so only those who manage the server see everyone's.
+/// Codes let people in, so only those who manage invites see everyone's.
 pub async fn list(
     app: State,
     caller: Caller,
@@ -195,7 +195,7 @@ pub async fn list(
          WHERE server_id = $1 AND expires_at > now() AND ($2 OR created_by = $3) ORDER BY id",
     )
     .bind(server_id)
-    .bind(access.server.contains(Permissions::MANAGE_SERVER))
+    .bind(access.server.contains(Permissions::MANAGE_INVITES))
     .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
@@ -233,7 +233,7 @@ pub async fn delete(
     )
     .bind(invite_id)
     .bind(server_id)
-    .bind(access.server.contains(Permissions::MANAGE_SERVER))
+    .bind(access.server.contains(Permissions::MANAGE_INVITES))
     .bind(caller.user_id)
     .fetch_one(&mut *tx)
     .await?;

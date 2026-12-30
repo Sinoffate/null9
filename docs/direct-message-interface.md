@@ -396,7 +396,7 @@ An answer never says more, and the server logs neither the contents nor which co
 | Asking for key packages of one person, by one person | 10, then 1 an hour. After that, only the last resort ones |
 | `put-back` by one device in one conversation | 3, then 1 an hour |
 | Starting over, by one person | 3 a day |
-| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files |
+| Locked backup of one person | 500 MB in all, 50 MB for each part, 1 MB for the index before base64. Not counted towards the space for files. Parts that no index names yet have the same limit of their own, so that a new backup fits next to the old one |
 | Changing the locked backup, by one person | 10, then 1 every 5 minutes |
 
 ## What the server keeps

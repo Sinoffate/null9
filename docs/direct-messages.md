@@ -224,7 +224,7 @@ Copying is a part of its own and can be built after the rest.
 ### The locked backup
 
 The project owner chose on 2026-12-30 that the server also keeps a sealed copy that only a **recovery code** opens.
-It is a part of its own too, and can be built after copying.
+It is a part of its own too ([#496](https://github.com/Sinoffate/null9/issues/496)), and can be built after copying.
 
 - **Everyone chooses it for themselves.** It is off until then, because it only helps someone who keeps the code. The app offers
   it once, after someone's first private messages, and always in the settings.

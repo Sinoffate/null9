@@ -42,8 +42,7 @@ Two places need care:
   with its owner first how a second sound gets into and out of a call, and merge one at a
   time.
 - **`server/src/permissions.rs` and the database changes** are numbered. Each new
-  permission or change takes the next free number when it merges, never one kept in
-  advance.
+  permission or change gets its number from `qc-reviewer`.
 
 ## From 0.3.0 to 0.4.0
 
