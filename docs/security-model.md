@@ -201,6 +201,11 @@ People can choose to get [test versions](decisions/0009-test-versions.md). GitHu
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
 never gets one unless the person turns that on.
 
+The Updates page also has a button for the list of planned features, a page on claude.ai. The
+app itself does not contact that website. The person's browser opens the page after the press,
+and claude.ai then sees their internet address. The address holds nothing about them or their
+server.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by
