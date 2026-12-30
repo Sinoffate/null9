@@ -61,6 +61,7 @@ mod priority;
 mod profiles;
 mod quality;
 mod reactions;
+mod role_limits;
 mod roles;
 mod security_keys;
 mod servers;
