@@ -242,7 +242,7 @@ class _Question extends StatelessWidget {
         spacing: 16,
         children: [
           ClipRRect(
-            borderRadius: Avatar.cornersOf(128),
+            borderRadius: Avatar.cornersOf(context, 128),
             child: MediaQuery.disableAnimationsOf(context)
                 ? TickerMode(enabled: false, child: _image())
                 : _image(),

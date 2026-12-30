@@ -259,6 +259,67 @@ const wave = Drawing(Size(16, 16), [
   Shape('M2 6V10M6 3V13M10 5V11M14 2V14', null, 2),
 ]);
 
+/// What fuses and their sockets are marked with, in the order of `FuseSign`.
+const fuseSigns = [
+  (
+    Drawing(Size(34, 34), [
+      Shape('M22 3A15 15 0 1 0 31 22A12 12 0 0 1 22 3Z', null),
+    ]),
+    Color(0xFFCF9A35),
+  ),
+  (
+    Drawing(Size(34, 34), [
+      Shape('M1 17Q17 0 33 17Q17 34 1 17Z', null),
+      Shape('M11 17A6 6 0 1 0 23 17A6 6 0 1 0 11 17Z', _dark),
+    ]),
+    Color(0xFFD8452C),
+  ),
+  (
+    Drawing(Size(34, 34), [
+      Shape('M17 1L22 22H28V26H20V33H14V26H6V22H12Z', null),
+    ]),
+    Color(0xFF8FB0D0),
+  ),
+  (
+    Drawing(Size(34, 34), [Shape('M7 33V14A10 10 0 0 1 27 14V33Z', null)]),
+    Color(0xFF6FA07C),
+  ),
+];
+
+const rat = Drawing(Size(80, 80), [
+  Shape('M12 80C8 48 24 26 40 26C56 26 72 48 68 80Z', Color(0xFF6B5D50)),
+  Shape(
+    'M7 26A13 13 0 1 0 33 26A13 13 0 1 0 7 26ZM47 26A13 13 0 1 0 73 26A13 13 0 1 0 47 26Z',
+    Color(0xFF6B5D50),
+  ),
+  Shape(
+    'M13 26A7 7 0 1 0 27 26A7 7 0 1 0 13 26ZM53 26A7 7 0 1 0 67 26A7 7 0 1 0 53 26Z',
+    Color(0xFFB07A72),
+  ),
+  Shape(
+    'M26 42A5 5 0 1 0 36 42A5 5 0 1 0 26 42ZM44 42A5 5 0 1 0 54 42A5 5 0 1 0 44 42Z',
+    GrimColours.ember,
+  ),
+  Shape('M40 52L46 58H34Z', _dark),
+  Shape('M36 60H44V70H36Z', GrimColours.bone),
+  Shape(
+    'M40 60V70M30 56L10 52M30 60L10 64M50 56L70 52M50 60L70 64',
+    _dark,
+    1.5,
+  ),
+]);
+
+const duck = Drawing(Size(80, 80), [
+  Shape('M10 80C6 34 24 10 42 10C62 10 74 40 70 80Z', Color(0xFF0B0708)),
+  Shape('M10 80C6 34 24 10 42 10C62 10 74 40 70 80Z', Color(0xFFC8953C), 2),
+  Shape('M22 42A20 20 0 1 0 62 42A20 20 0 1 0 22 42Z', Color(0xFFE0B52F)),
+  Shape(
+    'M32.5 37A3.5 3.5 0 1 0 39.5 37A3.5 3.5 0 1 0 32.5 37ZM46.5 37A3.5 3.5 0 1 0 53.5 37A3.5 3.5 0 1 0 46.5 37Z',
+    _dark,
+  ),
+  Shape('M30 46H56L43 58Z', Color(0xFFD86A24)),
+]);
+
 /// A toothed wheel around [centre].
 void paintCog(
   Canvas canvas,

@@ -134,8 +134,13 @@ class _DiveInterfaceState extends State<DiveInterface> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // A small window needs the height for the water.
-              _surface(context, isLow: box.maxHeight < 600),
+              // A small window needs the height for the water, above all with warnings about
+              // the call or large text.
+              _surface(
+                context,
+                isLow: box.maxHeight < 600,
+                isTiny: box.maxHeight < _grown(context, 420),
+              ),
               Expanded(
                 child: Stack(
                   fit: StackFit.expand,
@@ -196,8 +201,12 @@ class _DiveInterfaceState extends State<DiveInterface> {
   }
 
   /// The evening sky, with the bottles in front of the first waves.
-  Widget _surface(BuildContext context, {required bool isLow}) => SizedBox(
-    height: _surfaceHeight(context, isLow: isLow),
+  Widget _surface(
+    BuildContext context, {
+    required bool isLow,
+    bool isTiny = false,
+  }) => SizedBox(
+    height: _surfaceHeight(context, isLow: isLow, isTiny: isTiny),
     child: Stack(
       fit: StackFit.expand,
       children: [
@@ -229,7 +238,11 @@ class _DiveInterfaceState extends State<DiveInterface> {
                   width: 210,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [_name(), _pages()],
+                    children: [
+                      // It also stands at the top of the window.
+                      if (!isTiny) _name(),
+                      _pages(),
+                    ],
                   ),
                 ),
                 Expanded(
@@ -268,10 +281,16 @@ class _DiveInterfaceState extends State<DiveInterface> {
     style: DiveLook.label.copyWith(fontSize: 17),
   );
 
-  double _surfaceHeight(BuildContext context, {required bool isLow}) => _grown(
+  double _surfaceHeight(
+    BuildContext context, {
+    required bool isLow,
+    bool isTiny = false,
+  }) => _grown(
     context,
     widget.isPhone
         ? 172
+        : isTiny
+        ? 62
         : isLow
         ? 96
         : 146,
@@ -357,7 +376,10 @@ class _DiveInterfaceState extends State<DiveInterface> {
       }
       final least = _grown(context, 152);
       final hasMore = least * rooms.length > box.maxHeight;
-      final more = hasMore ? _grown(context, 40) : 0.0;
+      // With hardly any height left, the water can still be scrolled.
+      final more = hasMore && box.maxHeight > _grown(context, 100)
+          ? _grown(context, 40)
+          : 0.0;
       // Only whole ones, so that no button is cut in half at the edge.
       final fits = hasMore
           ? max(1, (box.maxHeight - more) ~/ least)
@@ -371,7 +393,7 @@ class _DiveInterfaceState extends State<DiveInterface> {
       return Column(
         children: [
           Expanded(child: water),
-          if (hasMore)
+          if (more > 0)
             SizedBox(
               height: more,
               child: Padding(

@@ -3,9 +3,11 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
 import 'edge_bar_interface.dart';
+import 'front_page/front_page_interface.dart';
 import 'game/game_interface.dart';
 import 'grim/grim_engine.dart';
 import 'interface_host.dart';
@@ -94,8 +96,10 @@ final interfaces = <AppInterface>[
   edgeBarInterface,
   radioInterface,
   diveInterface,
+  campfireInterface,
   gameInterface,
   grimEngine,
+  frontPageInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,

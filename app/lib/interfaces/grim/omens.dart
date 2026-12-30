@@ -200,6 +200,15 @@ class Omens extends StatelessWidget {
       ),
       joke('Doom', state.isOn('Doom'), GrimColours.red),
       joke('Crows', state.isOn('Crows'), GrimColours.violet),
+      joke(
+        switch (state.broken.length) {
+          0 => 'Nothing is broken yet',
+          1 => '1 part broken',
+          final count => '$count parts broken',
+        },
+        state.broken.isNotEmpty,
+        GrimColours.red,
+      ),
       joke('Duck in session', state.isOn('Duck'), GrimColours.amber),
       joke('Sandwich secure', !state.isOn('Hunger'), GrimColours.green),
       joke('Too many candles', state.snuffed < 3, GrimColours.amber),
@@ -214,7 +223,6 @@ class Omens extends StatelessWidget {
       joke('The seal holds', state.isSealed, GrimColours.red),
       joke('Rats', state.isOn('Rats'), GrimColours.amber),
       joke('It is watching', state.isOn('Eyes'), GrimColours.amber),
-      joke('Fog on the stairs', state.isOn('Fog'), GrimColours.blue),
       joke('Hope', false, GrimColours.amber),
       joke('Tuesday', true, GrimColours.blue),
       joke('All is well (lie)', true, GrimColours.violet),

@@ -252,11 +252,7 @@ class _GameViewState extends State<GameView> {
   }
 
   Future<void> _travel(Channel channel) async {
-    final session = _host.session;
-    if (channel.id == session.callChannel?.id) return _host.openCall();
-    // The normal page says why.
-    if (!session.canJoin(channel)) return _host.open(channel);
-    if (await _host.join(channel) && mounted) {
+    if (await _host.enter(channel) && mounted) {
       if (widget.isPhone) _go(_Spot.party);
       _say('You set out for ${channel.name}.');
     }

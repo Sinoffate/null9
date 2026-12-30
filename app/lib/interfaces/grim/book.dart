@@ -10,6 +10,7 @@ import '../../state/timeline.dart';
 import '../../theme/palette.dart';
 import '../scene_fonts.dart';
 import '../text_channels.dart';
+import 'breakable.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
@@ -19,9 +20,17 @@ import 'still.dart';
 /// The open text channel on old paper, below a row of tabs. The messages and the field to
 /// write in are the ones of the normal view.
 class ScriptureBook extends StatelessWidget {
-  const ScriptureBook({super.key, required this.paper});
+  const ScriptureBook({
+    super.key,
+    required this.paper,
+    required this.isCovered,
+  });
 
   final ThemeData paper;
+
+  /// Whether nobody can see the messages. They then have to be gone, because the app marks as
+  /// read what it shows. What someone was writing stays with the channel.
+  final bool isCovered;
 
   /// Upside down for bats, and in the old hand for heretics. A screen reader notices neither.
   static Widget _bent(Widget messages) => ToyBuilder(
@@ -50,6 +59,9 @@ class ScriptureBook extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final host = GrimScope.of(context).host;
+    if (isCovered) {
+      return const GrimPanel(colour: GrimColours.wood, child: SizedBox());
+    }
     final channel = host.textChannel;
     return GrimPanel(
       colour: GrimColours.wood,
@@ -426,6 +438,12 @@ class _SendingMachineState extends State<SendingMachine> {
     }
     if (newest == null || newest.nonce == _seen) return;
     _seen = newest.nonce;
+    if (_state.broken.contains(GrimModule.sending)) {
+      final channel = GrimScope.of(context).host.textChannel!;
+      return _state.say(
+        'The cannon is jammed. The duck carries it to ${channel.name} by hand.',
+      );
+    }
     if (_step != null || MediaQuery.disableAnimationsOf(context)) return;
     _show(0);
   }
@@ -444,43 +462,46 @@ class _SendingMachineState extends State<SendingMachine> {
   @override
   Widget build(BuildContext context) {
     final step = _step;
-    return GrimPanel(
-      colour: const Color(0xFF150E18),
-      label: 'Sending machine and book of grudges',
-      padding: const EdgeInsets.fromLTRB(14, 9, 14, 8),
-      child: Still(
-        child: LayoutBuilder(
-          builder: (context, box) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 3,
-            children: [
-              SizedBox(
-                height: box.maxHeight < 120 ? 42 : 60,
-                child: Sprung(
-                  value: _stops[step ?? 0],
-                  duration: const Duration(milliseconds: 500),
-                  curve: Curves.easeInOut,
-                  builder: (context, at) => CustomPaint(
-                    painter: _MachinePainter(step == null ? null : at),
+    return Breakable(
+      GrimModule.sending,
+      child: GrimPanel(
+        colour: const Color(0xFF150E18),
+        label: 'Sending machine and book of grudges',
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 8),
+        child: Still(
+          child: LayoutBuilder(
+            builder: (context, box) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 3,
+              children: [
+                SizedBox(
+                  height: box.maxHeight < 120 ? 42 : 60,
+                  child: Sprung(
+                    value: _stops[step ?? 0],
+                    duration: const Duration(milliseconds: 500),
+                    curve: Curves.easeInOut,
+                    builder: (context, at) => CustomPaint(
+                      painter: _MachinePainter(step == null ? null : at),
+                    ),
                   ),
                 ),
-              ),
-              ExcludeSemantics(
-                child: Text(
-                  step == null
-                      ? 'Scales, quill, hooded duck, stamp, cannon. All ready, and '
-                            'tired.'
-                      : SendingMachine.steps[step],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GrimFonts.textStyle(
-                    16,
-                    color: const Color(0xFFF3CF78),
+                ExcludeSemantics(
+                  child: Text(
+                    step == null
+                        ? 'Scales, quill, hooded duck, stamp, cannon. All ready, and '
+                              'tired.'
+                        : SendingMachine.steps[step],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GrimFonts.textStyle(
+                      16,
+                      color: const Color(0xFFF3CF78),
+                    ),
                   ),
                 ),
-              ),
-              Expanded(child: _Grudges(lines: box.maxHeight < 120 ? 2 : 3)),
-            ],
+                Expanded(child: _Grudges(lines: box.maxHeight < 120 ? 2 : 3)),
+              ],
+            ),
           ),
         ),
       ),

@@ -89,14 +89,20 @@ The first version of the app, for testing calls between a few people.
   view" at the top always leads back.
 - Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
   messages come in bottles. Pick "Dive" in the same place.
+- Or sit around a campfire: the people in your call are around the fire, which leans to whoever
+  talks. Pick "Campfire" in the same place.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
   skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
+- Parts of the Grim Engine now break, and five small games mend them. The duck also does
+  repairs. Messages and the buttons of the call never break.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Turn the whole app into an old role-playing game, under Look in the settings.
   The people in your call are your party, and unread messages are a monster that you beat by
   reading. "Normal view" at the top brings you back.
+- Or read your server as a newspaper, in the same place. The newest message is the headline,
+  and other channels are the stories beside it. It comes as a light and a dark edition.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.

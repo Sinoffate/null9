@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../api/models.dart';
+import '../notifications/notification_settings.dart';
 import '../recording/recordings.dart';
 import '../screens/beside.dart';
 import '../screens/call_bar.dart';
@@ -49,6 +50,7 @@ class InterfaceHost {
     required this.channels,
     required this.channelPart,
     required this.callBar,
+    required this.notifications,
     required this.bar,
     required this.notices,
     required this.board,
@@ -117,6 +119,23 @@ class InterfaceHost {
   /// The call as the normal view has it, with every sign and warning about it. An interface
   /// that shows the buttons in its own way, from [callControls], leaves those out here.
   final Widget Function({bool hasButtons}) callBar;
+
+  /// What the person wants to be told about, with news of its own.
+  final NotificationSettingsStore notifications;
+
+  /// What choosing a voice channel does: it joins the call, or shows the channel if they are
+  /// in it already or may not join. The normal page says why. Answers whether they joined.
+  Future<bool> enter(Channel channel) async {
+    if (channel.id == session.callChannel?.id) {
+      openCall();
+      return false;
+    }
+    if (!session.canJoin(channel)) {
+      open(channel);
+      return false;
+    }
+    return join(channel);
+  }
 
   /// The settings and the other servers, for an edge bar, which has its own way back. Above
   /// every other interface the app shows this and [notices] itself.

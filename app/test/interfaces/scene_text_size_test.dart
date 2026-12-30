@@ -1,0 +1,41 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/interfaces/campfire/campfire_interface.dart';
+import 'package:null9/interfaces/dive/dive_interface.dart';
+import 'package:null9/interfaces/radio/radio_interface.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
+import 'package:null9/screens/encryption_sign.dart';
+
+import '../permissions/open_app.dart';
+import 'scene_app.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(
+    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+  );
+
+  for (final scene in [radioInterface, diveInterface, campfireInterface]) {
+    for (final size in sceneSizes) {
+      testDesktop('${scene.name} fits large text and a warning at $size', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final it = SceneApp(scene.id);
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {'mako': {}, 'tess': {}});
+        it.connect(
+          [personOf('mako', isEncrypted: false), personOf('tess')],
+          overdue: {'mako:1'},
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(EncryptionSign).hitTestable(), findsOne);
+        expect(
+          find.text("Problem with mako's sound").hitTestable(),
+          findsWidgets,
+        );
+      });
+    }
+  }
+}

@@ -2,6 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/grim/choir.dart';
+import 'package:null9/interfaces/grim/grim_state.dart';
+import 'package:null9/interfaces/grim/hatch.dart';
+import 'package:null9/interfaces/grim/parts.dart';
 import 'package:null9/interfaces/interface_frame.dart';
 import 'package:null9/interfaces/interface_host.dart';
 import 'package:null9/interfaces/radio/radio_look.dart';
@@ -284,6 +288,38 @@ void main() {
       expect(find.text('Choir of the still connected'), findsOne);
     });
   });
+
+  for (final (size, scale) in [
+    (phone, 1.0),
+    (const Size(360, 600), 2.0),
+    (const Size(844, 390), 1.0),
+  ]) {
+    testWidgets('Every hatch of the Grim Engine fits at $size, $scale, and '
+        '"Back" closes it', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final it = SceneApp('grim_engine');
+      await it.open(tester, size: size);
+      await it.joinWorkshop(tester, {'mako': {}});
+      for (final module in GrimModule.values) {
+        GrimScope.of(tester.element(find.byType(Choir))).onRepair(module);
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+        expect(find.text(module.repair).hitTestable(), findsOne);
+        expect(find.byType(EncryptionSign).hitTestable(), findsOne);
+        final duck = find.text('Let the duck fix it');
+        await tester.ensureVisible(duck);
+        await tester.pump();
+        expect(duck.hitTestable(), findsOne);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(Hatch), findsNothing);
+      }
+      // Lets the engine come to rest.
+      await tester.pump(const Duration(minutes: 1));
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+  }
 
   testWidgets('The line about the call says when the microphone is muted', (
     tester,
