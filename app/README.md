@@ -189,6 +189,9 @@ first.
 - `lib/call/stream_sender.dart` sends a stream, over a connection of its own that is not part
   of any call. `lib/state/streams.dart` knows the streams of each server and tells it about
   ours. The chat of a stream is a thread, so `timeline.dart` holds it.
+- `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
+  invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
+  words of other people asks `StreamerMode.holdsBack`.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device

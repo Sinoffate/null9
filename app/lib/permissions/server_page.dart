@@ -88,6 +88,7 @@ class _ServerPageState extends State<ServerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final may = _server.permissions.contains;
     final saved = _server.screenLimits;
     final limits = ScreenLimits(
       maxHeight: (_height ?? (saved.maxHeight,)).$1,
@@ -139,67 +140,73 @@ class _ServerPageState extends State<ServerPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 20,
           children: [
-            LabelledField(
-              label: 'Server name',
-              controller: _name,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SectionTitle('Limits for shared screens'),
-            const Muted(
-              'These spare the connection of the machine that runs this server. '
-              'They also apply to screens that are being shared now. Each app '
-              'lowers what it sends by itself, so an app that someone changed '
-              'could ignore them.',
-            ),
-            _LimitMenu(
-              label: 'Largest picture',
-              choices: const [480, 720, 1080, 1440, 2160],
-              chosen: limits.maxHeight,
-              inWords: (lines) => '${lines}p',
-              onChosen: (lines) => setState(() => _height = (lines,)),
-            ),
-            _LimitMenu(
-              label: 'Most frames per second',
-              choices: const [15, 30, 60, 120],
-              chosen: limits.maxFps,
-              inWords: (rate) => '$rate',
-              onChosen: (rate) => setState(() => _rate = (rate,)),
-            ),
-            _LimitMenu(
-              label: 'Fastest for each shared screen',
-              choices: const [2500, 5000, 10000, 20000, 50000],
-              chosen: limits.maxKbps,
-              inWords: _megabits,
-              onChosen: (rate) => setState(() => _speed = (rate,)),
-            ),
-            if (viewers != null) ...[
-              _LimitMenu(
-                label: 'Most viewers outside the call, for each shared screen',
-                choices: const [0, 5, 10, 25, 50, 99],
-                chosen: viewers,
-                mayBeNone: false,
-                inWords: (count) => count == 0 ? 'Nobody' : '$count',
-                onChosen: (count) => setState(() => _viewers = count),
+            if (may('manage_server'))
+              LabelledField(
+                label: 'Server name',
+                controller: _name,
+                onChanged: (_) => setState(() {}),
               ),
+            if (may('limit_shares')) ...[
+              const SectionTitle('Limits for shared screens'),
               const Muted(
-                'People can watch a shared screen without joining the call. The '
-                'server sends each of them a copy. People in the call can always '
-                'watch, and do not count.',
+                'These spare the connection of the machine that runs this server. '
+                'They also apply to screens that are being shared now. Each app '
+                'lowers what it sends by itself, so an app that someone changed '
+                'could ignore them.',
+              ),
+              _LimitMenu(
+                label: 'Largest picture',
+                choices: const [480, 720, 1080, 1440, 2160],
+                chosen: limits.maxHeight,
+                inWords: (lines) => '${lines}p',
+                onChosen: (lines) => setState(() => _height = (lines,)),
+              ),
+              _LimitMenu(
+                label: 'Most frames per second',
+                choices: const [15, 30, 60, 120],
+                chosen: limits.maxFps,
+                inWords: (rate) => '$rate',
+                onChosen: (rate) => setState(() => _rate = (rate,)),
+              ),
+              _LimitMenu(
+                label: 'Fastest for each shared screen',
+                choices: const [2500, 5000, 10000, 20000, 50000],
+                chosen: limits.maxKbps,
+                inWords: _megabits,
+                onChosen: (rate) => setState(() => _speed = (rate,)),
+              ),
+              if (viewers != null) ...[
+                _LimitMenu(
+                  label:
+                      'Most viewers outside the call, for each shared screen',
+                  choices: const [0, 5, 10, 25, 50, 99],
+                  chosen: viewers,
+                  mayBeNone: false,
+                  inWords: (count) => count == 0 ? 'Nobody' : '$count',
+                  onChosen: (count) => setState(() => _viewers = count),
+                ),
+                const Muted(
+                  'People can watch a shared screen without joining the call. The '
+                  'server sends each of them a copy. People in the call can always '
+                  'watch, and do not count.',
+                ),
+              ],
+            ],
+            if (may('switch_recording')) ...[
+              const SectionTitle('Recording'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ask people not to record calls'),
+                subtitle: const Text(
+                  'Null9 then refuses to start a recording. Someone with a changed '
+                  'app, or another program, can still record a call without anyone '
+                  'seeing it.',
+                ),
+                value: !mayRecord,
+                onChanged: (ask) => setState(() => _mayRecord = !ask),
               ),
             ],
-            const SectionTitle('Recording'),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Ask people not to record calls'),
-              subtitle: const Text(
-                'Null9 then refuses to start a recording. Someone with a changed '
-                'app, or another program, can still record a call without anyone '
-                'seeing it.',
-              ),
-              value: !mayRecord,
-              onChanged: (ask) => setState(() => _mayRecord = !ask),
-            ),
-            if (_server.knowsAway) ...[
+            if (_server.knowsAway && may('set_away_channel')) ...[
               const SectionTitle('Away channel'),
               if (wasDeleted)
                 const Text(

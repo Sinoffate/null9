@@ -13,6 +13,7 @@ import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../voice_messages/record_voice.dart';
 import 'commands.dart';
 import 'mention_picker.dart';
 import 'parts.dart' show hasLargeText;
@@ -272,6 +273,11 @@ class _CommandLineState extends State<CommandLine> {
         style: style,
       );
     }
+    // The bar above has a button for it too.
+    if (widget.isPhone &&
+        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3) {
+      return const SizedBox.shrink();
+    }
     return Text(
       widget.isPhone
           ? '/normal brings the normal view back.'
@@ -310,6 +316,13 @@ class _CommandLineState extends State<CommandLine> {
                 builder: (_, box) => _hints(hints, box.maxWidth),
               ),
             ),
+          if (timeline != null && widget.writer.isChannelShown)
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.isPhone ? 14 : 24,
+              ),
+              child: VoiceBar(timeline: timeline, onSent: widget.onSent),
+            ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
               valueListenable: timeline.draftFiles,
@@ -346,6 +359,8 @@ class _CommandLineState extends State<CommandLine> {
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
                   ),
+                if (maxBytes != null && timeline != null)
+                  RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),
                 // On the keyboard of a phone it is hard to find.
                 if (widget.isPhone && _text.text.isEmpty)
                   IconButton(

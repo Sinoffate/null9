@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../scene_theme.dart';
 
 /// Every colour of the role-playing game. It has its own instead of those of the theme,
 /// because the scene is the point of it.
@@ -19,9 +20,8 @@ abstract final class GameColours {
   static const foeBar = Color(0xFFFF6B5E);
   static const volumeBar = Color(0xFF6FD98A);
 
-  /// What the app's own parts inside the game are drawn with. Made once, because the app's
-  /// buttons fade from one theme to the next, even if both are the same.
-  static final theme = Palette.of(
+  /// What the app's own parts inside the game are drawn with.
+  static final palette = Palette.of(
     const Look(
       name: 'Role-playing game',
       list: window,
@@ -30,7 +30,8 @@ abstract final class GameColours {
       accent: gold,
       corners: Corners.square,
     ),
-  ).theme;
+  );
+  static final theme = SceneTheme.themeOf(palette);
 
   // The scene, from the sky down.
   static const sky = Color(0xFF2B3F73);

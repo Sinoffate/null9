@@ -12,6 +12,7 @@ workspace:
   - packages/call_recorder
   - packages/soundboard
   - packages/voice_cleaner
+  - packages/voice_messages
 
 dependencies:
   flutter:
@@ -36,6 +37,8 @@ dependencies:
     path: packages/soundboard
   voice_cleaner:
     path: packages/voice_cleaner
+  voice_messages:
+    path: packages/voice_messages
   connectivity_plus_platform_interface: 2.1.0
   markdown: ^7.4.0
   url_launcher: ^6.3.3
@@ -94,6 +97,10 @@ flutter:
     - fonts/OFL-Grenze.txt
     - fonts/GrenzeGotisch.ttf
     - fonts/OFL-GrenzeGotisch.txt
+    - fonts/DotGothic16-Regular.ttf
+    - fonts/OFL-DotGothic16.txt
+    - fonts/ZenOldMincho-Medium.ttf
+    - fonts/OFL-ZenOldMincho.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

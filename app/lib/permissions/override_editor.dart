@@ -6,6 +6,7 @@ import 'confirm_change.dart';
 import 'models.dart';
 import 'names.dart';
 import 'parts.dart';
+import 'permission_search.dart';
 import 'ranks.dart';
 import 'reason_text.dart';
 
@@ -34,6 +35,16 @@ class _OverrideEditorState extends State<OverrideEditor> {
   /// Only what the person changed. The rest follows what the server has.
   final Map<String, Setting> _changes = {};
   bool _isBusy = false;
+
+  /// The rows whose parts are shown.
+  final Set<String> _open = {};
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Session get _session => widget.session;
   Place get _place => widget.place;
@@ -126,7 +137,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
       final preview = await api.preview(_session.serverId!, _subject);
       final allowed = preview.channels[channelId] ?? const {};
       return {
-        for (final permission in permissionsFor(null))
+        for (final permission in _session.permissionRows.forPlace(null).each)
           permission.name: (allowed.contains(permission.name), null),
       };
     } on ApiException {
@@ -172,7 +183,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
     final lock = _lock;
     final held = _session.heldIn(_place);
     final kind = _place.isGroup ? null : _session.channelOf(_place.id)?.kind;
-    final permissions = _session.known(permissionsFor(kind));
+    final rows = _session.permissionRows.forPlace(kind);
     final canClear =
         _subject.isPerson &&
         !_saved.isEmpty &&
@@ -191,22 +202,56 @@ class _OverrideEditorState extends State<OverrideEditor> {
                         'has an exception.'),
           size: 15,
         ),
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: PermissionSearch(
+              controller: _search,
+              onChanged: () => setState(() {}),
+            ),
+          ),
+        ),
         const SizedBox(height: 8),
         Loaded(
           initial: const <String, (bool, String?)>{},
           load: _loadResults,
           version: (_saved, _session.server!.seq),
-          builder: (context, results, _) => Column(
-            children: [
-              for (final permission in permissions)
-                _row(
-                  permission,
-                  results[permission.name],
-                  isOpen: lock == null && held.contains(permission.name),
-                  isMissing: lock == null && !held.contains(permission.name),
-                ),
-            ],
-          ),
+          builder: (context, results, _) {
+            Widget row(PermissionInfo permission) => _permission(
+              permission,
+              results[permission.name],
+              isOpen: lock == null && held.contains(permission.name),
+              isMissing: lock == null && !held.contains(permission.name),
+            );
+            return _search.text.trim().isNotEmpty
+                ? FoundPermissions(
+                    rows: rows,
+                    text: _search.text,
+                    rowOf: row,
+                    isHere: true,
+                  )
+                : Column(
+                    children: [
+                      for (final group in rows)
+                        if (group.hasParts)
+                          _group(
+                            group,
+                            results,
+                            row,
+                            mine: [
+                              if (lock == null)
+                                for (final part in group.parts)
+                                  if (held.contains(part.name)) part,
+                            ],
+                            isLocked: lock != null,
+                          )
+                        else
+                          row(group.parts.single),
+                    ],
+                  );
+          },
         ),
         const SizedBox(height: 18),
         Wrap(
@@ -236,13 +281,89 @@ class _OverrideEditorState extends State<OverrideEditor> {
 
   bool get _isFollowing => _session.channelOf(_place.id)?.followsGroup ?? false;
 
-  Widget _row(
+  Setting _settingOf(PermissionInfo permission) =>
+      _changes[permission.name] ?? _saved[permission.name];
+
+  void _set(Iterable<PermissionInfo> permissions, Setting setting) {
+    if (_isBusy) return;
+    setState(() {
+      for (final permission in permissions) {
+        _changes[permission.name] = setting;
+      }
+    });
+  }
+
+  /// A row with parts. The person may change those in [mine].
+  Widget _group(
+    PermissionGroup row,
+    Map<String, (bool, String?)> results,
+    Widget Function(PermissionInfo permission) partRow, {
+    required List<PermissionInfo> mine,
+    required bool isLocked,
+  }) {
+    final settings = {for (final part in row.parts) _settingOf(part)};
+    final details = {
+      for (final part in row.parts) _detail(part.name, results[part.name]),
+    };
+    final same = settings.length == 1 ? settings.single : null;
+    final isOpen = _open.contains(row.title);
+    final set = row.parts.where((part) => _settingOf(part) != Setting.notSet);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PermissionRow(
+          title: row.here,
+          detail: [
+            if (row.isHeading)
+              set.isEmpty
+                  ? 'Nothing set here'
+                  : '${set.length} of ${row.parts.length} set here'
+            else if (same == null)
+              'Different for its parts'
+            else ...[
+              '${row.parts.length} parts',
+              // What comes out can still differ.
+              if (details.length == 1) details.single else same.result,
+            ],
+            if (!isLocked && mine.isEmpty)
+              'You cannot give this, because you do not have it'
+            else if (!isLocked && mine.length < row.parts.length)
+              'You can change ${mine.length} of them',
+          ].join('. '),
+          isOpen: isOpen,
+          onOpen: () => setState(
+            () => isOpen ? _open.remove(row.title) : _open.add(row.title),
+          ),
+          control: row.isHeading
+              ? null
+              : mine.isNotEmpty
+              ? SettingPicker(
+                  about: row.here,
+                  value: same,
+                  onChanged: (setting) => _set(mine, setting),
+                )
+              : same == null
+              ? null
+              : SettingSign(same),
+        ),
+        if (isOpen)
+          Padding(
+            padding: const EdgeInsets.only(left: 28),
+            child: Column(
+              children: [for (final part in row.parts) partRow(part)],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _permission(
     PermissionInfo permission,
     (bool, String?)? result, {
     required bool isOpen,
     required bool isMissing,
   }) {
-    final setting = _changes[permission.name] ?? _saved[permission.name];
+    final setting = _settingOf(permission);
     return PermissionRow(
       title: permission.here,
       detail: isMissing
@@ -252,10 +373,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
           ? SettingPicker(
               about: permission.here,
               value: setting,
-              onChanged: (setting) {
-                if (_isBusy) return;
-                setState(() => _changes[permission.name] = setting);
-              },
+              onChanged: (setting) => _set([permission], setting),
             )
           : SettingSign(setting),
     );

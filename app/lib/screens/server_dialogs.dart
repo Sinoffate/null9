@@ -9,6 +9,8 @@ import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
 import '../permissions/parts.dart' show problemText;
 import '../state/session.dart';
+import '../streamer_mode/covered.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
 import 'temporary_channel.dart';
@@ -116,9 +118,13 @@ class _InviteMakerState extends State<InviteMaker> {
       ),
       if (_problem case final problem?) Problem(problem),
       if (_invite case final invite?) ...[
-        SelectableText(
-          invite,
-          style: const TextStyle(fontFamily: Palette.codeFont, fontSize: 16),
+        Covered(
+          what: 'Your invite',
+          child: SelectableText(
+            invite,
+            key: ValueKey(invite),
+            style: const TextStyle(fontFamily: Palette.codeFont, fontSize: 16),
+          ),
         ),
         Text(
           'Anyone who has this can join, so send it only to those you mean.',
@@ -223,7 +229,9 @@ class _ServerAdderState extends State<ServerAdder> {
     final invite = Invitation.parse(_invite.text);
     if (invite.address != widget.session.address) {
       throw FormatException(
-        'That invite is for ${invite.address}. Sign out to join it.',
+        StreamerScope.hidesDetails(context)
+            ? 'That invite is for another address. Sign out to join it.'
+            : 'That invite is for ${invite.address}. Sign out to join it.',
       );
     }
     await widget.session.acceptInvite(invite.code);
@@ -245,6 +253,7 @@ class _ServerAdderState extends State<ServerAdder> {
         label: 'Invite',
         hint: 'voice.example.org#code',
         controller: _invite,
+        isSecret: StreamerScope.hidesDetails(context),
         isEnabled: !_isBusy,
         onSubmitted: _join,
       ),

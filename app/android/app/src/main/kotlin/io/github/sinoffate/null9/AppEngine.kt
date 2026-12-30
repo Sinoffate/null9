@@ -48,6 +48,7 @@ object AppEngine {
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
         ToneChannel(messenger)
+        VoiceChannel(messenger)
         made.addEngineLifecycleListener(
             object : FlutterEngine.EngineLifecycleListener {
                 override fun onPreEngineRestart() {}

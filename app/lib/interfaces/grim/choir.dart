@@ -17,7 +17,13 @@ import 'still.dart';
 
 /// The others in the call, each in a niche with a crank for how loud they are.
 class Choir extends StatefulWidget {
-  const Choir({super.key});
+  const Choir({super.key, this.isPhone = false, this.isShort = false});
+
+  /// Then it is as high as it needs to be. Two rows stand there, and a button shows the rest.
+  final bool isPhone;
+
+  /// Whether the title has to be short.
+  final bool isShort;
 
   @override
   State<Choir> createState() => _ChoirState();
@@ -28,21 +34,28 @@ class _ChoirState extends State<Choir> {
   bool _isTouched = false;
   List<String> _order = const [];
 
-  static const _narrowest = 84.0, _gap = 8.0;
+  /// Whether a phone shows everyone.
+  bool _isWhole = false;
 
-  /// What the words and the crank below a picture take.
-  static const _below = 84.0;
+  static const _narrowest = 84.0, _gap = 8.0, _pictureOnPhone = 96.0;
+
+  /// What the words and the crank below a picture take, and a problem's words on top of that.
+  static const _below = 84.0, _problem = 36.0;
 
   /// How many stand beside each other, and how high their pictures are, so that these are as
   /// large as they can be.
-  static (int across, double height) _bestFor(int people, Size room) {
+  static (int across, double height) _bestFor(
+    int people,
+    Size room,
+    double below,
+  ) {
     final most = max(1, (room.width + _gap) ~/ (_narrowest + _gap));
     var best = (min(most, people), 0.0);
     for (var across = 1; across <= min(most, people); across++) {
       final width = (room.width - _gap * (across - 1)) / across;
       final down = (people / across).ceil();
       final height = min(
-        (room.height - _gap * (down - 1)) / down - _below,
+        (room.height - _gap * (down - 1)) / down - below,
         min(width * 1.1, 220.0),
       );
       if (height >= best.$2) best = (across, height);
@@ -85,10 +98,16 @@ class _ChoirState extends State<Choir> {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        final (across, height) = _bestFor(others.length, box.biggest);
-        final width = min(
-          (box.maxWidth - _gap * (across - 1)) / across,
-          height * 1.2 + 10,
+        if (widget.isPhone) {
+          return _onPhone(others, channel, state, box.maxWidth);
+        }
+        final (across, height) = _bestFor(
+          others.length,
+          box.biggest,
+          _below +
+              (others.any((one) => state.overdue.contains(one.id))
+                  ? _problem
+                  : 0),
         );
         return MouseRegion(
           onEnter: (_) => _isTouched = true,
@@ -99,23 +118,13 @@ class _ChoirState extends State<Choir> {
             gap: _gap,
             builder: (controller) => SingleChildScrollView(
               controller: controller,
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: _gap,
-                runSpacing: _gap,
-                children: [
-                  for (final person in _sorted(others, across))
-                    SizedBox(
-                      key: ValueKey(person.id),
-                      width: width,
-                      child: _Niche(
-                        person: person,
-                        channel: channel,
-                        state: state,
-                        height: height,
-                      ),
-                    ),
-                ],
+              child: _rows(
+                _sorted(others, across),
+                channel,
+                state,
+                box.maxWidth,
+                across: across,
+                height: height,
               ),
             ),
           ),
@@ -124,10 +133,113 @@ class _ChoirState extends State<Choir> {
     );
   }
 
+  /// Those with a problem come first. Whoever talks stays in place, or a finger would miss
+  /// the crank.
+  Widget _onPhone(
+    List<CallPerson> others,
+    Channel channel,
+    CallState state,
+    double width,
+  ) {
+    final across = min(
+      others.length,
+      max(1, (width + _gap) ~/ (_narrowest + _gap)),
+    );
+    bool hasProblem(CallPerson one) => state.overdue.contains(one.id);
+    final sorted = [
+      ...others.where(hasProblem),
+      ...others.where((one) => !hasProblem(one)),
+    ];
+    final hidden = others.length - 2 * across;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _rows(
+          _isWhole ? sorted : sorted.take(2 * across).toList(),
+          channel,
+          state,
+          width,
+          across: across,
+          height: _pictureOnPhone,
+        ),
+        if (hidden > 0)
+          GrimTap(
+            onTap: () => setState(() => _isWhole = !_isWhole),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              alignment: Alignment.center,
+              child: Text(
+                _isWhole ? 'Show fewer' : 'and $hidden more',
+                style: GrimFonts.textStyle(18, color: GrimColours.gold),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// All cranks of a row hang at the same height, whatever the words above them.
+  Widget _rows(
+    List<CallPerson> people,
+    Channel channel,
+    CallState state,
+    double room, {
+    required int across,
+    required double height,
+  }) {
+    final width = min((room - _gap * (across - 1)) / across, height * 1.2 + 10);
+    return Column(
+      spacing: _gap,
+      children: [
+        for (var first = 0; first < people.length; first += across)
+          IntrinsicHeight(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: _gap,
+              children: [
+                for (final person in people.skip(first).take(across))
+                  SizedBox(
+                    key: ValueKey(person.id),
+                    width: width,
+                    child: _Niche(
+                      person: person,
+                      channel: channel,
+                      state: state,
+                      height: height,
+                      isPhone: widget.isPhone,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final host = GrimScope.of(context).host;
     final session = host.session;
+    final people = ListenableBuilder(
+      listenable: Listenable.merge([
+        session,
+        session.calls.state,
+        session.codeChecks,
+        host.priority,
+        host.recordings,
+      ]),
+      builder: (context, _) => switch (session.callChannel) {
+        final channel? => _people(context, channel, session.calls.state.value),
+        null => Center(
+          child: Text(
+            'The niches stand empty. You are in no call.',
+            textAlign: TextAlign.center,
+            style: GrimFonts.titleStyle(27, color: GrimColours.bone),
+          ),
+        ),
+      },
+    );
     return GrimPanel(
       colour: const Color(0xFF121816),
       label: 'Choir of the still connected',
@@ -135,35 +247,13 @@ class _ChoirState extends State<Choir> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 6,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 12),
-            child: PlateTitle('Choir of the still connected'),
-          ),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: Listenable.merge([
-                session,
-                session.calls.state,
-                session.codeChecks,
-                host.priority,
-                host.recordings,
-              ]),
-              builder: (context, _) => switch (session.callChannel) {
-                final channel? => _people(
-                  context,
-                  channel,
-                  session.calls.state.value,
-                ),
-                null => Center(
-                  child: Text(
-                    'The niches stand empty. You are in no call.',
-                    textAlign: TextAlign.center,
-                    style: GrimFonts.titleStyle(27, color: GrimColours.bone),
-                  ),
-                ),
-              },
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: PlateTitle(
+              widget.isShort ? 'Choir' : 'Choir of the still connected',
             ),
           ),
+          if (widget.isPhone) people else Expanded(child: people),
         ],
       ),
     );
@@ -176,7 +266,10 @@ class _Niche extends StatelessWidget {
     required this.channel,
     required this.state,
     required this.height,
+    required this.isPhone,
   });
+
+  final bool isPhone;
 
   /// Of the picture.
   final double height;
@@ -245,10 +338,20 @@ class _Niche extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          MergeSemantics(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: facts.words(context, isCentered: true),
+          Expanded(
+            child: ConstrainedBox(
+              // The name and two lines, so that it seldom grows on a phone.
+              constraints: BoxConstraints(
+                minHeight: isPhone
+                    ? MediaQuery.textScalerOf(context).scale(60)
+                    : 0,
+              ),
+              child: MergeSemantics(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: facts.words(context, isCentered: true),
+                ),
+              ),
             ),
           ),
           _Crank(
