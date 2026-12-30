@@ -2,12 +2,13 @@
 
 How a host with one login for all services, such as Authentik, Authelia or Keycloak, lets people use it for Null9. This is the
 security design for "Sign in with your own login system" in the [plan for the host and tools](plans/host-and-tools.md).
-**Nothing of it is built.** [Decision 0024](decisions/0024-own-login-through-the-null9-server.md) has the choice behind it.
+**Nothing of it is built.** A [trial](https://github.com/Sinoffate/null9/issues/758#issuecomment-8232962072) with all three
+services tried what this design needs from them, and it follows what that found. [Decision 0024](decisions/0024-own-login-through-the-null9-server.md) has the choice behind it.
 
 ## What people get
 
 - "Sign in with ..." in the app opens the system's browser. The person signs in there, and Null9 never sees that password.
-- Someone who is removed there is out of Null9 within an hour, or at once if the login service tells it.
+- Someone who is removed there is out of Null9 within an hour, or at once if the login service tells it. With Authelia it can take [up to a day](#authelia).
 - If the login service is down, people who are signed in stay in for a day, and the host has a way in that doesn't need it.
 
 It uses OpenID Connect, the standard that these services share, with the library
@@ -20,9 +21,23 @@ It uses OpenID Connect, the standard that these services share, with the library
 - **One login service** for a Null9 server, and only over `https`. A host with certificates of their own can name a file with the certificate authority to trust.
 - **The Null9 server contacts it.** That is new: today the server's machine contacts nobody by itself. So it asks only that one host name, follows no
   redirects, waits 10 seconds at most and reads 1 MB at most. The [security model](security-model.md#what-the-app-contacts) has to say so when it is built.
-- **A command tests it** before anyone depends on it. It goes through a sign-in, a renewal and a fresh sign-in, and says in plain words what the
-  login service doesn't do. The feature stays off until that worked once.
-- Null9 asks for the scopes `openid` and `offline_access`, and nothing more. Not the name, not the email address, not the groups.
+- **A command tests it** before anyone depends on it, and the feature stays off until all of it worked. It says in plain words what the login service doesn't do. The host goes through this with a person made for the test:
+  1. a sign-in and a renewal
+  2. a fresh sign-in, **twice in the same browser,** more than 30 seconds apart. Authentik passed the first and failed the second in the trial, with other settings than ours.
+  3. **The host disables the test person,** and the command checks that the next renewal is refused. Nothing else shows a service that goes on renewing.
+- Null9 asks for the scopes `openid` and `offline_access`, and nothing more. Not the name, not the email address, not the groups. If the service sends them all the same, Null9 throws them away.
+
+### What the host sets at the login service
+
+Everywhere: a client with a secret, the code flow with PKCE (S256), Null9's exact address to come back to, and the two scopes. And:
+
+| Service | Also needed |
+| --- | --- |
+| Authentik | A signing key, or it signs with the client secret, which Null9 refuses. The grant types `authorization_code` and `refresh_token`. The address for logout messages, with the method "Back-channel" |
+| Keycloak | The address for back-channel logout, with "session required" and "revoke offline sessions". `profile` and `email` taken off the client's default scopes |
+| Authelia | `access_token_signed_response_alg: RS256`, [or nobody is ever out](#authelia). A lifetime for `refresh_token` of more than a day, because the usual 90 minutes don't outlast a downtime. With people in a file, `watch: true` |
+
+**The guide says two more things.** In Authentik, taking away access to the application isn't enough: the person has to be disabled or deleted there. And for someone who has to be out, remove them in Null9 too.
 
 ## Signing in
 
@@ -65,7 +80,7 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **A second step in Null9 stays** if the person has one, and is asked after the login service. It protects them from whoever runs that service.
 - **Deleting a Null9 account** deletes the tie. Changing the address of the login service makes all ties useless, because the ids belong to the old one. The command from above says so.
 - **`untie-all`,** a second command, is for a new login service. It takes off all ties and **ends all sessions of those accounts,** because nobody would check them any more. It makes a code for each account with 128 random bits, which works once within 7 days and is stored
-  only as a hash. The host hands them out. Someone signs in at the new service, and the code ties the account, but only together with the ticket and the second step if there is one. This is the only way to tie an account without being signed in to it.
+  only as a hash. The host hands them out. Someone signs in at the new service, and the code ties the account, but only together with the ticket and the second step if there is one. Setting a new password with `reset-password`, or tying the account in another way, makes its unused code worthless. This is the only way to tie an account without being signed in to it.
 
 ## When someone is removed there
 
@@ -73,22 +88,36 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **If the login service says no** (`invalid_grant`), that session ends as if someone had signed it out: the live connection closes, and a call ends with a
   [change of keys](call-keys.md#when-someone-is-removed-by-a-moderator). OpenID Connect doesn't tell whether the person was removed or only signed out, so the app says
   "Your login service ended this sign-in".
+- **After someone signs out at the service,** the renewal token goes on working in all three. So only the message below ends the session then.
 - **At once:** the server also takes the [back-channel logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) of the login service.
-  [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/frontchannel_and_backchannel_logout/) sends it also when an account is deactivated. That address is open to
-  the internet, so it takes 64 KB at most, checks the signature, the issuer, for whom it is, the age and that it has not seen this one, and answers everything else the same. A message
+  [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/frontchannel_and_backchannel_logout/) sends it also when an account is disabled or deleted, and Keycloak only when someone signs out or the host ends the sessions. Authelia 4.39 has none. That address is open to
+  the internet, so it takes 64 KB at most, checks the signature, the issuer, `typ`, for whom it is, that it has not ended, and that it has not seen this one before then, and answers everything else the same. A message
   with `sid` ends that session, and one with only `sub` ends all sessions of that person.
 - **The account stays,** with its messages, until the person or the host deletes it. Only getting in has ended.
 - **Renewal tokens are secrets.** They stand in the database sealed with a key from `secrets/`, like the keys for [two-factor sign-in](security-model.md#two-factor-sign-in). A session that ends deletes its own. If the
   login service gives a new one each time, the server saves it before it does anything else, and renews a session only once at a time.
+- **If the answer to a renewal gets lost,** the server tries once more with the same token. A service that had already replaced it may then end the whole sign-in, and the person signs in again. That can't be avoided, and is rare.
+
+### Authelia
+
+Authelia 4.39 goes on renewing for someone who was disabled or deleted. Only with signed access tokens does it look the person up, and then it answers `500`, as if it were broken. So:
+
+- **Without that setting the test command fails,** and own login can't be turned on.
+- **A `500` for one person while the service works for others** makes their session rest. That is the case when three renewals within 15 minutes got a server error, the keys of the service could be fetched, and a renewal of another account worked in the same time. So the person is mostly out after little more than an hour.
+- **If no other account renewed in that time,** nothing tells the two apart, and the session rests after 24 hours, as [when the service is down](#when-the-login-service-is-down). The setup page says so: "Someone you remove in Authelia can stay in for up to a day. Remove them in Null9 too."
+- A resting session is not over, so a mistake here costs nobody more than a pause. But if the person is enabled again, it goes on.
 
 ## Steps that need more
 
 Today, serious steps ask for the Null9 password again: updating the server, deleting an account, changing the second step, and [starting over](direct-messages.md) with private messages. An account that is tied has none, so the
 app opens the browser once more, for a **fresh sign-in**:
 
-- The server asks with `prompt=login` and `max_age=0`, and takes the answer only if `auth_time` is later than the start of the attempt, less 30 seconds for clocks that differ. **Without `auth_time` the answer is no.** Some services
+- The server asks with `prompt=login` and `max_age=30`, and takes the answer only if `auth_time` is at most 60 seconds before the start of the attempt: 30 for `max_age`, and 30 for clocks that differ. **Without `auth_time` the answer is no.** Some services
   leave the person signed in and ignore the question, and that must not count.
-- **The page in the browser names the step,** such as "Delete your Null9 account?"
+- **Not `max_age=0`,** which looks stricter. In the trial, Authelia then asked for the password again without end, and Authentik asked only once in each browser session. With 30, all three asked each time when the last sign-in was older than that.
+- So someone who signed in at the service less than a minute ago may not be asked again. That is as fresh as we need.
+- **The page in the browser names the step and the account,** such as "Delete the Null9 account ann?" So does the page for tying: "Tie your login to the Null9 account ann?" Someone who was sent a link then sees that it isn't their account. It shows the username and never the display name, and
+  the name of the device as plain text, shortened, because whoever started the attempt chose it.
 - It must be the same `iss` and `sub` as the account's.
 - The answer counts for one step, one session and 5 minutes, as `Purpose` does for the second step today. A sign-in for deleting an account can't update the server.
 - The second step in Null9 is asked as well, if the person has one.
@@ -98,14 +127,14 @@ app opens the browser once more, for a **fresh sign-in**:
 
 | What | Happens |
 | --- | --- |
-| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again |
+| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again. The app says "Your login service can't confirm your sign-in right now", and offers to sign in anew |
 | Signing in, serious steps | Not possible, and the app says why |
 | Someone who was removed there meanwhile | Is still in, for 24 hours at most. The host can [remove or ban](security-model.md) them in Null9 at once |
 | The host | Has one account that keeps its Null9 password |
 
 - **At least one account that can host keeps its password.** The server refuses to tie the last one, to delete it, and to take its right to host away. The app advises a long password, a second step, and to keep it for emergencies.
 - **On the machine,** `reset-password` works as today. For an account that is tied, it also takes off the tie, and says so.
-- An answer that is broken, late or not signed counts as "down", never as a yes and never as "removed".
+- An answer that is broken, late or not signed counts as "down", never as a yes and never as "removed". The one exception is [a server error for one person](#authelia).
 - **On a [spare server](spare-server.md)** people have to get in too. So it gets the client secret and the key that seals the renewal tokens, as it gets `two-factor-key`. Its address has to be allowed at the login service as well.
 
 ## What is kept
@@ -128,22 +157,24 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 
 ## How it is tested
 
-1. Against real Authentik, Authelia and Keycloak: sign in, disable the person, and measure how long each of their devices stays connected, in a call too. The same with back-channel logout.
+1. Against real Authentik, Authelia and Keycloak: sign in, disable and delete the person, and measure how long each of their devices stays connected, in a call too. The same with signing out there, and with back-channel logout. Again for each new main version of the three.
 2. A made-up login service sends each kind of bad token: wrong signature, issuer, receiver, `nonce` and time, `none`, and one signed with the client secret. All are refused.
 3. An attempt that was started on one device and finished in the browser of another gives neither a session. The same for tying and for a fresh sign-in. The one who started it also sends the press themselves, with `state`, and gets no ticket.
 4. A ticket works once, not with another secret, and not after a minute. A target other than the two allowed is refused.
 5. Two accounts can't get the same id, also when both ask at the same moment. A person with the same name or email address as a member gets no account of theirs.
 6. After tying, the old Null9 password is refused at every address that takes one, and all sessions from before are over. No session of a tied account is without a renewal token.
-7. A fresh sign-in is refused if `auth_time` is missing or old, for another step, another session and another person.
+7. Fresh sign-ins work several times in the same browser, with all three. One is refused if `auth_time` is missing or old, for another step, another session and another person.
 8. The service goes away for 25 hours and comes back. Nobody is signed out for good, and the host gets in all the time.
 9. No log holds a code, token, ticket or secret.
 10. A list of all addresses that ask for a password, taken from the code, shows that each uses the one function. A tied account can do each of these steps.
 11. A server gives the app an address with `file:`, `http:` and an app's own scheme. Nothing opens.
 12. Before the first account exists, a sign-in through the service makes none, also with `everyone`. The last host account with a password can't be tied or deleted, and can't lose the right to host.
-13. After `untie-all`, no session of those accounts works, also not one that rested. A code is refused when it is used twice, after 7 days, without a ticket and without the second step.
+13. After `untie-all`, no session of those accounts works, also not one that rested. A code is refused when it is used twice, after 7 days, without a ticket without the second step, and after a new password was set.
+14. A made-up service answers `500` for one person and renews others: that session rests within 20 minutes. It answers `500` for everyone, or only one account exists: nobody rests before 24 hours. Then it works again, and the sessions go on.
+15. The test command fails for a service that goes on renewing for a disabled person, one that asks only once in a browser session, and one without `auth_time`.
 
 ## For whoever builds it
 
-- Decide first whether each of the three services refuses to renew for a disabled person. If one doesn't, the setup page has to say that being removed there counts only through back-channel logout.
+- The trial didn't try people in LDAP or another directory, a second step or passkey at the service, and lifetimes over more than a minute. The rule for a server error of one person is new since then, and comes first.
 - The server's HTTP client has no TLS today. Adding it is a new dependency with a licence check.
 - The security review looks first at the way back to the app, at tying, and at the one function for serious steps.
