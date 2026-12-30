@@ -19,6 +19,8 @@ interface: the service's own documentation decides the shape.
 - No colour, size or spacing is fixed in a screen's code. All of them come from the
   theme.
 
+A new feature gets its place from [where things go](where-things-go.md).
+
 ## Using the room
 
 ![A channel in the tighter layout](desktop-tight-chat.png)
