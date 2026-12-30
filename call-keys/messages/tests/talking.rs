@@ -383,6 +383,29 @@ fn someone_who_is_back_may_stay_if_the_person_says_so() {
     assert!(!ann.messages.has_left(id, BO).unwrap());
 }
 
+/// The server loses the group once more, and Bo's app makes the next one too.
+fn bo_starts_again(server: &mut Server, id: uuid::Uuid, bo: &mut App, others: &[&App]) {
+    bo.run(server, id);
+    let offered: Vec<_> = others.iter().map(|app| server.offer(app.identity)).collect();
+    let new = bo.messages.start_again(id, &offered, server.key()).unwrap();
+    let last = server.last(id) + 1_000_000;
+    server.put_group(id, bo.identity, Kind::Group, &new, last);
+    bo.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
+    bo.run(server, id);
+}
+
+#[test]
+fn only_the_person_ends_the_question_about_someone_who_is_back() {
+    let (mut server, id, mut ann, mut tess, mut bo) = brought_back(|_, _| {});
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    ann.messages.send_anyway(id, bo.identity, &bo.device_key).unwrap();
+    bo_starts_again(&mut server, id, &mut bo, &[&ann, &tess]);
+    assert_eq!(tess.say(&mut server, id, "secret"), Next::Wait(Wait::Held));
+    assert_eq!(standing_of_bo(&tess, id), Some(Standing::Returned));
+    assert_eq!(ann.say(&mut server, id, "to everyone"), Next::Nothing, "Ann has decided");
+}
+
 #[test]
 fn a_new_group_leaves_out_someone_who_is_back_undecided() {
     let (mut server, id, mut ann, tess, bo) = brought_back(|_, _| {});
