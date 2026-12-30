@@ -10,6 +10,9 @@ The project owner decided on 2026-12-26 that a direct message is private: only t
 can read it, not whoever runs the server. That covers text, files, voice messages, reactions, the
 name of a group, and calls.
 
+On 2026-12-30 the owner added that calls, messages and files between two people go directly from device to device
+where possible. [Direct connections](direct-connections.md) describes that. Where the two pages disagree, that one wins.
+
 ## The idea
 
 - A **conversation** is between two people (a **pair**) or up to 10 people (a **group**).
@@ -285,9 +288,9 @@ conversation starts, in one sentence, and in full one press away. The guide for 
 
 - **Messages:** until each device in the conversation has stored them, and for 30 days at most.
   That is also when an unused sign-in ends, so such a device has to come back as a new one anyway.
-- **Files:** until whoever sent them deletes them, or their account. So a file can still be opened
-  after months, as in a channel. The server holds it sealed, and the key is only in the history of the
-  people in the conversation.
+- **Files:** until each device in the conversation has stored them, and for 30 days at most, or until whoever sent them
+  deletes them. Apps keep files on the device, as in [direct connections](direct-connections.md#messages-between-two-people).
+  The server holds a file sealed, and the key is only in the history of the people in the conversation.
 - **The locked backup:** until its owner turns it off or deletes the account.
 - **The list of people** in a conversation: until all of them have left or deleted their account.
 - Nothing of this is in any log: no text, no keys, no ids of conversations, and not who wrote to whom.
@@ -544,7 +547,9 @@ rest for the app.
 | Where | What |
 | --- | --- |
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
-| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, and whose device is whose. It talks to no server. Not in the app yet |
+| `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from the locked backup and calls |
+| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, and sealing files. It talks to no server |
+| `call-keys/bridge/src/messages.rs` | Lets the app use it. Nothing in the app does so yet |
 
 What the library decides where this page leaves it open:
 
@@ -559,5 +564,13 @@ What the library decides where this page leaves it open:
   device checks that. Otherwise nobody could join a group in which someone never wrote.
 - **An entry that breaks a rule** ends the conversation on this device until the person wants to go on. It then
   asks to be put back. Any other entry that it can't use leads there at once.
+- **The history keeps each message as it came.** What corrections and reactions do to a message is worked out when it is shown, so they
+  can come before it. A deletion takes the text away for good, with every correction of it.
+- **A device that nobody vouched for changes nothing older.** Its messages show, but its corrections, deletions, reactions and names count only
+  once somebody vouches for it. A dishonest server could otherwise bring in a device and delete what someone wrote.
+- **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
+  look as if the server held something back.
+- **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error
+  seals it once more. Sealing always makes a new key, and there is no way to choose one.
 - **The file** is locked while the app runs. Before the first message after a start, the app has to read
   each line to its end, so that an older copy of the file shows itself before anything is sent.

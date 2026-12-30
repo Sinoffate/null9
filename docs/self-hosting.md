@@ -62,6 +62,9 @@ limit on a home connection. These are estimates, not measurements yet:
 - **Screen sharing:** about 5 Mbit/s for each viewer of a sharp, moving picture.
   One share to nine viewers needs about 45 Mbit/s, which is beyond many home
   connections.
+- **Cameras:** measured, about 0.1 Mbit/s for each camera in a small tile and each person who sees
+  it. Ten people who all have a camera on need about 11 Mbit/s. A camera that someone makes large
+  is up to 2.5 Mbit/s more for them. [More numbers](cameras.md).
 
 ## Start it
 
@@ -228,7 +231,7 @@ ones from last time:
 ```sh
 cd /mnt/user/appdata/null9/deploy
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ls -lh null9.backup null9-files.tar
 ```
@@ -475,13 +478,16 @@ NULL9_MAX_FILES_GB=10
 
 If another web proxy is in front, it may have an upload limit of its own.
 
+The emoji that people add to a server are in the database, with 50 MB for each server. The
+line `NULL9_MAX_EMOJI_MB=50` changes that.
+
 ### Back up and restore
 
 Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
@@ -535,6 +541,8 @@ nobody can send traffic to other machines through it. The exact versions of all 
 are fixed in [compose.yaml](../deploy/compose.yaml).
 
 ## Test a change to the packaging
+
+`deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports

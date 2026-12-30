@@ -18,6 +18,8 @@ final frontPageInterface = AppInterface(
     call: (_) => Paper.night.palette,
     page: (settings) => Paper.of(settings).palette,
   ),
+  pages: Paper.pages.of,
+  fonts: const [headlineFont, labelFont],
 );
 
 /// The page from far away.

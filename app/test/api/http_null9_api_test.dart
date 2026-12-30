@@ -330,6 +330,73 @@ void main() {
     expect((await api.reactions('m1')).single.count, 12);
   });
 
+  group('the emoji of a server', () {
+    const raid = {
+      'id': 'e1',
+      'name': 'raid',
+      'size': 3,
+      'added_by': 'u1',
+      'created_at': '2026-12-30T08:00:00Z',
+    };
+
+    test('are listed, and an older server has none', () async {
+      answer = (request, _) => reply(request, 200, {
+        'emoji': [raid],
+        'max_bytes': 50,
+      });
+      final list = (await api.serverEmoji('s1'))!;
+      expect(
+        (list.byName['raid']!.id, list.usedBytes, list.maxBytes),
+        ('e1', 3, 50),
+      );
+      expect(requests.single.$2, '/api/v1/servers/s1/emoji');
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverEmoji('s1'), isNull);
+    });
+
+    test('are added with their name and picture', () async {
+      answer = (request, _) => reply(request, 201, raid);
+      final added = await api.addEmoji(
+        's1',
+        'raid',
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect(added.addedBy, 'u1');
+      expect(requests.single.$3, {'name': 'raid', 'image': 'AQID'});
+    });
+
+    test('are named beside a message and a reaction', () async {
+      answer = (request, _) => reply(request, 200, {
+        ..._message,
+        'emoji': {'raid': 'e1'},
+        'reactions': [
+          {
+            'emoji': ':raid:',
+            'custom_id': 'e1',
+            'count': 1,
+            'mine': true,
+            'people': <Object>[],
+          },
+        ],
+      });
+      final message = await api.react(
+        'm1',
+        ':raid:',
+        customId: 'e1',
+        reacted: true,
+      );
+      expect(requests.single.$3, {
+        'emoji': ':raid:',
+        'custom_id': 'e1',
+        'reacted': true,
+      });
+      expect(message.emoji, {'raid': 'e1'});
+      expect(message.reactions.single.customId, 'e1');
+    });
+  });
+
   group('reading a file', () {
     Future<void> send(HttpRequest request, List<int> bytes) async {
       request.response.add(bytes);
@@ -842,6 +909,8 @@ void main() {
             'accepts_pokes': true,
             'servers': {'s1': 'nothing', 's2': 'from a newer server'},
             'channels': {'c1': 'all'},
+            'muted_servers': ['s2'],
+            'muted_channels': ['c2'],
           })
         : reply(request, 204);
     final settings = await api.notificationSettings();
@@ -849,6 +918,11 @@ void main() {
     expect(settings.acceptsPokes, isTrue);
     expect(settings.servers, {'s1': NotifyLevel.nothing});
     expect(settings.channels, {'c1': NotifyLevel.all});
+    expect(settings.isServerMuted('s2'), isTrue);
+    expect(settings.isServerMuted('s1'), isFalse);
+    expect(settings.isChannelMuted('c2'), isTrue);
+    await api.muteServer('s1', true);
+    await api.muteChannel('c1', false);
     await api.setDoNotDisturb(false);
     await api.setServerNotifications('s1', NotifyLevel.mentions);
     await api.setChannelNotifications('c1', null);
@@ -858,6 +932,8 @@ void main() {
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
         ('GET', '/api/v1/me/notifications', 'null'),
+        ('PUT', '/api/v1/servers/s1/notifications/mute', '{on: true}'),
+        ('PUT', '/api/v1/channels/c1/notifications/mute', '{on: false}'),
         ('PUT', '/api/v1/me/do-not-disturb', '{on: false}'),
         ('PUT', '/api/v1/servers/s1/notifications', '{level: mentions}'),
         ('PUT', '/api/v1/channels/c1/notifications', '{level: null}'),
@@ -934,6 +1010,28 @@ void main() {
     await expectLater(api.servers(), offline);
     await server.close(force: true);
     await expectLater(api.servers(), offline);
+  });
+
+  test('the page of invites is found, without a token', () async {
+    api.token = 'secret';
+    for (final (status, type, isPage) in [
+      (200, ContentType.html, true),
+      (200, ContentType.json, false),
+      (404, ContentType.html, false),
+      (302, ContentType.html, false),
+    ]) {
+      answer = (request, _) {
+        request.response
+          ..statusCode = status
+          ..headers.contentType = type
+          ..write('<!doctype html>');
+        return request.response.close();
+      };
+      expect(await api.hasInvitePage(), isPage, reason: '$status $type');
+      expect(requests.last, ('GET', '/invite', null, null));
+    }
+    await server.close(force: true);
+    expect(await api.hasInvitePage(), isFalse);
   });
 
   group('about a server', () {

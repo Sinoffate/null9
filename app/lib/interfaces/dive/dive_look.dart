@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../page_look.dart';
 
 /// Every colour and font of the dive. They are its own and not those of the theme, because
 /// the sea is the point of it.
@@ -78,5 +80,19 @@ abstract final class DiveLook {
       text: Color(0xFF2A2016),
       accent: Color(0xFF8A4B00),
     ),
+  );
+
+  /// The app's own pages.
+  static final pages = PageLook(
+    look: (_) => const Look(
+      name: 'Dive pages',
+      list: Color(0xFF0E3A52),
+      background: Color(0xFF0A2438),
+      text: ink,
+      accent: yellow,
+      scene: Scene.waves,
+      sceneColour: Color(0xFF1C8FA0),
+    ),
+    lettering: const Lettering(title: title, label: label),
   );
 }

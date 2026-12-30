@@ -28,7 +28,7 @@ The first version of the app, for testing calls between a few people.
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
-  games to show. Discord may miss a game's details while this is on.
+  games to show, one by one or all at once. Discord may miss a game's details while this is on.
 - Poke someone who is online, with a few words if you like: right-click them in the list of
   people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
   pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
@@ -60,6 +60,9 @@ The first version of the app, for testing calls between a few people.
 - Find your way in menus faster: they are smaller, say at the top who or what they are about,
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
+- Close a group of channels with a press on its heading, and open it again the same way. Null9
+  remembers it on this device. A closed group still shows the channel you have open and the
+  call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
@@ -78,11 +81,16 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- See what is being built, what is planned and new ideas: "Open the feature list" on the
+  Updates page opens it in your browser.
 - Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
+- Mute the notifications of one text channel, or of all text channels at once: right-click a
+  channel or the "Text" heading, or press the bell at the top of a channel. Unmuting brings your
+  earlier choices back. The person who runs the server has to update it first.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
 - Click a voice channel to join it, and click another one to move there, as muted as you
@@ -256,6 +264,8 @@ The first version of the app, for testing calls between a few people.
   brings you back.
 - Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
   with who is in the call and the call buttons. Not under Wayland.
+- The settings, search, streams and every menu and window now match the interface you chose,
+  with its colors, headings and backdrop.
 
 ### For people who run a server
 

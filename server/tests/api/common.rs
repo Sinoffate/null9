@@ -113,6 +113,7 @@ impl TestServer {
                 max_total_bytes: max_file_bytes * 5 / 2,
                 max_person_bytes: max_file_bytes * 2,
             }),
+            max_emoji_bytes: 1_000_000,
             about: About {
                 host_name: Some("Ann".into()),
                 host_contact: Some("ann@example.org".into()),
@@ -142,6 +143,11 @@ impl TestServer {
     pub async fn stop(&mut self) {
         self.stop.take().unwrap().send(()).unwrap();
         self.running.take().unwrap().await.unwrap().unwrap();
+    }
+
+    /// Someone with this id, signed out.
+    pub fn person(&self, id: &str) -> Client {
+        Client { id: id.into(), ..self.anyone() }
     }
 
     pub fn anyone(&self) -> Client {

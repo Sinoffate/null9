@@ -25,6 +25,9 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'emoji_added': 'Emoji added',
+  'emoji_renamed': 'Emoji renamed',
+  'emoji_removed': 'Emoji removed',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -100,6 +103,12 @@ String logText(Session session, LogEntry entry) {
     'join_sound_allowed' => 'allowed the join sound of $whom again',
     'message_deleted' => 'deleted a message by $whom in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
+    'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
+    'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
+    'emoji_renamed' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the emoji :$from: to :$to:',
+      null => 'renamed an emoji',
+    },
     'theme_removed' => 'took out a theme that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',

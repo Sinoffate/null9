@@ -210,6 +210,27 @@ class HttpNull9Api implements Null9Api {
   };
 
   @override
+  Future<bool> hasInvitePage() async {
+    HttpClientRequest? request;
+    try {
+      return await () async {
+        final opened = request = await _client.getUrl(address.invitePage);
+        opened.followRedirects = false;
+        final response = await opened.close();
+        final isPage =
+            response.statusCode == HttpStatus.ok &&
+            response.headers.contentType?.mimeType == ContentType.html.mimeType;
+        // What it says does not matter.
+        await response.listen((_) {}).cancel();
+        return isPage;
+      }().timeout(timeout);
+    } on Exception {
+      request?.abort();
+      return false;
+    }
+  }
+
+  @override
   Future<HostInfo> about() async {
     final (status, text) = await _guard(
       (request) => () async {
@@ -519,6 +540,45 @@ class HttpNull9Api implements Null9Api {
       _ask('DELETE', '/servers/$serverId/themes/$themeId');
 
   @override
+  Future<EmojiList?> serverEmoji(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/emoji'),
+        EmojiList.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerEmoji> addEmoji(
+    String serverId,
+    String name,
+    Uint8List picture,
+  ) => readAnswer(
+    _send(
+      'POST',
+      '/servers/$serverId/emoji',
+      utf8.encode(jsonEncode({'name': name, 'image': base64.encode(picture)})),
+    ),
+    ServerEmoji.fromJson,
+  );
+
+  @override
+  Future<void> renameEmoji(String serverId, String emojiId, String name) =>
+      _ask('PATCH', '/servers/$serverId/emoji/$emojiId', body: {'name': name});
+
+  @override
+  Future<void> removeEmoji(String serverId, String emojiId) =>
+      _ask('DELETE', '/servers/$serverId/emoji/$emojiId');
+
+  @override
+  Future<Uint8List> readEmoji(String emojiId) =>
+      _readAll('/emoji/$emojiId', maxEmojiBytes);
+
+  @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
     _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
     (json) => {for (final id in json['ids'] as List) id as String},
@@ -768,12 +828,18 @@ class HttpNull9Api implements Null9Api {
     String messageId,
     String emoji, {
     required bool reacted,
+    String? customId,
     String? userId,
   }) => readAnswer(
     _ask(
       'PUT',
       '/messages/$messageId/reactions',
-      body: {'emoji': emoji, 'reacted': reacted, 'user_id': ?userId},
+      body: {
+        'emoji': emoji,
+        'custom_id': ?customId,
+        'reacted': reacted,
+        'user_id': ?userId,
+      },
     ),
     Message.fromJson,
   );
@@ -1055,6 +1121,14 @@ class HttpNull9Api implements Null9Api {
         '/channels/$channelId/notifications',
         body: {'level': level?.name},
       );
+
+  @override
+  Future<void> muteServer(String serverId, bool on) =>
+      _ask('PUT', '/servers/$serverId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) =>
+      _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
 
   @override
   void close() => _client.close(force: true);

@@ -4,7 +4,8 @@ How people can ask for a film or a series to be added to the group's Plex server
 leaving Null9. [Seerr](https://docs.seerr.dev/) already handles such requests: it knows what the
 Plex server has, who may ask for what, and hands approved requests on. Null9 becomes another way
 to use it. **The Null9 server can hold the address already. The app part of
-[#542](https://github.com/Sinoffate/null9/issues/542) is not built yet.** It shares its Plex
+[#542](https://github.com/Sinoffate/null9/issues/542) has only the sign-in to Plex, which nothing
+uses yet.** It shares its Plex
 sign-in with watching videos together ([#529](https://github.com/Sinoffate/null9/issues/529)).
 
 ## What people get
@@ -87,11 +88,17 @@ holds the conditions.
   their devices at Plex, Seerr can lose Plex until they sign in on Seerr's own page again. The app
   says this beside that link.
 
-Watching together sends the token only to Plex and to servers that Plex lists for the account.
+Watching together sends this token only to Plex. A Plex server gets one that is only for it.
 Seerr is the one exception, and only after this question.
+
+If Plex gives no such token for someone else's server, or the account's own, the app leaves that
+server out. Its owner could otherwise take over the account. The person's own server may get the
+account's token, because its owner has that already.
 
 ## Rules for the connection
 
+- Everything in a search is encoded except letters, digits and `-._~`. Seerr refuses a bracket or
+  a colon that is not.
 - Only `https://` addresses, without a name or password in them. The Null9 server and the app
   both check that. The app follows no redirect to another address, so a token or a session can't
   leave that way.
@@ -127,9 +134,10 @@ server's.
 ## Not decided yet
 
 - **Whether Plex's sign-in page and terms allow this.** Watching together has to answer that too.
-- **Which versions of Seerr work.** A trial with a real one comes before the app part. What is
-  written here about Seerr comes from its documentation and descriptions of its code, read on
-  30 December 2026, and nothing was tried yet.
+- **Which versions of Seerr work.** On 30 December 2026, a trial with version 3.5.2 showed that the
+  sign-in works as described here: people sign in on Plex's page, and Seerr takes the token alone.
+  Searching and asking were not tried with a real Seerr yet, and neither was a managed user. What
+  this page says about them comes from Seerr's documentation and descriptions of its code.
 
 ## In which order it is built
 

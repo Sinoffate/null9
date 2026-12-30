@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'app_interface.dart';
+import 'page_look.dart';
+import 'scene_theme.dart';
 
 /// Cards to choose an interface from.
 class InterfacePicker extends StatelessWidget {
@@ -15,6 +17,7 @@ class InterfacePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chosen = chosenInterface(settings);
+    final own = ownPalette(settings);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
@@ -32,6 +35,7 @@ class InterfacePicker extends StatelessWidget {
                   name: 'Normal view',
                   about: 'Channels, messages and people beside each other.',
                   picture: (_) => const _NormalPicture(),
+                  own: own,
                   width: width,
                   isChosen: chosen == null,
                   onTap: () => settings.interface = null,
@@ -41,6 +45,7 @@ class InterfacePicker extends StatelessWidget {
                     name: one.name,
                     about: one.about,
                     picture: one.picture,
+                    own: own,
                     width: width,
                     isChosen: one == chosen,
                     onTap: () => settings.interface = one.id,
@@ -50,8 +55,8 @@ class InterfacePicker extends StatelessWidget {
           },
         ),
         Text(
-          'You see it once you close the settings. "Normal view" at the top '
-          'brings you back.',
+          'You see all of it once you close the settings. "Normal view" at the '
+          'top brings you back.',
           style: TextStyle(fontSize: 14, color: context.palette.muted),
         ),
       ],
@@ -64,6 +69,7 @@ class _Card extends StatelessWidget {
     required this.name,
     required this.about,
     required this.picture,
+    required this.own,
     required this.width,
     required this.isChosen,
     required this.onTap,
@@ -72,6 +78,7 @@ class _Card extends StatelessWidget {
   final String name;
   final String about;
   final WidgetBuilder picture;
+  final Palette own;
   final double width;
   final bool isChosen;
   final VoidCallback onTap;
@@ -106,7 +113,13 @@ class _Card extends StatelessWidget {
                   height: 110,
                   width: double.infinity,
                   child: ExcludeFocus(
-                    child: IgnorePointer(child: picture(context)),
+                    child: IgnorePointer(
+                      // Some are drawn in the person's own colours.
+                      child: SceneTheme(
+                        palette: own,
+                        child: Builder(builder: picture),
+                      ),
+                    ),
                   ),
                 ),
                 Padding(

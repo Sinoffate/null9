@@ -3,8 +3,9 @@
 The exact messages behind [direct-messages.md](direct-messages.md), which explains why each one
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
-app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. Nothing of
-it is built yet.
+app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
+is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls).
+[Direct connections](direct-connections.md#messages-between-app-and-server) adds a few requests, which are not built yet.
 
 ## Basics
 
@@ -85,7 +86,7 @@ it is built yet.
 | `GET /conversations/{id}` | | One |
 | `POST /conversations/key-packages` | `user_ids` | `devices` |
 | `POST /conversations` | `kind`, `user_ids`, `group`, `nonce` | `201`, the conversation |
-| `POST /conversations/{id}/key-packages` | `user_ids`? | `devices`: all that wait here, and those of new people |
+| `POST /conversations/{id}/key-packages` | `user_ids`? | `devices`: all that wait here and that this person may add, and those of new people |
 | `POST /conversations/{id}/group` | `group`, `nonce` | `204`. Only while `needs_group` is `true` |
 | `POST /conversations/{id}/accept`, `/decline` | | `204` |
 | `POST /conversations/{id}/leave` | `nonce`, `group_id`?, `epoch`?, `proposal`? | `number`, `sent_at`. The device's own removal. The person is no longer in the conversation |
@@ -153,7 +154,8 @@ A conversation:
 | `commit`, `welcome` | Adds every device from `devices`, also the person's own others. Missing if there is nobody to add |
 
 The server checks that it holds exactly the key packages it gave out for this, and all of them. Then
-the commit is the first entry.
+the commit is the first entry, with the `nonce` of the request. Sending the same `nonce` again starts nothing, and gets the answer that
+the first request would get now, with `200` in the place of `201`.
 
 ## The line
 
@@ -203,7 +205,7 @@ An entry:
 - **Leaving** with several devices: the app first commits the removal of the person's other devices, then sends `leave`.
   Signing a device out does this in every conversation. If the app can't reach the server, the server proposes the removal
   once the sign-in has ended.
-- **`taken_out`** says that the removals in this commit are of people and not only of devices. The server takes it only from `run_by`, and checks that it fits the commit.
+- **`taken_out`** says that the removals in this commit are of people and not only of devices. The server takes it only from `run_by`, and checks that it fits the commit. Everyone in it once.
 - **`have`** never goes backwards. Send it only after everything is stored, at most once a second.
 - **`quiet`** is `true` for what should not notify or count as unread, such as a reaction or a correction.
 
@@ -393,6 +395,8 @@ An answer never says more, and the server logs neither the contents nor which co
 | --- | --- |
 | Key package, `message`, and `commit`, `welcome` or `group_info`, before base64 | 512 bytes, 44 KB, and 64 KB each |
 | Body of a request with a commit or a group | 300 KB |
+| Conversations made by one person | 20, then 1 every 5 minutes |
+| New key packages from one device | 20 requests, then 1 every 10 seconds |
 | Messages by one person | 20, then 2 a second, together with channels |
 | Commits by one device | 200, then 1 a second, so that a new device can be added everywhere |
 | Asking for key packages of one person, by one person | 10, then 1 an hour. After that, only the last resort ones |
@@ -417,6 +421,9 @@ Every row goes when the account or the conversation goes, as in
 | Entries | Every device in the group sent `have`, or 30 days | No |
 | Welcomes | The device has it, or 30 days | No |
 | Key packages | Used, expired, or the sign-in ends | No |
+| Which key packages a device was given | 10 minutes | No |
+| The nonces of what a device sent | 30 days, or the sign-in ends | No |
+| That a device asked to be put back | It is back, or the sign-in ends | No |
 
 After a restart nothing is lost, because all of it is in the database. After restoring a backup,
 every conversation has `needs_group`, and numbers go on 1,000,000 higher, so that no app mistakes a new
