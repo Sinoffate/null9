@@ -2,9 +2,8 @@
 
 **Status:** Proposals for release 0.5.0
 ([#472](https://github.com/Sinoffate/null9/issues/472)). The project owner has not seen them
-yet. The parts come one after the other: cameras are here, and status, pinned messages and
-polls, custom emoji, voice messages, sharing from Android, direct messages and link previews
-follow.
+yet. The parts come one after the other. Direct
+messages and link previews are still missing.
 
 The rules from [main screens](main-screens.md) and
 [encryption status](verify-screens.md) hold here too. Until 0.4.0 is out, all of this is
@@ -195,3 +194,282 @@ and `/camera off`.
 **Agreed with `security-engineer`, 2026-12-30:** the icon outside the call follows the same rule
 as the one for shares, and never comes with a picture. A moderator can stop a camera as
 described [above](#a-moderator-stops-a-camera).
+
+## A status
+
+For [#475](https://github.com/Sinoffate/null9/issues/475). Someone is online, away or does not
+want to be disturbed, and can add a line of their own.
+
+### Choosing one
+
+![The menu behind the person's own picture, with three choices](desktop-presence-menu.png)
+
+It is in the menu behind the person's own picture, at the top right on every page, on Android
+too.
+
+| Choice | What it does | Ends |
+| --- | --- | --- |
+| Online | Notifications as usual | |
+| Away | Others see it. Notifications still come | When the person chooses something else. Using the app does not end it |
+| Do not disturb | No notifications, no message sounds and no ringing, on any device. Others see it | When the person chooses something else |
+
+- The person's own picture at the top carries the sign, so that nobody forgets "Do not
+  disturb".
+- **A call goes on as usual** with "Do not disturb": voices, the sounds for joining and muting,
+  and warnings about encryption or a recording. They belong to something the person is in.
+- The choice counts at once. If it can't be saved, the old one comes back with "Your status was
+  not saved. Try again".
+- Without a connection, the three choices are disabled, with "You are offline" above them. An
+  older server has none of this in the menu.
+- **Nobody can seem offline** while they are connected, because calls and typing would show it
+  anyway.
+
+### Words of their own
+
+![A window with an emoji, a line of text and a time](desktop-presence-words.png)
+
+- "Write a status…" opens this window. One line of up to 128 characters, with an emoji if the
+  person likes. Emoji of a server can't be used, because other servers don't have them.
+- **"Remove it by itself"** offers never, after 30 minutes, 1 hour or 4 hours, at the end of the
+  day, and "Choose a time…". It always shows the time. The first choice is 1 hour, because old
+  words mislead. It ends only the words, not "Away" or "Do not disturb".
+- **"Others see"** shows the row as it will be.
+- Once there are words, the menu shows them in place of "Write a status…", with a cross that
+  removes them.
+- The count of characters that are left shows below 20. Longer text that someone pastes is
+  kept, and "Save" waits until it is shorter.
+- The words are plain text. Nothing in them is a link or a mention.
+
+### What others see
+
+![A profile with the status, the words and the game](desktop-presence-profile.png)
+
+- **Signs** have a shape as well as a color, at the corner of the picture: a moon for away, and
+  a bar in a circle for "Do not disturb". Someone who is online has none, because they stand
+  under "Online" already.
+- **In the list of people** the words stand below the name. They come before the game someone
+  plays, because the person chose them. Both are in the profile. A line that is too long ends in
+  "…", and the tooltip has all of it.
+- **Nobody moves** in the list because of their status. Only people who are offline are dimmed
+  and stand apart.
+- **The profile** says the status in words, and until when the words hold. It never says since
+  when someone is away.
+- **In voice channels and beside messages** there is no sign, because the call has its own, and
+  old messages would tell something about today.
+- A screen reader reads "Orrin, do not disturb, Back after the exam" with the row. It does not
+  announce changes.
+- With large text, the words may take two lines.
+
+### Settings for the status
+
+![Choosing on a phone, the words, the list of people, and the settings](android-presence.png)
+
+A page "Status" in the settings of the app:
+
+- **"Show when you are away"** starts turned off, because it shares more about a person. When it
+  is on, the app says "away" after 10 minutes in which the person used none of their devices,
+  and "online" again with the first key, click or touch. Talking or watching something in a call
+  counts as use. Someone who chose a status themselves keeps it.
+- **"Do not disturb"** is the switch that is already on the page about notifications. It is the
+  same one in both places.
+- **"Show others that you do not want to be disturbed"** turns on with the choice in the menu.
+  Someone who used the switch before this version never agreed to show it, so for them it
+  starts turned off, until they choose "Do not disturb" in the menu.
+
+### A status in the other interfaces
+
+They need nothing new to look at. The signs and words are in the normal view, one press away.
+The command line gets `/online`, `/away`, `/dnd` and `/status` with the words. `/status` alone
+removes them.
+
+### What a status needs
+
+| From | What |
+| --- | --- |
+| The server | For each person online: online, away or not to be disturbed, the emoji, the words and when they end. Sent with who is online, to people who share a server |
+| | The words end on the server too, without the app |
+| | Whether "Do not disturb" may be shown, apart from the switch itself |
+| | Whether it knows a status, so that the menu leaves it out on an older one |
+| | "Away" by itself only once every device of the person says so |
+| The app | How long the computer or phone was not used, read only on the device. Only "away" or "not away" is sent, and only if the person turned that on |
+
+**For `security-engineer` to decide:** whether "Show when you are away" starts turned off, as
+these screens assume. Also, nobody but the person can remove their words, because they belong
+to no single server. A moderator can only remove the person.
+
+## Pinned messages
+
+For [#476](https://github.com/Sinoffate/null9/issues/476).
+
+![The list of pinned messages beside a channel, and the menu of a message](desktop-pins.png)
+
+- **Pinning** is in the menu of a message, for whoever may pin: "Pin to this channel", or
+  "Unpin". It asks nothing. A message says "Pinned" or "Unpinned", with "Undo" for 10 seconds.
+- **The pin button** at the top of every text channel opens the list, in the place where a
+  thread or the list of people stands. That comes back when the list is closed. On Android it is
+  a page of its own.
+- **The list** has the newest pin first, with who wrote it, when, and who pinned it. Long
+  messages show their first six lines. Files show their name, and pictures a small one, under
+  the same rules as in the chat.
+- **A click** on one leads to it in the channel, which marks it for a moment. A pinned reply
+  opens its thread. The keyboard does it with Enter, and Delete unpins.
+- **In the channel,** a pinned message has a small pin and the word "Pinned" beside its time.
+  Nothing else announces a pin, and the channel does not become unread.
+- **Empty:** "Nothing is pinned here", and for those who may pin, "Choose Pin in the menu of a
+  message". **Not loaded:** "The pins could not be loaded", with "Try again".
+- **Full:** with 100 pins, the app says "This channel has 100 pins, which is the most. Unpin one
+  first", with "Show pins".
+- Someone who may not pin has the list without the crosses.
+
+| From | What |
+| --- | --- |
+| The server | The pins of a channel in order, with the message, who pinned it and when, and changes live |
+| | Whether a message is pinned, with the message itself |
+| | A permission for pinning, and the reason when a pin is refused |
+
+## Polls
+
+For [#477](https://github.com/Sinoffate/null9/issues/477).
+
+![Making a poll](desktop-poll-make.png)
+
+- **The clip in the message box becomes a plus,** with "Add files" and "Make a poll". Dragging
+  files in and pasting them work as before.
+- The window starts with two empty answers. Enter goes to the next answer and adds one after the
+  last. "Send the poll" is off until there are a question and two different answers.
+- **"Ends"** offers 1 hour, 4 hours, 1 day, 3 days, 7 days and 14 days, each with the time.
+- It says who will see what people choose. A poll can't be edited, because votes would then
+  stand for something else.
+- What was typed stays until the poll is sent or thrown away, if the window is closed or the
+  sending fails.
+
+![A poll that has ended, and one that runs](desktop-poll.png)
+
+- **Voting** is one press on an answer. Another press on it takes the vote back. With one choice,
+  pressing another answer moves the vote. It counts at once and goes back if the server refuses.
+- **The person's own answer** has a tick and a yellow border. The bar shows the share of the
+  votes, and the number stands beside it.
+- **Before voting,** the line below says "Everyone can see who chose what". Someone who may read
+  but not write in the channel may still vote, unless the server says otherwise.
+- **"6 people voted"** opens a list with the names under each answer.
+- **Ending early** is in the menu of the message, for whoever made it. It asks first, because it
+  can't be undone.
+- **After the end** the answers can't be pressed. "Most votes" stands in words beside the one
+  that won, or beside each if several did. Nobody gets a notification about it.
+- A screen reader reads the answers as a group of choices: "Friday at nine, 4 votes, your
+  choice". Changes by others are not read out.
+- **Apps from 0.4** show the question and the answers as text, with "Update Null9 to vote".
+
+| From | What |
+| --- | --- |
+| The server | A message with a question, its answers, one or several choices, and the end |
+| | The votes with names, live, and one vote or a refusal for each press |
+| | A text for older apps |
+
+![Pinned messages, the menu for adding, making a poll and a poll on Android](android-pins-polls.png)
+
+## Emoji of a server
+
+For [#478](https://github.com/Sinoffate/null9/issues/478).
+
+![A list with suggestions while typing, and the picker, which are never open together](desktop-emoji.png)
+
+- **A new button** in the message box opens the picker. The one for reactions is the same. The
+  emoji of the server stand first, then those that everyone has.
+- **Typing `:` and two letters** opens a list, which works like the one for `@`. A complete
+  `:name:` counts too.
+- **In a message** they are as high as the line. A message of up to six emoji and nothing else
+  shows them larger.
+- **The name** shows as a tooltip and is what a screen reader and a notification say: "raid", not
+  "picture".
+- **Moving ones** stand still for people who turned off moving pictures or want less motion. They
+  then move while the mouse is over them, or never on a phone.
+- **A removed emoji** leaves `:name:` as text. A reaction with it goes away.
+- **While a picture loads,** its name stands there in the muted color.
+
+![Adding an emoji in the settings of a server](desktop-emoji-settings.png)
+
+- "Emoji" is a page in the settings of the server, for whoever may add and remove them. It says
+  how many there are and how many fit.
+- **Adding** takes PNG, JPEG, GIF or WebP. The app draws it again and shows it as large as in a
+  message, on a dark and on a light background, before it is sent.
+- The name comes from the file's name, and can be changed. A name that is taken or too short is
+  said below the field, and "Add" is off.
+- **Renaming** happens in place, and old messages show the new name. **Removing** asks first and
+  says that old messages keep only the name.
+- **Full:** "This server has 100 emoji, which is the most it allows", in place of "Add emoji".
+
+| From | What |
+| --- | --- |
+| The server | The emoji of a server with name, picture, who added it and when, and changes live |
+| | The limit, a permission, and a reason when one is refused |
+| | Reactions with an emoji of the server, which apps from 0.4 can pass over |
+
+## Voice messages
+
+For [#479](https://github.com/Sinoffate/null9/issues/479).
+
+![Recording a voice message, with two others above](desktop-voice-message.png)
+
+- **The microphone in the message box** starts recording. The box turns into a bar with the
+  length, the level of the microphone, "Stop" and "Send". Nobody has to hold a button.
+- **Above the bar** it says each time that whoever runs the server can listen to it, unlike a
+  call.
+- **"Stop"** leads to a bar with "Listen", so that people can hear it first. The bin throws it
+  away at once if it is shorter than 5 seconds, and asks otherwise.
+- **The end:** from 9:30 the bar says how much is left. At 10 minutes it stops and keeps what was
+  recorded. Nothing is sent by itself.
+- **Leaving the channel** stops the recording and keeps it there until the app closes. The
+  channel has a small microphone in the list, as for text that was not sent.
+- **In a call** the button is disabled, with "You are in a call, so your microphone is taken" as
+  its tooltip. Joining one stops a recording and keeps it.
+- **A microphone that is blocked or missing** leads to the same message as in a call.
+- **"Attach files"** is the permission for it. Without it the button is not there.
+
+Playing one:
+
+- Nothing loads or plays by itself. The first press loads it.
+- One plays at a time. It stops when the person opens another channel, and does not go on to the
+  next one by itself.
+- The line can be clicked or moved with the arrow keys, 5 seconds each. "1x" changes to 1.5x and
+  2x, and the app remembers it.
+- In a call, only this person hears it. It never goes into the call or into a recording of it.
+- If the file is not what it says, there is "This voice message can't be played", and it can
+  still be saved as a file.
+- A screen reader reads "Voice message from Orrin, 42 seconds", then the button.
+
+| From | What |
+| --- | --- |
+| The server | A file marked as a voice message, with its length. Apps from 0.4 show it as a file |
+| The app | The chosen microphone and noise removal, without a call. No copy left on the disk |
+
+![Choosing an emoji, the emoji of a server, recording, and listening before sending, on Android](android-emoji-voice.png)
+
+## Sharing a screen from Android
+
+For [#474](https://github.com/Sinoffate/null9/issues/474).
+
+![Before the share, while sharing, after Android ended it, and what a viewer sees](android-share.png)
+
+- **"Share"** stands beside "Camera" on the page of the call. It opens a page that says what
+  others can see, before Android asks its own question. It comes every time.
+- **Notifications** are the risk: Android leaves them out only [when a single app is
+  shared](https://developer.android.com/media/grow/media-projection), from Android 14 on. The page
+  says so. On an older version it leaves out the sentence about a single app.
+- **While sharing,** the call bar has a line of its own with the viewers and "Stop", on every
+  page. Pressing the number opens the list, as on a computer. Android shows its own sign too.
+- **Android can end a share** by itself, with its own button or, from Android 15 on, when the
+  phone is locked. On an older version Null9 ends it when the phone is locked, so that it is the
+  same everywhere. A message says so on coming back, and "Share again" starts from the beginning.
+- **Turning the phone** changes the shape of the picture without a break. Viewers see all of it,
+  with empty sides.
+- **No preview** of the own share on a phone, because it would show itself.
+- **Refused in Android's question:** the page closes and nothing is said, because the person
+  chose that.
+- A camera and a share can be on together. The camera still goes off when Null9 leaves the
+  screen, and the message on coming back says so.
+
+| From | What |
+| --- | --- |
+| The phone | Whether Android can share a single app, and why a share ended |
+| The call | The same as for a share from a computer: viewers, limits, "Take out" |
