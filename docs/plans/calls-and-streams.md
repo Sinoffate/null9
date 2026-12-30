@@ -242,7 +242,7 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
     uses the ready-made library, so it follows later.
   - **Memory:** two minutes take about 120 MB at 8 Mbps, and 420 MB at 28 Mbps. So there is a
     limit, and heavy streams go back less far.
-- **The host decides.** The share window has "Viewers can go back up to two minutes". The app can't stop
+- **The host decides,** with one switch in the share window for both going back and clips. The app can't stop
   a changed app from recording, but should not make a slip last longer than the host expects.
 - **The pause card empties the buffer** in the apps of everyone who watches. So a host who shows
   something by mistake can cover it, and nobody goes back to it with an unchanged app.
