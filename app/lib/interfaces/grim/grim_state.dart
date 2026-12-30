@@ -93,6 +93,42 @@ const grimSwitches = [
   GrimSwitch('???', 'Nobody who knew is still alive.'),
 ];
 
+/// The parts that break. Only toys do: never the choir, the messages, the omens, the plain
+/// buttons or a warning.
+enum GrimModule {
+  organ(
+    'Organ choked',
+    'Teach the organ its tune',
+    'Watch the pipes, then press them in the same order.',
+  ),
+  rite(
+    'Wheel seized',
+    'Reconnect the blood pipes',
+    'Press a pipe to turn it. Get the blood from one side to the other.',
+  ),
+  sending(
+    'Cannon full of rats',
+    'Rats in the cannon',
+    'Bonk six rats. Do not bonk the duck.',
+  ),
+  gauges(
+    'Pressure rising',
+    'Bleed the pressure',
+    'Turn the valve while the needle is over the green stripes. Three times.',
+  ),
+  switches(
+    'Fuse box burnt',
+    'Rewire the fuse box',
+    'Pick a cord, then the socket with the same sign.',
+  );
+
+  const GrimModule(this.trouble, this.repair, this.how);
+
+  final String trouble;
+  final String repair;
+  final String how;
+}
+
 /// How the toys of the Grim Engine stand. None of it is saved, sent anywhere or able to change
 /// the call, so it knows nothing about one.
 class GrimState extends ChangeNotifier {
@@ -130,6 +166,54 @@ class GrimState extends ChangeNotifier {
     final isOn = _on.add(one.name);
     if (!isOn) _on.remove(one.name);
     say(isOn ? one.on : one.off);
+    if (one.name == 'Sabotage') _breakOne();
+  }
+
+  static const firstTrouble = Duration(minutes: 3);
+  static const nextTrouble = Duration(minutes: 5);
+  static const _mostByItself = 3;
+
+  final _random = Random();
+
+  /// The parts that are on screen, by what shows them. A small window has fewer.
+  final shown = <Object, GrimModule>{};
+  Set<GrimModule> get broken => _broken;
+  final _broken = <GrimModule>{};
+  final _patches = <GrimModule, int>{};
+
+  /// How often a part was mended.
+  int patchesOn(GrimModule module) => _patches[module] ?? 0;
+
+  Duration _untilTrouble = firstTrouble;
+
+  /// Only while the person has the engine in front of them.
+  void passTime(Duration time) {
+    _untilTrouble -= time;
+    if (_untilTrouble > Duration.zero) return;
+    _untilTrouble = nextTrouble;
+    wearDown();
+  }
+
+  List<GrimModule> get _whole =>
+      shown.values.toSet().difference(_broken).toList();
+
+  void wearDown() {
+    if (isOn('Blessing') || _broken.length >= _mostByItself) return;
+    if (_whole.isNotEmpty) _breakOne();
+  }
+
+  void _breakOne() {
+    final whole = _whole;
+    if (whole.isEmpty) return say('There is nothing left to break.');
+    final module = whole[_random.nextInt(whole.length)];
+    _broken.add(module);
+    say('${module.trouble}. Something has broken.');
+  }
+
+  void mend(GrimModule module) {
+    if (!_broken.remove(module)) return;
+    _patches[module] = patchesOn(module) + 1;
+    say('Mended with tape and spite.');
   }
 
   final _snuffed = <int>{};

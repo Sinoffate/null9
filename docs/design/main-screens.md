@@ -840,6 +840,23 @@ shows only those who talk or want to be noticed.
 
 ![The dive on a phone, during a call](android-dive.png)
 
+### Campfire
+
+![People in cloaks around a fire at night, lanterns on a branch, and an open letter](desktop-campfire.png)
+
+- The people in the call sit around the fire, up to three on each side and the rest behind them
+  where there is room. "and 19 more" opens the usual page of the call. Whoever records or has a
+  warning always has a place. This person is the one who looks, so they have no figure.
+- The fire leans to whoever talks. With several it stands straight, so that it says nothing
+  wrong. Whoever talks also has a sign of sound waves and an open mouth.
+- A click on someone opens the usual menu. Whoever is quieter for this person sits further back.
+- Other voice channels are fires far away. Only "Walk over" joins one, with who records above it.
+  The menu with all fires opens their usual page and joins nothing.
+- Text channels are lanterns on the branch. Those with something new are lit and come first.
+- The usual panel about the call and the four buttons stand below the scene.
+- The fire flickers only while someone in the call talks, as the fish of the dive. Out of a call
+  it is embers.
+
 ### Role-playing game
 
 ![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
@@ -901,12 +918,30 @@ people.
   silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
   messages upside down, never what you write.
 - **The sending machine** starts its show after a message has left, and holds nothing up.
+- **Breakdowns:** five toys break now and then: the organ, the wheel of the rite, the
+  sending machine, the gauges and the switches. The first goes after about three minutes, then
+  one every five, and never more than three by themselves. "Sabotage" breaks one at once, and
+  "Blessing" stops the wear. Nothing breaks while the window is not in use or something else
+  is open in front of it.
+- **Never broken:** the people, the messages, the signs, the plain buttons and every warning.
+  With the wheel seized, "Just join" works. With the cannon full of rats, messages leave as
+  always.
+- **Repairs:** a broken toy has a button that opens a hatch over the messages, with a small
+  game behind it: repeat a tune, connect pipes, bonk rats, turn a valve in time or match
+  cords. None has a time limit or can be lost, and all work with the keyboard. "Let the duck
+  fix it" skips the game, and Escape closes the hatch.
+- **Messages behind the hatch** are not marked as read, and the hatch says how many are new.
+  It falls shut by itself when someone starts to record, the encryption has a problem, or a
+  moderator mutes the person.
 - **Under the grate** is a button that leads back to the normal view after five seconds.
-- With reduced motion in the system, nothing swings, flies or drifts. Without a call and
+- With reduced motion in the system, nothing swings, flies or drifts, the rats sit still and
+  the needle waits on the green. Without a call and
   without a toy in use, everything stands still, as it does while the window is not in use.
 - What stands still is kept as a picture, and a computer that draws slowly gets fewer
   movements, so that it takes little from a game beside it.
 - In a small window, the candles, the organ and other toys give way first.
+
+![A hatch over the messages, with cords to put into sockets](desktop-grim-repair.png)
 
 It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
 it does not follow the person's theme. A test checks that its text can be read. All drawings

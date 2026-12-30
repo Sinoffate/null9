@@ -64,7 +64,7 @@ permissions! {
     SHARE_THEMES = 42, "share_themes";
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
-    USE_CAMERA = 45, "use_camera";
+    USE_CAMERA = 47, "use_camera";
 }
 
 impl Permissions {
