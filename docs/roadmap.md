@@ -104,8 +104,8 @@ The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which orde
 
 - Direct messages and small groups, with calls. Decided by the project owner,
   2026-12-26: only the people in them can read them. That covers files and voice messages
-  sent there too, so search runs on each device. `security-engineer` designs this before
-  it is built.
+  sent there too, so search runs on each device. [Direct messages](direct-messages.md) has the
+  design.
 - Cameras in calls, and sharing a screen from Android
 - A status people write themselves
 - Pinned messages, voice messages, custom emoji and polls

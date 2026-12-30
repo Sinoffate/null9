@@ -1,0 +1,423 @@
+# Direct messages
+
+How people write to each other so that only they can read it. This is the design for
+[#470](https://github.com/Sinoffate/null9/issues/470), planned for release 0.5.0. Nothing of it
+is built yet. The choices that are hard to reverse are in
+[decision 0016](decisions/0016-direct-messages-with-mls.md), and the exact messages in
+[direct-message-interface.md](direct-message-interface.md).
+
+The project owner decided on 2026-12-26 that a direct message is private: only the people in it
+can read it, not whoever runs the server. That covers text, files, voice messages, reactions, the
+name of a group, and calls.
+
+## The idea
+
+- A **conversation** is between two people (a **pair**) or up to 10 people (a **group**).
+- Each conversation has an MLS group, as [calls](call-keys.md) do. Its members are **devices**, so
+  someone with a phone and a computer is in it twice.
+- The server keeps one numbered **line** for each conversation. It passes everything on in that
+  order, and can read none of the messages.
+- Everyone's own devices have an MLS group too, the **own group**. It is how a new device gets
+  into someone's conversations, and how a hidden one is noticed.
+
+| Part | Holds | Never holds |
+| --- | --- | --- |
+| App | Device key, group states, history | |
+| Null9 server | Who is in a conversation, the public member lists, sealed messages that some device still needs, sealed files | Any key, text, file name or group name |
+
+## Does MLS work for people who are offline?
+
+Yes. It was made for this, and a trial with OpenMLS 0.10.0 did what this page needs
+([How it was tried](#how-it-was-tried)). Two things make it work.
+
+**Key packages on the server.** Each device leaves 50 of them there, each used once, and refills
+them when fewer than 20 are left. Anyone allowed to write to that person can then add the device
+while it is off. One more, the **last resort**, is handed out when the others are used up, and can
+be used again. A welcome made with it is less well protected if someone later takes over the
+device, so the device replaces it once a week, and makes a key change in each conversation that
+it joined that way.
+
+**One line for everything.** In a call, everyone is there and can agree within seconds. Here,
+someone may read a change days later. So the server puts proposals, commits and messages of a
+conversation into one line, and every device goes through it in order.
+
+- The server takes a commit or a message only if it was made for the epoch that the line is in.
+  The first commit wins. An app that was too late reads on, and then encrypts its message
+  again.
+- So nobody ever needs the keys of an earlier epoch, and each app deletes them at once.
+- If the server shows two people different lines, their groups part, and neither can read what
+  comes after.
+
+## The rules for a group
+
+The settings are those of calls: the same cipher suite, the server as the only outsider that may
+propose something, and commits and proposals in the plain format, so that the server can check
+them. Messages are always encrypted, and filled up to a multiple of 256 bytes.
+
+A commit may hold:
+
+| What | Who may do it |
+| --- | --- |
+| Every removal that the server proposed and that is still open, all of them | Any device. It **must** hold them |
+| Adding devices of someone who is in the conversation already | Their own devices, or others in the two cases under [A new device](#a-new-device) |
+| Adding someone new, with all their devices | Any device in a group. **Never in a pair.** Bringing in a third person makes a new conversation, which starts empty |
+| Removing one's own other devices | That person's devices |
+| Only a key change | Any device, for itself |
+
+Everything else is refused, by the server and by each app: other kinds of proposals, a member
+listed twice, a changed name or device key, and commits from outside. An app that still gets
+such a commit stops, says that the conversation is not private, and sends nothing more there. As
+in calls, an honest server would not have passed it on.
+
+- **A removal comes before the next message.** While one is open, the server takes no message, and
+  OpenMLS makes none. So whoever writes next makes the removal first, and the person who left can't
+  read that message.
+- The app says in the conversation who added whom. The names of adders come from the group, not
+  from the server.
+- **Fresh keys.** A device makes a key change when it first writes after joining, and then with
+  the first message after 7 days. So someone who copied its keys can't read on for ever.
+
+### When something goes wrong
+
+- **A device can't use an entry**, or missed some: it stops, and asks to be put back. The server
+  proposes to remove it, and the next app that is there makes one commit that removes it and adds
+  it again. What was sent in between can't be read on that device, and the app says so.
+- **An app was set back**, for example by restoring a disk: the line then has entries of this
+  device that it doesn't know. It must not go on, because it would use keys a second time. It asks
+  to be put back.
+- **The group is lost**, because the server was restored from a backup or more than half of the
+  devices ask to be put back from the same entry: the server says that the conversation needs a new group, and the
+  first app that is there makes one. It takes only people who were in its last group and are
+  still in the server's list. Devices whose key everyone knows cause no sign.
+
+## Your own devices
+
+### A new device
+
+Someone signs in on a laptop, and has a phone that is in their conversations already.
+
+1. The laptop says that it waits. The phone asks: "A new device signed in: Laptop. Is it yours?"
+2. After Yes, the phone adds the laptop to the own group. Both show the same code, made like the
+   [person code](call-keys.md#the-person-code) with a label of its own.
+3. The person compares the codes and confirms **on both**. The phone has to know that this is the
+   laptop and no device of the server's. The laptop has to know the same about the phone, or it
+   could be led into a false own group.
+4. The phone tells the own group that the laptop is approved, with its device key, and adds it to every
+   conversation. If the phone goes offline halfway, it goes on later, or another approved device
+   does.
+5. "Not mine" ends that sign-in, and offers to change the password.
+
+Until step 4, the own group is used for nothing else, because an unknown device could read along.
+
+**There are only two cases in which someone else may add a device of yours:**
+
+- **You have none of your devices at hand.** You choose this on the new device, with your
+  password and second step. It is called **starting over**. Your new device starts empty, and everyone you
+  write with sees: "Tess is on a new device that none of their devices vouched for." Your other
+  devices, if there are any, get a loud notice, and can end the new sign-in.
+- **A device is put back** after a fault, with the device key that everyone knew. Nobody sees
+  anything. With another key, it counts as starting over.
+
+Who can see that: each app checks who made the commit. The server can't claim that a device was
+vouched for.
+
+### What stops the server from adding a device
+
+| What it tries | What happens |
+| --- | --- |
+| Add a device of its own to a running conversation, under your name | Only your devices can do that without a sign. Otherwise everyone gets the notice above, and **your own app warns you**: "A device that you don't know can read this conversation", with Remove |
+| Give out a device of its own when someone first writes to you | The same warning in your app, because it compares each conversation with your own group |
+| Stand between two people from the very start, with a group on each side | Nothing shows that by itself. Comparing the person code does |
+
+- **Whoever verified you is asked first.** If someone compared codes with you, and a device of yours
+  turns up that nobody vouched for, their app sends nothing there until they confirm it.
+- A device that a **verified** device of the same person vouched for has a sign of its own: "Added
+  by Tess's verified device". It is no warning, and it is not "Verified", because whoever stole a verified
+  device could have added it. For everything else, the
+  [rules of calls](call-keys.md#what-the-app-shows) hold.
+- The list of who can read is in every conversation, and comes from the group. People compare
+  person codes there as in a call, with the label `null9 direct person code v1`.
+- A device that comes back with the key that it had before, such as after 30 days without use, is
+  let in without a code and without a sign.
+
+### A lost device
+
+Ending its sign-in from another device has the server propose its removal everywhere, and the own
+app can make that commit itself without waiting for the server. From the next message on, the lost
+device can't read anything. What was on it stays on it, sealed with a key in its key store. The app
+says so, and that a screen lock is what protects it.
+
+### History on a new device
+
+A device can read only what was sent after it was added. The keys for older messages are gone, and that
+is on purpose.
+
+- **Copying from your other device.** After step 4, the phone asks "Copy your messages to Laptop?" It packs
+  the history into a sealed file, and sends the key through the own group. The server deletes the
+  file once it was fetched, or after 7 days. Only messages go along, never keys of groups.
+- **Without another device, older messages are gone.** The app says this when someone turns up with
+  their first device, and before signing out of the last one.
+
+Copying is a part of its own and can be built after the rest.
+
+## What the server learns
+
+| It knows | It does not know |
+| --- | --- |
+| Who is in a conversation with whom, since when, and who left | What a group is called |
+| Which device sent something and when, and about how long it was, to 256 bytes | What it says, and whether it is an answer |
+| That something makes no notification, such as a reaction or a correction | Which reaction, and to which message |
+| The size of a file, and who fetched it when | Its name, its kind and what is in it |
+| How far someone has read, for their other devices and phone notices. It tells nobody else | |
+| Who blocked whom, and who may write to someone | |
+| Who called whom, when and for how long, as in channels | What was said |
+
+The person who runs the server can see all of the left side. The app says so where a
+conversation starts, in one sentence, and in full one press away.
+
+**How long the server keeps it:**
+
+- **Messages:** until each device in the conversation has stored them, and for 30 days at most.
+  That is also when an unused sign-in ends, so such a device has to come back as a new one anyway.
+- **Files:** until whoever sent them deletes them, or their account. So a file can still be opened
+  after months, as in a channel. The server holds it sealed, and the key is only in the history of the
+  people in the conversation.
+- **The list of people** in a conversation: until all of them have left or deleted their account.
+- Nothing of this is in any log: no text, no keys, no ids of conversations, and not who wrote to whom.
+
+## What is in a message
+
+A message is a small JSON text inside the encrypted part, described in
+[the interface](direct-message-interface.md#inside-a-message). Rules for every app:
+
+- **Who wrote it comes from the group,** never from the text or the server.
+- Only the author can correct or delete a message. Everyone else's app ignores such a try.
+- Each device counts its messages in a conversation. If a number is missing, the app says "A message
+  from Tess may be missing". So a server can hold something back, but not unnoticed once
+  the next message arrives.
+- The order and the time come from the server. If the sender's clock says something that is more than an
+  hour off, the app shows both.
+- Everything in it is untrusted, as in channels. Text gets the same formatting and the same limits.
+- **Deleting** takes a message away from every device that gets the request, and its files from the
+  server. A changed app can keep it.
+- The server makes no link previews for direct messages, because it would have to be told the
+  link. An app doesn't fetch one by itself either.
+
+**Files and voice messages** are sealed on the device before they are uploaded:
+
+- Each file has a random key of 32 bytes that is used for this file only. It travels in the
+  message, with the name, the kind and the size.
+- The app seals pieces of 64 KB with AES-256-GCM, in the STREAM construction from the `aead-stream`
+  library. A piece that is changed, missing, or in another place makes the file unreadable.
+- The app opens nothing before the piece that it is in was checked. It then treats the file like
+  one from a channel: a picture is checked before it is decoded, and nothing is run.
+
+## On the device
+
+- **One file for each account,** next to the app's own data. It holds the states of the groups, the
+  messages, what waits to be sent, and the word list for search. All of it is sealed by SQLCipher
+  with a random key of 32 bytes in the system's key store.
+- **One step for reading.** MLS forgets the key of a message as soon as it was used. So the app
+  stores the new state and the message together, in one transaction, and only then tells the server
+  that it has it. After a crash it simply reads the entry again.
+- **One step for writing.** The new state, the sealed message and its place in the outbox are stored
+  together before anything is sent. After a crash the app sends the same bytes again, with the same
+  number, and the server takes it once.
+- **One program at a time** opens the file. On Android, the background service that waits for
+  notices doesn't.
+- **Search** happens in this file, whole words as in channels. The server hears nothing of it.
+- Deleted rows are overwritten in the file. On a flash disk, old copies can last longer, still sealed.
+- The file is never in a backup of the system, and never copied.
+- **Without a key store,** there is nowhere safe for the key. That device then has no direct messages, and the
+  app says why and what to install.
+
+| What happens | The history on this device |
+| --- | --- |
+| The person signs out, or deletes the account in the app | Deleted: first its key, then the file |
+| The server ends the sign-in, also from another device or after 30 days | Closed. It opens again when the same account signs in here. The app also offers to delete it |
+| The key store lost the key | Can't be read any more. The app says so, deletes it, and starts as a new device |
+
+A server can't make the app delete history, for the reason that it can't make it
+[forget its key](call-keys.md): it could do that to everyone.
+
+## Notifications
+
+- **On a computer,** the app has opened the message itself, so it shows what it shows for a channel.
+- **On a phone with the app in the background,** the server has no text to send. The notice has the
+  sender's name and says "New private message". It never holds the text, and
+  the app doesn't pretend to have one. It shows no group name, because the server doesn't know
+  it: "Tess wrote in a group".
+- **On a locked phone** there is no name either, unless the person chose to show them.
+- A request from someone new shows only "Someone wants to write to you".
+- Do not disturb, and turning one conversation off, work as for channels.
+
+Opening messages in the background so that the text can be shown is left out for now. Two parts of
+the app would then use one set of keys, which can break it.
+
+## Who may write to you
+
+Both are there from the first version, as [children's privacy](childrens-privacy.md) asks.
+
+| Choice | Meaning |
+| --- | --- |
+| **Ask me first** (at the start) | People on a server with you can send a request. You see who it is and which servers you share, and open the text yourself. Until you accept, they can send 3 messages, no files, and can't call you |
+| Everyone on my servers | Their messages arrive at once |
+| Nobody new | Only people you already write with |
+
+- Accepting a request, or answering, lets that person write. Declining closes it, and they can't ask
+  again. **They are not told either way.**
+- The person who sent a request can't see whether it was read.
+- Someone can be added to a group only by a person who may write to them. Otherwise it is a request too.
+- A pair needs a server that both are on. When there is none any more, the conversation is closed:
+  both keep what they have, and nobody can write.
+
+**Blocking** uses one list for everything, the one that pokes get.
+
+- Nobody is told that they were blocked. The answer is the same as for "Nobody new":
+  "This person can't get messages from you."
+- In a pair, neither can write or call any more. Nothing new is stored or passed on.
+- In a group that both are in, the app folds away what the blocked person writes. They
+  can still read the group, so the app says that and offers to leave. A blocked person can't add
+  you to a group.
+
+**Leaving a group:** the server takes the person's devices out, and they get nothing new. Whoever made
+the group can take someone out. If that person leaves, the next one who joined takes that over. This
+part relies on an honest server, as in calls.
+
+## Reporting a private message
+
+No moderator is in a private conversation, and the server can't check what is reported. So a
+report ([#171](https://github.com/Sinoffate/null9/issues/171)) works like showing someone your screen:
+
+- The person picks the messages. The app shows exactly what will be sent and who will read it, and
+  only then sends a readable copy.
+- It goes to the person who runs the Null9 server, not to the moderators of one community, because
+  the conversation belongs to none.
+- **It is a claim and no proof.** Someone who changed their app can make up a message. The report says
+  that it can't be checked. The server adds what it does know: whether the two write with each
+  other, and when something was sent.
+- Files go along only if the person ticks them. Reports about harm to a child follow the
+  rules in #171, and ask to not pass the material on.
+
+Proving who wrote a private message would need cryptography that we would have to design ourselves.
+We don't.
+
+## Deleting an account, and backups
+
+**Deleting an account** erases its key packages, settings, blocks, requests, files, and all of its messages
+that still wait on the server. The devices are taken out of every conversation. Until the others'
+apps have made and fetched that change, its user id stands in the member list, and no longer than 30 days.
+A pair closes at once, and the server erases everything about it. The others keep what is on their
+devices, and the app says so before deleting.
+
+**A backup of the server** holds who is in which conversation, the settings, blocks and sealed files. It
+leaves out groups, key packages and waiting messages, like calls. An old group could let someone
+back in who has left since. After restoring:
+
+- Everyone signs in again anyway. Their apps still have the device keys and the history.
+- Own groups and conversations get new groups. Devices that knew each other need no code.
+- Messages that were waiting for someone are lost for that person. Whoever left a group after the
+  backup is in the server's list again, but no app adds them, because it goes by its last group.
+
+## Calls in a conversation
+
+For the build in [#484](https://github.com/Sinoffate/null9/issues/484), reviewed again by
+`network-engineer` and `security-engineer` then.
+
+- A call has its own MLS group and media keys, exactly as in [call-keys.md](call-keys.md). The keys of
+  the conversation are never used for sound or pictures.
+- **Who may join:** the devices in the conversation, and nobody else. The server checks it, and
+  **each app does too**: a device whose name and key are not in the group of the conversation gets no keys.
+  If one is in the call's group anyway, the app stops and says that the call is not private. In a
+  channel, an app can't check that. Here it can.
+- Everyone in the conversation may speak, share a screen and turn on a camera. There are no roles, and
+  nobody can mute or remove someone else. Leaving the conversation, or a block in a pair, ends that person's
+  part in the call.
+- Sharing, watching, cameras and the sign for recording work as in a channel. Where their rules ask
+  for a permission in the channel, being in the conversation takes its place.
+- **Ringing:** 45 seconds, on every approved device of everyone else in the conversation. It stops everywhere when someone
+  answers, declines or the caller gives up. Do not disturb, and requests that are not accepted yet,
+  don't ring: the caller sees "No answer". After that, the server stores that a call was missed, until the devices
+  have fetched it.
+- On a phone in the background, the call comes over the quiet connection at once, without the
+  usual 3 seconds. A locked phone shows "Incoming call" without a name, unless names were allowed.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| People in a conversation | 10 |
+| Approved devices of one person | 10 |
+| Conversations of one person | 1,000 |
+| New conversations by one person | 20, then 1 every 5 minutes |
+| Requests that are not answered yet, by one person | 20 |
+| Text of a message | 8,000 characters, as in channels |
+| Entries waiting in one conversation | 10,000, or 50 MB. After that, the device that is furthest behind has to be put back |
+
+Files count towards the sender's space, as in channels.
+
+## What this does not stop
+
+- **Whoever runs the server** sees everything on the left side of
+  [What the server learns](#what-the-server-learns), and can hold back, delay or reorder messages.
+- **A dishonest server can hold back a removal.** Then the person who left can still read. They stay in
+  the list of who can read until they are really out.
+- **Someone with an unlocked device** can read everything on it and approve further devices.
+- **Someone who stole a password** and the second step can start over as that person. They see
+  nothing old, and everyone they write with gets the notice.
+- **People in the conversation** can copy, photograph or pass on everything.
+- **Large quantum computers.** Someone who stores the traffic today could read it if they arrive.
+  This matters more for messages than for calls. The standard against it for MLS is close: draft 09 of
+  23 December 2026 waits for its last votes. A conversation can move to a new cipher suite with a new group, so the server and the
+  apps must not take the suite for granted.
+
+## How it was tried
+
+A throwaway program, on one Linux machine, with OpenMLS 0.10.0, its SQLite storage 0.4.0 and
+SQLCipher 4.19.0:
+
+| Question | Result |
+| --- | --- |
+| Can someone offline be added with a last resort package? | Yes. Both sides get the same confirmation tag |
+| Can one group have commits that the server follows and messages that it can't? | Yes |
+| Does a crash between reading and storing lose the message? | No. After the transaction was dropped, it could be read again. After it was stored, a second time was refused |
+| Can one commit hold the server's removal and an addition by a member? | Yes, and the server's side follows it |
+| What does an app do that loses the race? | It drops its commit and follows the other one |
+| Is a message refused while a removal is open? | Yes, by OpenMLS itself |
+| How large is it? | Key package 274 bytes. A message of 5 bytes: 318. Adding 99 devices at once: commit 35 KB, welcome 40 KB. A key change with 100 devices: 9 KB |
+| How fast is it? | Sending 1.7 ms, reading 0.1 ms for each message in a batch of 500, with storing |
+| Does search work in the sealed file? | Yes |
+| Are cut or swapped pieces of a file refused? | Yes. 100 MB were sealed in 0.07 seconds |
+
+Not tried: Windows and Android, slow phones, many conversations, and anything over a network.
+SQLCipher with its copy of OpenSSL added 4.6 MB to the program.
+
+## How it is tested
+
+Each with real groups and a real database. The first eight are for the server and the library, the
+rest for the app.
+
+1. Two people with two devices each write to each other, while any of the four are offline in turn. Everyone
+   ends up with the same messages in the same order.
+2. A changed app sends each kind of forbidden commit from [the rules](#the-rules-for-a-group). The server
+   refuses it. With the server's check off, the other apps do.
+3. Two apps commit, and a third writes, at the same moment. One commit wins, and the message arrives once.
+4. Someone leaves a group, is taken out, or signs a device out. That device can't read the next message,
+   also if it gets all the bytes.
+5. After a week of use by several people, a search through the whole database, the files and the logs
+   of the server finds none of the texts, file names, group names or keys.
+6. Someone who is blocked, someone who may not write, and a person who doesn't exist: the answers
+   give nothing away. The first two are alike to the last byte.
+7. Deleting an account leaves nothing of it after the last device has caught up. The test for new columns
+   covers these tables.
+8. The database is restored from a backup in the middle of several conversations. They go on, and
+   nobody who left comes back.
+9. A changed server adds a device of its own: to a running conversation, to a new one, to the own
+   group, and by swapping the key package while a device is approved. Each time, the right person sees the
+   right sign, or the codes differ.
+10. The app is killed at every step of reading and writing. No message is lost or doubled.
+11. The app's file is put back to an older copy. The app notices, and sends nothing with old keys.
+12. A server that holds back a message, sends one twice, or changes the order: the app says so or refuses it.
+13. The app's file and its memory dump settings: no text or key is readable in any file outside the key store.
+14. An app of 0.4 stays connected while its owner gets direct messages on another device. It shows nothing wrong.
+15. In a call, a changed server lets in a device that isn't in the conversation. No app gives it keys.

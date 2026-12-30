@@ -1,0 +1,340 @@
+# Direct message interface
+
+The exact messages behind [direct-messages.md](direct-messages.md), which explains why each one
+exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
+release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
+app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. Nothing of
+it is built yet.
+
+## Basics
+
+- The [basics of the server interface](server-api.md#basics) apply: addresses start with
+  `/api/v1`, bodies are JSON, and errors have a `code`.
+- Binary values, MLS messages, `group_id`, `epoch` and `confirmation_tag` are written as in
+  [call-key-messages.md](call-key-messages.md#how-messages-travel). So are the
+  [group settings](call-key-messages.md#group-settings), with these differences:
+
+| Setting | Value |
+| --- | --- |
+| Wire format | Plain for proposals and commits. Private for messages |
+| Proposals in a commit | Removals by the server by reference. Additions, and removals of one's own devices, written out in the commit |
+| Key package extensions | None, or `last_resort` alone |
+| Member extensions | None. A member's capabilities may name `last_resort` |
+| Padding | Messages are filled up to a multiple of 256 bytes |
+| Past epochs | None are kept |
+
+- **Unknown things are ignored:** fields, live messages and kinds of content that an app doesn't know.
+- The server takes the device from the session, never from the body.
+- A conversation that the person isn't in answers `404`, as if it didn't exist.
+- **Only devices that have sent key packages** get anything described here. So an app of 0.4 never does.
+
+## This device
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /me/direct` | | See below |
+| `PUT /me/direct` | `who_may_write` | `204` |
+| `PUT /me/key-packages` | `packages`?: a list, `last_resort`? | `left`, the number of unused ones |
+| `POST /me/direct/ask` | | `204`. This device wants to be approved |
+| `POST /me/direct/start` | `group`, `start_over`?, `password`?, [proof](server-api.md#two-factor-sign-in)? | `201`, the own conversation |
+| `POST /me/direct/devices/{session}/approve` | | `204`. From an approved device, for one that is in the own group |
+
+`GET /me/direct` returns:
+
+| Field | Meaning |
+| --- | --- |
+| `server_key` | The key that the server makes proposals with, the same as for calls |
+| `who_may_write` | `ask` at the start, `everyone` or `nobody` |
+| `state` | Of this device: `new`, `waiting` or `approved` |
+| `own_conversation` | An id, or `null` if the person never started |
+| `devices` | The person's devices: `session_id`, `name`, `state` |
+| `packages_left` | Unused key packages of this device |
+
+- **Key packages:** at most 50 unused ones for each device, 512 bytes each, valid for at least another
+  24 hours. A new `last_resort` replaces the old one. The server deletes all of them when the
+  sign-in ends.
+- **`start`** makes the own group, with this device alone. It then counts as approved. The app does this
+  by itself on someone's first device. While the person has an approved device, it answers `409`,
+  unless `start_over` is `true`. That needs `password` and the second step.
+  The server then makes a new own conversation, and the other devices become `new`. They stay in their
+  conversations.
+- **Approving:** the approved device adds the waiting one to the own group with a commit. Both
+  screens show the code. Once the person has confirmed it there, that device sends `device_approved` in the own conversation,
+  and then `approve`. Only now does the server give out key packages of that device, and list it as
+  waiting in the person's conversations.
+- **A device that was approved before** and comes back with the same device key is added and approved
+  without a code.
+- "Not mine" is `DELETE /me/sessions/{session}`.
+
+**The code** has twelve groups of five digits, made as the
+[person code](decisions/0008-saved-device-key-and-person-code.md), with the label
+`null9 own device code v1`.
+
+## Conversations
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /conversations` | | `conversations` |
+| `GET /conversations/{id}` | | One |
+| `POST /conversations/key-packages` | `user_ids` | `devices` |
+| `POST /conversations` | `kind`, `user_ids`, `group`, `nonce` | `201`, the conversation |
+| `POST /conversations/{id}/key-packages` | `user_ids`? | `devices`: all that wait here, and those of new people |
+| `POST /conversations/{id}/group` | `group` | `204`. Only while `needs_group` is `true` |
+| `POST /conversations/{id}/accept`, `/decline`, `/leave` | | `204` |
+| `DELETE /conversations/{id}/people/{user}` | | `204`. Only for `run_by` |
+| `PUT /conversations/{id}/read` | `number` | `204` |
+| `PUT /conversations/{id}/notifications` | `level`: `all` or `nothing` | `204` |
+| `GET /me/blocks`, `PUT` or `DELETE /me/blocks/{user}` | | The one list of blocked people |
+
+A conversation:
+
+```json
+{
+  "id": "<conversation id>",
+  "kind": "group",
+  "people": ["<user id>", "<user id>"],
+  "run_by": "<user id>",
+  "state": "open",
+  "group_id": "<group id>",
+  "epoch": 12,
+  "last_number": 340,
+  "last_message": 339,
+  "read": 331,
+  "level": "all",
+  "waiting": [{ "user_id": "<user id>", "session_id": "<session id>", "reason": "new" }],
+  "needs_group": false
+}
+```
+
+- `kind` is `own`, `pair` or `group`. `user_ids` never has the person themselves. The server keeps
+  at most one pair for two people: `POST` answers `200` with the one that is there, and ignores `group`.
+- `state` is `open`, `request` (this person hasn't accepted yet), or `closed` (nobody can write).
+  A device can't tell why something is closed.
+- `people` has everyone, also the person themselves. The server doesn't tell who hasn't accepted yet.
+- `run_by` made the group, and is `null` in the other kinds.
+- `last_message` is the last entry that counts as unread.
+- `reason` is `new`, `started_over` or `put_back`. It is a hint only. The app decides by who may
+  add whom, and by the device key.
+- **`devices`** is a list of `user_id`, `session_id` and `key_package`, with only approved devices. A
+  person whom the caller may not write to answers `403` with `not_reachable`, whatever the reason:
+  blocked, a setting, no key packages yet. Someone who shares no server with the caller answers `404`.
+
+**`group`** starts a group, and adds everyone at once:
+
+| Field | Meaning |
+| --- | --- |
+| `group_id` | A random UUID, never used before |
+| `group_info` | Of the group at epoch 0, with only this device in it |
+| `commit`, `welcome` | Adds every device from `devices`, also the person's own others. Missing if there is nobody to add |
+
+The server checks that it holds exactly the key packages it gave out for this, and all of them. Then
+the commit is the first entry.
+
+## The line
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /conversations/{id}/entries?after=&limit=` | | `entries`, oldest first, up to 200, and `has_more` |
+| `GET /conversations/{id}/welcome` | | See below |
+| `POST /conversations/{id}/messages` | `nonce`, `group_id`, `epoch`, `message`, `quiet`?, `file_ids`? | `number`, `sent_at` |
+| `POST /conversations/{id}/commits` | `nonce`, `group_id`, `epoch`, `commit`, `welcome`? | `number`, `sent_at` |
+| `POST /conversations/{id}/have` | `number` | `204`. This device has stored everything up to there |
+| `POST /conversations/{id}/put-back` | `group_id`, `number` | `204`. This device can't use that entry |
+
+An entry:
+
+```json
+{
+  "number": 340,
+  "kind": "message",
+  "group_id": "<group id>",
+  "epoch": 12,
+  "from": { "user_id": "<user id>", "session_id": "<session id>" },
+  "nonce": "<the nonce of the sender>",
+  "sent_at": "2026-12-30T08:00:00Z",
+  "data": "<base64>",
+  "file_ids": []
+}
+```
+
+- **Numbers** start at 1 for each conversation and have no gaps in what a device gets, starting from
+  where it joined. A gap means that the app must ask again. Only a new
+  group may start with a higher number. Someone put back or added later starts
+  behind their welcome.
+- `kind` is `proposal`, `commit` or `message`. `from` is `null` for a proposal, which only the server
+  makes. For the others it is only the server's word. The app goes by what is in the MLS message.
+- **`epoch`** is the one that the entry was made in, and must be the one that the line is in now. Otherwise the
+  answer is `409` with `stale`. A message is also `stale` while a proposal is open.
+- **`nonce`** is a new UUID for each thing to send. The server looks at it before anything else: if it
+  has that nonce from this device, it answers `200` with the first `number` and `sent_at`, also after
+  the epoch has changed. It remembers nonces for 30 days.
+- **After `stale`:** read the entries, drop the own commit, or encrypt the message again. Keep the `nonce`.
+- **Own messages** come back in the line like any other. MLS can't open one's own, so the app knows
+  them by their `nonce`, and compares the bytes. One of this device that it doesn't know
+  means that its file is an old copy: stop, and send `put-back`.
+- **`have`** never goes backwards. Send it only after everything is stored, at most once a second.
+- **`quiet`** is `true` for what should not notify or count as unread, such as a reaction or a correction.
+
+**The welcome.** A device that was added finds `group_id`, `epoch`, `confirmation_tag`, `welcome` and
+`number`, the entry of the commit that added it. It answers `404` until then. The server deletes it
+after `have` reaches `number`. The app makes the
+[checks for a new group](call-keys.md#checks-when-a-group-starts), and compares its owner's
+devices with the own group.
+
+### Adding a device that waits
+
+1. The app sees `waiting`, and asks for `key-packages`.
+2. For a device of its own person: it checks that the own group approved this device key, and commits at once.
+3. For someone else's: it leaves `new` alone, because that is for their own device. For
+   `started_over` and `put_back` it waits a random 5 to 30 seconds and looks again. If the device
+   still waits, it commits. If the person verified someone, and this key is another one, it asks first.
+4. Whoever wants to write does step 3 first, without the wait.
+
+The server refuses a commit that adds a device which doesn't wait there, except those of new
+people, or uses a key package that it didn't give to this device within the last 10 minutes.
+
+### What the server checks in a commit
+
+Everything under [The rules for a group](direct-messages.md#the-rules-for-a-group). Also that new
+people can be reached by whoever adds them, that the limits hold, and that a commit with nothing in it is the first by
+that device, or 6 days after its last. It follows the public side of each group in the database, in
+the transaction that adds the entry.
+
+## Inside a message
+
+The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
+
+```json
+{ "v": 1, "id": "<message id>", "count": 17, "sent_at": "2026-12-30T08:00:00Z", "kind": "text", "body": "Dinner at eight?" }
+```
+
+- `id` is a new UUID. `count` goes up by one with each message of this device in this
+  conversation, across groups. It is the same when a message is encrypted again.
+- The author is the member of the group who sent it.
+- An app ignores an `id` that it has already.
+
+| `kind` | Other fields | `quiet` |
+| --- | --- | --- |
+| `text` | `body`?, `reply_to`?: a message id, `files`?: up to 10, `voice`?: `true` for a voice message, `length_ms`? | no |
+| `edit` | `of`, `body`. Only by the author of `of` | yes |
+| `delete` | `of`. Only by the author | yes |
+| `react` | `of`, `emoji`, `on` | yes |
+| `name` | `name`: the group's, up to 100 characters. Only in a group | yes |
+| `nothing` | Nothing. For taking a place in the line | yes |
+| `device_approved` | `user_id`, `session_id`, `device_key`. Only in the own conversation, from an approved device | yes |
+| `history` | `file`. Only in the own conversation | yes |
+
+An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
+a higher `v`. Something about a message that the app doesn't have is kept for when it arrives.
+
+**A file** in `files` is `{ "id", "name", "size", "type", "key" }`. `size` is that of the readable file,
+`type` its media type, which the app doesn't rely on, and `key` 32 bytes.
+
+## Files
+
+As for [channels](server-api.md#files), with these differences:
+
+| Request | Body |
+| --- | --- |
+| `POST /conversations/{id}/files` | `size` of the sealed file. No name |
+| `PUT /files/{file}/content`, `GET /files/{file}`, `DELETE /files/{file}` | As for channels. The sender may delete it also after sending |
+
+- A file belongs to the conversation once an entry names it in `file_ids`. Only people in it can load it.
+- `name` is left out everywhere. The server gives the download a name made from its id.
+- A file named by an entry in the own conversation is deleted once each device has that entry and
+  has loaded it, or after 7 days.
+
+**The sealed form,** version 1: the byte `0x01`, then the pieces. Each piece has 65,536 bytes of the file, and the
+last one has 0 to 65,536. Each is sealed with AES-256-GCM and grows by a tag of 16 bytes. The nonce has
+12 bytes: 7 zero bytes, the number of the piece from 0 as 4 bytes with the highest first, and `1` for the
+last piece, otherwise `0`. That is `EncryptorBE32` in `aead-stream`. The zero bytes are safe because a
+key seals one file, once. Sealing anything again takes a new key.
+
+**The history file** holds one JSON text for each line, sealed like any other file. The first line is `{"v": 1}`. The others
+have `conversation_id`, `number`, `sent_at`, `from`, `device_key` and `message`, which is what was in the MLS
+message. Nothing else from the old device goes along. The new device skips ids that it has.
+
+## Live updates
+
+On [`/live`](server-api.md#live-updates), without numbers of their own:
+
+| `type` | Carries | What the app does |
+| --- | --- | --- |
+| `direct` | `conversations`: a list of `id` and `last_number` | Comes once after `ready`. Fetch what is missing |
+| `direct_entry` | `conversation_id`, `entry` | Use it if it is the next number. Otherwise fetch |
+| `direct_changed` | `conversation_id` | Load that conversation again. It may be new, or gone |
+| `direct_read` | `conversation_id`, `number` | Another device read up to there |
+| `direct_device` | `session_id`, `name`, `state` | One of the person's devices changed. Ask the person if it is `waiting` |
+| `direct_started_over` | `session_id`, `name` | Warn loudly. A device of this account started over |
+| `blocks_changed` | | Load `GET /me/blocks` again |
+
+On the [quiet connection for phones](server-api.md#the-quiet-connection-for-phones), next to
+`notices`, for devices that are approved:
+
+```json
+{ "direct": [{ "conversation_id": "<id>", "kind": "pair", "author_name": "Ann", "number": 340, "request": false }] }
+```
+
+- `direct` is everything to show now, with one entry for each conversation, for messages from the last day. It is left out
+  when there is none.
+- `author_name` is empty for a request. An app without the 0.5 parts ignores all of this.
+
+## Calls
+
+Built with [#484](https://github.com/Sinoffate/null9/issues/484), and settled in detail there.
+
+- `POST /conversations/{id}/call`, `/share`, and the others under `/channels/{channel}` that a call
+  needs, with the same bodies and answers. Whispers and moderation don't exist here.
+- The [call key messages](call-key-messages.md) carry `conversation_id` in the place of `channel_id`.
+  The server refuses a device that isn't in the group of the conversation as `forbidden`.
+- `POST /conversations/{id}/call/decline` stops the ringing for all devices of this person.
+- `direct_call` on `/live`, and `calls` on the quiet connection: `conversation_id`, `from`, `state` of
+  `ringing`, `answered`, `over` or `missed`, and `ends_at` while it rings.
+
+## Errors
+
+Besides the usual ones:
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 403 | `not_approved` | This device isn't approved yet |
+| 403 | `not_reachable` | This person can't get messages from you. Never says why |
+| 409 | `stale` | The line has moved on, or a removal has to come first |
+| 409 | `needs_group` | The conversation needs a new group before anything else |
+| 409 | `closed` | Nobody can write here |
+| 409 | `full` | Too many people, devices or conversations |
+| 400 | `invalid` | Broken, or against a rule. Don't send it again |
+
+An answer never says more, and the server logs neither the contents nor which conversation it was.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Key package, `message`, and `commit`, `welcome` or `group_info`, before base64 | 512 bytes, 44 KB, and 64 KB each |
+| Body of a request with a commit or a group | 300 KB |
+| Messages by one person | 20, then 2 a second, together with channels |
+| Commits by one device | 200, then 1 a second, so that a new device can be added everywhere |
+| Asking for key packages of one person, by one person | 10, then 1 an hour. After that, only the last resort ones |
+| `put-back` by one device in one conversation | 3, then 1 an hour |
+| Starting over, by one person | 3 a day |
+
+## What the server keeps
+
+Every row goes when the account or the conversation goes, as in
+[Deleting an account, and backups](direct-messages.md#deleting-an-account-and-backups).
+
+| What | Until | In a backup |
+| --- | --- | --- |
+| Conversations and who is in them, accepted or not, read marks, levels | Everyone has left | Yes |
+| `who_may_write`, blocks | The account is deleted | Yes |
+| Sealed files | The sender deletes them, or the account | Yes, as other files |
+| Whether a device is approved | The sign-in ends | No |
+| Public side of each group | A new group, or the end of the conversation | No |
+| Entries | Every device in the group sent `have`, or 30 days | No |
+| Welcomes | The device has it, or 30 days | No |
+| Key packages | Used, expired, or the sign-in ends | No |
+
+After a restart nothing is lost, because all of it is in the database. After restoring a backup,
+every conversation has `needs_group`, and numbers go on 1,000,000 higher, so that no app mistakes a new
+entry for an old one.
