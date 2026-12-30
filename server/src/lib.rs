@@ -37,6 +37,7 @@ mod badges;
 mod batches;
 mod bingo;
 mod brackets;
+mod bulk_delete;
 mod buzzer;
 mod call_lines;
 mod call_signs;
@@ -552,6 +553,9 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/access/{user}", get(previews::explain))
         .route("/servers/{server}/preview", get(previews::see_as))
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
+        .route("/channels/{channel}/messages/delete", post(bulk_delete::selection))
+        .route("/servers/{server}/written/{user}", get(bulk_delete::count))
+        .route("/servers/{server}/written/{user}/delete", post(bulk_delete::written))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/notifications/mute", put(notifications::mute_channel))

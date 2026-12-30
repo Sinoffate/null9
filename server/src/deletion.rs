@@ -14,16 +14,15 @@ use crate::{
     App,
     auth::Caller,
     challenges::Purpose,
-    counters, decisions, direct,
+    counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members,
+    friends, members, messages,
     own_login::ties,
     reports,
     servers::{self, Handover},
     stand_ins::{self, Going},
-    tasks,
     two_factor::{self, Change},
 };
 
@@ -304,19 +303,12 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     .bind(BATCH)
     .fetch_all(&mut *tx)
     .await?;
-    for query in [
-        "DELETE FROM mentions WHERE message_id = ANY($1)",
-        "DELETE FROM files WHERE message_id = ANY($1)",
-        "DELETE FROM reactions WHERE message_id = ANY($1)",
-        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
-        "DELETE FROM pins WHERE message_id = ANY($1)",
-        "DELETE FROM polls WHERE message_id = ANY($1)",
-        "DELETE FROM free_times WHERE message_id = ANY($1)",
-    ] {
-        sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
-    }
-    tasks::forget_messages(&mut tx, &messages).await?;
-    decisions::forget_messages(&mut tx, &messages).await?;
+    // Nobody can show those again that were hidden because of a report.
+    sqlx::query("DELETE FROM hidden_messages WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
+    messages::erase_parts(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         for query in [

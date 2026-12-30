@@ -2,7 +2,7 @@
 //! connection continue from the last event it saw.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -76,6 +76,9 @@ enum FromApp {
         /// The app can show whose guest someone is. Apps from before call them "Someone".
         #[serde(default)]
         knows_guests: bool,
+        /// Whether it knows the event `messages_deleted`. It gets a `resync` otherwise.
+        #[serde(default)]
+        knows_messages_deleted: bool,
     },
 }
 
@@ -101,6 +104,8 @@ enum ToApp {
         task: Option<ChangedTask>,
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
+        #[serde(flatten)]
+        deleted: Option<Deleted>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -173,6 +178,15 @@ struct ChangedTournament {
 struct ChangedTask {
     channel_id: Uuid,
     task_id: Uuid,
+}
+
+/// Messages of one channel that were deleted together.
+#[derive(Serialize)]
+struct Deleted {
+    channel_id: Uuid,
+    message_ids: Vec<Uuid>,
+    /// The threads that they were replies in.
+    thread_root_ids: BTreeSet<Uuid>,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -318,12 +332,14 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         qualities: HashMap::new(),
         rests_at: None,
         warnings: Arc::default(),
+        knows_messages_deleted: false,
     };
-    let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
+    let Some(FromApp::Resume { cursors, knows_guests, knows_messages_deleted }) = hello else {
         End::Close(BAD_HELLO).log("app", opened);
         feed.wire.close(BAD_HELLO).await;
         return;
     };
+    feed.knows_messages_deleted = knows_messages_deleted;
 
     let _knows = knows_guests.then(|| feed.app.knows_guests(feed.wire.caller.session_id));
     let connection = Uuid::new_v4();
@@ -515,6 +531,8 @@ struct Feed {
     rests_at: Option<OffsetDateTime>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
+    /// What the app said when it connected.
+    knows_messages_deleted: bool,
 }
 
 /// What an app was last told about who is present in a server.
@@ -891,7 +909,10 @@ impl Feed {
                 }) {
                     continue;
                 }
-                if row.kind == events::ACCOUNT_DELETED {
+                let deleted = row.channel_id.zip(row.subject_ids.as_ref());
+                if row.kind == events::ACCOUNT_DELETED
+                    || deleted.is_some() && !self.knows_messages_deleted
+                {
                     // Too many messages may have changed to send each of them.
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
@@ -913,6 +934,15 @@ impl Feed {
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
                     Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
                 }
+                let deleted = deleted.map(|(channel_id, ids)| Deleted {
+                    channel_id,
+                    message_ids: ids.clone(),
+                    thread_root_ids: ids
+                        .iter()
+                        .filter_map(|id| batch.roots.get(id))
+                        .copied()
+                        .collect(),
+                });
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
                     continue;
@@ -929,6 +959,7 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        deleted,
                     })
                     .await?;
             }

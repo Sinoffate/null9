@@ -49,6 +49,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("conversations.pair_low", "goes with the row"),
     ("decisions.line", "emptied if they wrote it, or if it came from their message"),
     ("decisions.marked_by", "emptied"),
+    ("deletions.by_id", "goes with the row"),
+    ("deletions.person_id", "emptied"),
     ("direct_devices.user_id", "goes with the row"),
     ("direct_entries.user_id", "emptied, with everything in a message"),
     ("direct_missed_calls.from_id", "goes with the row"),
@@ -191,6 +193,7 @@ const OTHERS: &str = "
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
     decisions: id channel_id seq message_id is_copied marked_at replaced_by
+    deletions: id server_id hours channel_id messages files created_at
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
         file_ids sha256 size message_before
@@ -204,7 +207,7 @@ const OTHERS: &str = "
     direct_nonces: session_id nonce conversation_id number sent_at
     direct_put_back: conversation_id session_id number
     ended_sessions: token_hash reason ended_at
-    events: server_id seq kind channel_id created_at
+    events: server_id seq kind channel_id created_at subject_ids
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup
     hidden_messages: message_id report_id emoji free_times
@@ -230,7 +233,8 @@ const OTHERS: &str = "
     login_tests: state_hash code expires_at
     login_ties: issuer tied_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
-        report_id role_name place_name
+        report_id role_name place_name deletion_id
+    log_messages: log_id message_id
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
     mentions: message_id channel_id seq
@@ -569,6 +573,11 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let slow_mode = json!({ "slow_mode_seconds": 60 });
     ann.patch(&format!("/channels/{slow}"), slow_mode).await.ok(204);
     zan.say(&slow, "zanzibar").await;
+    // They deleted what others wrote, and others deleted this.
+    for (who, server, whose) in [(zan, id, &bob), (ann, &other, zan)] {
+        let path = format!("/servers/{server}/written/{}/delete", whose.id);
+        who.post(&path, json!({ "id": Uuid::new_v4(), "hours": 1 })).await.ok(200);
+    }
     let voice = ann.voice_channel(&other).await;
     let mute = format!("/channels/{voice}/call/members/{}/mute", zan.id);
     ann.put(&mute, Value::Null).await.ok(204);

@@ -38,6 +38,7 @@ wording:
 | 403 | `joining_paused`, `read_only` | See [lockdown](#lockdown) |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
+| 429 | `deletion_limit` | See [deleting many at once](#deleting-many-at-once) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
@@ -654,7 +655,8 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
+[delete many at once](#deleting-many-at-once), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -983,6 +985,7 @@ or name of a person.
 | `guest_pass_ended` | `pass_id`, `uses`, `max_uses`, and the [`reason`](#guests). `user_id` is who made the pass |
 | `guest_muted`, `guest_unmuted` | `pass_id` |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say |
+| `messages_deleted` | `messages` and `files` (how many), and `hours` if they were what one person wrote in that time. `user_id` is empty when a selection was from several people. [Many at once](#deleting-many-at-once) add one entry for each channel |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `form_created`, `form_deleted` | `name` |
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
@@ -2151,6 +2154,33 @@ In a channel with slow mode, each person can write once every so many seconds.
   again by yourself, but let the person do it. An app that does not know the code shows `message`.
 - Sending the same `nonce` again after a lost answer still answers `200`.
 - Deleting the message, or leaving and coming back, does not end the wait.
+
+### Deleting many at once
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /servers/{server}/written/{user}` | | `messages` and `files`, for each of `hours` 1, 24 and 168 |
+| `POST /servers/{server}/written/{user}/delete` | `id`, `hours` (1 to 168) | See below |
+| `POST /channels/{channel}/messages/delete` | `id`, `message_ids` (1 to 100) | See below |
+
+The first two are about what someone wrote in the last hours, also if they have left or are banned.
+The third is about a selection from one channel. All of them delete as `DELETE /messages/{message}`
+does: an empty record stays.
+
+- Both take `manage_messages`, and count and delete only in the channels where the caller has it.
+  Unlike for a single message, the caller also has to rank above the author
+  [in that channel](#roles-in-one-channel-or-group). In a selection,
+  the caller's own messages may always go.
+- `id` is a new UUID that the app chooses. Each request deletes at most 500 messages, so
+  that others can write in between. While `has_more` is true, send the same request again, with
+  the same `id`. It is also safe to repeat after a lost answer.
+- The answer has `messages` and `files`: how many were deleted with this `id` so far.
+- `kept`, in the last answer for a person, is how many the caller can see but may not delete.
+  Nothing says that there are others in channels that the caller can't see. `kept_ids`, for a
+  selection, are those that were not deleted. The post of a running stream is always kept.
+- One account can delete 20,000 messages in a day with these, on each server. After that they answer
+  `429` with the code `deletion_limit`, and `wait_seconds` in the error.
+- Everyone gets one live event for each request and channel, `messages_deleted`.
 
 ## Reports
 
@@ -3703,7 +3733,7 @@ Two people who both agreed. Only they are told of it, or of a request.
 Open a WebSocket at `/live` and send one message within 10 seconds:
 
 ```json
-{ "type": "resume", "cursors": { "<server id>": 1042 } }
+{ "type": "resume", "cursors": { "<server id>": 1042 }, "knows_messages_deleted": true }
 ```
 
 An app that shows [guests](#guests) by their name and mark adds `"knows_guests": true`. Then nobody is warned that this
@@ -3711,7 +3741,8 @@ person's app doesn't.
 
 A cursor is the `seq` of the last thing the app knows about in that server, either
 from `GET /servers/{server}` or from the last live event. Servers without a cursor
-start from now. The server then sends:
+start from now. `knows_messages_deleted` says that the app knows that event. Without it, the app gets
+a `resync` instead. The server then sends:
 
 | `type` | Meaning | What the app does |
 | --- | --- | --- |
@@ -3763,6 +3794,7 @@ start from now. The server then sends:
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
+| `messages_deleted` | `channel_id`, `message_ids` (up to 500), `thread_root_ids` | Show each as deleted. `thread_root_ids` are the threads that some of them were replies in: load their counts again |
 | `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) and [tournaments](#tournaments) again: the person is in none of them any more |
 | `tournament_changed` | `channel_id`, `tournament_id` | It was made, changed or deleted. Load it again if it shows |
 | `decisions_changed` | `channel_id` | Load the [decisions](#decisions) again if those of the channel are shown |

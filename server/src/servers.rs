@@ -129,6 +129,8 @@ pub struct Details {
     has_events: bool,
     /// The same, for streams that people plan.
     has_stream_plans: bool,
+    /// Tells the app that this server knows `bulk_delete`.
+    deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
     /// The same for polls.
@@ -308,6 +310,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
+        deletes_many: true,
         has_pins: true,
         has_polls: true,
         has_inner_groups: true,

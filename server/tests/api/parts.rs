@@ -361,6 +361,7 @@ async fn try_share_of(db: PgPool, half: usize) {
     let s = Scene::start(db).await;
     let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
     assert_eq!(details["has_permission_parts"], true);
+    assert_eq!(details["deletes_many"], true);
     let all: Vec<String> = details["permissions"].as_array().unwrap().iter().map(text).collect();
     // The other tests have these: they are about speaking, whispering and priority.
     let others = ["administrator", "speak", "whisper", "priority_speaker"];

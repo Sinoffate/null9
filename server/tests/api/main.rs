@@ -6,6 +6,7 @@ mod always_never;
 mod away;
 mod badges;
 mod bingo;
+mod bulk_delete;
 mod call_lines;
 mod call_signs;
 mod cameras;

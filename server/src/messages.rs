@@ -23,7 +23,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    picture_words, pins, polls,
+    picture_words, polls,
     reactions::{self, Reaction},
     slow_mode, stand_ins, streams, tasks, text, threads,
 };
@@ -625,25 +625,61 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     if deleted.rows_affected() == 0 {
         return Ok(false);
     }
-    set_mentions(db, server_id, message.id, "").await?;
-    for query in
-        ["DELETE FROM files WHERE message_id = $1", "DELETE FROM reactions WHERE message_id = $1"]
-    {
-        sqlx::query(query).bind(message.id).execute(&mut *db).await?;
-    }
-    pins::remove(db, message.id).await?;
-    polls::remove(db, message.id).await?;
-    free_times::remove(db, message.id).await?;
-    for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
-        events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
-    }
-    if decisions::forget_messages(db, &[message.id]).await? {
-        let event = Event::DecisionsChanged { channel: message.channel_id };
-        events::emit(db, server_id, event).await?;
-    }
+    let parts = erase_parts(db, &[message.id]).await?;
+    parts.announce(db, server_id, message.channel_id).await?;
     let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
     events::emit(db, server_id, event).await?;
     Ok(true)
+}
+
+/// What went with messages that were deleted.
+pub struct Parts {
+    /// How many files there were.
+    pub files: u64,
+    /// The channel and id of each task made from one of them.
+    tasks: Vec<(Uuid, Uuid)>,
+    was_decided: bool,
+}
+
+/// Erases everything that hangs on these messages, once they are deleted ones. It leaves what a
+/// report keeps of them.
+pub async fn erase_parts(db: &mut PgConnection, messages: &[Uuid]) -> Result<Parts> {
+    for query in [
+        "DELETE FROM mentions WHERE message_id = ANY($1)",
+        "DELETE FROM reactions WHERE message_id = ANY($1)",
+        "DELETE FROM pins WHERE message_id = ANY($1)",
+        "DELETE FROM polls WHERE message_id = ANY($1)",
+        "DELETE FROM free_times WHERE message_id = ANY($1)",
+    ] {
+        sqlx::query(query).bind(messages).execute(&mut *db).await?;
+    }
+    let files = sqlx::query("DELETE FROM files WHERE message_id = ANY($1)")
+        .bind(messages)
+        .execute(&mut *db)
+        .await?;
+    Ok(Parts {
+        files: files.rows_affected(),
+        tasks: tasks::forget_messages(db, messages).await?,
+        was_decided: decisions::forget_messages(db, messages).await?,
+    })
+}
+
+impl Parts {
+    /// Tells everyone about the tasks and decisions that changed with messages of this channel.
+    pub async fn announce(
+        &self,
+        db: &mut PgConnection,
+        server_id: Uuid,
+        channel: Uuid,
+    ) -> Result<()> {
+        for &(channel, task) in &self.tasks {
+            events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
+        }
+        if self.was_decided {
+            events::emit(db, server_id, Event::DecisionsChanged { channel }).await?;
+        }
+        Ok(())
+    }
 }
 
 /// Marks everything up to `seq` as read. Never moves backwards, so that a slow
