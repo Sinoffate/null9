@@ -158,6 +158,8 @@ For [#708](https://github.com/Sinoffate/null9/issues/708).
 - **Whoever leads** has "Start the night" and the list of roles. In the menu of a player are "Is out of the game",
   "Still plays" and "Take out of the game". Someone who is out stays in the game and picks nothing at night. Everyone
   sees who is out, and not which role they had.
+- **A long discussion doesn't end the game.** By day, the 10 minutes without a move don't count while whoever leads is
+  in the call. The game ends when they end it, or a minute after they are gone.
 
 ### At night
 
@@ -201,7 +203,7 @@ For [#708](https://github.com/Sinoffate/null9/issues/708).
   as after any other night.
 - **At the end** everyone who played reads all roles. Then they are gone from the server too.
 
-![Covered, shown, a villager, sharing a screen, after the night, a moderator's mute, ended early, asking, not playing, the end, left, asked elsewhere, and without the permission](desktop-secret-roles-states.png)
+![The day for whoever leads, covered, shown, a villager, sharing a screen, after the night, a moderator's mute, ended early, asking, not playing, the end, left, asked elsewhere, and without the permission](desktop-secret-roles-states.png)
 
 - **Someone without the permission to speak** can't join, because the game is played by talking.
 - A screen reader reads "The game muted you. Night 1, up to 5 minutes" at once, before anything else, and "The night is over. You are
@@ -236,7 +238,7 @@ each of them.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed on 2026-12-30, and
+These points came up while drawing. `planner` agreed to the first seven on 2026-12-30, and
 [pull request 684](https://github.com/Sinoffate/null9/pull/684) brings the plan in line.
 `security-engineer` still has to agree to the first three.
 
@@ -251,3 +253,5 @@ These points came up while drawing. `planner` agreed on 2026-12-30, and
 5. **"Is out of the game"** marks people, so that nobody has to remember it.
 6. **In four in a row, someone else can take over** the place of a person who left.
 7. **Being fast gives no points** in the quiz, and nobody reads who gave a wrong answer.
+8. **By day, secret roles don't end after 10 minutes without a move.** The plan ends every round then, but a
+   discussion can take longer. `planner` has not answered this one yet.
