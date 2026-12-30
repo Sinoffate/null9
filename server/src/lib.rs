@@ -33,6 +33,7 @@ mod challenges;
 mod channels;
 mod color;
 pub mod config;
+mod counters;
 pub mod deletion;
 mod direct;
 mod emoji;
@@ -72,6 +73,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
@@ -111,6 +113,8 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    counters: broadcast::Sender<counters::News>,
+    undos: counters::Undos,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -171,6 +175,8 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            counters: broadcast::Sender::new(256),
+            undos: counters::Undos::default(),
             erase: Notify::new(),
             started: Instant::now(),
         }))
@@ -205,6 +211,7 @@ pub async fn serve(
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(counters::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -373,6 +380,13 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route(
+            "/streams/{stream}/counter",
+            put(counters::show_on_stream).delete(counters::hide_on_stream),
+        )
+        .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
+        .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
+        .route("/counters/{counter}/count", post(counters::count))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))

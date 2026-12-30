@@ -1,7 +1,7 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import '../call/voice_sound.dart';
+import '../files/file_source.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -15,7 +15,7 @@ import 'models.dart';
 /// Everything the app asks of a Null9 server.
 ///
 /// Each call throws an [ApiException] when it does not work out.
-abstract interface class Null9Api {
+abstract interface class Null9Api implements FileSource {
   /// Sent with every request once it is set.
   abstract String? token;
 
@@ -268,6 +268,13 @@ abstract interface class Null9Api {
 
   /// The reactions to a message, with everyone who reacted.
   Future<List<Reaction>> reactions(String messageId);
+
+  /// What is pinned in a channel, the newest pin first.
+  Future<List<Pin>> pins(String channelId);
+
+  /// Pins a message to its channel, or takes that back. With as many pins as a channel can
+  /// have, one more gives [ApiProblem.conflict].
+  Future<Message> pin(String messageId, {required bool pinned});
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
@@ -284,19 +291,6 @@ abstract interface class Null9Api {
 
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
-
-  /// The content of a shared file. Fails when it is larger than [limit] bytes,
-  /// because all of it is held in memory.
-  Future<Uint8List> readFile(String fileId, {required int limit});
-
-  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
-  /// bytes have arrived.
-  Future<void> downloadFile(
-    String fileId,
-    File target, {
-    required int size,
-    void Function(int received)? onProgress,
-  });
 
   Future<CallGrant> joinCall(String channelId);
 

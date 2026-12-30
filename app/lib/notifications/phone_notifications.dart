@@ -38,7 +38,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   final Future<LiveSocket> Function(ServerAddress address, String token)
   _connect;
 
-  /// [known] holds, for each server, the last event that the app saw on screen.
+  /// [known] is what [Session.pause] answered.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
   final void Function() _onTurnedOff;
 

@@ -71,6 +71,29 @@ void main() {
     ]);
   }, variant: onLinux);
 
+  testWidgets('its menu says that a camera is on, and stops it', (_) async {
+    var stopped = 0;
+    final tray = Tray.here!;
+    Future<void> choose() async {
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('stopCamera')),
+        (_) {},
+      );
+    }
+
+    tray.showCamera(isOn: true, onStop: () => stopped++);
+    tray.showCamera(isOn: true, onStop: () => stopped++);
+    await choose();
+    expect(told, [true]);
+    expect(stopped, 1);
+    // A menu that was still open may ask too late.
+    tray.showCamera(isOn: false);
+    await choose();
+    expect(told, [true, false]);
+    expect(stopped, 1);
+  }, variant: onLinux);
+
   testWidgets('each switch changes its own choice', (tester) async {
     final settings = await open(tester);
     await tester.tap(find.text('Minimize to tray'));
@@ -118,6 +141,7 @@ void main() {
               hasGames: false,
               hasCardDecoding: false,
               hasTray: has,
+              hasDirect: false,
               hasStatuses: false,
             ),
           ),

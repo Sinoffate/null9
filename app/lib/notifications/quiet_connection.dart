@@ -9,10 +9,11 @@ import '../api/null9_api.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
+import 'direct_notice.dart';
 import 'phone.dart';
 
 /// Everything to show as notifications, in place of what was there before.
-typedef Notices = List<ArrivedMessage>;
+typedef Notices = ({List<ArrivedMessage> messages, List<DirectNotice> direct});
 
 /// The connection that a phone keeps while the app is in the background. The server
 /// only sends what to show.
@@ -143,11 +144,24 @@ class QuietConnection {
 
 /// Null for a message that only says that the server is still there.
 Notices? readNotices(Json json) => switch (json['notices']) {
-  final List<Object?> notices => [
-    for (final notice in notices.cast<Json>()) _notice(notice),
-  ],
+  final List<Object?> notices => (
+    messages: [for (final notice in notices.cast<Json>()) _notice(notice)],
+    // The server leaves it out when there is none, and an older one always does.
+    direct: [
+      for (final notice in (json['direct'] as List<Object?>? ?? const []))
+        _directNotice(notice! as Json),
+    ],
+  ),
   _ => null,
 };
+
+DirectNotice _directNotice(Json json) => DirectNotice(
+  chatId: json['conversation_id'] as String,
+  number: json['number'] as int,
+  author: json['author_name'] as String,
+  isGroup: json['kind'] != 'pair',
+  isRequest: json['request'] as bool,
+);
 
 ArrivedMessage _notice(Json json) {
   final rootId = json['thread_root_id'] as String?;

@@ -54,7 +54,7 @@ class _SoundSettingsState extends State<SoundSettings> {
 
   /// The devices that the test plays through. It ends when one of them is gone, because
   /// the system may go on with another one.
-  List<(AudioDevice, DeviceWatch)> _tested = const [];
+  List<(AudioDevice, DeviceWatch<AudioDevice>)> _tested = const [];
   StreamSubscription<double>? _callLevel;
   Timer? _testLevel;
   final _level = ValueNotifier<double>(0);
@@ -105,7 +105,7 @@ class _SoundSettingsState extends State<SoundSettings> {
     setState(() {});
   }
 
-  AudioDevice? _find(DeviceWatch watch, String? id) =>
+  AudioDevice? _find(DeviceWatch<AudioDevice> watch, String? id) =>
       watch.devices.where((device) => device.id == id).firstOrNull;
 
   void _startTest() {

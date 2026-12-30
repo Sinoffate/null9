@@ -90,6 +90,10 @@ void main() {
           'moved Tess into the call in Staff room',
       entry('message_deleted', user: 'tess', channel: 'gone'):
           'deleted a message by Tess in a deleted channel',
+      entry('message_pinned', user: 'tess', channel: 'netcode'):
+          'pinned a message by Tess in netcode',
+      entry('message_unpinned', user: 'tess', channel: 'netcode'):
+          'unpinned a message by Tess in netcode',
       entry(
         'role_given',
         user: 'tess',
