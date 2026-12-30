@@ -1,0 +1,212 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/session.dart';
+import 'log_text.dart';
+import 'models.dart';
+import 'names.dart';
+import 'ranks.dart';
+import 'timeouts.dart';
+
+/// Words for what an entry can hold, in the order to show them.
+const _labels = {
+  'name': 'Name',
+  'reason': 'Reason',
+  'old_reason': 'Reason before',
+  'minutes': 'Minutes',
+  'until': 'Until',
+  'old_until': 'Until, before',
+  'banned_at': 'Banned on',
+  'was_member': 'Was on the server',
+  'joined_at': 'Joined on',
+  'roles': 'Roles they had',
+  'invites_deleted': 'Their invites deleted',
+  'sent_at': 'Sent on',
+  'files': 'Files',
+  'is_reply': 'Was a reply',
+  'emoji': 'Emoji',
+  'kind': 'Kind',
+  'temporary': 'Temporary',
+  'topic': 'Topic',
+  'messages': 'Messages deleted with it',
+  'color': 'Color',
+  'position': 'Rank',
+  'people': 'People who had it',
+  'permissions': 'Allows',
+  'allow': 'Allowed here',
+  'deny': 'Denied here',
+  'moved': 'Moved to another group',
+  'reordered': 'Moved in the list',
+  'follows_group': 'Follows its group',
+  'max_people': 'Most people',
+  'sound_mode': 'Sound',
+  'sound_kbps': 'Bitrate in kbps',
+  'style': 'Style',
+  'text': 'Text',
+  'align': 'Alignment',
+  'screen_limits': 'Limits for shared screens',
+  'max_viewers': 'Most people watching from outside a call',
+  'recording_allowed': 'People may record calls',
+  'expires_in_hours': 'Lasts',
+  'uses': 'Times used',
+  'max_uses': 'Most uses',
+  'expires_at': 'Would have ended on',
+  'invite_id': 'Invite',
+  'message_id': 'Message',
+};
+
+const _times = {
+  'until',
+  'old_until',
+  'banned_at',
+  'joined_at',
+  'sent_at',
+  'expires_at',
+};
+const _permissionLists = {'permissions', 'allow', 'deny'};
+
+/// Everything that is known about [entry], each with a label. What only a newer server knows
+/// is there too, in the server's own words.
+List<(String, String)> logDetails(
+  BuildContext context,
+  Session session,
+  LogEntry entry,
+) {
+  final details = entry.details;
+  String person(String id, LogPerson? known) {
+    final username = session.memberOf(id)?.username ?? known?.username;
+    final name = logPersonName(session, id, known);
+    return username == null ? name : '$name (@$username)';
+  }
+
+  return [
+    ('When', _exactly(context, entry.createdAt)),
+    (
+      'Who did it',
+      switch (entry.actorId) {
+        final id? => person(id, entry.actor),
+        null when entry.isByServer == true => 'The server',
+        null when entry.isByServer == false => 'A deleted account',
+        null => 'Not known',
+      },
+    ),
+    if (entry.userId case final id?)
+      (
+        const {'member_joined', 'invite_deleted'}.contains(entry.action)
+            ? 'Who made the invite'
+            : 'To whom',
+        person(id, entry.user),
+      ),
+    if (entry.roleId case final id?)
+      (
+        'Role',
+        _then(
+          entry.roleName ??
+              switch (details['name']) {
+                final String name => name,
+                _ => null,
+              },
+          session.roleOf(id)?.name,
+        ),
+      ),
+    if (entry.channelId ?? entry.groupId case final id?)
+      (
+        entry.groupId == null ? 'Channel' : 'Group',
+        _then(
+          entry.placeName,
+          session.channelOf(id)?.name ?? session.groupOf(id)?.name,
+        ),
+      ),
+    for (final name in {..._labels.keys, ...details.keys})
+      if (details.containsKey(name)) ..._detail(context, name, details[name]),
+    ('Entry', entry.id),
+  ];
+}
+
+/// The name of that moment, and what became of it.
+String _then(String? name, String? now) => switch ((name, now)) {
+  (null, null) => 'Not there now',
+  (null, final now?) => now,
+  (final name?, null) => '$name (not there now)',
+  (final name?, final now?) => name == now ? name : '$name (now called $now)',
+};
+
+List<(String, String)> _detail(
+  BuildContext context,
+  String name,
+  Object? value,
+) {
+  final label = _labels[name] ?? _plain(name);
+  if (value case {'from': final from, 'to': final to}) {
+    if (_permissionLists.contains(name) && from is List && to is List) {
+      return [
+        for (final (what, names) in [
+          ('added', to.where((name) => !from.contains(name))),
+          ('taken away', from.where((name) => !to.contains(name))),
+        ])
+          if (names.isNotEmpty)
+            ('$label, $what', _value(context, name, [...names])),
+      ];
+    }
+    // These only say that it happened.
+    if (name == 'moved' || name == 'reordered') return [(label, 'Yes')];
+    return [
+      ('$label, before', _value(context, name, from)),
+      ('$label, now', _value(context, name, to)),
+    ];
+  }
+  return [(label, _value(context, name, value))];
+}
+
+String _value(BuildContext context, String name, Object? value) {
+  final isHere = name != 'permissions';
+  return switch (value) {
+    null || '' || [] => 'None',
+    true => 'Yes',
+    false => 'No',
+    final String text when _times.contains(name) => switch (DateTime.tryParse(
+      text,
+    )) {
+      null => text,
+      final time => _exactly(context, time.toLocal()),
+    },
+    final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
+    final List<Object?> names when _permissionLists.contains(name) =>
+      names.map((name) => _permission('$name', isHere: isHere)).join('; '),
+    final List<Object?> values => values.join(', '),
+    final Map<Object?, Object?> parts => [
+      for (final MapEntry(:key, :value) in parts.entries)
+        '${_parts[key] ?? _plain('$key')}: ${value ?? 'no limit'}',
+    ].join(', '),
+    _ => '$value',
+  };
+}
+
+const _parts = {
+  'max_height': 'height',
+  'max_fps': 'frames per second',
+  'max_kbps': 'kbps',
+};
+
+String _permission(String name, {required bool isHere}) =>
+    switch (allPermissions.where((p) => p.name == name).firstOrNull) {
+      null => name,
+      final known => isHere ? known.here : known.onServer,
+    };
+
+String _plain(String name) {
+  final words = name.replaceAll('_', ' ').trim();
+  return words.isEmpty ? name : words[0].toUpperCase() + words.substring(1);
+}
+
+/// To the second and with the time zone, so that it can be compared with something else.
+String _exactly(BuildContext context, DateTime time) {
+  String two(int number) => '$number'.padLeft(2, '0');
+  final day = MaterialLocalizations.of(context).formatFullDate(time);
+  final offset = time.timeZoneOffset;
+  final minutes = offset.inMinutes.abs();
+  final zone =
+      '${offset.isNegative ? '-' : '+'}${two(minutes ~/ 60)}:'
+      '${two(minutes % 60)}';
+  return '$day, ${two(time.hour)}:${two(time.minute)}:${two(time.second)} '
+      '(UTC$zone)';
+}

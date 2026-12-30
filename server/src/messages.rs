@@ -436,8 +436,16 @@ pub async fn delete(
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if message.author_id != caller.user_id {
-            let entry = Entry::new("message_deleted").place(Place::Channel(message.channel_id));
-            entry.person(message.author_id).add(&mut tx, &access).await?;
+            // About the message, never what it said or what its files were called.
+            Entry::new("message_deleted")
+                .place(Place::Channel(message.channel_id))
+                .person(message.author_id)
+                .detail("message_id", message_id)
+                .moment("sent_at", message.created_at)
+                .detail("files", message.files.len())
+                .detail("is_reply", message.thread_root_id.is_some())
+                .add(&mut tx, &access)
+                .await?;
         }
         tx.commit().await?;
         app.wake_file_removal();

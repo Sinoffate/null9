@@ -467,10 +467,14 @@ class LogEntry {
     this.roleId,
     this.channelId,
     this.groupId,
+    this.roleName,
+    this.placeName,
+    this.actor,
+    this.user,
     this.details = const {},
   });
 
-  LogEntry.fromJson(Json json)
+  LogEntry.fromJson(Json json, [Map<String, LogPerson> people = const {}])
     : id = json['id'] as String,
       createdAt = _time(json['created_at']),
       action = json['action'] as String,
@@ -480,6 +484,10 @@ class LogEntry {
       roleId = json['role_id'] as String?,
       channelId = json['channel_id'] as String?,
       groupId = json['group_id'] as String?,
+      roleName = json['role_name'] as String?,
+      placeName = json['place_name'] as String?,
+      actor = people[json['actor_id']],
+      user = people[json['user_id']],
       details = json['details'] as Json;
 
   final String id;
@@ -496,18 +504,60 @@ class LogEntry {
   final String? channelId;
   final String? groupId;
 
+  /// What the role, and the channel or group, were called at that moment. Older servers and
+  /// older entries leave them out.
+  final String? roleName;
+  final String? placeName;
+
+  /// Who these are now, also when they left the server.
+  final LogPerson? actor;
+  final LogPerson? user;
+
   /// Differs for each action, and may hold more than this app knows.
   final Json details;
 }
 
-class LogPage {
-  const LogPage(this.entries, {this.hasMore = false});
+class LogPerson {
+  const LogPerson({
+    required this.id,
+    required this.username,
+    required this.displayName,
+  });
 
-  LogPage.fromJson(Json json)
-    : entries = listOf(json['entries'], LogEntry.fromJson),
-      hasMore = json['has_more'] as bool;
+  LogPerson.fromJson(Json json)
+    : id = json['id'] as String,
+      username = json['username'] as String,
+      displayName = json['display_name'] as String;
+
+  final String id;
+  final String username;
+  final String displayName;
+}
+
+class LogPage {
+  const LogPage(
+    this.entries, {
+    this.hasMore = false,
+    this.canFilterByPlaceAndTime = true,
+  });
+
+  factory LogPage.fromJson(Json json) {
+    final people = {
+      if (json['people'] case final people?)
+        for (final person in listOf(people, LogPerson.fromJson))
+          person.id: person,
+    };
+    return LogPage(
+      listOf(json['entries'], (entry) => LogEntry.fromJson(entry, people)),
+      hasMore: json['has_more'] as bool,
+      canFilterByPlaceAndTime: json['people'] != null,
+    );
+  }
 
   /// The newest first.
   final List<LogEntry> entries;
   final bool hasMore;
+
+  /// Older servers ignore these filters and say nothing about people.
+  final bool canFilterByPlaceAndTime;
 }
