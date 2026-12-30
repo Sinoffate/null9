@@ -34,6 +34,7 @@ class HttpPermissionApi implements PermissionApi {
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,
+    (String?,)? seerrAddress,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -44,6 +45,7 @@ class HttpPermissionApi implements PermissionApi {
       if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
       'camera_limits': ?cameraLimits?.toJson(),
+      if (seerrAddress case (final address,)?) 'seerr_address': address,
     },
   );
 

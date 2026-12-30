@@ -17,6 +17,7 @@ abstract interface class PermissionApi {
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,
+    (String?,)? seerrAddress,
   });
 
   Future<void> createRole(

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/covered.dart';
 import 'parts.dart';
 import 'timeouts.dart' show minutesText;
 
@@ -23,6 +25,8 @@ typedef _Choice = (int?,);
 class _ServerPageState extends State<ServerPage> {
   late String _savedName = _server.name;
   late final _name = TextEditingController(text: _savedName);
+  late String _savedSeerr = _server.seerrAddress ?? '';
+  late final _seerr = TextEditingController(text: _savedSeerr);
 
   // Null for what the person did not touch, so that it follows the server.
   _Choice? _height;
@@ -45,11 +49,15 @@ class _ServerPageState extends State<ServerPage> {
     final name = _server.name;
     if (_name.text == _savedName && name != _savedName) _name.text = name;
     _savedName = name;
+    final seerr = _server.seerrAddress ?? '';
+    if (_seerr.text == _savedSeerr && seerr != _savedSeerr) _seerr.text = seerr;
+    _savedSeerr = seerr;
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _seerr.dispose();
     super.dispose();
   }
 
@@ -60,6 +68,7 @@ class _ServerPageState extends State<ServerPage> {
     (Away?,)? away,
     bool? mayRecord,
     CameraLimits? cameras,
+    (String?,)? seerr,
   }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
@@ -74,6 +83,7 @@ class _ServerPageState extends State<ServerPage> {
         maxViewers: viewers,
         cameraLimits: cameras,
         isRecordingAllowed: mayRecord,
+        seerrAddress: seerr,
       ),
     );
     if (!mounted) return;
@@ -88,6 +98,8 @@ class _ServerPageState extends State<ServerPage> {
         _viewers = null;
         _cameras = null;
         _cameraHeight = null;
+        // As the server wrote it.
+        if (seerr != null) _seerr.text = _server.seerrAddress ?? '';
       }
     });
   }
@@ -140,10 +152,18 @@ class _ServerPageState extends State<ServerPage> {
           )
         : null;
     final isAwayChanged = away != savedSetting;
+    final hasSeerr =
+        widget.session.triesNext && _server.knowsSeerr && may('manage_server');
+    final typedSeerr = _seerr.text.trim();
+    final seerr = cleanSeerrAddress(typedSeerr);
+    final isSeerrWrong = typedSeerr.isNotEmpty && seerr == null;
+    final isSeerrChanged = hasSeerr && seerr != _server.seerrAddress;
     final maySave =
         !_isBusy &&
         name.isNotEmpty &&
+        !(hasSeerr && isSeerrWrong) &&
         (isRenamed ||
+            isSeerrChanged ||
             isLimited ||
             isOther ||
             isAwayChanged ||
@@ -320,6 +340,34 @@ class _ServerPageState extends State<ServerPage> {
                 'A phone needs its screen off and notifications turned on.',
               ),
             ],
+            if (hasSeerr) ...[
+              const SectionTitle('Films and series'),
+              Covered(
+                what: "Seerr's address",
+                child: LabelledField(
+                  label: 'Address of your Seerr',
+                  controller: _seerr,
+                  hint: 'https://requests.example.com',
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              if (isSeerrWrong)
+                const Problem(
+                  'It must start with https://, with nothing after the name but a port.',
+                ),
+              const Muted(
+                'Members can then ask for films and series for your Plex server in the app. '
+                'Leave this empty if you have no Seerr. Never enter its API key anywhere in '
+                'Null9.',
+              ),
+              const Muted(
+                'Only enter the address of a Seerr that you, or someone you trust, controls. '
+                'Everyone who signs in there gives it a token that opens their entire Plex '
+                'account. Take the address out before you give up the name in it. If you '
+                'change it, everyone is asked again.',
+              ),
+            ],
             FilledButton(
               onPressed: maySave
                   ? () => _save(
@@ -329,6 +377,7 @@ class _ServerPageState extends State<ServerPage> {
                       viewers: isOther ? viewers : null,
                       cameras: areCamerasChanged ? cameras : null,
                       mayRecord: isRecordingChanged ? mayRecord : null,
+                      seerr: isSeerrChanged ? (seerr,) : null,
                     )
                   : null,
               child: const Text('Save'),

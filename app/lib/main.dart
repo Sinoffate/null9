@@ -25,6 +25,7 @@ import 'interfaces/interface_frame.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'plex/plex_account.dart';
+import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
@@ -127,6 +128,11 @@ Future<void> main(List<String> arguments) async {
           save: (choices) => saveHotkeys(settings, choices),
           choices: loadHotkeys(settings),
         );
+  final plex = PlexAccount(
+    settings: settings,
+    store: SystemSecret.plex(settings),
+    openPage: openInBrowser,
+  );
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -154,11 +160,6 @@ Future<void> main(List<String> arguments) async {
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
-    plex: PlexAccount(
-      settings: settings,
-      store: SystemSecret.plex(settings),
-      openPage: openInBrowser,
-    ),
     gameSwitcher: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSwitcher(
@@ -167,6 +168,8 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    plex: plex,
+    seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(
