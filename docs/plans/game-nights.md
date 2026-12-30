@@ -158,7 +158,7 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
   playing, and asks.
 - **Who may:** a new permission that only the owner of the server has at first. Every restart is in
   the server's log, with the name of who did it. Every member who sees the game server also sees who
-  restarted it last.
+  restarted it last, and when, but no earlier restarts.
 - **Needs a decision record and a close look from `security-engineer`,** because whoever controls
   Docker controls the machine. The proposal follows
   [decision 0012](../decisions/0012-server-updates-from-the-app.md):
@@ -261,7 +261,8 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
   each person and month. The ten longest calls with their channel and the names of those who joined in. No
   times of day.
 - **To count the players of a game,** the server has to remember who played it, without their hours.
-  It deletes that at the end of the month, and keeps only the number.
+  It deletes that at the end of the month, or as soon as the person leaves the stats, and keeps only the
+  number. Nobody in the app sees it.
 - **Games** count only if the person also [shows which game they play](../security-model.md#which-game-someone-plays).
 - **How long:** the totals of a month, and a call in the list, are deleted after a year. A person's own go at once when they
   leave the stats, and so does their name on the calls. The totals of games stay until then, because
@@ -340,17 +341,20 @@ Shared music gets its issue once the server's record and the Plex part of [#529]
 
 ### Voice effects
 
-- **What it does:** a higher or lower voice, a radio and a robot, with a test that plays it back
+- **What it does:** a higher or lower voice, a radio and two robots, with a test that plays it back
   before anyone hears it. A key can turn it on and off.
 - **The test mutes the person,** and they stay muted until they unmute.
 - **It ends with the call,** so that nobody starts the next one with it by surprise.
 - **If it fails, the person is muted.** Their normal voice never gets through by accident.
+- **The two robots:** one follows the melody of the voice, and one stays at one tone.
 - **It runs on the speaker's own device,** after the noise removal and before the encryption.
 - **Others see a small sign** while someone uses one. While two people
-  [compare codes](../call-keys.md) by voice, the app turns it off. "Codes match" waits while the
-  other person shows the sign. The sign is a help and no proof, because an app could leave it out.
+  [compare codes](../call-keys.md) by voice, the app turns it off. If the other person shows
+  the sign, a warning stands above the code, but "Codes match" always works. Otherwise a server that lies
+  about the sign could hold up the comparison.
 - **Changing the pitch takes time.** The [target](step-2-voice-proof.md) of 120 ms from mouth to ear still holds. A trial measures the delay
-  first. Radio and robot need almost none.
+  first. The radio and the robot with the melody need almost
+  none, and the robot at one tone adds [about 10 ms](https://github.com/Sinoffate/null9/pull/701).
 - **Left out:** sounding like a certain person.
 
 ### Positional voice
@@ -396,7 +400,8 @@ What each service allows, read on 30 December 2026:
   [Jam](https://support.spotify.com/pg/article/jam/):** someone starts one in Spotify and posts the link in Null9. The music plays in Spotify's app. Everyone who joins
   from afar needs Premium. Null9 needs no new part for that.
 - **Each person sets how loud the music is.** It gets quieter while someone speaks.
-- **The server** keeps the queue, and never the music. It can read the titles that people add.
+- **The server** keeps the queue, and never the music. It can read the titles that people
+  add, and the app says so.
 - **Needs:** the server's record and the Plex part of
   [#529](https://github.com/Sinoffate/null9/issues/529).
 - **Left out:** uploading songs, because whoever runs the server would pass on copies.
