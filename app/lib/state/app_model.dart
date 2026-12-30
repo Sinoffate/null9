@@ -14,6 +14,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../two_factor/models.dart';
@@ -50,6 +51,7 @@ class AppModel extends ChangeNotifier {
     this.games,
     this.plex,
     this.gameSwitcher,
+    this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -106,6 +108,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone too.
   final GameSwitcher? gameSwitcher;
+
+  /// Null in an app without private conversations.
+  final DirectMessages Function(Session session)? makeDirect;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -246,6 +251,7 @@ class AppModel extends ChangeNotifier {
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
       games: games,
+      makeDirect: makeDirect,
       idleness: switch (idleTime) {
         final read? => (
           changes: settings,
@@ -317,10 +323,12 @@ class AppModel extends ChangeNotifier {
     session = null;
     notice = reason;
     notifyListeners();
+    final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
     // Another account can't see what stays, but their own can once they are back.
     if (!isByPerson) plex?.close();
     gameSwitcher?.close();
+    await directEnd;
     final left = [
       if (isByPerson && !(await plex?.signOut() ?? true))
         "Your sign-in to Plex could not be erased from the system's key store.",

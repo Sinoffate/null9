@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:voice_messages/voice_messages.dart';
 
+import '../files/file_source.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/outgoing_file.dart';
@@ -58,10 +59,10 @@ final _loaded = Expando<Map<String, VoiceMessage>>();
 const _mostLoaded = 5;
 
 /// A message that is here already, or null.
-VoiceMessage? loadedVoice(Null9Api api, String id) => _loaded[api]?[id];
+VoiceMessage? loadedVoice(FileSource api, String id) => _loaded[api]?[id];
 
 /// Loads and checks a shared voice message. Null if it is none. Throws an [ApiException].
-Future<VoiceMessage?> loadVoice(Null9Api api, String id) async {
+Future<VoiceMessage?> loadVoice(FileSource api, String id) async {
   final message = await VoiceMessage.read(
     await api.readFile(id, limit: largestVoiceMessage),
   );

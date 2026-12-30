@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_parts.dart';
 import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
@@ -37,6 +38,13 @@ List<Widget> personActions(
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return menuGroups([
+    directActions(
+      context,
+      session,
+      userId,
+      member.displayName,
+      username: member.username,
+    ),
     [
       if (session.mayPoke(userId))
         MenuRow(
@@ -52,7 +60,9 @@ List<Widget> personActions(
             ),
           ),
         ),
-      if (session.whisperChoices?.blocked.contains(userId) ?? false)
+      // The menu of private messages has its own way to do this.
+      if (session.readyDirect == null &&
+          (session.whisperChoices?.blocked.contains(userId) ?? false))
         MenuRow(
           icon: Icons.lock_open,
           text: 'Unblock pokes and whispers',
