@@ -35,6 +35,7 @@ mod seerr;
 mod setup;
 mod shares;
 mod sound;
+mod sound_packs;
 mod spacers;
 mod statuses;
 mod streams;

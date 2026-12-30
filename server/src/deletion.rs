@@ -148,6 +148,7 @@ pub async fn close(
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
+        "DELETE FROM sound_packs WHERE shared_by = $1",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
              display_name = 'Deleted account', about = '', password_hash = '', is_admin = false,

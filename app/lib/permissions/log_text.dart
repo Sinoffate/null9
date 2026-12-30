@@ -24,6 +24,7 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'sound_pack_removed': 'Sound packs taken out',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -97,6 +98,7 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'theme_removed' => 'took out a theme that $whom shared',
+    'sound_pack_removed' => 'took out a sound pack that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role',

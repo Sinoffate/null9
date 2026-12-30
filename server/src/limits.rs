@@ -190,6 +190,7 @@ impl Limits {
         self.profiles.take(user)
     }
 
+    /// For a theme or a sound pack.
     pub fn theme(&self, user: Uuid) -> Result<()> {
         self.themes.take(user)
     }
