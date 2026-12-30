@@ -1230,6 +1230,19 @@ async fn an_account_that_goes_leaves_nothing_once_the_others_have_caught_up(db: 
     assert_eq!(holding(&db, &[&tess.id, &hex]).await, Default::default());
 }
 
+/// What `docs/self-hosting.md` does: the tables that a backup leaves out are empty.
+async fn restore_backup(db: &PgPool) {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT relname::text FROM pg_class WHERE relkind = 'r' AND relname LIKE 'direct\\_%'",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert_eq!(tables.len(), 8);
+    let empty = format!("TRUNCATE {} CASCADE; DELETE FROM sessions", tables.join(", "));
+    sqlx::raw_sql(sqlx::AssertSqlSafe(empty)).execute(db).await.unwrap();
+}
+
 #[sqlx::test]
 async fn after_a_restored_backup_everyone_starts_new_groups(db: PgPool) {
     let Setup { server, ann, tess, .. } = setup(db.clone()).await;
@@ -1239,17 +1252,7 @@ async fn after_a_restored_backup_everyone_starts_new_groups(db: PgPool) {
     accept(&hers, &id).await;
     let before = desk.say(&id, "one").await.ok(200)["number"].as_i64().unwrap();
 
-    // What `docs/self-hosting.md` does: the tables that a backup leaves out are empty.
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT relname::text FROM pg_class WHERE relkind = 'r' AND relname LIKE 'direct\\_%'",
-    )
-    .fetch_all(&db)
-    .await
-    .unwrap();
-    assert_eq!(tables.len(), 8);
-    let empty = format!("TRUNCATE {} CASCADE; DELETE FROM sessions", tables.join(", "));
-    sqlx::raw_sql(sqlx::AssertSqlSafe(empty)).execute(&db).await.unwrap();
-
+    restore_backup(&db).await;
     let mut desk = Device::first(server.sign_in("ann").await).await;
     let mut hers = Device::first(server.sign_in("tess").await).await;
     let shown = desk.show(&id).await;
@@ -1262,6 +1265,44 @@ async fn after_a_restored_backup_everyone_starts_new_groups(db: PgPool) {
     desk.groups.insert(id.clone(), group);
     let after = desk.say(&id, "two").await.ok(200)["number"].as_i64().unwrap();
     assert!(after > before + 1_000_000);
+    hers.sync(&id).await;
+    assert_eq!(hers.read, ["two"]);
+}
+
+#[sqlx::test]
+async fn a_new_group_can_leave_out_someone_who_had_left(db: PgPool) {
+    let Setup { server, id: place, ann, tess } = setup(db.clone()).await;
+    let bob = server.join(&ann, &place, "bob").await;
+    let mut desk = Device::first(ann.clone()).await;
+    Device::first(tess.clone()).await;
+    Device::first(bob.clone()).await;
+    let id = text(&desk.write_to("group", &[&tess, &bob]).await.ok(201)["id"]);
+
+    // Bob left after the backup, so the list has bob again. Only the apps know.
+    restore_backup(&db).await;
+    let mut desk = Device::first(server.sign_in("ann").await).await;
+    let mut hers = Device::first(server.sign_in("tess").await).await;
+    hers.approve(server.sign_in("tess").await).await;
+    Device::first(server.sign_in("bob").await).await;
+    let devices = desk.packages_for(&id, &[]).await.ok(200)["devices"].clone();
+    let path = format!("/conversations/{id}/group");
+
+    let only = |devices: &Value, comes: &dyn Fn(&Value) -> bool| {
+        json!(devices.as_array().unwrap().iter().filter(|d| comes(d)).collect::<Vec<_>>())
+    };
+
+    // Whoever comes has to come with every device.
+    let some = only(&devices, &|device| device["session_id"] == json!(hers.me.session));
+    let (_, body) = desk.found(&some);
+    let body = json!({ "group": body, "nonce": Uuid::new_v4() });
+    assert_eq!(code(desk.client.post(&path, body).await, 409), "stale");
+
+    let devices = desk.packages_for(&id, &[]).await.ok(200)["devices"].clone();
+    let (group, body) = desk.found(&only(&devices, &|device| device["user_id"] == json!(tess.id)));
+    let body = json!({ "group": body, "nonce": Uuid::new_v4() });
+    desk.client.post(&path, body).await.ok(204);
+    desk.groups.insert(id.clone(), group);
+    desk.say(&id, "two").await.ok(200);
     hers.sync(&id).await;
     assert_eq!(hers.read, ["two"]);
 }

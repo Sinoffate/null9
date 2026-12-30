@@ -415,7 +415,15 @@ pub async fn begin(
         return invalid("Against the rules: a welcome without a commit.");
     }
     let sessions: Vec<Uuid> = added.iter().map(|device| device.session).collect();
-    line::require_all(db, caller, people, &sessions).await?;
+    // After a lost group, only the apps know who had left before. They leave those people out,
+    // who then wait to be added like anyone without a device in the group.
+    let comes = |user: &Uuid| {
+        asked_in.is_none()
+            || *user == caller.user_id
+            || added.iter().any(|device| device.user == *user)
+    };
+    let whole: Vec<Uuid> = people.iter().copied().filter(comes).collect();
+    line::require_all(db, caller, &whole, &sessions).await?;
 
     let started = sqlx::query(
         "INSERT INTO direct_groups (conversation_id, group_id, epoch, state) VALUES ($1, $2, $3, $4)

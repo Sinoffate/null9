@@ -139,6 +139,9 @@ A conversation:
 - **Handing out** a single-use key package deletes it in the same transaction.
 - **`decline`** ends a request for good. In a pair, the server goes on taking what the other one sends, up to
   the usual 3 messages, and throws it away. In a group, use `leave`, which everyone sees.
+- **In a new group for a conversation,** the app leaves out people who had left the last one. A restored server may have
+  them in its list again. Everyone who comes has to come with every approved device, otherwise the answer is `409` with `stale`.
+  Whoever was left out is in `waiting`.
 - **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
   conversation, only an approved device may make the new group. An app that was never in the
   group before has no list to compare, so it treats every device as one that it never saw.
