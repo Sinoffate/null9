@@ -39,7 +39,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("log.actor_id", "emptied"),
-    ("log.details", "loses the reason in entries about them"),
+    ("log.details", "loses the reasons in entries about them"),
     ("log.user_id", "emptied"),
     ("member_roles.user_id", "goes with the row"),
     ("members.user_id", "goes with the row"),
@@ -93,6 +93,7 @@ const OTHERS: &str = "
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
+        role_name place_name
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify join_sound_off
     mentions: message_id channel_id seq
@@ -253,7 +254,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let why = json!({ "minutes": 5, "reason": "zanzibar was rude" });
     ann.put(&format!("/servers/{other}/timeouts/{}", zan.id), why).await.ok(200);
     let why = json!({ "reason": "zanzibar was rude" });
-    ann.put(&format!("/servers/{other}/bans/{}", zan.id), why).await.ok(204);
+    for _ in 0..2 {
+        ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
+    }
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
@@ -297,6 +300,43 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     let entry = &log["entries"][0];
     assert_eq!((&entry["actor_id"], &entry["by_server"]), (&Value::Null, &json!(false)));
     assert_eq!(entry["details"]["reason"], "spam");
+}
+
+#[sqlx::test]
+async fn the_log_forgets_who_someone_was(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let zan = server.join(&ann, &id, NAME).await;
+    ann.give_role(&id, &zan, json!(["create_invites"])).await;
+    let bob = server.join(&zan, &id, "bob").await;
+    let timeout = format!("/servers/{id}/timeouts/{}", zan.id);
+    for _ in 0..2 {
+        let why = json!({ "minutes": 5, "reason": "zanzibar was rude" });
+        ann.put(&timeout, why).await.ok(200);
+    }
+    ann.delete(&timeout).await.ok(204);
+    let log = format!("/servers/{id}/log");
+    let before = ann.get(&log).await.ok(200);
+    assert!(before.to_string().contains(NAME));
+
+    delete(&zan).await;
+    wait_until_gone(&db).await;
+    let after = ann.get(&log).await.ok(200);
+    assert!(
+        !after.to_string().to_lowercase().contains(NAME) && !after.to_string().contains(&zan.id)
+    );
+    // Going this way adds nothing, and what was there stays without them.
+    let (old, new) = (&before["entries"], &after["entries"]);
+    assert_eq!(old.as_array().unwrap().len(), new.as_array().unwrap().len());
+    let of = |action: &str, actor: &Value| {
+        let found = new.as_array().unwrap().iter().filter(|e| e["action"] == action);
+        found.filter(|e| e["actor_id"] == *actor).cloned().collect::<Vec<_>>()
+    };
+    let joined = of("member_joined", &json!(bob.id));
+    assert_eq!((joined.len(), &joined[0]["user_id"]), (1, &Value::Null));
+    let gone = of("member_joined", &Value::Null);
+    assert_eq!((gone.len(), &gone[0]["by_server"]), (1, &json!(false)));
 }
 
 #[sqlx::test]

@@ -40,6 +40,10 @@ The first version of the app, for testing calls between a few people.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
 - Ask why someone can or cannot do something, and see the channel list as they do.
+- Read in the log who changed what on a server, who joined with whose invite and who left.
+  Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
+  the log down to one channel or to the last day, week or month. The person who runs the server
+  has to update it first.
 - Make a channel with the + beside a heading in the list of channels, or with a right click
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
