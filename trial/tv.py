@@ -40,6 +40,17 @@ def texts():
     return out
 
 
+def tap(what):
+    sh("uiautomator dump /sdcard/ui.xml")
+    for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
+        if f'"{what}"' in node:
+            a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+            sh(f"input tap {(a + c) // 2} {(b + d) // 2}")
+            time.sleep(4)
+            return
+    print("nothing called", what)
+
+
 def say(name):
     seen = texts()
     print(f"SEEN {name}: focused={[t for t, f in seen if f]} all={[t for t, _ in seen]}", flush=True)
@@ -72,6 +83,9 @@ def main(code):
     check("the app is in the list that the TV menu uses", APP in sh("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER"))
     key("HOME", wait=4)
     say("home")
+    tap("Apps")
+    say("apps")
+    key("HOME", wait=3)
     sh(f"monkey -p {APP} -c android.intent.category.LEANBACK_LAUNCHER 1")
     time.sleep(15)
     seen = say("started")
@@ -99,6 +113,18 @@ def main(code):
         key(k)
         print(n, k, [t for t, f in texts() if f], flush=True)
     say("moved")
+    # Onto the voice channel, wherever the focus is now.
+    for k in ["DPAD_LEFT"] * 4 + ["DPAD_UP"] * 10 + ["DPAD_DOWN"] * 14:
+        now = [t for t, f in texts() if f]
+        if any("Lounge" in t for t in now):
+            break
+        key(k, wait=0.6)
+    say("on-voice-channel")
+    check("the remote reaches the voice channel", any("Lounge" in t for t, f in texts() if f))
+    key("DPAD_CENTER", wait=8)
+    say("joining")
+    key("BACK", wait=3)
+    say("after-back")
     check("still running", sh(f"pidof {APP}").strip() != "")
 
 
