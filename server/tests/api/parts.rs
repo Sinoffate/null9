@@ -240,6 +240,13 @@ impl Scene {
                 let message = text(&ann.say(channel, "hi").await["id"]);
                 who.delete(&format!("/messages/{message}")).await
             }
+            "pin_messages" => {
+                let message = text(&ann.say(channel, "hi").await["id"]);
+                let path = format!("/messages/{message}/pin");
+                let set = who.put(&path, Value::Null).await;
+                assert_eq!(who.delete(&path).await.status, set.status);
+                set
+            }
             "add_reactions" | "remove_reactions" => {
                 let message = text(&ann.say(channel, "hi").await["id"]);
                 let path = format!("/messages/{message}/reactions");
@@ -338,7 +345,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 45);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 46);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

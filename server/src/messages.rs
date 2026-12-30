@@ -18,6 +18,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
+    pins,
     reactions::{self, Reaction},
     streams, text, threads,
 };
@@ -49,6 +50,7 @@ pub struct Message {
     /// Filled in separately, because they depend on who gets the message.
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
+    pub pinned: bool,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -72,6 +74,7 @@ macro_rules! select_messages {
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
+                 EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
@@ -402,8 +405,8 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files and reactions at once. An empty record stays so that threads hold together
-/// and apps that were offline learn of it.
+/// Erases the text, files, reactions and pin at once. An empty record stays so that threads
+/// hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -433,6 +436,7 @@ pub async fn delete(
             .bind(message_id)
             .execute(&mut *tx)
             .await?;
+        pins::remove(&mut tx, message_id).await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if message.author_id != caller.user_id {

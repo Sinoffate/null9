@@ -678,7 +678,8 @@ mod tests {
                     let about = format!("round {round}, {person}, {what}");
                     assert_eq!(is & old_ones, was & old_ones, "{about}");
                     for (broad, parts) in parts {
-                        let parts = parts & settable;
+                        // Pinning came later, with a migration and a test of its own.
+                        let parts = parts & settable & !Permissions::PIN_MESSAGES;
                         let expected = if was.contains(broad) { parts } else { Permissions::NONE };
                         assert_eq!(is & parts, expected, "{about}");
                     }

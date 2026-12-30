@@ -64,6 +64,7 @@ permissions! {
     SHARE_THEMES = 42, "share_themes";
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
+    PIN_MESSAGES = 45, "pin_messages";
 }
 
 impl Permissions {
@@ -98,7 +99,10 @@ impl Permissions {
         (Self::MOVE_MEMBERS, Self(Self::TAKE_OUT_MEMBERS.0 | Self::JOIN_FULL_CHANNELS.0)),
         (Self::MUTE_MEMBERS, Self::TURN_OFF_JOIN_SOUNDS),
         (Self::SHARE_SCREEN, Self(Self::START_STREAMS.0 | Self::SHARE_SOUND.0)),
-        (Self::MANAGE_MESSAGES, Self(Self::REMOVE_REACTIONS.0 | Self::REMOVE_THEMES.0)),
+        (
+            Self::MANAGE_MESSAGES,
+            Self(Self::REMOVE_REACTIONS.0 | Self::REMOVE_THEMES.0 | Self::PIN_MESSAGES.0),
+        ),
         (Self::ATTACH_FILES, Self::SHARE_THEMES),
     ];
 
@@ -124,6 +128,7 @@ impl Permissions {
         Self::CREATE_INVITES.0
             | Self::MANAGE_MESSAGES.0
             | Self::REMOVE_REACTIONS.0
+            | Self::PIN_MESSAGES.0
             | Self::REMOVE_THEMES.0
             | Self::MUTE_MEMBERS.0
             | Self::TURN_OFF_JOIN_SOUNDS.0
@@ -143,6 +148,7 @@ impl Permissions {
             | Self::ATTACH_FILES.0
             | Self::MANAGE_MESSAGES.0
             | Self::REMOVE_REACTIONS.0
+            | Self::PIN_MESSAGES.0
             | Self::CONNECT.0
             | Self::SPEAK.0
             | Self::WHISPER.0
@@ -293,7 +299,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 45);
+        assert_eq!(Permissions::ALL.each().count(), 46);
         let everyone = Permissions::RECORD_CALLS | Permissions::USE_JOIN_SOUND;
         for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
             let origins =

@@ -51,6 +51,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pins;
 mod png;
 mod presence;
 mod previews;
@@ -309,6 +310,8 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/pins", get(pins::list))
+        .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
