@@ -75,7 +75,7 @@ apart inside the app.
 
 | Limit | Value | What happens |
 | --- | --- | --- |
-| Work | 500 million steps, under a second | Stopped |
+| Work | 500 million steps, well under a second here | Stopped |
 | Memory | 16 MB | Stopped |
 | Text for it | 64 KB | The rest is cut off |
 | Answer | 16 KB of plain text | Refused if it is longer, or has control or invisible characters |
@@ -99,11 +99,11 @@ Measured on 2026-12-30. Linux was a cloud machine with 4 cores, Windows one of G
 
 | | Linux | Windows |
 | --- | --- | --- |
-| Size of the program | 1.5 MB | WSIZE |
-| Reading the rights | 1.6 ms | WLOOK |
-| A run with 200 letters | 1.8 ms | WRUN |
-| 50 million turns of a small loop | 0.16 s | WLOOP |
-| An endless loop is stopped after | 0.62 s | WEND |
+| Size of the program | 1.5 MB | 1.2 MB |
+| Reading the rights, middle of 200 | 1.6 ms | 11 ms |
+| A run with 200 letters, middle of 200 | 1.8 ms | 10 ms, once 0.17 s |
+| 50 million turns of a small loop | 0.16 s | 0.14 s |
+| An endless loop is stopped after | 0.62 s | 0.49 s |
 
 ## Not known yet
 
