@@ -33,6 +33,7 @@ import '../soundboard/soundboard_scope.dart';
 import '../status/own_menu.dart';
 import '../sounds/tones.dart';
 import '../state/app_model.dart';
+import '../places/people_places.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
 import '../state/priority_speakers.dart';
@@ -146,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
+  late final PeoplePlaces _people;
   late final CallCameraChoices _cameraChoices;
   late final PrioritySpeakers _priority;
   late final Recordings _recordings;
@@ -199,6 +201,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
+    _people = PeoplePlaces(
+      _session.calls,
+      widget.settings,
+      server: () => _session.callServerId,
+    );
     _cameraChoices = CallCameraChoices(_session, widget.settings);
     _session.addListener(_onSession);
     _priority = PrioritySpeakers(_session, widget.settings);
@@ -351,6 +358,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
+    _people.dispose();
     _session.removeListener(_onSession);
     _cameraChoices.dispose();
     _priority.dispose();
@@ -1811,6 +1819,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   recordings: _recordings,
                   whispers: _whispers,
                   settings: widget.settings,
+                  people: _people,
                   sheet: _sheet,
                   openCall: _openCall,
                   openVerified: _openVerified,

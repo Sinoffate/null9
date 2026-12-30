@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import '../cameras/camera_tile.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
+import '../places/places_window.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -466,6 +468,14 @@ class _InCallState extends State<_InCall> {
             load: calls.speakers,
             onPicked: (device) =>
                 voice.change(voice.settings.withSpeaker(device.id)),
+            more: [
+              if (CallPlaces.maybeOf(context)?.people case final people?
+                  when people.isOffered)
+                PlacesEntry(
+                  people: people,
+                  onPressed: () => unawaited(showPlaces(context)),
+                ),
+            ],
           ),
         ],
       ),

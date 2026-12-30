@@ -21,6 +21,7 @@ import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
 import '../whispers/saved_whisper.dart';
+import '../places/people_places.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
 import 'known_devices.dart';
@@ -278,6 +279,7 @@ class AppModel extends ChangeNotifier {
     if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      PeoplePlaces.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);

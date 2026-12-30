@@ -415,6 +415,15 @@ nobody can turn it on.
 - A talk key that is also a hotkey is left out, so that one press never does two things.
 - **On Wayland,** only volumes switch, because the desktop would ask about the keys each time.
 
+## Where someone hears others from
+
+People can place the voices of a call to their left and right. The app changes the sound after
+decryption, and keeps the places on the device.
+
+- Neither the server nor the others learn who was placed or where. The app asks the media server for two
+  channels for all voices of a call or for none, so its question says nothing about anyone.
+- The places are erased with the account.
+
 ## A status
 
 People can say that they are away or do not want to be disturbed, and add a few words. Only people

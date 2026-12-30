@@ -375,7 +375,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Seven tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Several tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -397,6 +397,8 @@ with `null9-server create-admin ann` first.
   needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
   same and PulseAudio, and nothing else may play meanwhile.
+- `places_test.dart` puts people on the left and right and listens to the speaker. It needs the
+  same as `private_call_test.dart`, PulseAudio with `parec`, and `ffmpeg`.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.
@@ -414,6 +416,10 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`placed_voice_test.dart` places a voice that the app sends to itself, on Windows or Linux. It needs
+speakers with two channels, or virtual ones, but no server. Run it after each new version of
+`flutter_webrtc` or the media library.
 
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.
@@ -453,6 +459,13 @@ The runners remember where the app's window was (`window_memory` in `linux/runne
 ```sh
 c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
 /tmp/window_place_test
+```
+
+`native/placed_voice.h` moves the voice of someone to the left or right, and has one too:
+
+```sh
+c++ -std=c++14 native/test/placed_voice_test.cpp -o /tmp/placed_voice_test
+/tmp/placed_voice_test
 ```
 
 The runners flash the window on the taskbar when someone is poked (`flash` in

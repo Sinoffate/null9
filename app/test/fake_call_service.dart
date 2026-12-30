@@ -329,6 +329,20 @@ class FakeCallService implements CallService {
     _change(isMuted: muted);
   }
 
+  @override
+  bool canPlacePeople = true;
+  @override
+  bool preparesPlaces = false;
+  Map<String, double>? places;
+  @override
+  Future<void> setPlaces(Map<String, double>? places) async =>
+      this.places = places;
+  @override
+  final ValueNotifier<PlacingProblem?> placingProblem = ValueNotifier(null);
+  int placeLooks = 0;
+  @override
+  Future<void> lookAtPlaces() async => placeLooks++;
+
   List<WhisperTarget> whisperTargets = const [];
 
   /// What the app asked for about whispers, in order.

@@ -14,3 +14,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Sound
+
+- **Place people around you.** On Windows and Linux, you can hear each person in a call from their own
+  side. Open the menu of the speaker, turn it on, and drag people to where you want them. It is meant for
+  headphones. Only your device knows where you put them.

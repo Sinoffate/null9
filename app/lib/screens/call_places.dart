@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../places/people_places.dart';
 import '../recording/recordings.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
@@ -19,6 +20,7 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    required this.people,
     required this.openCall,
     required this.openVerified,
     required this.watch,
@@ -32,6 +34,9 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+
+  /// Where this person hears the others from.
+  final PeoplePlaces people;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -85,6 +90,7 @@ Future<void> showCallWindow(
       recordings: places.recordings,
       whispers: places.whispers,
       settings: places.settings,
+      people: places.people,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
       watch: (channelId, userId) =>
