@@ -5,6 +5,7 @@ import 'package:null9/interfaces/radio/radio_interface.dart';
 import 'package:null9/interfaces/radio/tuning_dial.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_people.dart';
+import 'package:null9/interfaces/text_channels.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/voice_view.dart';
 
@@ -160,6 +161,16 @@ void main() {
     expect(find.bySemanticsLabel('Mako. Muted by a moderator'), findsOne);
     expect(find.bySemanticsLabel('Tess'), findsOne);
     semantics.dispose();
+  });
+
+  testDesktop('Warnings leave room for the messages', (tester) async {
+    await it.open(tester, size: sceneSizes.first);
+    await it.joinWorkshop(tester, {'mako': {}});
+    expect(find.byType(ChannelName), findsWidgets);
+    it.connect([personOf('mako', isEncrypted: false)], overdue: {'mako:1'});
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelName), findsNothing);
+    expect(find.text('All 2 channels').hitTestable(), findsOne);
   });
 
   testDesktop('Without voice channels it still opens', (tester) async {

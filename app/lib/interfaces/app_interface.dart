@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import 'command_line_interface.dart';
+import 'dive/dive_interface.dart';
+import 'game/game_interface.dart';
 import 'grim/grim_engine.dart';
 import 'interface_host.dart';
 import 'radio/radio_interface.dart';
@@ -51,6 +53,8 @@ class AppInterface {
 final interfaces = <AppInterface>[
   commandLineInterface,
   radioInterface,
+  diveInterface,
+  gameInterface,
   grimEngine,
 ];
 

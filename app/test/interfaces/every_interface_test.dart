@@ -199,6 +199,47 @@ void main() {
         expect(signs.hitTestable(), findsWidgets);
       });
 
+      for (final size in [one.leastSize, const Size(1440, 900)]) {
+        testDesktop('shows every warning about a full call at $size', (
+          tester,
+        ) async {
+          it.settings.interface = one.id;
+          await it.open(tester, size: size);
+          await joinStaffRoom(tester);
+          it.calls.state.value = CallState(
+            phase: CallPhase.inCall,
+            isMicrophoneOpen: true,
+            notPrivate: null,
+            overdue: const {'mako:1'},
+            recordings: const [RecordingSign(id: 't1', personId: 'tess:1')],
+            people: [
+              for (final (id, name) in [
+                ('ann', 'Ann'),
+                ('tess', 'Tess'),
+                ('mako', 'Mako'),
+                for (var n = 0; n < 22; n++) ('other$n', 'Other $n'),
+              ])
+                CallPerson(
+                  id: '$id:1',
+                  name: name,
+                  isMe: id == 'ann',
+                  isMuted: false,
+                  isTalking: id != 'ann',
+                  isEncrypted: id != 'mako',
+                ),
+            ],
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          for (final words in [
+            "Problem with Mako's sound",
+            'Tess is recording this call',
+          ]) {
+            expect(find.text(words).hitTestable(), findsWidgets, reason: words);
+          }
+        });
+      }
+
       testDesktop('fits with large text', (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = 1.5;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
