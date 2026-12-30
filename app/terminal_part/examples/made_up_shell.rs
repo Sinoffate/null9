@@ -75,6 +75,15 @@ fn shell(me: &str, arguments: &[String]) {
             note("input", &format!("{:?}", String::from_utf8_lossy(&input.lock().unwrap())));
             sleep(Duration::from_secs(60));
         }
+        // Prints a secret once the test says so, and says when all of it is out.
+        "secret" => {
+            while !std::path::Path::new(&arguments[1]).join("go").exists() {
+                sleep(Duration::from_millis(5));
+            }
+            print(&b"SECRET\r\n".repeat(5000));
+            note("done", "");
+            sleep(Duration::from_secs(60));
+        }
         "look" => {
             note("seen", &system::what_we_got());
             sleep(Duration::from_secs(60));

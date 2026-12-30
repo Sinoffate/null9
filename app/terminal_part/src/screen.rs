@@ -134,6 +134,10 @@ impl Screen {
     }
 
     pub fn resize(&mut self, size: Size) {
+        if (size.columns(), size.screen_lines()) == (self.term.columns(), self.term.screen_lines())
+        {
+            return;
+        }
         // Otherwise lines could come back from there, and leave a second time.
         self.collect_lines();
         self.term.resize(size);

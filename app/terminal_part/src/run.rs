@@ -22,8 +22,11 @@ const AT_ONCE: usize = 64 * 1024;
 /// How much typed and pasted text waits for a program that doesn't read it. What is typed
 /// after that is lost.
 const MOST_WAITING: usize = 8 * 1024 * 1024;
-/// How long to wait for the last words of a shell that has ended.
+/// How long to read what was printed before the shell ended, or before the call may look.
 const LAST_OUTPUT: Duration = Duration::from_millis(200);
+/// Windows draws what programs print on a screen of its own first, about 60 times a second. So
+/// only after this long without anything new is there no more to come.
+const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 50 } else { 0 });
 
 pub struct Options {
     /// Another program than the person's shell, for tests: its path, and what comes after.
@@ -246,6 +249,9 @@ impl Terminal {
             }
             Command::Show { empty } => {
                 self.call_waits = None;
+                self.screen.hide();
+                // What is on its way was printed before this, and must not count as new.
+                self.read_the_rest(&mut vec![0; AT_ONCE]);
                 self.screen.show(empty);
             }
             Command::Hide => {
@@ -306,16 +312,17 @@ impl Terminal {
         count
     }
 
-    /// Programs that the shell left behind may go on printing, so this has an end.
+    /// Reads all that was printed up to now. Programs may go on printing, so this has an end.
     fn read_the_rest(&mut self, buffer: &mut [u8]) {
-        let until = Instant::now() + LAST_OUTPUT;
-        while Instant::now() < until {
-            if self.read(buffer) == 0 {
-                if cfg!(unix) {
-                    break;
-                }
-                // Windows still passes on what the shell printed.
-                thread::sleep(Duration::from_millis(10));
+        let start = Instant::now();
+        let mut last = start;
+        while start.elapsed() < LAST_OUTPUT {
+            if self.read(buffer) > 0 {
+                last = Instant::now();
+            } else if last.elapsed() >= QUIET {
+                break;
+            } else {
+                thread::sleep(Duration::from_millis(5));
             }
         }
     }

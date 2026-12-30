@@ -244,6 +244,24 @@ fn the_call_sees_nothing_before_it_is_shown_or_after_it_is_hidden() {
 }
 
 #[test]
+fn what_was_printed_during_a_pause_never_goes_out_later() {
+    let mut app = App::new("secret", &[]);
+    app.expect(STARTED);
+    app.say(r#"{"show":{"empty":false}}"#);
+    app.picture("call", true);
+    app.say(r#""hide""#);
+    app.expect(HIDDEN);
+    std::fs::write(app.folder.join("go"), "").unwrap();
+    app.note("done");
+    // Some of it may still be on its way to the program.
+    app.say(r#"{"show":{"empty":true}}"#);
+    for _ in 0..10 {
+        assert!(!text(&app.picture("call", true)).contains("SECRET"));
+        sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn a_flood_never_holds_up_the_app() {
     let mut app = App::new("flood", &[]);
     app.expect(STARTED);

@@ -30,8 +30,8 @@ stranger.
    starts to watch, and every 5 seconds while something changes, ask for a `whole` one.
 4. For a pause, say `hide`, and **drop every picture for the call until `Hidden` comes.** Those
    were on their way.
-5. To go on, say `show`, ask for a whole picture for the call, and show it to the person before
-   anyone else. If they agree, send that one. Then say `hide` and `show` again, so that lines
+5. To go on, say `show`, which first reads what was printed up to then. Ask for a whole
+   picture for the call, and show it to the person before anyone else. If they agree, send that one. Then say `hide` and `show` again, so that lines
    that went by while they looked are left out.
 6. `Hidden` can also come by itself, with the reason "old text". Then a program that had the
    whole screen has ended, and the text from before it is back, which the person never agreed
