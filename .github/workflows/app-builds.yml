@@ -195,6 +195,11 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
+      # Windows also refuses to delete a file that is open.
+      - name: Test stored private messages on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/direct/direct_storage_test.dart test/direct/direct_in_app_test.dart test/direct/synced_direct_test.dart
       - name: Test the sounds, games, security keys, smart cards and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app

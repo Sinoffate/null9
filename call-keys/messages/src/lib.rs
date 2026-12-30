@@ -366,6 +366,12 @@ impl Messages {
         self.store.look(|change| change.is_known(offered))
     }
 
+    /// Whether this person left the conversation or was taken out, and nobody has added them
+    /// since. Then only the person may add them, whatever the server says.
+    pub fn has_left(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_left(conversation, user))
+    }
+
     /// Adds devices, with the key packages that the server just gave out for them.
     pub fn add(&mut self, conversation: Uuid, offered: &[Offered]) -> Result<()> {
         self.change(|change| change.add(conversation, offered))

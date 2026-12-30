@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
+import '../direct/direct_api.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
@@ -42,6 +43,8 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
+  @override
+  late final DirectApi direct = DirectApi(_ask);
 
   @override
   void Function()? onSignedOut;
@@ -166,6 +169,11 @@ class HttpNull9Api implements Null9Api {
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
+          'not_approved' => ApiProblem.notApproved,
+          'not_reachable' => ApiProblem.notReachable,
+          'not_accepted' => ApiProblem.notAccepted,
+          'stale' => ApiProblem.stale,
+          'needs_group' => ApiProblem.needsGroup,
           _ => ApiProblem.refused,
         },
         message,

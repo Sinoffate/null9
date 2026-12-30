@@ -301,12 +301,50 @@ fn a_lost_group_is_made_again_with_the_same_people() {
 
 #[test]
 fn a_new_group_never_brings_back_someone_who_left() {
-    let (mut server, id, mut ann, tess, bo) = group();
+    let (mut server, id, mut ann, mut tess, bo) = group();
     ann.messages.take_out(id, BO).unwrap();
     ann.run(&mut server, id);
+    // A server that was restored from a backup still has Bo in its list.
     let offered = [server.offer(tess.identity), server.offer(bo.identity)];
-    let again = ann.messages.start_again(id, &offered, server.key());
-    assert_eq!(again.err(), Some(Error::Rule(null9_call_keys::Error::NotAllowed)));
+    let new = ann.messages.start_again(id, &offered, server.key()).unwrap();
+    let last = server.last(id) + 1_000_000;
+    server.put_group(id, ann.identity, Kind::Group, &new, last);
+    ann.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
+    tess.run(&mut server, id);
+    assert_eq!(ann.say(&mut server, id, "without Bo"), Next::Nothing);
+    tess.run(&mut server, id);
+    assert_eq!(tess.heard(), ["without Bo"]);
+    let there = ann.messages.members(id).unwrap();
+    assert!(there.iter().all(|(one, _)| one.identity.user != BO));
+}
+
+#[test]
+fn it_is_known_who_left_until_someone_adds_them_again() {
+    let (mut server, id, mut ann, mut tess, mut bo) = group();
+    assert!(!ann.messages.has_left(id, BO).unwrap());
+    bo.messages.leave(id).unwrap();
+    bo.run(&mut server, id);
+    ann.say(&mut server, id, "Bo is out now");
+    tess.run(&mut server, id);
+    assert!(ann.messages.has_left(id, BO).unwrap());
+    assert!(tess.messages.has_left(id, BO).unwrap());
+    ann.add(&mut server, id, &[bo.identity]).unwrap();
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    assert!(!tess.messages.has_left(id, BO).unwrap());
+    ann.messages.take_out(id, BO).unwrap();
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    assert!(tess.messages.has_left(id, BO).unwrap());
+}
+
+#[test]
+fn someone_whose_last_device_the_server_took_out_has_not_left() {
+    let (mut server, id, mut ann, _, bo) = group();
+    server.remove(id, bo.identity);
+    ann.say(&mut server, id, "Bo has no device now");
+    assert!(ann.messages.members(id).unwrap().iter().all(|(one, _)| one.identity.user != BO));
+    assert!(!ann.messages.has_left(id, BO).unwrap());
 }
 
 #[test]

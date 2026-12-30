@@ -108,6 +108,10 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<void> forgetOldPackages({required PlatformInt64 now});
 
+  /// Whether someone left or was taken out, and nobody has added them since. Then only the
+  /// person may add them again, whatever the server says.
+  Future<bool> hasLeft({required String conversation, required String userId});
+
   /// Whether the person approved this device of theirs before, with the same key.
   Future<bool> isKnown({required OfferedDevice device});
 

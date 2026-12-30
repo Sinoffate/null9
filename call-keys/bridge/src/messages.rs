@@ -923,6 +923,12 @@ impl MessageStore {
         Ok(self.library()?.is_known(all.first().ok_or(MessageError::Refused)?)?)
     }
 
+    /// Whether someone left or was taken out, and nobody has added them since. Then only the
+    /// person may add them again, whatever the server says.
+    pub fn has_left(&self, conversation: String, user_id: String) -> Answer<bool> {
+        Ok(self.library()?.has_left(id(&conversation)?, id(&user_id)?)?)
+    }
+
     pub fn add(&mut self, conversation: String, devices: Vec<OfferedDevice>) -> Answer<()> {
         Ok(self.library()?.add(id(&conversation)?, &offered(devices)?)?)
     }

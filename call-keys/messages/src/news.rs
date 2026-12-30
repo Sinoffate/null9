@@ -147,6 +147,32 @@ impl Change<'_> {
         Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether this person left or was taken out, and nobody has added them since. Someone
+    /// whose devices only the server took out has not left.
+    pub fn has_left(&self, id: Uuid, user: Uuid) -> Result<bool> {
+        if self.was_here(id, user)? {
+            return Ok(false);
+        }
+        let mut found = self.db.prepare_cached(
+            "SELECT kind, by_user, about FROM news
+             WHERE conversation = ?1 AND kind IN ('added', 'taken_out', 'left')
+             ORDER BY seq DESC",
+        )?;
+        let mut all = found.query([id])?;
+        while let Some(row) = all.next()? {
+            let kind: String = row.get(0)?;
+            let by: Option<Uuid> = row.get(1)?;
+            let about: Vec<Uuid> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+            match NewsKind::read(&kind) {
+                Some(NewsKind::Left) if by == Some(user) => return Ok(true),
+                Some(NewsKind::TakenOut) if about.contains(&user) => return Ok(true),
+                Some(NewsKind::Added) if about.contains(&user) => return Ok(false),
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+
     /// Says what this device has not seen when it comes into a group.
     pub fn tell_entering(
         &self,

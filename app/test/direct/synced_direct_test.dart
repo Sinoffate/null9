@@ -1,0 +1,505 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/files/outgoing_file.dart';
+
+import 'synced_app.dart';
+import 'fake_direct_server.dart';
+
+void main() {
+  setUpAll(loadLibrary);
+
+  late FakeDirectServer server;
+  setUp(() => server = FakeDirectServer());
+
+  DirectApp signIn(Account account, {String name = 'A device'}) =>
+      DirectApp.signIn(server, account, name: name);
+
+  OutgoingFile fileOf(String content) => OutgoingFile(
+    name: 'notes.txt',
+    size: content.length,
+    open: () => Stream.value(utf8.encode(content)),
+  );
+
+  test('two people with two devices each write to each other', () async {
+    final annOne = signIn(ann, name: 'PC');
+    await annOne.ready();
+    final annTwo = signIn(ann, name: 'Phone');
+    await approve(annOne, annTwo);
+    final tessOne = signIn(tess);
+    await tessOne.ready();
+    final tessTwo = signIn(tess);
+    await approve(tessOne, tessTwo);
+
+    final (chat, _) = await talk(annOne, tessOne);
+    for (final app in [annTwo, tessTwo]) {
+      await until(() => app.direct.chats.isNotEmpty, 'every device has it');
+    }
+    final there = tessTwo.chatWith(ann);
+    await there.open();
+    await there.shows(['Hello']);
+    there.send('Hi Ann');
+    await chat.shows(['Hello', 'Hi Ann']);
+    final alsoAnn = annTwo.chatWith(tess);
+    await alsoAnn.open();
+    await alsoAnn.shows(['Hello', 'Hi Ann']);
+    expect(chat.devices, hasLength(4));
+    expect(chat.hold, isNull);
+  });
+
+  test('the server is not asked again when nothing happens', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await a.ready();
+    final phone = signIn(ann);
+    await approve(a, phone);
+    final (_, there) = await talk(a, t);
+    await until(() => there.devices.length == 3, 'everyone is in');
+    // The last thing that each of them says is what it has.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    final before = server.log.length;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(server.log.skip(before), isEmpty);
+    expect(before, lessThan(200));
+  });
+
+  test('a message waits for someone who is offline', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    t.goOffline();
+    chat.send('Are you there?');
+    await chat.shows(['Hello', 'Are you there?']);
+    expect(there.texts, ['Hello']);
+    there.send('Written on a train');
+    await until(() => there.outgoing.length == 1, 'it waits');
+    t.goOnline();
+    await there.shows(['Hello', 'Are you there?', 'Written on a train']);
+    await chat.shows(['Hello', 'Are you there?', 'Written on a train']);
+    expect(there.outgoing, isEmpty);
+  });
+
+  test(
+    'what was written without a connection goes out after a restart',
+    () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (_, there) = await talk(a, t);
+      a.goOffline();
+      final chat = a.chatWith(tess)..send('Kept');
+      await until(
+        () => chat.outgoing.singleOrNull?.state == OutgoingState.waiting,
+        'it waits',
+      );
+      final again = await a.restart();
+      again.goOnline();
+      await there.shows(['Hello', 'Kept']);
+      final after = again.chatWith(tess);
+      await after.open();
+      await after.shows(['Hello', 'Kept']);
+    },
+  );
+
+  test('the history is there without a connection', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await talk(a, t);
+    a.goOffline();
+    final again = await a.restart();
+    await until(() => again.direct.chats.isNotEmpty, 'the list is there');
+    final chat = again.chatWith(tess);
+    expect(chat.others.single.name, 'Tess');
+    await chat.open();
+    expect(chat.texts, ['Hello']);
+  });
+
+  test('search finds a word without asking the server', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    there.send('Dinner at eight?');
+    await chat.shows(['Hello', 'Dinner at eight?']);
+    a.goOffline();
+    int asked() =>
+        server.log.where((one) => one.startsWith(a.device.sessionId)).length;
+    final before = asked();
+    final found = await a.direct.search('dinner');
+    expect(found.single.chat, same(chat));
+    expect(found.single.message.body, 'Dinner at eight?');
+    expect(await a.direct.search('lunch'), isEmpty);
+    expect(asked(), before);
+  });
+
+  test('a new device waits until the codes were compared', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    final phone = signIn(ann, name: 'Phone');
+    await approve(a, phone);
+    await until(() => phone.direct.chats.isNotEmpty, 'it is let in');
+    final onPhone = phone.chatWith(tess);
+    await onPhone.open();
+    chat.send('For both');
+    await onPhone.shows(['For both']);
+    expect(onPhone.news, contains(DirectNewsKind.noOlder));
+    await there.shows(['Hello', 'For both']);
+    expect(there.news, contains(DirectNewsKind.deviceConfirmed));
+    expect(there.devices, hasLength(3));
+    expect(there.hold, isNull);
+  });
+
+  test('another code is not confirmed', () async {
+    final a = signIn(ann);
+    await a.ready();
+    final phone = signIn(ann);
+    await until(
+      () => phone.direct.access == DirectAccess.notApproved,
+      'it may ask',
+    );
+    await phone.direct.askToBeApproved();
+    await until(() => a.direct.ownDevices.length == 2, 'the old one hears');
+    await a.direct.beginApproval(a.own(phone));
+    expect(a.own(phone).state, OwnDeviceState.comparing);
+    expect(
+      await a.direct.confirmOwnCode(a.own(phone), seen: '00000 00000'),
+      isFalse,
+    );
+    expect(phone.device.state, 'waiting');
+    expect(a.own(phone).state, OwnDeviceState.comparing);
+  });
+
+  test('a device that nobody confirmed holds back what is written', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (_, there) = await talk(a, t);
+    // Ann's own device is gone from the server, and another one stands under her name.
+    a.goOffline();
+    final stranger = signIn(ann);
+    await until(
+      () => stranger.direct.access == DirectAccess.notApproved,
+      'it is there',
+    );
+    server.reasons[stranger.device.sessionId] = 'started_over';
+    await stranger.direct.startOver(password: 'pw');
+    there.send('For Ann alone');
+    await until(() => there.hold is HoldNewDevice, 'it is held back');
+    final hold = there.hold! as HoldNewDevice;
+    expect(hold.maySendAnyway, isTrue);
+    expect(hold.devices.single.trust, DirectTrust.nobody);
+    expect(there.outgoing.single.state, OutgoingState.waiting);
+    expect(there.texts, ['Hello']);
+
+    final code = there.codeOf(hold.devices.single)!;
+    expect(code.username, 'ann');
+    expect(
+      await there.confirmCode(hold.devices.single, (
+        name: code.name,
+        username: code.username,
+        code: '0',
+      )),
+      isFalse,
+    );
+    expect(await there.confirmCode(hold.devices.single, code), isTrue);
+    await there.shows(['Hello', 'For Ann alone']);
+    expect(there.hold, isNull);
+    // It counts in calls too.
+    expect(t.knownDevices.verified.single.userId, ann.id);
+  });
+
+  test('the person can write to it anyway', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (_, there) = await talk(a, t);
+    a.goOffline();
+    final stranger = signIn(ann);
+    await until(
+      () => stranger.direct.access == DirectAccess.notApproved,
+      'it is there',
+    );
+    server.reasons[stranger.device.sessionId] = 'started_over';
+    await stranger.direct.startOver(password: 'pw');
+    there.send('To anyone');
+    await until(() => there.hold is HoldNewDevice, 'it is held back');
+    final hold = there.hold! as HoldNewDevice;
+    await there.sendAnyway(hold);
+    await there.shows(['Hello', 'To anyone']);
+    expect(
+      there.devices.where((one) => one.trust == DirectTrust.nobody),
+      hasLength(1),
+    );
+    expect(t.knownDevices.verified, isEmpty);
+  });
+
+  test(
+    'a file arrives as it was, and the server sees only sealed bytes',
+    () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, there) = await talk(a, t);
+      chat.send('Look', files: [fileOf('Nobody else reads this')]);
+      await there.shows(['Hello', 'Look']);
+      final file = there.message('Look').files.single;
+      expect(file.name, 'notes.txt');
+      expect(file.size, 22);
+      expect(
+        utf8.decode(await t.direct.readFile(file.id, limit: 1000)),
+        'Nobody else reads this',
+      );
+      expect(latin1.decode(server.files[file.id]!), isNot(contains('Nobody')));
+      final target = File('${t.disk.folder.path}/out.txt');
+      await t.direct.downloadFile(file.id, target, size: file.size);
+      expect(target.readAsStringSync(), 'Nobody else reads this');
+
+      server.files[file.id]![30] ^= 1;
+      target.deleteSync();
+      await expectLater(
+        t.direct.downloadFile(file.id, target, size: file.size),
+        throwsA(anything),
+      );
+      expect(target.existsSync(), isFalse);
+    },
+  );
+
+  test('a file can be the first message', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await a.ready();
+    await t.ready();
+    a.chatWith(tess).send('', files: [fileOf('First')]);
+    await until(() => t.direct.chats.isNotEmpty, 'it is there');
+    final there = t.chatWith(ann);
+    await there.open();
+    await until(() => there.texts.length == 1, 'it arrives');
+    expect(there.message('').files.single.name, 'notes.txt');
+  });
+
+  test(
+    'messages can be changed, answered with a reaction and deleted',
+    () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, there) = await talk(a, t);
+      await chat.edit(chat.message('Hello'), 'Hello Tess');
+      await there.shows(['Hello Tess']);
+      expect(there.message('Hello Tess').isEdited, isTrue);
+      await there.react(there.message('Hello Tess'), '👍', reacted: true);
+      await until(
+        () => chat.message('Hello Tess').reactions.isNotEmpty,
+        'the reaction is there',
+      );
+      final reaction = chat.message('Hello Tess').reactions.single;
+      expect((reaction.emoji, reaction.count, reaction.mine), ('👍', 1, false));
+      expect(reaction.people.single.name, 'Tess');
+      await chat.delete(chat.message('Hello Tess'));
+      await there.shows([]);
+      await chat.shows([]);
+    },
+  );
+
+  test('reading on one device counts on the other', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await a.ready();
+    final phone = signIn(ann);
+    await approve(a, phone);
+    final (chat, there) = await talk(a, t);
+    await until(() => phone.direct.chats.isNotEmpty, 'the phone has it');
+    there.send('News');
+    final onPhone = phone.chatWith(tess);
+    await until(() => onPhone.unread == 1 && chat.unread == 1, 'it counts');
+    expect(a.arrived, ['News']);
+    chat.markRead();
+    await until(() => onPhone.unread == 0 && chat.unread == 0, 'it is read');
+    await until(() => phone.cleared.contains(chat.id), 'the notice goes');
+  });
+
+  test('a group has a name, grows, shrinks and can be left', () async {
+    final a = signIn(ann), t = signIn(tess), b = signIn(bo);
+    await a.ready();
+    await t.ready();
+    await b.ready();
+    final group = a.direct.newGroup({tess.id}, name: 'Friday');
+    await group.open();
+    group.send('Who is in?');
+    await until(() => t.direct.chats.isNotEmpty, 'Tess has it');
+    final there = t.direct.chats.single;
+    await there.open();
+    await there.shows(['Who is in?']);
+    expect(there.isGroup, isTrue);
+    expect(there.runBy, ann.id);
+    await until(() => there.name == 'Friday', 'it has its name');
+    await there.accept();
+
+    await group.add({bo.id});
+    await until(() => b.direct.chats.isNotEmpty, 'Bo has it');
+    final third = b.direct.chats.single;
+    await third.open();
+    group.send('Hi Bo');
+    await third.shows(['Hi Bo']);
+    await until(() => there.others.length == 2, 'Tess sees Bo');
+    expect(there.news, contains(DirectNewsKind.added));
+
+    await group.takeOut(bo.id);
+    await there.shows(['Who is in?', 'Hi Bo']);
+    group.send('Without Bo');
+    await there.shows(['Who is in?', 'Hi Bo', 'Without Bo']);
+    expect(there.news, contains(DirectNewsKind.takenOut));
+    expect(third.texts, ['Hi Bo']);
+    await until(() => third.state == DirectState.closed, 'Bo is out');
+
+    await there.leave(keepsMessages: false);
+    expect(t.direct.chats, isEmpty);
+    expect(await t.direct.search('Bo'), isEmpty);
+    group.send('Alone');
+    await group.shows(['Who is in?', 'Hi Bo', 'Without Bo', 'Alone']);
+    expect(group.news, contains(DirectNewsKind.left));
+  });
+
+  test('someone who left stays out when the server lost the group', () async {
+    final a = signIn(ann), t = signIn(tess), b = signIn(bo);
+    await a.ready();
+    await t.ready();
+    await b.ready();
+    final group = a.direct.newGroup({tess.id, bo.id});
+    await group.open();
+    group.send('Hi');
+    await until(() => t.direct.chats.isNotEmpty, 'Tess has it');
+    final there = t.direct.chats.single;
+    await there.open();
+    await there.accept();
+    await group.takeOut(bo.id);
+    group.send('Bo is out');
+    await there.shows(['Hi', 'Bo is out']);
+
+    final line = server.lines.values.firstWhere((one) => one.kind == 'group');
+    server
+      ..reasons[b.device.sessionId] = 'started_over'
+      ..restore(line, [ann.id, tess.id, bo.id]);
+    group.send('One');
+    await there.shows(['Hi', 'Bo is out', 'One']);
+    there.send('Two');
+    await group.shows(['Hi', 'Bo is out', 'One', 'Two']);
+    expect(line.members, isNot(contains(b.device.sessionId)));
+    for (final chat in [group, there]) {
+      expect(chat.others.map((one) => one.id), isNot(contains(bo.id)));
+    }
+
+    await group.add({bo.id});
+    await until(
+      () => line.members.contains(b.device.sessionId),
+      'Bo is there again, because Ann said so',
+    );
+    await until(() => there.others.length == 2, 'Tess sees Bo again');
+  });
+
+  test('three messages wait until the other one accepts', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await a.ready();
+    await t.ready();
+    final chat = a.chatWith(tess);
+    await chat.open();
+    for (final text in ['1', '2', '3', '4']) {
+      chat.send(text);
+    }
+    await until(() => chat.hold is HoldThreeWaiting, 'the fourth waits');
+    expect(chat.texts, ['1', '2', '3']);
+    final there = t.chatWith(ann);
+    await there.accept();
+    await chat.shows(['1', '2', '3', '4']);
+    expect(chat.hold, isNull);
+  });
+
+  test('a declined request is gone', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await a.ready();
+    await t.ready();
+    a.chatWith(tess).send('Buy this');
+    await until(() => t.direct.chats.isNotEmpty, 'it is there');
+    await t.direct.chats.single.decline();
+    expect(t.direct.chats, isEmpty);
+  });
+
+  test('someone who can not be reached is one plain refusal', () async {
+    final a = signIn(ann);
+    await a.ready();
+    final chat = a.chatWith(tess)..send('Hello?');
+    await until(() => chat.hold is HoldRefused, 'it says so');
+    expect(chat.outgoing.single.state, OutgoingState.waiting);
+    final t = signIn(tess);
+    await t.ready();
+    chat.retry(chat.outgoing.single);
+    await until(() => t.direct.chats.isNotEmpty, 'it goes out later');
+  });
+
+  test('ending a device takes it out everywhere', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    final phone = signIn(ann, name: 'Phone');
+    await approve(a, phone);
+    await until(() => chat.devices.length == 3, 'the phone is in');
+    expect(await a.direct.endDevice(a.own(phone)), isEmpty);
+    await until(() => chat.devices.length == 2, 'the phone is out');
+    await until(() => there.devices.length == 2, 'Tess sees that too');
+    chat.send('Lost my phone');
+    await there.shows(['Hello', 'Lost my phone']);
+    expect(a.direct.ownDevices, hasLength(1));
+  });
+
+  test('it can close at any moment while a message arrives', () async {
+    final a = signIn(ann);
+    var t = signIn(tess);
+    final (chat, _) = await talk(a, t);
+    final line = server.lines.values.firstWhere((one) => one.kind == 'pair');
+    for (var i = 0; i < 40; i++) {
+      final before = line.entries.length;
+      final watch = Stopwatch()..start();
+      chat.send('Message $i');
+      await until(() => line.entries.length > before, 'the server has it');
+      final wait = Duration(microseconds: i * 250);
+      while (watch.elapsed < wait) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      t = await t.restart();
+      await t.ready();
+    }
+    final again = t.chatWith(ann);
+    await again.open();
+    await until(
+      () => again.texts.lastOrNull == 'Message 39',
+      'the last one is there',
+    );
+    expect(again.texts.toSet(), hasLength(again.texts.length));
+  });
+
+  test('only the person signing out erases what is stored', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await talk(a, t);
+    final files = Directory('${a.disk.folder.path}/direct');
+    await a.close();
+    expect(files.listSync(), isNotEmpty);
+    expect(a.disk.messageKey.saved, isNotNull);
+    final again = await a.restart();
+    await again.ready();
+    await again.close(erases: true);
+    expect(files.listSync(), isEmpty);
+    expect(a.disk.messageKey.saved, isNull);
+  });
+
+  test('without a key store there are no private messages', () async {
+    final a = signIn(ann);
+    a.disk.deviceKey.isBroken = true;
+    await until(() => a.direct.access == DirectAccess.noKeyStore, 'it says so');
+    expect(server.log.where((one) => one.contains('key-packages')), isEmpty);
+  });
+
+  test('a lost key means a new start, and the person hears it', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await talk(a, t);
+    await a.close();
+    a.disk.messageKey.saved = null;
+    final again = await a.restart();
+    await until(() => again.problems.isNotEmpty, 'the person hears it');
+    expect(again.problems.single, contains('key store'));
+  });
+
+  test('an older server has none', () async {
+    server.isOld = true;
+    final a = signIn(ann);
+    await until(
+      () => a.direct.access == DirectAccess.notOnServer,
+      'it says so',
+    );
+    expect(a.disk.messageKey.saved, isNull);
+  });
+}

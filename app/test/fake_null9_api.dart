@@ -8,6 +8,8 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/direct/direct_api.dart';
+import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
@@ -30,6 +32,15 @@ class FakeNull9Api implements Null9Api {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+
+  /// A server that is older than private messages, unless a test says otherwise.
+  Ask askDirect = (method, path, {body, query}) async =>
+      throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
+  @override
+  late final DirectApi direct = DirectApi(
+    (method, path, {body, query}) =>
+        askDirect(method, path, body: body, query: query),
+  );
 
   static const ann = Account(
     id: 'ann',

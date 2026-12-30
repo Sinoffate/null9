@@ -43,6 +43,9 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   ApiException? problem;
   bool? hasErased;
 
+  /// Why closing goes wrong.
+  ApiException? closeFailure;
+
   void change(void Function() how) {
     how();
     notifyListeners();
@@ -148,7 +151,10 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
       did('start over with $password');
 
   @override
-  Future<void> close({required bool erases}) async => hasErased = erases;
+  Future<void> close({required bool erases}) async {
+    hasErased = erases;
+    if (closeFailure case final failure?) throw failure;
+  }
 
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async =>

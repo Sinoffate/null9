@@ -149,7 +149,8 @@ impl Change<'_> {
     }
 
     /// Makes a new group for a conversation whose group is lost. Only people from its last
-    /// group come along, so that a server can't bring back someone who left.
+    /// group come along, so that a server can't bring back someone who left. One that was
+    /// restored from a backup may offer them.
     pub fn start_again(
         &self,
         id: Uuid,
@@ -165,12 +166,13 @@ impl Change<'_> {
         if matches!(conversation.kind, Kind::Own(_)) && !self.am_approved()? {
             return Err(Error::NotApproved);
         }
+        let mut still_here = Vec::with_capacity(offered.len());
         for one in offered {
-            if !self.was_here(id, one.identity.user)? {
-                return Err(Rule::NotAllowed.into());
+            if self.was_here(id, one.identity.user)? {
+                still_here.push(one.clone());
             }
         }
-        self.start(conversation.kind, offered, server_key)
+        self.start(conversation.kind, &still_here, server_key)
     }
 
     /// The groups that the server has not answered for yet.

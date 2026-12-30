@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../call/voice_sound.dart';
+import '../direct/direct_api.dart';
 import '../files/file_source.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -20,6 +21,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+
+  /// Private messages.
+  DirectApi get direct;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -353,6 +357,23 @@ enum ApiProblem {
 
   /// The same for a smart card.
   cardWrong,
+
+  // These are only about private messages.
+
+  /// The person has not approved this device yet.
+  notApproved,
+
+  /// They can't write to someone now. The server never says why.
+  notReachable,
+
+  /// Too many messages wait for someone who hasn't accepted them.
+  notAccepted,
+
+  /// Something else came first, so it has to be made again.
+  stale,
+
+  /// The conversation needs new keys before anything else.
+  needsGroup,
 
   /// Anything else that the server refused or could not do.
   refused,

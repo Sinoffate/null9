@@ -549,7 +549,9 @@ rest for the app.
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
 | `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from the locked backup and calls |
 | `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, and sealing files. It talks to no server |
-| `call-keys/bridge/src/messages.rs` | Lets the app use it. Nothing in the app does so yet |
+| `call-keys/bridge/src/messages.rs` | Lets the app use it |
+| `app/lib/direct/` | The screens, and what goes between them, the library and the server: `synced_direct.dart`, `synced_chat.dart`, and `line_sync.dart` for the line of one conversation |
+| `app/lib/direct/message_file.dart` | Makes the key of the sealed file, keeps it in the system's key store only, and deletes both |
 
 What the library decides where this page leaves it open:
 
@@ -568,6 +570,9 @@ What the library decides where this page leaves it open:
   can come before it. A deletion takes the text away for good, with every correction of it.
 - **A device that nobody vouched for changes nothing older.** Its messages show, but its corrections, deletions, reactions and names count only
   once somebody vouches for it. A dishonest server could otherwise bring in a device and delete what someone wrote.
+- **Someone who left stays out.** A server that was restored from a backup may list them again and offer their devices. A new
+  group leaves them out, the app doesn't list them, and it adds them only if the person does so. Someone whose last device
+  only the server took out has not left, so the app lets their next device in as usual.
 - **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
   look as if the server held something back.
 - **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error
