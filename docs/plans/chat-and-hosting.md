@@ -202,7 +202,7 @@ The owner added a note: it should also run on other machines, and stay in step. 
 any other Linux machines, at home or elsewhere, that follow the main one all the time. One machine is in charge at any moment. Two that both accept
 changes are ruled out: they would order messages and removals differently, and someone who was removed on one could still be in on the other.
 
-**Step 1: a copy, and one button**
+#### Step 1: a copy, and one button
 
 - **What is copied, within seconds:** the database, by PostgreSQL's own
   [streaming](https://www.postgresql.org/docs/17/warm-standby.html), shared files, and the secrets that people's sign-ins depend on.
@@ -214,7 +214,7 @@ changes are ruled out: they would order messages and removals differently, and s
   the spare, after a question.
 - **Works across homes** over a private encrypted connection between the machines, such as Tailscale or WireGuard. The database is never open to the internet.
 
-**Step 2: by itself**
+#### Step 2: by itself
 
 - **Two machines can't know** whether the other is dead or only the line between them. If both guess, both serve. PostgreSQL's own
   [guide](https://www.postgresql.org/docs/17/warm-standby-failover.html) warns that this ends in lost data.
@@ -222,7 +222,7 @@ changes are ruled out: they would order messages and removals differently, and s
 - **No third machine, no automatic takeover.** Then step 1's button stays, and the spare sends the host a message when the main one is silent.
 - **We compare [pg_auto_failover](https://pg-auto-failover.readthedocs.io/en/main/architecture.html)** and similar tools before writing anything ourselves.
 
-**What needs care:**
+#### What needs care
 
 - **Each spare holds everything the server holds.** Whoever has that machine can read the channels. The guide says so in its first lines. It can't hear calls or read private
   messages, like the main one.
