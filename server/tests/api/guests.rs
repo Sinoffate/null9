@@ -555,6 +555,9 @@ async fn guests_see_who_talks_and_only_pictures_of_the_call(db: PgPool) {
     let listens = text(&s.make(&s.ann, json!({ "may_speak": false })).await["code"]);
     let gus = s.guest(&s.code().await, "Gus").await;
     let tav = s.guest(&listens, "Tav").await;
+    // The server knows that Ann is in the call, and Gus is not in it yet.
+    let mut watching = s.ann.live(json!({})).await;
+    while watching.next_presence().await["calls"].get(&s.lounge).is_none() {}
     gus.client.get(&anns).await.ok(404);
     s.room(&[&gus.device(microphone()), &tav.device(json!([]))]);
     let mut live = gus.live().await;
