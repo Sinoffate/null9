@@ -57,6 +57,8 @@ class _PokedWindowState extends State<_PokedWindow> {
   }
 
   Future<void> _pokeBack(PokesFrom from) async {
+    // Streamer mode can take this window away meanwhile.
+    final pokes = widget.pokes;
     final isDone = await showPokeDialog(
       context,
       widget.session,
@@ -64,7 +66,7 @@ class _PokedWindowState extends State<_PokedWindow> {
       userId: from.last.userId,
       name: from.last.name,
     );
-    if (isDone) widget.pokes.remove(from.last.userId);
+    if (isDone) pokes.remove(from.last.userId);
   }
 
   void _block(PokesFrom from) {
@@ -74,14 +76,9 @@ class _PokedWindowState extends State<_PokedWindow> {
       keepWhisperChoice(
         context,
         () => session.setWhispersBlocked(userId, blocked: true),
-      ),
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          "${from.last.name} can't poke you or whisper to you any more. "
-          'You can undo that in their menu.',
-        ),
+        done:
+            "${from.last.name} can't poke you or whisper to you any more. "
+            'You can undo that in their menu.',
       ),
     );
     widget.pokes.remove(userId);
@@ -139,6 +136,13 @@ class _PokedWindowState extends State<_PokedWindow> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              // Someone could take the name of another person, but not their username.
+              if (from.last.username case final username?
+                  when username.toLowerCase() != name.toLowerCase())
+                Text(
+                  '@$username',
+                  style: TextStyle(fontSize: 14, color: palette.muted),
+                ),
               for (final message in from.messages)
                 Text(message, style: const TextStyle(fontSize: 16)),
               Text(

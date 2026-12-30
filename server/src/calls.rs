@@ -21,6 +21,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    cameras::{Holder, Room},
     channels::Kind,
     config::CallConfig,
     error::{Error, Result},
@@ -455,6 +456,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     let devices: Vec<&Device> = rooms.in_calls.iter().chain(&rooms.sharing).collect();
     if devices.is_empty() {
         app.seats.assign(&[]);
+        app.cameras.assign(&[]);
         return Ok(Vec::new());
     }
     let mut db = app.db.acquire().await?;
@@ -468,8 +470,9 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .into_iter()
     .collect();
     let channel_ids: Vec<Uuid> = devices.iter().map(|d| d.channel_id).collect();
-    let channels: HashMap<Uuid, (Uuid, Option<i32>)> = sqlx::query_as(
-        "SELECT c.id, c.server_id, t.max_people FROM channels c
+    let channels: HashMap<Uuid, (Uuid, i32, Option<i32>)> = sqlx::query_as(
+        "SELECT c.id, c.server_id, s.max_cameras, t.max_people FROM channels c
+         JOIN servers s ON s.id = c.server_id
          LEFT JOIN temporary_channels t ON t.channel_id = c.id
          WHERE c.id = ANY($1) AND c.kind = 'voice'",
     )
@@ -477,7 +480,9 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .fetch_all(&mut *db)
     .await?
     .into_iter()
-    .map(|(id, server, max_people): (Uuid, Uuid, Option<i32>)| (id, (server, max_people)))
+    .map(|(id, server, max_cameras, max_people): (Uuid, Uuid, i32, Option<i32>)| {
+        (id, (server, max_cameras, max_people))
+    })
     .collect();
 
     let continuing = continuing_streams(app, &mut db).await?;
@@ -487,7 +492,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     let mut people = HashMap::<Uuid, Vec<Uuid>>::new();
     for device in &devices {
         if let Some(owner) = device.owner().filter(|owner| sessions.contains(owner))
-            && let Some((server, _)) = channels.get(&device.channel_id)
+            && let Some((server, ..)) = channels.get(&device.channel_id)
         {
             people.entry(*server).or_default().push(owner.0);
         }
@@ -500,12 +505,14 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     // The devices that may be in their call, if there is room for the person.
     let mut allowed = Vec::new();
     let mut guests = Vec::new();
+    let mut cameras = Vec::new();
     // They take no place of their own.
     let mut sharing = Vec::new();
     for device in devices {
         let owner = device.owner().filter(|owner| sessions.contains(owner));
         let channel = channels.get(&device.channel_id);
-        let (Some((user, session)), Some(&(server, max_people))) = (owner, channel) else {
+        let (Some((user, session)), Some(&(server, max_cameras, max_people))) = (owner, channel)
+        else {
             // Signed out, the channel is gone, or this server never let them in.
             fixes.push((device, Fix::Remove));
             continue;
@@ -522,6 +529,12 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             continue;
         }
         allowed.push(device);
+        cameras.push(Holder {
+            channel_id: device.channel_id,
+            identity: &device.identity,
+            is_on: device.has_camera_on,
+            max_cameras,
+        });
         guests.push(Guest {
             channel_id: device.channel_id,
             user_id: user,
@@ -530,12 +543,25 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
         });
     }
     let too_many = app.seats.assign(&guests);
-    for (device, guest) in allowed.into_iter().zip(guests) {
+    let rooms = app.cameras.assign(&cameras);
+    for ((device, guest), room) in allowed.into_iter().zip(guests).zip(rooms) {
         let sources = media::sources(guest.permissions);
         if too_many.contains(&(guest.channel_id, guest.user_id)) {
             fixes.push((device, Fix::Remove));
-        } else if !device.may_send(&sources) {
-            fixes.push((device, Fix::Limit(sources)));
+            continue;
+        }
+        let mut no_camera = sources.clone();
+        no_camera.retain(|source| *source != "camera");
+        // Someone who was too late gets the right back once there is room. While there is none,
+        // it does not matter who else has it.
+        let is_right = match room {
+            Room::Free => device.may_send(&sources),
+            Room::Full => device.may_send(&sources) || device.may_send(&no_camera),
+            Room::TooMany => device.may_send(&no_camera),
+        };
+        if !is_right {
+            let right = if room == Room::Free { sources } else { no_camera };
+            fixes.push((device, Fix::Limit(right)));
         }
     }
     for (device, owner, permissions) in sharing {

@@ -7,7 +7,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, video, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
-| Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
+| [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
+| Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -16,7 +17,9 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
@@ -28,6 +31,28 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - A member trying to go beyond their permissions.
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
+
+## Private messages
+
+[direct-messages.md](direct-messages.md) has the design, and what an app must check itself. What the
+server does:
+
+- **It holds sealed messages only until every device has them,** for 30 days at most. It never has a
+  key that opens one, and logs neither what was sent nor which conversation or people it was about.
+- **It follows the public side of each group,** and refuses every change that breaks a rule. An
+  app must check the same again, because it does not trust the server.
+- **It can only ask for a device to be removed,** when the sign-in has ended, the person has left, or the
+  device itself asked for it or sent a new key. A member's app makes the change, and shows
+  that the server asked. The server can add nobody.
+- **A key package is deleted when it is given out,** so nobody else gets the same one. Someone who
+  asks too often gets only the last resort one, and can't use up the others.
+- **A refusal never says why.** A block, a setting, no server in common, an account that is gone and one
+  that never was all get the same answer.
+- **What it still knows:** who is in which conversation, on how many devices, who sends when and
+  roughly how much, and who has blocked whom.
+- **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
+  members. When most devices report the same entry as broken, the server drops the group and the
+  next app makes a new one.
 
 ## The first account
 
@@ -110,6 +135,25 @@ everyone. That is why there is only one narrow kind.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
 
+## Emoji of a server
+
+Everyone who reads a channel loads the emoji in it, so they follow the rules for profile
+pictures.
+
+- The app draws the file that someone picks again as a small PNG, still or moving. The server
+  takes only that kind, checks its outline and never decodes it. The app checks what it
+  receives in the same way before decoding it.
+- Only members of a server can load its emoji. A message or a reaction can name only those of
+  its own server, so nobody can learn what another server has.
+- Adding, renaming and removing them takes a permission of its own, and goes in the log.
+- Removing one erases its picture at once. Its name stays in old messages and reactions, and
+  a new emoji with the same name does not take its place there.
+- The host sets how much space they take, so nobody with the permission can fill the disk.
+- Deleting an account erases the emoji that the person added, as it does the themes they
+  shared.
+- They hold still for people who turned off moving pictures, or whose system asks for less
+  motion.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.
@@ -151,6 +195,29 @@ the disk. A test fails when a new column in the database is not accounted for. T
 
 [Decision 0007](decisions/0007-deleted-accounts-leave-no-stand-in.md) says why messages lose
 their author.
+
+## Voice messages
+
+A voice message in a channel is a file, unlike a call. Whoever runs the server can listen to it,
+and so can everyone who can read the channel. The app says so each time someone records one.
+
+- The microphone opens only when someone presses the button, and only while the app shows that it
+  records. It closes when they stop, send, leave the channel or join a call, and on a phone when
+  the app is out of sight.
+- What was recorded stays in memory until it is sent. Nothing of it is written to the disk, so
+  throwing it away or closing the app leaves nothing.
+- It goes through no call and no media server. To record, the app opens a connection to itself,
+  which only knows this device's own addresses and drops what it gets. The app sends the message
+  as [any other file](server-api.md#files), with the same limits, and the permission to attach
+  files covers it.
+- What others send can be anything. The app loads at most 6 MB of it, and only when someone
+  presses play. It plays only a file that has exactly the form that Null9 records: Opus in Ogg,
+  one voice, at most ten minutes. It reads the container with safe Rust, checks every packet
+  before Opus gets it, and refuses a file that asks to be played louder.
+- Playing goes to the person's own speaker and never into a call. During a call with
+  loudspeakers, the microphone can still pick it up, as it does any sound in the room.
+- **The file says only its length and what was said,** not the device or the system. Its name has
+  the length, so that an older app shows it too.
 
 ## What the app contacts
 
@@ -200,6 +267,25 @@ it can send to the Null9 server. The person who runs the server can see that per
 speed and that they opened the window. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+## Streamer mode
+
+While a device shares or streams a screen through Null9, the app there hides what a viewer
+could misuse, and shows no notifications of messages and no pokes. A person can also keep this
+on, for streaming with another program, or turn it off.
+
+- **Hidden:** the server's address and the host's contact, the person's own username in their
+  account and profile, invites, the QR code and key of an authenticator app, recovery codes,
+  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+- **In messages and statuses,** the app takes out invites and the address of this server. That is
+  a help and no guarantee: a picture, a file, the title of a stream or an address written in
+  another way still shows. So does what the person types.
+- **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
+  Someone who asks to watch, and a call that the app ended, still make a notification. Those
+  name nobody.
+- **The sign-in screen** hides only passwords, because people have to see which server they
+  type in.
+- It changes nothing for anyone else, and the server is not told.
 
 ## Which game someone plays
 

@@ -217,11 +217,18 @@ The first version of the app, for testing calls between a few people.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
   share. Only you see it. It is sharp and smooth, with up to 30 pictures a second, also in a
   window of its own.
+- Streamer mode turns on by itself while you stream or share your screen. It hides the server's
+  address, invites and sign-in codes, and holds message notifications and pokes back. For
+  streaming to another site, turn it on for good in Null9 settings, under "Streamer mode".
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- As the owner or an administrator of a server, see the ping and packet loss of everyone in a
+  call: below their name in the call, and behind a right click in the list of channels. A sign
+  there marks a bad connection. Their app has to be new enough too, and the person who runs the
+  server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say

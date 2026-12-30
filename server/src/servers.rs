@@ -9,6 +9,7 @@ use crate::{
     access::{Access, require_changes},
     auth::Caller,
     away::{self, Away},
+    cameras::CameraLimits,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
@@ -35,6 +36,9 @@ pub struct Server {
     recording_allowed: bool,
     /// How many devices outside a call may watch one share in it.
     max_viewers: i32,
+    /// Older servers have none, and know no cameras.
+    #[sqlx(flatten)]
+    camera_limits: CameraLimits,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -93,6 +97,8 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Whether messages can be pinned here, for the same reason.
+    has_pins: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -109,6 +115,8 @@ pub struct Update {
     screen_limits: Option<ScreenLimits>,
     recording_allowed: Option<bool>,
     max_viewers: Option<i32>,
+    /// Replaces both limits.
+    camera_limits: Option<CameraLimits>,
     /// Left out: no change. Null: turn it off.
     #[serde(default, deserialize_with = "present")]
     away: Option<Option<away::Set>>,
@@ -123,7 +131,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed
+             s.recording_allowed, s.max_cameras, s.camera_max_height
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -183,7 +191,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed
+             s.recording_allowed, s.max_cameras, s.camera_max_height
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -209,6 +217,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_pins: true,
         away,
     })
 }
@@ -221,6 +230,9 @@ pub async fn update(
 ) -> Result<StatusCode> {
     let name = body.name.map(|n| text::name("The server name", &n, 60)).transpose()?;
     if let Some(limits) = &body.screen_limits {
+        limits.check()?;
+    }
+    if let Some(limits) = &body.camera_limits {
         limits.check()?;
     }
     if body.max_viewers.is_some_and(|most| !(0..=MOST_VIEWERS).contains(&most)) {
@@ -240,6 +252,11 @@ pub async fn update(
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
+    let old_camera_limits: CameraLimits =
+        sqlx::query_as("SELECT max_cameras, camera_max_height FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     let recording = body.recording_allowed.unwrap_or(old_recording);
 
     let mut needed = Permissions::NONE;
@@ -248,6 +265,7 @@ pub async fn update(
     }
     if body.screen_limits.as_ref().is_some_and(|limits| *limits != old_limits)
         || body.max_viewers.is_some_and(|most| most != old_viewers)
+        || body.camera_limits.as_ref().is_some_and(|limits| *limits != old_camera_limits)
     {
         needed = needed | Permissions::LIMIT_SHARES;
     }
@@ -293,6 +311,15 @@ pub async fn update(
         sqlx::query("UPDATE servers SET max_viewers = $2 WHERE id = $1")
             .bind(id)
             .bind(max_viewers)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(limits) = body.camera_limits {
+        entry = entry.change("camera_limits", old_camera_limits, &limits);
+        sqlx::query("UPDATE servers SET max_cameras = $2, camera_max_height = $3 WHERE id = $1")
+            .bind(id)
+            .bind(limits.max_cameras)
+            .bind(limits.max_height)
             .execute(&mut *tx)
             .await?;
     }

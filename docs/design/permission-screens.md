@@ -202,7 +202,7 @@ The parts, the search and copying are in the app since
 
 ![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
 
-There are 46 permissions, and the closed page has 22 rows, one more than before. All but
+There are 47 permissions, and the closed page has 22 rows, one more than before. All but
 "Extras in calls" can be ticked without opening them. Opening one shows, in this order: its
 parts if it has any, or else the choices, the limits and who may hand it on.
 
@@ -217,7 +217,7 @@ parts if it has any, or else the choices, the limits and who may hand it on.
 | Ban people and undo bans | Ban people, See the bans, Undo bans |
 | Make, change and delete channels | Change channels, Make channels, Delete channels, Arrange channels, Change the voice quality |
 | Change roles and permissions | Make and change roles, Give and take roles, Change the permissions of a channel, See why someone can do something |
-| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites |
+| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites, The server's own emoji |
 
 - The box of a row with parts has a tick when all are allowed, nothing when none is, and a
   dash when it is some of them. The line below then says how many, such as "3 of 5 allowed,

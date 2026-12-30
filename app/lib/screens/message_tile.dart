@@ -83,9 +83,16 @@ class _MessageTileState extends State<MessageTile> {
     super.dispose();
   }
 
+  EmojiList? get _ownEmoji => widget.session.emojiIn(widget.message.channelId);
+
   Future<void> _addReaction() async {
-    final emoji = await chooseEmoji(context);
-    if (emoji != null && mounted) widget.onReact(emoji, reacted: true);
+    final chosen = await chooseEmoji(
+      context,
+      own: _ownEmoji,
+      serverName: widget.session.server?.name,
+    );
+    if (chosen == null || !mounted) return;
+    widget.onReact(chosen.emoji, reacted: true, customId: chosen.customId);
   }
 
   void _showReactions() => unawaited(
@@ -95,6 +102,7 @@ class _MessageTileState extends State<MessageTile> {
       messageId: widget.message.id,
       ownId: widget.session.account.id,
       mayRemove: widget.mayModerate,
+      own: _ownEmoji,
     ),
   );
 
@@ -248,6 +256,7 @@ class _MessageTileState extends State<MessageTile> {
             if (message.reactions.isNotEmpty)
               ReactionRow(
                 reactions: message.reactions,
+                own: _ownEmoji,
                 ownId: session.account.id,
                 mayReact: widget.mayReact,
                 onReact: widget.onReact,
@@ -261,6 +270,17 @@ class _MessageTileState extends State<MessageTile> {
       ),
     );
   }
+}
+
+/// The emoji in [message] that are still there, by the names in its text. Null where nothing
+/// shows emoji of servers.
+Map<String, ServerEmoji>? emojiOfMessage(Session session, Message message) {
+  final now = session.emojiIn(message.channelId);
+  if (now == null) return null;
+  return {
+    for (final MapEntry(key: name, value: id) in message.emoji.entries)
+      name: ?now.byId[id],
+  };
 }
 
 /// The text and the files of a message.
@@ -286,10 +306,18 @@ class MessageContent extends StatelessWidget {
         )
       else if (message.body.isNotEmpty)
         _Readable(
-          child: MessageBody(text: message.body, mentionName: session.nameOf),
+          child: MessageBody(
+            text: message.body,
+            mentionName: session.nameOf,
+            emoji: emojiOfMessage(session, message),
+          ),
         ),
       if (message.files.isNotEmpty)
-        FileList(api: session.api, files: message.files),
+        FileList(
+          api: session.api,
+          files: message.files,
+          author: session.nameOf(message.authorId),
+        ),
     ],
   );
 }
@@ -566,6 +594,7 @@ class PendingTile extends StatelessWidget {
               child: MessageBody(
                 text: message.body,
                 mentionName: session.nameOf,
+                emoji: session.emojiOf(session.serverId)?.byName,
               ),
             ),
           for (final file in message.files)

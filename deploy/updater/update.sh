@@ -209,10 +209,16 @@ install() {
     phase stopped && stop_all_but_database || return 1
 
     tell working backing-up
-    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups null9 < /dev/null > "$work/database" || return 1
+    # For going back. Nobody can write in between, so private messages stay as they are.
+    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups null9 \
+        < /dev/null > "$work/database" || return 1
     [ -s "$work/database" ] || return 1
     mkdir -p "$dir/backups" && chmod 700 "$dir/backups" || return 1
-    cp "$work/database" "$dir/backups/before-$version.backup" || return 1
+    # For restoring later. By then the apps are further on, and need new groups.
+    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups \
+        --exclude-table-data='direct_*' null9 < /dev/null > "$work/backup" || return 1
+    [ -s "$work/backup" ] || return 1
+    mv "$work/backup" "$dir/backups/before-$version.backup" || return 1
     # The newest three stay. Only our own names are in there.
     # shellcheck disable=SC2012
     ls -t "$dir"/backups/before-*.backup | tail -n +4 | while read -r old; do rm -f "${old:?}"; done

@@ -38,6 +38,7 @@ import '../state/line_writer.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
@@ -46,6 +47,8 @@ import '../ui/raise_window.dart';
 import '../ui/tray.dart';
 import '../updates/update_checks.dart';
 import '../voice_input/voice_settings.dart';
+import '../voice_messages/voice_player.dart';
+import '../voice_messages/voice_message_scope.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'beside.dart';
@@ -138,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Null where Null9 can't play sounds into a call.
   Soundboard? _board;
+  late final VoicePlayer _voicePlayer;
   bool _isBoardOpen = false;
 
   /// Null where the system never says how long nobody has used it.
@@ -174,6 +178,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       unawaited(_openMessage(message));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -209,6 +215,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         files: widget.app.soundFiles,
       );
     }
+    _voicePlayer = VoicePlayer(
+      calls: _session.calls,
+      speakerId: () => _session.voice.settings.speakerId,
+      settings: widget.settings,
+      output: widget.app.voiceOutput,
+    );
     _beside = Beside(_session, widget.settings);
     if (widget.app.idleTime case final idleTime?) {
       _away = AwayWatch(
@@ -234,18 +246,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
+    // Others may hear a screen reader too.
+    if (_pokes.isHeldBack) return;
     _say(
       [
         '${poke.name} poked you',
         if (poke.message.isNotEmpty) poke.message,
       ].join(': '),
     );
-    if (_isPokedOpen) return;
+    _showPokes();
+  }
+
+  /// The window closes by itself when streamer mode turns on, and comes back after it.
+  void _onStreamerMode() {
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    if (mounted) _showPokes();
+  }
+
+  void _showPokes() {
+    if (_isPokedOpen || _pokes.people.isEmpty) return;
     _isPokedOpen = true;
     unawaited(
       showPokedWindow(context, _session, _pokes).whenComplete(() {
         _isPokedOpen = false;
-        if (!mounted) return;
+        if (!mounted || _pokes.isHeldBack) return;
         _pokes.clear();
         widget.notifications.pokesSeen();
       }),
@@ -293,6 +317,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromPokes.cancel());
+    widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
@@ -300,6 +325,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _recordings.dispose();
     _whispers?.dispose();
     _board?.dispose();
+    _voicePlayer.dispose();
     _beside.dispose();
     super.dispose();
   }
@@ -1211,6 +1237,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               app: widget.app,
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
+              onStreamerMode: () => _showSettings(streamerPage),
               onSearch: () => _show(_Pane.search),
               isPhone: true,
             )
@@ -1556,6 +1583,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSettings: _pane == _Pane.settings
               ? _closePane
               : () => _openSettings(isPhone: false),
+          onStreamerMode: () => _showSettings(streamerPage),
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
@@ -1627,77 +1655,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         listenable: Listenable.merge([_session, widget.settings]),
         builder: (context, _) => ServerNavigation(
           open: _openServer,
-          child: SoundboardScope(
-            board: _board,
-            hotkeys: _hotkeys,
-            child: WhisperScope(
-              whispers: _whispers,
-              child: CallPlaces(
-                session: _session,
-                priority: _priority,
-                recordings: _recordings,
+          child: VoiceMessageScope(
+            isOn: widget.settings.triesNext,
+            voice: _session.voice,
+            player: _voicePlayer,
+            child: SoundboardScope(
+              board: _board,
+              hotkeys: _hotkeys,
+              child: WhisperScope(
                 whispers: _whispers,
-                settings: widget.settings,
-                openCall: _openCall,
-                openVerified: _openVerified,
-                watch: _watch,
-                openWatched: _openWatched,
-                openStream: (id) {
-                  if (_session.streams.find(id) case final stream?) {
-                    _openStream(stream);
-                  }
-                },
-                child: LeftBehindQuestion(
+                child: CallPlaces(
                   session: _session,
-                  child: LayoutBuilder(
-                    key: _inside,
-                    builder: (context, box) {
-                      _session.hasRoomForThread = box.maxWidth >= 1040;
-                      final isNarrow = box.maxWidth < phoneWidth;
-                      if (usesPhoneInterfaces) {
-                        final chosen = chosenInterface(widget.settings);
-                        if (chosen != null && chosen != _broken) {
-                          final isInSettings =
-                              _pane == _Pane.settings || _pane == _Pane.server;
-                          // On a tablet the settings stay as they are, also while someone
-                          // tries one interface after the other in them.
-                          return isInSettings && !isNarrow
-                              ? _desktop(palette, box.maxWidth)
-                              : _phone(palette, chosen);
+                  priority: _priority,
+                  recordings: _recordings,
+                  whispers: _whispers,
+                  settings: widget.settings,
+                  openCall: _openCall,
+                  openVerified: _openVerified,
+                  watch: _watch,
+                  openWatched: _openWatched,
+                  openStream: (id) {
+                    if (_session.streams.find(id) case final stream?) {
+                      _openStream(stream);
+                    }
+                  },
+                  child: LeftBehindQuestion(
+                    session: _session,
+                    child: LayoutBuilder(
+                      key: _inside,
+                      builder: (context, box) {
+                        _session.hasRoomForThread = box.maxWidth >= 1040;
+                        final isNarrow = box.maxWidth < phoneWidth;
+                        if (usesPhoneInterfaces) {
+                          final chosen = chosenInterface(widget.settings);
+                          if (chosen != null && chosen != _broken) {
+                            final isInSettings =
+                                _pane == _Pane.settings ||
+                                _pane == _Pane.server;
+                            // On a tablet the settings stay as they are, also while someone
+                            // tries one interface after the other in them.
+                            return isInSettings && !isNarrow
+                                ? _desktop(palette, box.maxWidth)
+                                : _phone(palette, chosen);
+                          }
                         }
-                      }
-                      final (shown, chosen) = _interfaceFor(box.biggest);
-                      if (shown != null) {
-                        _isEdgeBack = shown.isEdgeBar;
-                        return _interface(palette, shown, box.biggest);
-                      }
-                      if (_isEdgeBack && box.maxWidth < 300) {
-                        return _EdgeGoesBack(
-                          onLate: () => setState(() => _isEdgeBack = false),
+                        final (shown, chosen) = _interfaceFor(box.biggest);
+                        if (shown != null) {
+                          _isEdgeBack = shown.isEdgeBar;
+                          return _interface(palette, shown, box.biggest);
+                        }
+                        if (_isEdgeBack && box.maxWidth < 300) {
+                          return _EdgeGoesBack(
+                            onLate: () => setState(() => _isEdgeBack = false),
+                          );
+                        }
+                        _isEdgeBack = false;
+                        if (isNarrow) return _phone(palette);
+                        final normal = _desktop(palette, box.maxWidth);
+                        // While a server loads or can't be reached, it says so itself.
+                        if (chosen == null ||
+                            chosen != _broken &&
+                                (_session.server == null ||
+                                    _session.problem != null)) {
+                          return normal;
+                        }
+                        return Column(
+                          children: [
+                            NormalForNow(
+                              interface: chosen,
+                              problem: chosen == _broken ? _whyBroken : null,
+                              fits: _fits(chosen, box.biggest),
+                              onBack: _backToInterface,
+                            ),
+                            Expanded(child: normal),
+                          ],
                         );
-                      }
-                      _isEdgeBack = false;
-                      if (isNarrow) return _phone(palette);
-                      final normal = _desktop(palette, box.maxWidth);
-                      // While a server loads or can't be reached, it says so itself.
-                      if (chosen == null ||
-                          chosen != _broken &&
-                              (_session.server == null ||
-                                  _session.problem != null)) {
-                        return normal;
-                      }
-                      return Column(
-                        children: [
-                          NormalForNow(
-                            interface: chosen,
-                            problem: chosen == _broken ? _whyBroken : null,
-                            fits: _fits(chosen, box.biggest),
-                            onBack: _backToInterface,
-                          ),
-                          Expanded(child: normal),
-                        ],
-                      );
-                    },
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -1807,6 +1841,7 @@ class _TopBar extends StatelessWidget {
     required this.app,
     required this.session,
     required this.onSettings,
+    required this.onStreamerMode,
     required this.onSearch,
     this.onServer,
     this.onPeople,
@@ -1818,6 +1853,9 @@ class _TopBar extends StatelessWidget {
   final AppModel app;
   final Session session;
   final VoidCallback onSettings;
+
+  /// Opens the page about streamer mode.
+  final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
 
   /// Called when a server is chosen.
@@ -1832,6 +1870,7 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final streamer = StreamerScope.maybeOf(context);
     return Material(
       color: palette.bar,
       child: Padding(
@@ -1867,6 +1906,13 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
+            if (streamer?.isOn ?? false)
+              IconButton(
+                tooltip: 'Streamer mode is on',
+                color: palette.listText,
+                onPressed: onStreamerMode,
+                icon: const Icon(Icons.visibility_off_outlined),
+              ),
             if (session.server != null) ...[
               IconButton(
                 tooltip: 'Search',

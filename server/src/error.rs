@@ -33,6 +33,8 @@ pub enum Error {
     NotFound,
     Conflict(&'static str),
     Gone(&'static str),
+    /// A refusal that an app acts on by its code: that code, and the text for people.
+    Refused(StatusCode, &'static str, &'static str),
     TooManyRequests,
     /// How many seconds the person still has to wait in this channel.
     SlowMode(i32),
@@ -86,6 +88,7 @@ impl IntoResponse for Error {
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
             Error::Gone(m) => (StatusCode::GONE, "gone", m.into()),
+            Error::Refused(status, code, m) => (status, code, m.into()),
             Error::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",

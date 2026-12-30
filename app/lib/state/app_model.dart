@@ -6,6 +6,7 @@ import '../activity/game_sharing.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -15,6 +16,7 @@ import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
+import '../voice_messages/voice_output.dart';
 import '../whispers/saved_whisper.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
@@ -38,6 +40,7 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
     this.playRecordingSound,
     this.idleTime,
@@ -75,6 +78,9 @@ class AppModel extends ChangeNotifier {
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
 
+  /// What plays voice messages. Null for this system's own.
+  final VoiceOutput? voiceOutput;
+
   /// Where this person's recordings go.
   final RecordingFiles recordingFiles;
 
@@ -96,6 +102,13 @@ class AppModel extends ChangeNotifier {
 
   /// What this device keeps, some of it about people.
   final Settings settings;
+
+  /// What stays off the screen while this person streams.
+  late final streamerMode = StreamerMode(
+    settings,
+    voice.calls,
+    addressOf: () => session?.address.toString(),
+  );
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -329,6 +342,7 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     session?.dispose();
+    streamerMode.dispose();
     super.dispose();
   }
 }

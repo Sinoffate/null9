@@ -30,7 +30,7 @@ use crate::{
     App, access,
     auth::Caller,
     config::FileConfig,
-    deletion,
+    deletion, direct,
     error::{Error, Result, invalid},
     extract::{Json, Path},
     permissions::Permissions,
@@ -119,6 +119,14 @@ fn store(app: &App) -> Result<&Arc<Store>> {
     app.files.as_ref().ok_or(Error::Unavailable("File sharing is not set up on this server."))
 }
 
+/// Where a file is shared.
+#[derive(Clone, Copy)]
+pub enum Place {
+    Channel(Uuid),
+    /// Sealed, and without a name.
+    Conversation(Uuid),
+}
+
 /// Reserves space for a file, so that a full disk shows up before the upload.
 pub async fn announce(
     app: State,
@@ -127,15 +135,8 @@ pub async fn announce(
     Json(body): Json<Announce>,
 ) -> Result<(StatusCode, Json<File>)> {
     app.limits.file(caller.user_id)?;
-    let store = store(&app)?;
-    let config = &store.config;
     let name = file_name(&body.name)?;
-    if body.size <= 0 {
-        return invalid("The file is empty.");
-    }
-    text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
     let mut tx = app.db.begin().await?;
-    deletion::hold_off(&mut tx, caller.user_id).await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
     // `messages::create` checks that it goes into the chat of a stream.
@@ -152,22 +153,48 @@ pub async fn announce(
     }
     // The message would be refused too, but only after the whole upload.
     slow_mode::require(&mut tx, &access, channel_id, slow_mode_seconds).await?;
+    let place = Place::Channel(channel_id);
+    let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(file)))
+}
+
+/// Reserves the space. Whether the person may share files there has to be checked already.
+pub async fn reserve(
+    app: &App,
+    db: &mut PgConnection,
+    caller: Caller,
+    place: Place,
+    name: &str,
+    size: i64,
+) -> Result<File> {
+    let store = store(app)?;
+    let config = &store.config;
+    if size <= 0 {
+        return invalid("The file is empty.");
+    }
+    let (channel_id, conversation_id, most) = match place {
+        Place::Channel(id) => (Some(id), None, config.max_file_bytes),
+        Place::Conversation(id) => (None, Some(id), sealed_size(config.max_file_bytes)),
+    };
+    text::at_most("The file size in bytes", size, most)?;
+    deletion::hold_off(db, caller.user_id).await?;
     // One reservation at a time, or two could both take the last of the space.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
-        .execute(&mut *tx)
+        .execute(&mut *db)
         .await?;
     let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(size), 0)::bigint,
              coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
-             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL) FROM files",
+             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct) FROM files",
     )
     .bind(caller.user_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *db)
     .await?;
     if waiting >= WAITING_PER_PERSON {
         return Err(Error::Conflict("Send or cancel the files you already added first."));
     }
-    if own.saturating_add(body.size) > config.max_person_bytes {
+    if own.saturating_add(size) > config.max_person_bytes {
         return Err(Error::Conflict("You have used all the space you have for files here."));
     }
     // An upload that was cancelled still takes up space until it has stopped.
@@ -178,24 +205,30 @@ pub async fn announce(
     )
     .bind(ids)
     .bind(sizes)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *db)
     .await?;
-    if used.saturating_add(cancelled).saturating_add(body.size) > config.max_total_bytes {
+    if used.saturating_add(cancelled).saturating_add(size) > config.max_total_bytes {
         return Err(Error::Conflict("This server has no space left for files."));
     }
     let file = sqlx::query_as(
-        "INSERT INTO files (id, channel_id, uploader_id, name, size) VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, name, size",
+        "INSERT INTO files (id, channel_id, conversation_id, uploader_id, name, size)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, size",
     )
     .bind(Uuid::now_v7())
     .bind(channel_id)
+    .bind(conversation_id)
     .bind(caller.user_id)
     .bind(name)
-    .bind(body.size)
-    .fetch_one(&mut *tx)
+    .bind(size)
+    .fetch_one(db)
     .await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(file)))
+    Ok(file)
+}
+
+/// How large a file of this size is once an app has sealed it: a byte for the version, and 16
+/// more for each piece of 64 KB. The last piece may be empty.
+fn sealed_size(size: i64) -> i64 {
+    size.saturating_add(1 + 16 * (size / 65_536 + 1))
 }
 
 /// Takes the file's contents. After a failure, the app starts again from the beginning.
@@ -207,7 +240,8 @@ pub async fn upload(
 ) -> Result<StatusCode> {
     let store = store(&app)?;
     let size: i64 = sqlx::query_scalar(
-        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL",
+        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
+             AND NOT sent_direct",
     )
     .bind(id)
     .bind(caller.user_id)
@@ -216,11 +250,12 @@ pub async fn upload(
     let arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
     // Only looked up now, because an earlier upload may have just finished, and `announce`
     // may not have seen that this one was arriving when it was cancelled.
-    let uploaded: bool =
-        sqlx::query_scalar("SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL")
-            .bind(id)
-            .fetch_one(&app.db)
-            .await?;
+    let uploaded: bool = sqlx::query_scalar(
+        "SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL AND NOT sent_direct",
+    )
+    .bind(id)
+    .fetch_one(&app.db)
+    .await?;
     if uploaded {
         // The app did not hear that it had worked, so it tried again.
         return Ok(StatusCode::NO_CONTENT);
@@ -324,9 +359,16 @@ pub async fn download(
 ) -> Result<Response> {
     let store = store(&app)?;
     let mut db = app.db.acquire().await?;
-    let (channel_id, name, sent, uploader_id): (Uuid, String, bool, Uuid) = sqlx::query_as(
-        "SELECT channel_id, name, message_id IS NOT NULL, uploader_id FROM files
-         WHERE id = $1 AND uploaded",
+    let (channel_id, conversation_id, name, sent, uploader_id): (
+        Option<Uuid>,
+        Option<Uuid>,
+        String,
+        bool,
+        Uuid,
+    ) = sqlx::query_as(
+        "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
+             uploader_id
+         FROM files WHERE id = $1 AND uploaded",
     )
     .bind(id)
     .fetch_one(&mut *db)
@@ -334,8 +376,16 @@ pub async fn download(
     if !sent && uploader_id != caller.user_id {
         return Err(Error::NotFound);
     }
-    access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if let Some(channel_id) = channel_id {
+        access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    }
+    if let Some(id) = conversation_id
+        && !direct::may_load(&mut db, caller, id).await?
+    {
+        return Err(Error::NotFound);
+    }
     drop(db);
+    let name = if name.is_empty() { id.to_string() } else { name };
 
     // Handles requests for part of a file, so that a download can resume.
     let served = ServeFile::new(store.path(id)).try_call(request).await;
@@ -372,7 +422,8 @@ pub fn only_save(headers: &mut HeaderMap) {
     }
 }
 
-/// Cancels a file that has not been sent. Deleting a message removes the files in it.
+/// Cancels a file that has not been sent. Deleting a message removes the files in it. This
+/// server can't tell which private message is gone, so there the app deletes its files.
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let store = store(&app)?;
     let cancelled =

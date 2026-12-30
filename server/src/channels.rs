@@ -84,6 +84,9 @@ pub struct Channel {
     /// A moderator muted this person here, until a moderator ends it.
     #[sqlx(skip)]
     muted: bool,
+    /// The same for their camera.
+    #[sqlx(skip)]
+    camera_stopped: bool,
     /// A moderator took this person out of the call here. They can come back once it has
     /// ended, or when a moderator lets them.
     #[sqlx(skip)]
@@ -209,6 +212,7 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
         channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
+        channel.camera_stopped = access.has_camera_stopped_in(channel.id);
         channel.removed = access.is_removed_from(channel.id);
     }
     Ok(channels)
@@ -386,6 +390,7 @@ pub async fn create(
         mentions: 0,
         permissions: access.channel(id),
         muted: false,
+        camera_stopped: false,
         removed: false,
         temporary,
     };

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/screens/people_sidebar.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../permissions/open_app.dart';
 
@@ -43,6 +44,7 @@ void main() {
       'server_id': 's1',
       'user_id': from,
       'user_name': name,
+      'username': from,
       'message': message,
     });
     await tester.pumpAndSettle();
@@ -137,6 +139,16 @@ void main() {
       expect(find.text('more 8'), findsOneWidget);
     });
 
+    testDesktop('shows who it is when the name is that of someone else', (
+      tester,
+    ) async {
+      await open(tester);
+      await hear(tester);
+      expect(find.text('@tess'), findsNothing);
+      await hear(tester, from: 'mako', name: 'Tess');
+      expect(find.text('@mako'), findsOneWidget);
+    });
+
     testDesktop('lets the person poke back', (tester) async {
       await open(tester);
       await hear(tester);
@@ -151,6 +163,7 @@ void main() {
       await hear(tester);
       await tapOn(tester, button('Block pokes and whispers'));
       expect(it.api.log, ['whispers blocked tess true']);
+      expect(find.textContaining("Tess can't poke you"), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       // One that was on its way already.
       await hear(tester);
@@ -160,6 +173,53 @@ void main() {
       expect(it.api.log.last, 'whispers blocked tess false');
       await hear(tester);
       expect(find.text('Tess poked you'), findsOneWidget);
+    });
+
+    testDesktop('says so when the server did not save a block', (tester) async {
+      await open(tester);
+      await hear(tester);
+      it.api.failure = const ApiException(ApiProblem.offline, 'No answer.');
+      await tapOn(tester, button('Block pokes and whispers'));
+      expect(find.textContaining('Only this device keeps to'), findsOneWidget);
+      expect(find.textContaining("can't poke you"), findsNothing);
+    });
+
+    testDesktop('waits until streamer mode is off', (tester) async {
+      Future<void> use(StreamerModeUse use) async {
+        StreamerMode.setUse(it.settings, use);
+        await tester.pumpAndSettle();
+      }
+
+      await open(tester);
+      await hear(tester, message: 'before');
+      await use(StreamerModeUse.always);
+      expect(find.byType(AlertDialog), findsNothing);
+      await hear(tester, message: 'during');
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await use(StreamerModeUse.never);
+      expect(find.text('Tess poked you'), findsOneWidget);
+      expect(find.text('before'), findsOneWidget);
+      expect(find.text('during'), findsOneWidget);
+      await tapOn(tester, button('Close'));
+
+      // What was closed does not come back.
+      await use(StreamerModeUse.always);
+      await use(StreamerModeUse.never);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testDesktop('can be answered while streamer mode turns on', (tester) async {
+      await open(tester);
+      await hear(tester);
+      await tapOn(tester, button('Poke back'));
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      await tester.pumpAndSettle();
+      await tapOn(tester, button('Poke'));
+      expect(it.api.log, ['poke s1 tess ']);
+      StreamerMode.setUse(it.settings, StreamerModeUse.never);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
     });
 
     testWidgets('fits on a phone in large text', (tester) async {

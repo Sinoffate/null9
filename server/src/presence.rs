@@ -40,6 +40,11 @@ pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    has_camera_on: bool,
+    /// By a moderator.
+    #[serde(skip_serializing_if = "is_false")]
+    camera_stopped: bool,
     /// By a moderator.
     muted: bool,
     /// By themselves, on every device that they are in the call with. Their apps say so.
@@ -97,6 +102,10 @@ impl Present {
             activities: self.activities.clone(),
             idle: self.idle.clone(),
         }
+    }
+
+    pub fn channels_with_calls(&self) -> impl Iterator<Item = &Uuid> {
+        self.calls.keys()
     }
 
     /// Those in `talking`, by channel and user, whom the others in a call can hear.
@@ -247,6 +256,7 @@ fn list(
                 ..InCall::default()
             });
             person.sharing_screen |= device.sharing_screen;
+            person.has_camera_on |= device.has_camera_on;
             person.self_muted &= closed.muted;
             person.deafened &= closed.deafened;
         }
@@ -303,9 +313,9 @@ async fn find(
                 .bind(calls.keys().chain(streams.keys()).copied().collect::<Vec<_>>())
                 .fetch_all(&app.db)
                 .await?;
-        let muted: HashSet<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT channel_id, user_id FROM call_limits
-             WHERE kind = 'muted' AND channel_id = ANY($1)",
+        let limits: HashSet<(String, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT kind, channel_id, user_id FROM call_limits
+             WHERE kind IN ('muted', 'camera_stopped') AND channel_id = ANY($1)",
         )
         .bind(channels.iter().map(|(_, channel)| *channel).collect::<Vec<_>>())
         .fetch_all(&app.db)
@@ -321,7 +331,9 @@ async fn find(
             }
             let Some(mut people) = calls.get(&channel).cloned() else { continue };
             for (user, in_call) in &mut people {
-                in_call.muted = muted.contains(&(channel, *user));
+                let has = |kind: &str| limits.contains(&(kind.to_owned(), channel, *user));
+                in_call.muted = has("muted");
+                in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
             }

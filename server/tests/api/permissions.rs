@@ -318,7 +318,7 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let all = claims(&call);
     assert_eq!(all["iss"], "test-key");
     assert_eq!(all["sub"], format!("{}:{session}", bob.id));
-    let sources = json!(["microphone", "screen_share", "screen_share_audio"]);
+    let sources = json!(["microphone", "camera", "screen_share", "screen_share_audio"]);
     assert_eq!(all["video"]["canPublishSources"], sources);
     assert_eq!(all["video"]["roomJoin"], true);
     assert_eq!(all["video"]["canPublishData"], false);
@@ -326,12 +326,17 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let mute = format!("/channels/{channel}/call/members/{}/mute", bob.id);
     ann.put(&mute, Value::Null).await.ok(204);
     let muted = claims(&bob.post(&path, Value::Null).await.ok(200));
-    assert_eq!(muted["video"]["canPublishSources"], json!(["screen_share"]));
+    assert_eq!(muted["video"]["canPublishSources"], json!(["camera", "screen_share"]));
     ann.delete(&mute).await.ok(204);
 
     let base = everyone(&ann, &id).await;
     let limit = format!("/channels/{channel}/overrides/{base}");
-    ann.put(&limit, json!({ "deny": ["speak", "share_screen"] })).await.ok(204);
+    ann.put(
+        &limit,
+        json!({ "deny": ["speak", "use_camera", "share_screen"], "knows_parts": true }),
+    )
+    .await
+    .ok(204);
     assert_eq!(claims(&bob.post(&path, Value::Null).await.ok(200))["video"]["canPublish"], false);
     ann.put(&limit, json!({ "deny": ["connect"] })).await.ok(204);
     bob.post(&path, Value::Null).await.ok(403);

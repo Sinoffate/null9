@@ -1,4 +1,4 @@
-// Encodes the pictures of a share on the graphics card, as H.264.
+// Encodes the pictures of a share on the graphics card, as H.264 or H.265.
 //
 // There are two ways. NVENC is NVIDIA's own, and has presets that trade speed for quality.
 // Media Foundation is a part of Windows. The makers' drivers add their encoders to it, so it
@@ -13,6 +13,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "format.h"
 
 namespace hw_share {
 
@@ -32,6 +34,7 @@ struct Wanted {
   int height;
   int frame_rate;
   int kbps;
+  Format format = Format::kH264;
 };
 
 struct Frame {
@@ -75,7 +78,8 @@ std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted, i
 std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted& wanted,
                                              Failure* failure);
 
-// Windows' own encoder, which runs on the processor. Only for tests, to compare with.
+// Windows' own encoder, which runs on the processor and only makes H.264. Only for tests, to
+// compare with.
 std::unique_ptr<Encoder> OpenOnProcessor(ID3D11Device* device, const Wanted& wanted);
 
 }  // namespace hw_share

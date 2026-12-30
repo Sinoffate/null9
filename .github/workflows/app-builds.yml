@@ -182,6 +182,10 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/call_recorder
         run: flutter test
+      - name: Test voice messages
+        if: matrix.name != 'Android'
+        working-directory: app/packages/voice_messages
+        run: flutter test
       # Windows locks and starts files in its own way.
       - name: Test updates on Windows
         if: matrix.name == 'Windows'

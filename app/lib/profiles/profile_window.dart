@@ -11,6 +11,7 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../status/person_status.dart';
 import '../status/status_look.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'person_picture.dart';
 
@@ -132,7 +133,9 @@ class _ProfileWindowState extends State<ProfileWindow> {
                           ),
                         ),
                         // Nobody else can have it, unlike the name and the picture.
-                        if (username != null) Text('@$username', style: muted),
+                        if (username != null &&
+                            !(isMe && StreamerScope.hidesDetails(context)))
+                          Text('@$username', style: muted),
                         if (status.availability != Availability.online)
                           Row(
                             spacing: 8,

@@ -26,16 +26,20 @@ pub mod auth;
 mod away;
 mod batches;
 mod calls;
+mod cameras;
 mod certificates;
 mod challenges;
 mod channels;
 mod color;
 pub mod config;
 pub mod deletion;
+mod direct;
+mod emoji;
 pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod friends;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -51,12 +55,14 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pins;
 mod png;
 mod pokes;
 mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod quality;
 mod reactions;
 mod roles;
 mod security_keys;
@@ -106,6 +112,7 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
+    cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -114,6 +121,8 @@ pub struct Shared {
     idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
+    said_qualities: quality::Said,
+    qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
     started: Instant,
@@ -140,7 +149,10 @@ impl App {
             idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
+            said_qualities: quality::Said::default(),
+            qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
+            cameras: cameras::Cameras::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
@@ -182,9 +194,11 @@ pub async fn serve(
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
         tokio::spawn(talking::watch(app.clone())),
+        tokio::spawn(quality::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
+        tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
@@ -238,8 +252,13 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/friends", get(friends::list))
+        .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
+        // From before there was one list for everything. Older apps still use it.
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
+        .route("/me/blocks", get(whispers::blocks))
+        .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
         .route(
@@ -264,6 +283,8 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
+        .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
+        .route("/emoji/{emoji}", get(emoji::picture))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -310,6 +331,10 @@ fn router(app: App) -> Router {
             put(voice::mute).delete(voice::unmute),
         )
         .route(
+            "/channels/{channel}/call/members/{user}/camera-stop",
+            put(voice::stop_camera).delete(voice::allow_camera),
+        )
+        .route(
             "/channels/{channel}/call/members/{user}/removal",
             put(voice::take_out).delete(voice::let_in),
         )
@@ -320,6 +345,8 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/pins", get(pins::list))
+        .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
@@ -328,7 +355,29 @@ fn router(app: App) -> Router {
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
-        .route("/live", get(live::connect));
+        .route("/live", get(live::connect))
+        .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
+        .route("/me/key-packages", put(direct::store_key_packages))
+        .route("/me/direct/ask", post(direct::ask))
+        .route("/me/direct/start", post(direct::start).layer(large()))
+        .route("/me/direct/devices/{session}/approve", post(direct::approve))
+        .route("/conversations", get(direct::list).post(direct::create).layer(large()))
+        .route("/conversations/key-packages", post(direct::key_packages_for_new))
+        .route("/conversations/{conversation}", get(direct::show))
+        .route("/conversations/{conversation}/key-packages", post(direct::key_packages))
+        .route("/conversations/{conversation}/group", post(direct::start_group).layer(large()))
+        .route("/conversations/{conversation}/accept", post(direct::accept))
+        .route("/conversations/{conversation}/decline", post(direct::decline))
+        .route("/conversations/{conversation}/leave", post(direct::leave))
+        .route("/conversations/{conversation}/read", put(direct::mark_read))
+        .route("/conversations/{conversation}/notifications", put(direct::set_level))
+        .route("/conversations/{conversation}/entries", get(direct::entries))
+        .route("/conversations/{conversation}/welcome", get(direct::welcome))
+        .route("/conversations/{conversation}/messages", post(direct::send))
+        .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
+        .route("/conversations/{conversation}/have", post(direct::have))
+        .route("/conversations/{conversation}/put-back", post(direct::put_back))
+        .route("/conversations/{conversation}/files", post(direct::announce_file));
     Router::new()
         .route("/healthz", get(health))
         .nest("/api/v1", api)
@@ -342,6 +391,7 @@ fn router(app: App) -> Router {
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
+        .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
@@ -351,6 +401,11 @@ fn router(app: App) -> Router {
         ))
         .layer(middleware::from_fn(log_request))
         .with_state(app)
+}
+
+/// For the requests that bring a commit and a welcome.
+fn large() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(direct::LARGEST_BODY)
 }
 
 async fn health(State(app): State<App>) -> error::Result<&'static str> {

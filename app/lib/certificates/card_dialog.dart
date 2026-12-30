@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/server_address.dart';
 import '../screens/parts.dart';
+import '../streamer_mode/covered.dart';
 import '../two_factor/models.dart';
 import 'card_order.dart';
 import 'card_reader.dart';
@@ -194,7 +195,10 @@ class _CardDialogState extends State<_CardDialog> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.badge_outlined),
-                    title: Text(_name(one)),
+                    title: Covered(
+                      what: 'Name in the certificate',
+                      child: Text(_name(one)),
+                    ),
                     subtitle: one.issuer.isEmpty
                         ? null
                         : Text('From ${one.issuer}'),
