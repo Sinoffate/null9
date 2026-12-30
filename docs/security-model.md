@@ -221,6 +221,19 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Invites as links
+
+An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A
+picture code holds the same link.
+
+- **The code stands behind the `#`,** which browsers never send. So it is in no log of the server or
+  of a web proxy before it. A test opens the page in a real browser and reads all that was sent.
+- **The page loads nothing** and sends nothing. The browser allows only the one script and style that
+  belong to it. It shows a code only if it looks like one that a server made.
+- **The browser may remember the link** in its history, and share that between a person's devices. A code
+  that was used up or has ended lets nobody in.
+- **Whoever runs the server** can change the page, like everything else on it.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place is GitHub, for the
