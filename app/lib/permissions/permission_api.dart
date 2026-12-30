@@ -16,6 +16,7 @@ abstract interface class PermissionApi {
     bool? isRecordingAllowed,
     (Away?,)? away,
     int? maxViewers,
+    (String?,)? seerrAddress,
   });
 
   Future<void> createRole(

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/session.dart';
 import 'limits.dart';
+import '../streamer_mode/streamer_mode.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'names.dart';
@@ -49,6 +50,7 @@ const _labels = {
   'screen_limits': 'Limits for shared screens',
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
+  'seerr_address': 'Address of Seerr, for films and series',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',
   'max_uses': 'Most uses',
@@ -171,6 +173,8 @@ String _value(
   final isHere = name != 'permissions';
   return switch (value) {
     null || '' || [] => 'None',
+    _ when name == 'seerr_address' && StreamerScope.hidesDetails(context) =>
+      'Hidden by streamer mode',
     true => 'Yes',
     false => 'No',
     final String text when _times.contains(name) => switch (DateTime.tryParse(

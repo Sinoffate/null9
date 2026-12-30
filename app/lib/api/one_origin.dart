@@ -45,7 +45,8 @@ class OneOrigin {
   final Duration _timeout;
   late final _client = HttpClient()
     ..userAgent = 'Null9'
-    ..connectionTimeout = _timeout;
+    ..connectionTimeout = _timeout
+    ..maxConnectionsPerHost = 6;
 
   static Uri _checked(Uri address) {
     if (!address.isScheme('https') ||
@@ -107,6 +108,9 @@ class OneOrigin {
       // The reason could name the address or what was sent, so it goes no further.
       isLate = true;
       request?.abort();
+      throw const OriginException();
+    } on StateError {
+      // This was closed meanwhile.
       throw const OriginException();
     }
   }

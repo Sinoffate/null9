@@ -24,6 +24,7 @@ game someone plays are built already.
 | [#478](https://github.com/Sinoffate/null9/issues/478) Your own emoji | `software-engineer` | | `server/`, `app/lib/reactions/`, `app/lib/message_body/` |
 | [#479](https://github.com/Sinoffate/null9/issues/479) Voice messages in channels | `software-engineer` | | `app/lib/files/`, `app/lib/voice_input/` |
 | [#480](https://github.com/Sinoffate/null9/issues/480) Link previews | `software-engineer` | [#471](https://github.com/Sinoffate/null9/issues/471) | Chat, and `server/` if the choice needs it |
+| [#529](https://github.com/Sinoffate/null9/issues/529) [Watching videos together](../watch-together.md) | `software-engineer` | Its design. In `app/lib/call/`, [#484](https://github.com/Sinoffate/null9/issues/484) goes first | `server/`, `app/lib/` |
 | [#481](https://github.com/Sinoffate/null9/issues/481) Direct messages in the Null9 server | `software-engineer` | [#470](https://github.com/Sinoffate/null9/issues/470) | `server/` |
 | [#482](https://github.com/Sinoffate/null9/issues/482) Direct messages in the app: keys, history and search | `network-engineer` | [#470](https://github.com/Sinoffate/null9/issues/470) | `call-keys/`, `app/` |
 | [#483](https://github.com/Sinoffate/null9/issues/483) Direct messages in the app: screens and notifications | `software-engineer` | [#472](https://github.com/Sinoffate/null9/issues/472), [#482](https://github.com/Sinoffate/null9/issues/482) to finish | `app/lib/` |
