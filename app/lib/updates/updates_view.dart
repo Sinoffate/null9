@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../state/settings.dart';
 import 'release.dart';
 import 'release_source.dart';
 import 'update_checks.dart';
@@ -10,9 +11,16 @@ import 'updater.dart';
 
 /// The installed version, a check for newer ones, and the patch notes.
 class UpdatesView extends StatefulWidget {
-  const UpdatesView({super.key, this.source = const GitHubReleases()});
+  const UpdatesView({
+    super.key,
+    this.source = const GitHubReleases(),
+    this.settings,
+  });
 
   final ReleaseSource source;
+
+  /// Null in the test client, which has nothing to turn on.
+  final Settings? settings;
 
   @override
   State<UpdatesView> createState() => _UpdatesViewState();
@@ -254,6 +262,20 @@ class _UpdatesViewState extends State<UpdatesView> {
               onChanged: (isOn) => checks.isOn = isOn,
             ),
           if (checks != null) _choice(checks),
+          if (widget.settings case final settings? when settings.isTestVersion)
+            ListenableBuilder(
+              listenable: settings,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Try what is coming in 0.5.0'),
+                subtitle: const Text(
+                  'What is still being built, with its faults. You can turn it '
+                  'off again at any time.',
+                ),
+                value: settings.triesNext,
+                onChanged: (tries) => settings.triesNext = tries,
+              ),
+            ),
           if (_problem case final problem?) ...[
             const SizedBox(height: 16),
             Semantics(
