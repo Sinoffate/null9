@@ -1274,9 +1274,9 @@ ready check. The app does not use it yet.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up` after 2 minutes, or `stopped`. Whoever is not `ready` in it was missing. `stopped` also
-  comes when fewer than two people are left. An app whose `seconds_left` ran out without that
-  message loads the round again.
+  `time_up` after 2 minutes, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  id of the person who stopped it. It is missing if it stopped because fewer than two people were
+  left. An app whose `seconds_left` ran out without that message loads the round again.
 - **A ready check** asks everyone in the call. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
   an answer back while the check goes on. After that, the answer is `409`.

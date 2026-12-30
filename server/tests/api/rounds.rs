@@ -150,7 +150,8 @@ async fn only_who_asked_or_may_move_people_can_end_it(db: PgPool) {
     assert_ne!(s.bob.get(&s.path("")).await.ok(200), Value::Null);
     s.bob.delete(&path).await.ok(204);
     s.cats.wait_for("round_changed").await;
-    assert_eq!(s.cats.wait_for("round_changed").await["round"]["ended"], "stopped");
+    let stopped = &s.cats.wait_for("round_changed").await["round"];
+    assert_eq!((&stopped["ended"], &stopped["ended_by"]), (&json!("stopped"), &json!(s.bob.id)));
     s.cat.delete(&path).await.ok(204);
 
     // Ann owns the server, and need not be in the call.

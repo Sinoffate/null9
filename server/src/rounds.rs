@@ -43,6 +43,8 @@ struct Round {
     text: String,
     ends_at: Instant,
     ended: Option<Ended>,
+    /// Who stopped it. Nobody did if fewer than two people were left.
+    ended_by: Option<Uuid>,
     kind: Kind,
 }
 
@@ -71,6 +73,8 @@ pub struct Shown {
     seconds_left: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     ended: Option<Ended>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ended_by: Option<Uuid>,
     #[serde(flatten)]
     kind: ShownKind,
 }
@@ -109,6 +113,7 @@ impl Round {
             text: format!("{name} asks if everyone is ready. Update Null9 to answer."),
             ends_at: now + READY_CHECK,
             ended: None,
+            ended_by: None,
             kind: Kind::ReadyCheck {
                 people: people.iter().map(|person| (*person, *person == user_id)).collect(),
             },
@@ -131,6 +136,7 @@ impl Round {
             text: self.text.clone(),
             seconds_left: self.ends_at.saturating_duration_since(now).as_secs(),
             ended: self.ended,
+            ended_by: self.ended_by,
             kind,
         }
     }
@@ -338,6 +344,7 @@ pub async fn stop(
             access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
         }
         round.ended = Some(Ended::Stopped);
+        round.ended_by = Some(caller.user_id);
         Ok(true)
     });
     match done {
