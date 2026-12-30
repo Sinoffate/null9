@@ -242,6 +242,8 @@ The first version of the app, for testing calls between a few people.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- The Android app also installs on an Android TV, stands in the TV's menu and works with the
+  remote. A large view for the couch comes later.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On

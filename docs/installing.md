@@ -51,6 +51,32 @@ says so, and opens the phone's list of apps. Find Null9 there, and choose not to
 it. Some phones have more settings like this. [Don't kill my app](https://dontkillmyapp.com)
 lists them for each brand.
 
+## On an Android TV
+
+The Android file also works on a TV, or a box for one, with Android 7 or newer. For now it shows
+the normal view, moved through with the remote. A view made for the couch comes later.
+
+1. Install **Downloader** by AFTVnews from the TV's Play Store, and open it.
+2. Go to `github.com/Sinoffate/null9/releases`, and choose `null9-android.apk` under the newest
+   version.
+3. The TV asks whether Downloader may install apps. Allow it, go back, and choose
+   **Install**.
+4. Null9 now stands among the TV's apps.
+
+If the TV never asks in step 3, open **About** in its settings, press the line with the build
+number until it says that you are a developer, and try again.
+
+With a computer on the same network, [adb](https://developer.android.com/tools/adb) does it too.
+Turn on network debugging in the TV's developer options first:
+
+```sh
+adb connect <address of the TV>
+adb install null9-android.apk
+```
+
+With the remote, the arrows move and the middle button presses. In a text field, "Back" closes
+the keyboard, and the middle button opens it again.
+
 ## Check your first download
 
 The app checks its own updates, but nothing checks the first download for you. To do it by
