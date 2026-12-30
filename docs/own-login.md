@@ -112,7 +112,7 @@ Authelia 4.39 goes on renewing for someone who was disabled or deleted. Only wit
 
 - **Without that setting the test command fails,** and own login can't be turned on.
 - **A `500` for one person while the service works for others** makes their session rest. That is the case when three renewals within 15 minutes got a server error, the keys of the service could be fetched, and a renewal of another account worked in the same time. So the person is mostly out after little more than an hour.
-- **If no other account renewed in that time,** nothing tells the two apart, and the session rests after 24 hours, as [when the service is down](#when-the-login-service-is-down). The setup page says so: "Someone you remove in Authelia can stay in for up to a day. Remove them in Null9 too."
+- **If no other account renewed in that time,** nothing tells the two apart, and the session rests after 24 hours, as [when the service is down](#when-the-login-service-is-down). **In a small or quiet group that is the usual case.** So the setup page puts it first and not in small print: "To remove someone, remove them in Null9 too. With Authelia alone, they can stay in for up to a day."
 - A resting session is not over, so a mistake here costs nobody more than a pause. But if the person is enabled again, it goes on.
 
 ## Steps that need more
