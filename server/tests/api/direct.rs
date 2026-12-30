@@ -784,6 +784,14 @@ async fn whoever_leaves_or_is_taken_out_or_signed_out_gets_nothing_new(db: PgPoo
     let mut body = desk.commit(&id, &json!([]), &[bobs.me]);
     body["taken_out"] = json!([tess.id]);
     assert_eq!(code(desk.send_commit(&id, body).await, 400), "invalid");
+    // Once each, or that would make room for more people than a group can have.
+    let mut body = desk.commit(&id, &json!([]), &[hers.me]);
+    body["taken_out"] = json!([tess.id, tess.id, tess.id, tess.id]);
+    let reply = desk.send_commit(&id, body).await;
+    assert_eq!(
+        (reply.status, &reply.body["error"]["message"]),
+        (400, &json!("Name everyone once."))
+    );
     let mut live = tess.live(json!({})).await;
     next_of(&mut live, "direct").await;
     let mut body = desk.commit(&id, &json!([]), &[hers.me]);

@@ -441,6 +441,9 @@ async fn allow(
         if !is_allowed {
             return Err(Error::Forbidden("Only whoever runs the group can take someone out."));
         }
+        if taken_out.iter().collect::<HashSet<_>>().len() != taken_out.len() {
+            return invalid("Name everyone once.");
+        }
         let by_proposal = changes.by_proposal.iter().map(|(person, _)| person);
         let gone: Vec<Uuid> =
             by_proposal.chain(&changes.taken_out).map(|person| person.identity.session).collect();
@@ -453,7 +456,8 @@ async fn allow(
         .bind(gone)
         .fetch_one(&mut *db)
         .await?;
-        if someone_stays {
+        let mut added = changes.added.iter().map(|new| new.person.identity.user);
+        if someone_stays || added.any(|user| taken_out.contains(&user)) {
             return invalid("Against the rules: someone who goes has to go with every device.");
         }
     }

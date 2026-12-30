@@ -204,7 +204,7 @@ An entry:
 - **Leaving** with several devices: the app first commits the removal of the person's other devices, then sends `leave`.
   Signing a device out does this in every conversation. If the app can't reach the server, the server proposes the removal
   once the sign-in has ended.
-- **`taken_out`** says that the removals in this commit are of people and not only of devices. The server takes it only from `run_by`, and checks that it fits the commit.
+- **`taken_out`** says that the removals in this commit are of people and not only of devices. The server takes it only from `run_by`, and checks that it fits the commit. Everyone in it once.
 - **`have`** never goes backwards. Send it only after everything is stored, at most once a second.
 - **`quiet`** is `true` for what should not notify or count as unread, such as a reaction or a correction.
 
