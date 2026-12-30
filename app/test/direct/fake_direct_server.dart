@@ -60,6 +60,9 @@ class FakeDirectServer {
   /// Whether it is older than private messages.
   bool isOld = false;
 
+  /// Whether it can't answer yet, as right after it started.
+  bool isStarting = false;
+
   /// What was uploaded, by the id of the file.
   final files = <String, List<int>>{};
 
@@ -90,6 +93,7 @@ class FakeDirectServer {
     if (!me.isOnline) throw ApiException.offline;
     if (!devices.containsKey(me.sessionId)) _refuse(ApiProblem.signedOut);
     if (isOld) _refuse(ApiProblem.notFound);
+    if (isStarting) _refuse(ApiProblem.notReady);
     log.add('${me.sessionId} $method $path');
     // As it is after a journey over the network.
     final sent = jsonDecode(jsonEncode(body ?? const <String, Object?>{}));

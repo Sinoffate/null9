@@ -21,6 +21,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Pin what others should find again, from the menu of a message. "Kept here", the pin at
+  the top of a channel, lists everything that is pinned there and leads to each message.
 - Private messages with one person or a group of up to 10. Start one from someone's profile,
   their menu, or the plus beside "Direct messages".
 - You choose who may write to you, under "Direct messages" in the settings. At first, messages
@@ -45,3 +47,6 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   how far your requests are. Null9 asks you first whether you trust that Seerr, because it gets access
   to your Plex account.
 - If you run a server, enter the address of your Seerr in the server's settings.
+- Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
+  their menu, their profile, or with "Add a friend". The list shows who is online and what they
+  play, and friends can write to each other without asking first.

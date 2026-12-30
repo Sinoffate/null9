@@ -606,6 +606,47 @@ pub struct PackedHistory {
     pub messages: i64,
 }
 
+/// What there is to do for the locked backup.
+pub struct BackupPlan {
+    /// The parts to load first, because they are packed again.
+    pub again: Vec<String>,
+    /// Whether this device has something that isn't in the backup.
+    pub has_new: bool,
+}
+
+/// A part of the locked backup that was loaded into a file.
+pub struct LoadedPart {
+    pub id: String,
+    pub path: String,
+}
+
+/// A sealed file for the server.
+pub struct DraftPart {
+    pub path: String,
+    pub size: i64,
+}
+
+/// What to put in place of the old index.
+pub struct SealedIndex {
+    pub index: Vec<u8>,
+    /// The ids of all parts that it names.
+    pub parts: Vec<String>,
+}
+
+/// A part of the locked backup on the server.
+pub struct BackupPart {
+    pub id: String,
+    pub size: i64,
+}
+
+/// What came back from one part.
+pub struct TakenBack {
+    /// How many messages are new here.
+    pub messages: i64,
+    /// When the newest one in it was sent.
+    pub newest: Option<i64>,
+}
+
 /// A copy of the history that waits for this device.
 pub struct HistoryCopy {
     /// Its entry in the own conversation.
@@ -1085,6 +1126,140 @@ impl MessageStore {
     pub fn drop_copy(&mut self, own: String, number: i64) -> Answer<()> {
         let number = self::number(number)?;
         Ok(self.library()?.drop_copy(id(&own)?, number)?)
+    }
+
+    /// Whether this device can add to the locked backup. Not after a device was revoked,
+    /// until there is a new code.
+    pub fn has_backup(&self, own: String) -> Answer<bool> {
+        Ok(self.library()?.has_backup(id(&own)?)?)
+    }
+
+    /// Only after the person wrote the code down. Refuses one that they typed. Make a whole
+    /// new backup then, without an index.
+    pub fn turn_on_backup(&mut self, own: String, code: &BackupCode, now: i64) -> Answer<()> {
+        Ok(self.library()?.turn_on_backup(id(&own)?, &code.0, now)?)
+    }
+
+    pub fn turn_off_backup(&mut self, own: String, now: i64) -> Answer<()> {
+        Ok(self.library()?.turn_off_backup(id(&own)?, now)?)
+    }
+
+    /// `index` is the sealed one from the server, if it has one. Fails with `wrongKey` if
+    /// this device can't open it. Never replace it then without asking the person.
+    pub fn plan_backup(&self, own: String, index: Option<Vec<u8>>) -> Answer<BackupPlan> {
+        let plan = self.library()?.plan_backup(id(&own)?, index.as_deref())?;
+        Ok(BackupPlan { again: texts(plan.again), has_new: plan.has_new })
+    }
+
+    /// Seals what is new into files in `folder`. `old` are the parts that the plan asked for,
+    /// as far as they could be loaded.
+    pub fn pack_backup(
+        &self,
+        own: String,
+        index: Option<Vec<u8>>,
+        old: Vec<LoadedPart>,
+        folder: String,
+    ) -> Answer<BackupDraft> {
+        let one = |one: LoadedPart| Ok((id(&one.id)?, one.path.into()));
+        let old = old.into_iter().map(one).collect::<Answer<Vec<_>>>()?;
+        let (own, folder) = (id(&own)?, Path::new(&folder));
+        let draft = self.library()?.pack_backup(own, index.as_deref(), &old, folder)?;
+        Ok(BackupDraft(Some(draft)))
+    }
+
+    /// `ids` are those that the server gave to the parts of the draft, in the same order. The
+    /// draft can't be used again.
+    pub fn seal_backup_index(
+        &self,
+        own: String,
+        draft: &mut BackupDraft,
+        ids: Vec<String>,
+    ) -> Answer<SealedIndex> {
+        let draft = draft.0.take().ok_or(MessageError::Failed)?;
+        let sealed = self.library()?.seal_backup_index(id(&own)?, draft, &self::ids(&ids)?)?;
+        Ok(SealedIndex { index: sealed.index, parts: texts(sealed.parts) })
+    }
+
+    /// The parts to load. `typed` is the code from the person, or nothing for the key that this
+    /// device has. A wrong one gives `wrongKey`.
+    pub fn backup_parts(
+        &self,
+        own: String,
+        typed: Option<String>,
+        index: Vec<u8>,
+    ) -> Answer<Vec<BackupPart>> {
+        let code = typed_code(typed)?;
+        let parts = self.library()?.backup_parts(id(&own)?, code.as_ref(), &index)?;
+        let part = |one: library::BackupPart| BackupPart {
+            id: one.id.to_string(),
+            size: signed(one.size),
+        };
+        Ok(parts.into_iter().map(part).collect())
+    }
+
+    /// Takes everything from the sealed part at `path`, or nothing after an error.
+    pub fn take_backup(
+        &mut self,
+        own: String,
+        typed: Option<String>,
+        index: Vec<u8>,
+        part: String,
+        path: String,
+    ) -> Answer<TakenBack> {
+        let (own, part, path) = (id(&own)?, id(&part)?, Path::new(&path));
+        let code = typed_code(typed)?;
+        let taken = self.library()?.take_backup(own, code.as_ref(), &index, part, path)?;
+        Ok(TakenBack { messages: signed(taken.new), newest: taken.newest })
+    }
+}
+
+fn typed_code(typed: Option<String>) -> Answer<Option<library::BackupCode>> {
+    let Some(typed) = typed.map(Zeroizing::new) else { return Ok(None) };
+    library::BackupCode::read(&typed).map(Some).ok_or(MessageError::WrongKey)
+}
+
+/// Whether this can be the code of a locked backup. Only opening one shows if it is right.
+#[frb(sync)]
+pub fn can_be_backup_code(typed: String) -> bool {
+    library::BackupCode::read(&Zeroizing::new(typed)).is_some()
+}
+
+/// A new code for the locked backup, see `BackupCode` in `null9-messages`.
+#[frb(opaque)]
+pub struct BackupCode(library::BackupCode);
+
+impl BackupCode {
+    #[frb(sync)]
+    pub fn new() -> Answer<Self> {
+        Ok(Self(library::BackupCode::new()?))
+    }
+
+    /// Eight groups of four. Show it once, and keep it nowhere.
+    #[frb(sync)]
+    pub fn text(&self) -> String {
+        self.0.text().to_string()
+    }
+
+    /// Whether this is the group at `place`, counted from 0.
+    #[frb(sync)]
+    pub fn is_group(&self, place: u32, typed: String) -> bool {
+        self.0.is_group(place as usize, &typed)
+    }
+}
+
+/// New parts for the server, see `BackupDraft` in `null9-messages`.
+#[frb(opaque)]
+pub struct BackupDraft(Option<library::BackupDraft>);
+
+impl BackupDraft {
+    /// Upload them as they are, and then delete the files.
+    #[frb(sync)]
+    pub fn parts(&self) -> Vec<DraftPart> {
+        let part = |one: &library::DraftPart| DraftPart {
+            path: one.path.to_string_lossy().into_owned(),
+            size: signed(one.size),
+        };
+        self.0.iter().flat_map(library::BackupDraft::parts).map(part).collect()
     }
 }
 

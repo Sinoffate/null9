@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../health/machine_health.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -170,8 +171,10 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
+    'friends_changed' => const LiveFriendsChanged(),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -280,6 +283,12 @@ class LiveDirect extends LiveUpdate {
   final Json message;
 }
 
+/// Everything that the server warns the people about who run it.
+class LiveHealth extends LiveUpdate {
+  const LiveHealth(this.warnings);
+  final List<HealthWarning> warnings;
+}
+
 class LiveReady extends LiveUpdate {
   const LiveReady(this.cursors);
   final Map<String, int> cursors;
@@ -384,6 +393,11 @@ class LiveNotificationsChanged extends LiveUpdate {
 /// Another device of this person changed whose whispers they accept.
 class LiveWhispersChanged extends LiveUpdate {
   const LiveWhispersChanged();
+}
+
+/// A friend or a request came or went.
+class LiveFriendsChanged extends LiveUpdate {
+  const LiveFriendsChanged();
 }
 
 @immutable

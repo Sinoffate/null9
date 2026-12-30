@@ -26,6 +26,7 @@ pub mod auth;
 mod away;
 mod badges;
 mod batches;
+mod brackets;
 mod call_signs;
 mod calls;
 mod cameras;
@@ -36,6 +37,7 @@ mod color;
 pub mod config;
 mod counters;
 pub mod deletion;
+mod dice;
 mod direct;
 mod emoji;
 pub mod error;
@@ -43,6 +45,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+mod guests;
 pub mod health;
 mod invites;
 mod join_sounds;
@@ -55,12 +58,14 @@ mod looks;
 mod media;
 mod members;
 mod messages;
+mod names;
 mod notifications;
 mod order;
 mod overrides;
 mod permissions;
 mod phones;
 mod pins;
+mod planned;
 mod png;
 mod pokes;
 mod presence;
@@ -77,16 +82,20 @@ mod servers;
 pub mod setup;
 mod slow_mode;
 mod sound;
+mod sound_packs;
 mod spacers;
 mod statuses;
 mod stream_follows;
 mod streams;
+mod table;
 mod talking;
+mod tasks;
 mod temporary;
 pub mod text;
 mod themes;
 mod threads;
 mod timeouts;
+mod tournaments;
 pub mod two_factor;
 mod typing;
 mod updates;
@@ -125,6 +134,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    tables: table::Tables,
     signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
@@ -136,6 +146,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    guests: guests::Guests,
     health: health::Health,
     started: Instant,
 }
@@ -155,6 +166,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
@@ -183,6 +195,7 @@ impl App {
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
             erase: Notify::new(),
+            guests: guests::Guests::default(),
             started: Instant::now(),
         }))
     }
@@ -216,6 +229,8 @@ pub async fn serve(
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(planned::watch(app.clone())),
+        tokio::spawn(table::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
@@ -275,6 +290,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/event-reminders", put(planned::set_reminders))
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
@@ -313,6 +329,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
+        .route(
+            "/servers/{server}/sound-packs/{pack}",
+            get(sound_packs::show).delete(sound_packs::remove),
+        )
         .route(
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
@@ -365,6 +385,14 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/table", get(table::get))
+        .route("/channels/{channel}/table/rolls", post(table::roll))
+        .route(
+            "/channels/{channel}/table/game-master",
+            put(table::become_master).delete(table::end_master),
+        )
+        .route("/channels/{channel}/table/turns", put(table::set_turns))
+        .route("/channels/{channel}/table/turns/next", post(table::next_turn))
         .route(
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
@@ -387,6 +415,16 @@ fn router(app: App) -> Router {
             put(voice::take_out).delete(voice::let_in),
         )
         .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
+        .route("/channels/{channel}/guest-passes", get(guests::list).post(guests::create))
+        .route("/channels/{channel}/guest-passes/{pass}", delete(guests::delete))
+        // Everything that is open to guests. Each needs a line in `docs/guests.md` and a
+        // security review, and a test looks at all the others.
+        .route("/guest/look", post(guests::look))
+        .route("/guest/join", post(guests::join))
+        .route("/guest/leave", post(guests::leave))
+        .route("/guest/call", post(calls::join_as_guest))
+        .route("/guest/live", get(guests::live::connect))
+        .route("/guest/pictures/{picture}", get(guests::picture))
         .route(
             "/messages/{message}",
             get(messages::show).patch(messages::update).delete(messages::delete),
@@ -395,12 +433,29 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
+        .route("/channels/{channel}/tasks/done", get(tasks::list_done))
+        .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
+        .route("/tasks/{task}/seen", put(tasks::mark_seen))
+        .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
         .route("/servers/{server}/streams", get(streams::list))
+        .route("/servers/{server}/events", get(planned::list).post(planned::create))
+        .route("/events/{event}", put(planned::update).delete(planned::call_off))
+        .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
+        .route("/servers/{server}/tournaments", get(tournaments::list_all))
+        .route(
+            "/tournaments/{tournament}",
+            get(tournaments::show).patch(tournaments::update).delete(tournaments::delete),
+        )
+        .route("/tournaments/{tournament}/me", delete(tournaments::leave))
+        .route("/tournaments/{tournament}/matches/{number}", put(tournaments::set_result))
         .route(
             "/streams/{stream}/counter",
             put(counters::show_on_stream).delete(counters::hide_on_stream),
@@ -446,6 +501,10 @@ fn router(app: App) -> Router {
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
+        .route(
+            "/api/v1/servers/{server}/sound-packs",
+            get(sound_packs::list).post(sound_packs::share),
+        )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

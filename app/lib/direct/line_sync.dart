@@ -517,6 +517,7 @@ bool isRefusal(ApiException error) => switch (error.problem) {
   ApiProblem.offline ||
   ApiProblem.notNull9 ||
   ApiProblem.signedOut ||
+  ApiProblem.notReady ||
   ApiProblem.tooFast => false,
   _ => true,
 };

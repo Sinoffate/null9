@@ -103,6 +103,22 @@ void main() {
     },
   );
 
+  test('the first message waits for a server that only just started', () async {
+    final a = signIn(ann), t = signIn(tess);
+    await a.ready();
+    await t.ready();
+    server.isStarting = true;
+    final chat = a.chatWith(tess)..send('Hello');
+    await until(
+      () => chat.outgoing.single.state == OutgoingState.waiting,
+      'it waits',
+    );
+    expect(chat.hold, isNull);
+    server.isStarting = false;
+    a.goOnline();
+    await until(() => t.direct.chats.isNotEmpty, 'it goes out by itself');
+  });
+
   test('the history is there without a connection', () async {
     final a = signIn(ann), t = signIn(tess);
     await talk(a, t);

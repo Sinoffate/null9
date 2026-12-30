@@ -13,6 +13,8 @@
 //! 3. [`Messages::next`], and after sending, [`Messages::accepted`], [`Messages::stale`] or
 //!    [`Messages::refused`]. Then from the start again.
 
+mod backup;
+mod backup_code;
 mod content;
 mod conversation;
 mod copies;
@@ -23,11 +25,15 @@ mod line;
 mod news;
 mod outbox;
 mod packages;
+mod ranges;
 mod sealed_file;
 mod store;
 mod trust;
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use null9_call_keys::{Device, Identity, Person, direct::Kind};
 use openmls::prelude::tls_codec::Deserialize as _;
@@ -36,6 +42,8 @@ use openmls_basic_credential::SignatureKeyPair;
 use serde_json::Value;
 use uuid::Uuid;
 
+pub use backup::{BackupDraft, BackupPart, BackupPlan, DraftPart, SealedIndex, TakenBack};
+pub use backup_code::{BackupCode, BackupKey};
 pub use content::{Content, DeviceKey, File, Text, base64};
 pub use conversation::State;
 pub use copies::{Copy, Packed};
@@ -499,6 +507,81 @@ impl Messages {
     pub fn drop_copy(&mut self, own: Uuid, number: u64) -> Result<()> {
         self.change(|change| change.drop_copy(own, number))
     }
+
+    /// Whether the person has a locked backup that this device can add to. Not after they
+    /// revoked a device, until there is a new code.
+    pub fn has_backup(&self, own: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_backup(own))
+    }
+
+    /// Uses a new code from now on, and tells the key to the person's other devices. Only
+    /// after the person wrote the code down. One that they typed is refused, because a
+    /// device that they lost may know its key.
+    ///
+    /// Then make a whole new backup, with no index for [`Messages::pack_backup`].
+    pub fn turn_on_backup(&mut self, own: Uuid, code: &BackupCode, now: i64) -> Result<()> {
+        self.change(|change| change.turn_on_backup(own, code, now))
+    }
+
+    /// Tells every device to add nothing more. The app then deletes what the server has.
+    pub fn turn_off_backup(&mut self, own: Uuid, now: i64) -> Result<()> {
+        self.change(|change| change.turn_off_backup(own, now))
+    }
+
+    /// What there is to do. `index` is the sealed one from the server, or `None` if it has
+    /// none. Fails with [`Error::WrongKey`] if this device can't open it. Never replace it
+    /// then without asking the person.
+    pub fn plan_backup(&self, own: Uuid, index: Option<&[u8]>) -> Result<BackupPlan> {
+        self.store.look(|change| change.plan_backup(own, index))
+    }
+
+    /// Seals what is new into files in `folder`. `old` are the parts that the plan asked for,
+    /// and where they are. One that could not be loaded can be left out. After an error there
+    /// are no new files.
+    pub fn pack_backup(
+        &self,
+        own: Uuid,
+        index: Option<&[u8]>,
+        old: &[(Uuid, PathBuf)],
+        folder: &Path,
+    ) -> Result<BackupDraft> {
+        self.store.look(|change| change.pack_backup(own, index, old, folder))
+    }
+
+    /// Seals the new index, once the server has every part of the draft. `ids` are the ids
+    /// that it gave to them, in the same order.
+    pub fn seal_backup_index(
+        &self,
+        own: Uuid,
+        draft: BackupDraft,
+        ids: &[Uuid],
+    ) -> Result<SealedIndex> {
+        self.store.look(|change| change.seal_backup_index(own, draft, ids))
+    }
+
+    /// The parts to load, to take everything back in. `code` is what the person typed, or
+    /// `None` for the key that this device has. A wrong code gives [`Error::WrongKey`].
+    pub fn backup_parts(
+        &self,
+        own: Uuid,
+        code: Option<&BackupCode>,
+        index: &[u8],
+    ) -> Result<Vec<BackupPart>> {
+        self.store.look(|change| change.backup_parts(own, code, index))
+    }
+
+    /// Puts everything from one part into the history that is not there, or nothing after an
+    /// error. What the other parts have shows as missing until they were taken in too.
+    pub fn take_backup(
+        &mut self,
+        own: Uuid,
+        code: Option<&BackupCode>,
+        index: &[u8],
+        part: Uuid,
+        sealed: &Path,
+    ) -> Result<TakenBack> {
+        self.change(|change| change.take_backup(own, code, index, part, sealed))
+    }
 }
 
 /// What an app does that someone changed. For tests only.
@@ -540,6 +623,27 @@ impl Messages {
             );
             self.store.look(|change| Ok(change.db.prepare(&question)?.exists([text])?)).unwrap()
         })
+    }
+
+    /// Seals anything with the key of the backup.
+    pub fn seal_backup_raw(&self, own: Uuid, is_index: bool, text: &str) -> Vec<u8> {
+        self.store.look(|change| change.seal_backup_raw(own, is_index, text)).unwrap()
+    }
+
+    pub fn open_backup_raw(&self, own: Uuid, is_index: bool, sealed: &[u8]) -> String {
+        let text = self.store.look(|change| change.open_backup_raw(own, is_index, sealed));
+        String::from_utf8(text.unwrap()).unwrap()
+    }
+
+    pub fn sha256(&self, bytes: &[u8]) -> Vec<u8> {
+        backup_code::sha256(bytes).unwrap()
+    }
+
+    /// Whether the next thing to send is about the backup, and sealed already.
+    pub fn backup_is_on_its_way(&self, own: Uuid) -> bool {
+        let question = "SELECT 1 FROM outbox WHERE conversation = ?1 AND data IS NOT NULL
+            AND plan LIKE '%\"backup\"%'";
+        self.store.look(|change| Ok(change.db.prepare(question)?.exists([own])?)).unwrap()
     }
 
     /// Takes a key for one of the person's own, without asking them.

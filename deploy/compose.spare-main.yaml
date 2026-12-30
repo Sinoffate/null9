@@ -1,0 +1,129 @@
+# What a server with spares runs on top of compose.yaml. spare.sh turns it on and off, and
+# setup.sh keeps it. See docs/spare-server.md.
+x-existing: &existing {create_host_path: false}
+
+x-part: &part
+  user: ${NULL9_USER:?run setup.sh first}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  stop_grace_period: 3s
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-tunnel: &tunnel
+  <<: *part
+  image: ghostunnel/ghostunnel:v1.12.1@sha256:68a6c4ed8d7900c2ee50a4350979c9af246c4dc3cd3550676fa288812dfc3a51
+  volumes:
+    - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+    - {type: bind, source: ./spare/tunnel, target: /tunnel, read_only: true, bind: *existing}
+
+services:
+  database:
+    # An inner network in place of none. Only the tunnel is in there with it.
+    network_mode: !reset null
+    networks: [copying]
+    # The first lines are the ones in compose.yaml. The database refuses everyone who comes
+    # over the network but the roles for copying: see pg_hba.conf in spare.sh.
+    command:
+      - postgres
+      - -c
+      - listen_addresses=*
+      - -c
+      - log_error_verbosity=terse
+      # One for each spare, and one to spare while a machine copies everything again.
+      - -c
+      - max_replication_slots=5
+      # What it keeps for a spare that is away. Without this it would fill the disk.
+      - -c
+      - max_slot_wal_keep_size=${NULL9_SPARE_KEEP:-5GB}
+
+  # Lets in only the noted certificates, and passes them on to the database.
+  spare-tunnel:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, tunnel, "7885", "database:5432"]
+    networks: [copying, spare-door]
+    ports: ["127.0.0.1:7885:7885"]
+
+  # The same for the shared files.
+  spare-files-tunnel:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, tunnel, "7886", "spare-files:8080"]
+    networks: [sharing, spare-door]
+    ports: ["127.0.0.1:7886:7886"]
+
+  # Can only read, and only the folder with the files.
+  spare-files:
+    <<: *part
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    command: [caddy, file-server, --root, /files, --listen, ":8080"]
+    networks: [sharing]
+    volumes:
+      - {type: bind, source: ./files, target: /files, read_only: true, bind: *existing}
+    # It has nothing to keep, but the image asks for these two.
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    # The program does not start without it, although it uses no such port here.
+    cap_add: [NET_BIND_SERVICE]
+
+  # Carries what arrives at the private address to the tunnels, and holds no key. Docker
+  # can't do this: after a restart of the machine it gives up on an address that is not there
+  # yet, and that of Tailscale or WireGuard comes late.
+  spare-door: &door
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, door, "${NULL9_SPARE_ADDRESS:?run spare.sh}", "7885", "7886"]
+    network_mode: host
+    volumes:
+      - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+
+  # Writes the time into the database, and ends the place of a spare that is away too long.
+  spare-beat:
+    <<: *part
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint: [sh, /spare-parts.sh, beat]
+    # Nothing is kept here, but the image asks for it.
+    tmpfs: [/var/lib/postgresql/data]
+    network_mode: none
+    volumes:
+      - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+      - database-socket:/run/postgresql
+
+  # These three run only while spare.sh waits for a machine to join.
+  spare-join-door:
+    <<: *door
+    entrypoint: [sh, /spare-parts.sh, door, "${NULL9_SPARE_ADDRESS:?run spare.sh}", "7887"]
+    profiles: [joining]
+    restart: "no"
+  spare-join-tunnel:
+    <<: *tunnel
+    entrypoint: [sh, /spare-parts.sh, tunnel, "7887", "spare-join:8080", /joining/pins]
+    networks: [joining, spare-door]
+    ports: ["127.0.0.1:7887:7887"]
+    volumes:
+      - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+      - {type: bind, source: ./spare/tunnel, target: /tunnel, read_only: true, bind: *existing}
+      - {type: bind, source: ./spare/joining/pins, target: /joining/pins, read_only: true, bind: *existing}
+    profiles: [joining]
+    restart: "no"
+  spare-join:
+    <<: *part
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint: [nc, -lk, -p, "8080", -e, sh, /spare-parts.sh, hand-over]
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [joining]
+    volumes:
+      - {type: bind, source: ./spare-parts.sh, target: /spare-parts.sh, read_only: true, bind: *existing}
+      - {type: bind, source: ./spare/joining, target: /joining, bind: *existing}
+    profiles: [joining]
+    restart: "no"
+
+networks:
+  # They lead nowhere, also not to the machine itself.
+  copying: &inner
+    internal: true
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+  sharing: *inner
+  joining: *inner
+  spare-door:

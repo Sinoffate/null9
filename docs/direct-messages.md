@@ -258,10 +258,13 @@ It is a part of its own too ([#496](https://github.com/Sinoffate/null9/issues/49
 - **Every approved device adds to it,** at most once an hour. They get the key made from the code through the own group. So
   after losing the only device, what came since the last time is missing.
 - **Getting it back:** someone without another device [starts over](#a-new-device), and types the code. The code proves nothing
-  to others: they still see a new device that nobody vouched for.
+  to others: they still see a new device that nobody vouched for. An approved device can also bring back what is in the backup
+  without the code, because it has the key.
+- **A code that was typed only opens.** The lost device had its key, so after getting everything back the app offers a new code,
+  and never goes on with the old one.
 - **An app never replaces a backup that it can't open** by itself. It asks: "There is a backup from 12 December. Enter its
   code, or delete it for good."
-- **Deleted messages** leave the backup too: the next device to add something packs that part again without them.
+- **Deleted messages** leave the backup too: the next device to add something packs that part again without them. Only the text goes. That there was a message stays in the index.
 - **A new code** makes a new backup from what the device has, and the server deletes the old one. The app asks for this after a
   device was [revoked](#a-lost-device), because that device had the key. Until then it adds nothing.
 
@@ -379,10 +382,14 @@ Both are there from the first version, as [children's privacy](childrens-privacy
 | --- | --- |
 | **People I accept** (at the start) | Others on a server with you can send a request. You see who it is and which servers you share. The text stays covered until you accept or choose to show it. Until you accept, they can send 3 messages, no files, and can't call you. In a group, others may have accepted, so messages and files go on, but you get no notice of them and they stay covered |
 | Everyone who shares a server with me | Their messages arrive at once |
-| Nobody new | Only people you already write with |
+| Nobody new | Only friends, and people you already write with |
 
 - Accepting a request, or answering, lets that person write. Deleting a request ends it for good. **For whoever sent it, that looks
   like a request that nobody has opened,** down to the third message, which the server takes and throws away.
+- **Friends** write to each other without a request, and can add each other to groups, whatever they chose
+  here. Both agreed to be friends, and the app says what that means before they do. Becoming friends also answers a
+  request to write that was waiting or had been deleted. When a friendship ends, a conversation they
+  already have goes on, as with anyone whose request was accepted. A block closes it.
 - No sign of arrival, reading or typing exists in direct messages, because its absence would tell something.
 - Someone can be added to a group only by a person who may write to them. Otherwise it is a request too.
 - A pair needs a server that both are on. When there is none any more, the conversation is closed:
@@ -556,7 +563,7 @@ rest for the app.
 | --- | --- |
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
 | `server/src/direct.rs` and `server/src/direct/` | The server's side, apart from the locked backup and calls |
-| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, copying it to another device, and sealing files. It talks to no server |
+| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, copying it to another device, sealing files, and the locked backup. It talks to no server |
 | `call-keys/bridge/src/messages.rs` | Lets the app use it |
 | `app/lib/direct/` | The screens, and what goes between them, the library and the server: `synced_direct.dart`, `synced_chat.dart`, and `line_sync.dart` for the line of one conversation |
 | `app/lib/direct/message_file.dart` | Makes the key of the sealed file, keeps it in the system's key store only, and deletes both |
@@ -574,6 +581,9 @@ What the library decides where this page leaves it open:
   device checks that. Otherwise nobody could join a group in which someone never wrote.
 - **An entry that breaks a rule** ends the conversation on this device until the person wants to go on. It then
   asks to be put back. Any other entry that it can't use leads there at once.
+- **What a device adds to the locked backup** is every entry that it had and could use. It doesn't add what it says is missing, what the server
+  erased before it came, or what the person emptied there, so another device still can. Conversations that a device forgot stay in the
+  backup until there is a new code.
 - **The history keeps each message as it came.** What corrections and reactions do to a message is worked out when it is shown, so they
   can come before it. A deletion takes the text away for good, with every correction of it.
 - **A device that nobody vouched for changes nothing older.** Its messages show, but its corrections, deletions, reactions and names count only

@@ -7,7 +7,7 @@
 use std::{
     collections::HashMap,
     fs,
-    io::{Read as _, Write as _},
+    io::{Read, Write as _},
     path::Path,
 };
 
@@ -55,47 +55,61 @@ pub struct Copy {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Head {
+pub(crate) struct Head {
     v: u64,
+}
+
+impl Head {
+    pub fn new() -> Self {
+        Self { v: VERSION }
+    }
+
+    pub fn check(&self) -> Result<()> {
+        match self.v {
+            VERSION => Ok(()),
+            version if version > VERSION => Err(Error::NewerApp),
+            _ => Err(Error::Damaged),
+        }
+    }
 }
 
 /// Stands before the messages of a conversation.
 #[derive(Serialize, Deserialize)]
-struct About {
-    conversation_id: Uuid,
+pub(crate) struct About {
+    pub conversation_id: Uuid,
     kind: String,
     /// Both people of a pair. Empty for a group.
     people: Vec<Uuid>,
     /// The last entry that the other device knows of.
-    number: u64,
-    seen_at: Option<i64>,
+    pub number: u64,
+    pub seen_at: Option<i64>,
     read: u64,
     /// What the other device doesn't have itself.
-    missing: Vec<Hole>,
+    pub missing: Vec<Hole>,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Author {
-    user_id: Uuid,
+pub(crate) struct Author {
+    pub user_id: Uuid,
     session_id: Uuid,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Line {
-    conversation_id: Uuid,
-    number: u64,
-    sent_at: i64,
-    from: Author,
+pub(crate) struct Line {
+    pub conversation_id: Uuid,
+    pub number: u64,
+    pub sent_at: i64,
+    pub from: Author,
     device_key: DeviceKey,
     /// Nobody vouched for that device, as far as the other one knows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     doubtful: bool,
     /// What was in the MLS message, letter for letter.
-    message: String,
+    pub message: String,
 }
 
 /// Seals line after line into a file.
-struct Writer {
+pub(crate) struct Writer {
     file: fs::File,
     sealer: Sealer,
     waiting: Zeroizing<Vec<u8>>,
@@ -103,15 +117,25 @@ struct Writer {
 }
 
 impl Writer {
-    fn new(path: &Path) -> Result<Self> {
+    pub fn new(path: &Path, sealer: Sealer) -> Result<Self> {
         let file = fs::File::create(path).map_err(|_| Error::Storage)?;
-        Ok(Self { file, sealer: Sealer::new()?, waiting: Zeroizing::default(), size: 0 })
+        Ok(Self { file, sealer, waiting: Zeroizing::default(), size: 0 })
     }
 
-    fn line(&mut self, line: &impl Serialize) -> Result<()> {
+    pub fn line(&mut self, line: &impl Serialize) -> Result<()> {
         serde_json::to_writer(&mut *self.waiting, line)?;
-        self.waiting.push(b'\n');
+        self.raw(b"\n")
+    }
+
+    /// Whole lines, or the end of one.
+    pub fn raw(&mut self, bytes: &[u8]) -> Result<()> {
+        self.waiting.extend_from_slice(bytes);
         if self.waiting.len() >= CHUNK { self.seal() } else { Ok(()) }
+    }
+
+    /// Of the readable file, so far.
+    pub fn size(&self) -> u64 {
+        self.size + self.waiting.len() as u64
     }
 
     fn seal(&mut self) -> Result<()> {
@@ -121,21 +145,22 @@ impl Writer {
         self.file.write_all(&sealed).map_err(|_| Error::Storage)
     }
 
-    fn finish(mut self) -> Result<(Zeroizing<Vec<u8>>, u64)> {
+    pub fn finish(mut self) -> Result<u64> {
         self.seal()?;
-        let key = Zeroizing::new(self.sealer.key().to_vec());
         let end = self.sealer.finish()?;
         self.file.write_all(&end).map_err(|_| Error::Storage)?;
         self.file.sync_all().map_err(|_| Error::Storage)?;
-        Ok((key, self.size))
+        Ok(self.size)
     }
 }
 
 /// Opens a sealed file, and hands over line after line. Only after the last one is it sure
 /// that nothing is missing, so whatever `take` did has to be undone after an error.
-fn read_lines(path: &Path, key: &[u8], mut take: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
-    let mut file = fs::File::open(path).map_err(|_| Error::Storage)?;
-    let mut opener = Opener::new(key)?;
+pub(crate) fn read_lines(
+    mut file: impl Read,
+    mut opener: Opener,
+    mut take: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
     let mut chunk = vec![0; CHUNK];
     let mut rest = Zeroizing::new(Vec::new());
     loop {
@@ -158,7 +183,7 @@ fn read_lines(path: &Path, key: &[u8], mut take: impl FnMut(&[u8]) -> Result<()>
 }
 
 /// A conversation while a copy of it is taken in.
-struct Place {
+pub(crate) struct Place {
     conversation: Conversation,
     /// The last entry that the copy may have.
     last: u64,
@@ -166,12 +191,12 @@ struct Place {
     emptied: u64,
 }
 
-fn read_line<T: for<'de> Deserialize<'de>>(line: Value) -> Result<T> {
+pub(crate) fn read_line<T: for<'de> Deserialize<'de>>(line: Value) -> Result<T> {
     serde_json::from_value(line).map_err(|_| Error::Damaged)
 }
 
 /// SQLite counts only this far.
-fn check_number(number: u64) -> Result<()> {
+pub(crate) fn check_number(number: u64) -> Result<()> {
     if number > 0 && i64::try_from(number).is_ok_and(|number| number < i64::MAX) {
         Ok(())
     } else {
@@ -181,7 +206,7 @@ fn check_number(number: u64) -> Result<()> {
 
 impl Change<'_> {
     /// Whether the history may go to that device, or come from it.
-    fn check_copies(&self, own: Uuid) -> Result<()> {
+    pub fn check_copies(&self, own: Uuid) -> Result<()> {
         if !matches!(self.conversation(own)?.kind, Kind::Own(_)) {
             return Err(Rule::NotAllowed.into());
         }
@@ -206,48 +231,64 @@ impl Change<'_> {
     }
 
     fn pack(&self, path: &Path) -> Result<Packed> {
-        let mut writer = Writer::new(path)?;
-        writer.line(&Head { v: VERSION })?;
+        let sealer = Sealer::new()?;
+        let key = Zeroizing::new(sealer.key().to_vec());
+        let mut writer = Writer::new(path, sealer)?;
+        writer.line(&Head::new())?;
         let mut found = self.db.prepare("SELECT id, read FROM conversation ORDER BY id")?;
         let all = found
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<Vec<(Uuid, u64)>>>()?;
         let mut messages = 0;
         for (id, read) in all {
-            let Conversation { kind, number, copied_to, seen_at, .. } = self.conversation(id)?;
-            let (kind, people) = match kind {
-                Kind::Own(_) => continue,
-                Kind::Pair(one, other) => ("pair", vec![one.min(other), one.max(other)]),
-                Kind::Group => ("group", vec![]),
-            };
-            writer.line(&About {
-                conversation_id: id,
-                kind: kind.to_owned(),
-                people,
-                number: number.max(copied_to),
-                seen_at,
-                read,
-                missing: self.holes(id)?,
+            let Some(about) = self.about(&self.conversation(id)?, read)? else { continue };
+            writer.line(&about)?;
+            self.pack_messages(id, (1, i64::MAX.unsigned_abs()), |line| {
+                messages += 1;
+                writer.line(line)
             })?;
-            messages += self.pack_messages(id, &mut writer)?;
         }
-        let (key, size) = writer.finish()?;
+        let size = writer.finish()?;
         Ok(Packed { key, size, messages })
     }
 
-    fn pack_messages(&self, id: Uuid, writer: &mut Writer) -> Result<u64> {
+    /// What the first line of a conversation says. Nothing for the own one, which never goes
+    /// along.
+    pub fn about(&self, conversation: &Conversation, read: u64) -> Result<Option<About>> {
+        let (kind, people) = match conversation.kind {
+            Kind::Own(_) => return Ok(None),
+            Kind::Pair(one, other) => ("pair", vec![one.min(other), one.max(other)]),
+            Kind::Group => ("group", vec![]),
+        };
+        Ok(Some(About {
+            conversation_id: conversation.id,
+            kind: kind.to_owned(),
+            people,
+            number: conversation.number.max(conversation.copied_to),
+            seen_at: conversation.seen_at,
+            read,
+            missing: self.holes(conversation.id)?,
+        }))
+    }
+
+    /// Hands over the messages with these numbers, from the first to the last.
+    pub fn pack_messages(
+        &self,
+        id: Uuid,
+        (first, last): (u64, u64),
+        mut take: impl FnMut(&Line) -> Result<()>,
+    ) -> Result<()> {
         let mut found = self.db.prepare_cached(
             "SELECT number, sent_at, user, session, key, doubtful, content FROM message
-             WHERE conversation = ?1 AND content IS NOT NULL AND user IS NOT NULL
-                AND kind NOT IN ('other', 'history')
+             WHERE conversation = ?1 AND number BETWEEN ?2 AND ?3 AND content IS NOT NULL
+                AND user IS NOT NULL AND kind NOT IN ('other', 'history', 'backup')
              ORDER BY number",
         )?;
-        let mut rows = found.query([id])?;
-        let mut messages = 0;
+        let mut rows = found.query(params![id, first, last])?;
         while let Some(row) = rows.next()? {
             // What is no text at all can't be shown anywhere either.
             let Ok(message) = String::from_utf8(row.get(6)?) else { continue };
-            writer.line(&Line {
+            take(&Line {
                 conversation_id: id,
                 number: row.get(0)?,
                 sent_at: row.get(1)?,
@@ -256,9 +297,8 @@ impl Change<'_> {
                 doubtful: row.get(5)?,
                 message,
             })?;
-            messages += 1;
         }
-        Ok(messages)
+        Ok(())
     }
 
     pub fn send_history(&self, own: Uuid, other: Identity, file: &File, now: i64) -> Result<()> {
@@ -313,15 +353,12 @@ impl Change<'_> {
         let mut places: HashMap<Uuid, Place> = HashMap::new();
         let mut has_begun = false;
         let mut new = 0;
-        read_lines(sealed, &copy.file.key, |line| {
+        let file = fs::File::open(sealed).map_err(|_| Error::Storage)?;
+        read_lines(file, Opener::new(&copy.file.key)?, |line| {
             let line: Value = serde_json::from_slice(line).map_err(|_| Error::Damaged)?;
             if !has_begun {
                 has_begun = true;
-                return match read_line::<Head>(line)?.v {
-                    VERSION => Ok(()),
-                    version if version > VERSION => Err(Error::NewerApp),
-                    _ => Err(Error::Damaged),
-                };
+                return read_line::<Head>(line)?.check();
             }
             if line.get("message").is_some() {
                 let line: Line = read_line(line)?;
@@ -344,7 +381,7 @@ impl Change<'_> {
     }
 
     /// Finds the conversation, or makes one that waits until this device is let in.
-    fn take_about(&self, about: &About) -> Result<Place> {
+    pub fn take_about(&self, about: &About) -> Result<Place> {
         let id = about.conversation_id;
         let me = self.me.identity.user;
         let kind = match (about.kind.as_str(), about.people.as_slice()) {
@@ -406,7 +443,7 @@ impl Change<'_> {
     }
 
     /// Returns whether it is new here.
-    fn take_line(&self, place: &Place, line: &Line) -> Result<bool> {
+    pub fn take_line(&self, place: &Place, line: &Line) -> Result<bool> {
         let id = place.conversation.id;
         check_number(line.number)?;
         if line.number > place.last {

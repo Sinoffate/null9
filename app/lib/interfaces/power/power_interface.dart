@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../screens/call_bar.dart';
 import '../app_interface.dart';
@@ -31,6 +32,7 @@ final powerInterface = AppInterface(
     page: (_) => PowerLook.desk,
   ),
   pages: PowerLook.pages.of,
+  trim: powerTrim,
   fonts: const [SceneFont.dotGothic16],
 );
 

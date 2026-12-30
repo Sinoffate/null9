@@ -20,6 +20,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Personal},
     extract::{Json, Path, Query},
+    guests,
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -138,6 +139,18 @@ async fn set(
     limit: Limit,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
+    if guests::is_in(&mut tx, channel_id, user_id).await? {
+        let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+        access.require_in(channel_id, limit.permission())?;
+        match limit {
+            Limit::Muted => guests::mute(&mut tx, &access, channel_id, user_id, true).await?,
+            Limit::Removed => guests::take_out(&mut tx, &access, user_id).await?,
+            // They have none.
+            Limit::CameraStopped => return Err(Error::NotFound),
+        }
+        tx.commit().await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let access = control(&mut tx, caller, channel_id, user_id, limit.permission()).await?;
     require_voice(&mut tx, channel_id).await?;
     Access::load(&mut tx, access.server_id, user_id).await?;
@@ -175,6 +188,13 @@ async fn end(
     limit: Limit,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
+    if limit == Limit::Muted && guests::is_in(&mut tx, channel_id, user_id).await? {
+        let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+        access.require_in(channel_id, limit.permission())?;
+        guests::mute(&mut tx, &access, channel_id, user_id, false).await?;
+        tx.commit().await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let access = control(&mut tx, caller, channel_id, user_id, limit.permission()).await?;
     let ended =
         sqlx::query("DELETE FROM call_limits WHERE channel_id = $1 AND user_id = $2 AND kind = $3")
