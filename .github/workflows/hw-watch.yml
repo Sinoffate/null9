@@ -49,10 +49,6 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 15
-    permissions:
-      contents: read
-      # For one run only.
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,42 +73,6 @@ jobs:
       # decoder on the processor.
       - name: Test
         run: out/Release/hw-watch-test.exe
-      # For one run only: whether the source of an earlier build gives the same program again.
-      - name: Compare a rebuild
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 52732151124 -R $env:GITHUB_REPOSITORY -n hw-watch-test -D $env:RUNNER_TEMP/earlier
-          git fetch --depth 1 origin 423f2a451eccaac7232d1038e2a9984bcef926df
-          git checkout --quiet --force FETCH_HEAD
-          foreach ($time in 1, 2) {
-            Remove-Item out -Recurse -Force
-            cmake -S app/native/hw_watch -B out | Out-Null
-            cmake --build out --config Release | Out-Null
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            Copy-Item out/Release/null9-decode.exe "$env:RUNNER_TEMP/rebuilt$time.exe"
-          }
-          Set-Content $env:RUNNER_TEMP/compare.py @'
-          import hashlib, struct, sys
-          def read(path):
-              data = open(path, "rb").read()
-              pe = struct.unpack_from("<I", data, 0x3C)[0]
-              count, stamp, size = struct.unpack_from("<HI8xH", data, pe + 6)
-              print(path, len(data), "bytes, sha256", hashlib.sha256(data).hexdigest(), "header at", hex(pe), "time", hex(stamp))
-              first = pe + 24 + size
-              parts = [(data[at:at + 8].rstrip(b"\0").decode(), *struct.unpack_from("<II", data, at + 16)) for at in range(first, first + count * 40, 40)]
-              return data, parts
-          files = [read(path) for path in sys.argv[1:]]
-          base, parts = files[0]
-          for path, (other, _) in zip(sys.argv[2:], files[1:]):
-              odd = [i for i in range(min(len(base), len(other))) if base[i] != other[i]]
-              print(path, "differs in", len(odd), "bytes, length by", len(other) - len(base))
-              for i in odd[:80]:
-                  name = next((n for n, size, at in parts if at <= i < at + size), "headers")
-                  print("  ", hex(i), name, hex(base[i]), hex(other[i]))
-          '@
-          python -I $env:RUNNER_TEMP/compare.py $env:RUNNER_TEMP/earlier/null9-decode.exe $env:RUNNER_TEMP/rebuilt1.exe $env:RUNNER_TEMP/rebuilt2.exe
-          Get-ChildItem Env:ImageVersion
 
   app:
     name: Watch a stream on Windows
