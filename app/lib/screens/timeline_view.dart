@@ -24,6 +24,7 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import 'pins_view.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
@@ -114,6 +115,7 @@ class _TimelineViewState extends State<TimelineView>
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
+      PinsScope.of(context) == null,
     );
   }
 
@@ -356,6 +358,11 @@ class _TimelineViewState extends State<TimelineView>
         ),
       ),
       onEdit: isMine ? () => _edit(message) : null,
+      onPin: PinsScope.of(context) != null && mayPin(widget.channel)
+          ? () => unawaited(
+              setPinned(context, _session, message, pinned: !message.isPinned),
+            )
+          : null,
       onDelete: isMine || widget.channel.may('manage_messages')
           ? () => _delete(message)
           : null,

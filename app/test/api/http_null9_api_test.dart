@@ -330,6 +330,39 @@ void main() {
     expect((await api.reactions('m1')).single.count, 12);
   });
 
+  test('pins, unpins and lists the pins of a channel', () async {
+    answer = (request, _) => reply(request, 200, {..._message, 'pinned': true});
+    expect((await api.pin('m1', pinned: true)).isPinned, isTrue);
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/pin'),
+    );
+    // An older server says nothing about pins.
+    answer = (request, _) => reply(request, 200, _message);
+    expect((await api.pin('m1', pinned: false)).isPinned, isFalse);
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/messages/m1/pin'),
+    );
+
+    answer = (request, _) => reply(request, 200, {
+      'pins': [
+        {
+          'message': {..._message, 'pinned': true},
+          'pinned_by': 'u2',
+          'pinned_by_name': 'Ben',
+          'pinned_at': '2026-12-27T10:00:00Z',
+        },
+      ],
+    });
+    final [pin] = await api.pins('c1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/channels/c1/pins'),
+    );
+    expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',

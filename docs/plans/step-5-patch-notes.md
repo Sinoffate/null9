@@ -20,3 +20,5 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Pin what others should find again, from the menu of a message. "Kept here", the pin at
+  the top of a channel, lists everything that is pinned there and leads to each message.
