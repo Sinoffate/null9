@@ -67,6 +67,8 @@ pub struct Limits {
     reactions: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    plans: Bucket<Uuid>,
+    plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
@@ -123,6 +125,8 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            plans: Bucket::new(10.0, 1.0 / 20.0),
+            plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -260,6 +264,15 @@ impl Limits {
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
         self.pokes_of_one.take((user, target))?;
         self.pokes.take(user)
+    }
+
+    /// Planning or changing an event, which tells the people who come.
+    pub fn plan(&self, user: Uuid) -> Result<()> {
+        self.plans.take(user)
+    }
+
+    pub fn plan_answer(&self, user: Uuid) -> Result<()> {
+        self.plan_answers.take(user)
     }
 
     /// Every app that shares a server with this person hears of it.

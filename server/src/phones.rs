@@ -32,6 +32,7 @@ use crate::{
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
+    planned,
 };
 
 type State = axum::extract::State<App>;
@@ -60,15 +61,22 @@ impl Pace {
 }
 
 /// What the phone is told: everything to show now, in place of what it had before.
-#[derive(Serialize)]
-struct Notices<'a> {
-    notices: &'a [Notice],
+#[derive(Default, PartialEq, Serialize)]
+struct Notices {
+    notices: Vec<Notice>,
     /// Private messages, by the name of their author alone. This server has no text.
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    direct: &'a [direct::Notice],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    direct: Vec<direct::Notice>,
+    /// About events that the person comes to. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    events: Vec<planned::Notice>,
     /// Only for people who run this machine.
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    warnings: &'a [Warning],
+    #[serde(skip_serializing_if = "none")]
+    warnings: Arc<Vec<Warning>>,
+}
+
+fn none(warnings: &Arc<Vec<Warning>>) -> bool {
+    warnings.is_empty()
 }
 
 /// Goes out with every ping.
@@ -120,16 +128,13 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
         streams: pace.streams,
         settings: Settings::default(),
         cursors: HashMap::new(),
-        shown: Vec::new(),
-        shown_direct: Vec::new(),
-        warnings: Arc::default(),
+        shown: Notices::default(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
-        (phone.shown, phone.shown_direct) = phone.notices().await?;
-        phone.warnings = phone.wanted_warnings().await?;
-        phone.show().await?;
+        phone.shown = phone.find().await?;
+        phone.wire.send(&phone.shown).await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
@@ -203,9 +208,7 @@ struct Phone {
     settings: Settings,
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
-    shown: Vec<Notice>,
-    shown_direct: Vec<direct::Notice>,
-    warnings: Arc<Vec<Warning>>,
+    shown: Notices,
 }
 
 impl Phone {
@@ -240,7 +243,7 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.iter().any(|notice| notice.message_id == message.id) {
+        if self.shown.notices.iter().any(|notice| notice.message_id == message.id) {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -260,13 +263,15 @@ impl Phone {
     /// The same for something that the person did on another device.
     async fn changes(&mut self, change: Personal) -> Result<bool, End> {
         Ok(match change {
-            Personal::ChannelRead { channel_id, .. } => {
-                self.shown.iter().any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
-            }
+            Personal::ChannelRead { channel_id, .. } => self
+                .shown
+                .notices
+                .iter()
+                .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none()),
             Personal::ThreadRead { root_id, .. } => {
-                self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
+                self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } => true,
+            Personal::ThreadFollowed { .. } | Personal::EventNews => true,
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
@@ -278,6 +283,8 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::EventReminderChanged { .. }
+            | Personal::EventNotice { .. }
             | Personal::BadgesChanged { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
@@ -289,13 +296,12 @@ impl Phone {
 
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
-        let (notices, direct) = self.notices().await?;
-        let warnings = self.wanted_warnings().await?;
-        if notices == self.shown && direct == self.shown_direct && warnings == self.warnings {
-            return Ok(());
+        let found = self.find().await?;
+        if found != self.shown {
+            self.shown = found;
+            self.wire.send(&self.shown).await?;
         }
-        (self.shown, self.shown_direct, self.warnings) = (notices, direct, warnings);
-        self.show().await
+        Ok(())
     }
 
     async fn wanted_warnings(&self) -> Result<Arc<Vec<Warning>>, End> {
@@ -305,16 +311,19 @@ impl Phone {
         Ok(health::warnings_for(&self.app, self.wire.caller.user_id).await?)
     }
 
-    async fn show(&mut self) -> Result<(), End> {
-        let all =
-            Notices { notices: &self.shown, direct: &self.shown_direct, warnings: &self.warnings };
-        self.wire.send(&all).await
-    }
-
-    async fn notices(&self) -> Result<(Vec<Notice>, Vec<direct::Notice>), End> {
+    async fn find(&self) -> Result<Notices, End> {
+        let user_id = self.wire.caller.user_id;
+        let warnings = self.wanted_warnings().await?;
         let mut db = self.app.db.acquire().await?;
-        let notices = find(&mut db, self.wire.caller.user_id, self.streams).await?;
-        Ok((notices, direct::notices(&mut db, self.wire.caller).await?))
+        Ok(Notices {
+            warnings,
+            notices: find(&mut db, user_id, self.streams).await?,
+            direct: direct::notices(&mut db, self.wire.caller).await?,
+            events: match self.settings.silences() {
+                true => vec![],
+                false => planned::notices(&mut db, user_id, None).await?,
+            },
+        })
     }
 }
 

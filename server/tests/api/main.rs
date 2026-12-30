@@ -30,6 +30,7 @@ mod parts;
 mod permissions;
 mod phones;
 mod pins;
+mod planned;
 mod pokes;
 mod presence;
 mod previews;
