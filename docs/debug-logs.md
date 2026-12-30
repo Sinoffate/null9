@@ -60,10 +60,10 @@ A test sends made-up secrets through each kind of entry and fails if one comes o
 | --- | --- |
 | The start | Version, system and its version, whether the last run ended normally |
 | The server | Requests that failed or took over 2 seconds, the live connection opening and closing with its code, waits before trying again |
-| Calls | Each step of joining and its time, lost connections, leaving and why, how many people |
+| Calls | Joining, being in the call, lost connections and leaving, with how long each took, why it failed, and how many people |
 | Quality | Ping, loss and jitter, only when they get bad and when they recover |
-| Sharing | Start, encoder, size, frame rate, and why it ended |
-| Sound | Microphone lost, blocked or changed, without its name |
+| Sharing | Start, encoder, whether sound goes along, and why it ended |
+| Sound | Microphone missing or blocked, and working again |
 | Updates | Each step, and why one failed |
 | Faults | Every error that nothing caught |
 

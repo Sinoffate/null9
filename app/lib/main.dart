@@ -21,6 +21,7 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'debug_log/call_log.dart';
 import 'debug_log/debug_log.dart';
 import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
@@ -119,6 +120,7 @@ Future<void> main(List<String> arguments) async {
     },
   );
   final calls = LiveKitCallService(sharePart: SharePart.installed());
+  CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,

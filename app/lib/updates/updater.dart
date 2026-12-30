@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../call/call_service.dart';
+import '../debug_log/call_entries.dart';
+import '../debug_log/debug_log.dart';
 import 'release.dart';
 import 'release_source.dart';
 import 'update_download.dart';
@@ -122,6 +124,7 @@ class Updater extends ChangeNotifier {
   }
 
   void _enter(UpdatePhase phase, [String? problem]) {
+    debugLog.add(UpdateEntry(phase, hasFailed: problem != null));
     this.phase = phase;
     this.problem = problem;
     notifyListeners();
