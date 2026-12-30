@@ -113,7 +113,7 @@ a sign when something is missing.
 
 - **A place can stay empty** if the sender's device goes away between the steps. The server ends such a place after 30 seconds, or at once when
   a commit comes, so that nobody can hold up a removal. The others go on. The sender then sends the message again under a new number, with the same id. Whoever had it
-  already ignores the second one.
+  already ignores the second one. So this message can stand a few places apart on the two devices.
 - **The server checks for an old place** in the same lock as the next request in that conversation, not only by a timer. The number of a
   place that ended stays, and every device says `have` for it, also one that got the contents.
 - **The server saves storage, not much traffic, for text.** A place is about 200 bytes, and a short sealed message about 320. For
@@ -178,6 +178,12 @@ A throwaway test on 2026-12-30 in the app's own media library, `flutter_webrtc` 
 | Does the sound come back once the receiver has that key? | Yes |
 | What is sent without a key? | No packets at all |
 | Can a file go over the same connection? | Yes. 20 MB arrived whole in 4.6 seconds, and sound was decoded afterwards |
+
+The part of the app that connects two devices, `app/lib/direct_connection/`, has shown more in its own tests, on Linux:
+
+- **WebRTC notices a break only after 5 seconds.** It then came back within 1.5 seconds once the network did. That is fine for messages. A call has to
+  notice sooner, by the sound that stops arriving, or people hear nothing for 10 seconds before it goes through the server.
+- **When UDP is blocked,** the two devices find each other over TCP if their networks let them.
 
 Not tried yet, and the first steps of the build:
 

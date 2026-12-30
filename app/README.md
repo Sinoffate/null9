@@ -202,6 +202,9 @@ first.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/direct_connection/` connects to a device of someone else without the server in between, as in
+  [direct connections](../docs/direct-connections.md). Nothing uses it yet. Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -391,6 +394,9 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
+tests of its own that cut the network, as below.
 
 Two of its tests cut the network for a while. They run only when `NULL9_TEST_CUT` names a
 way to do that, which needs root and `iptables`. Give the media server the setting that
