@@ -95,6 +95,7 @@ For [#613](https://github.com/Sinoffate/null9/issues/613).
 ![All black, not allowed, throwing away, not sent, and the settings](desktop-screenshot-states.png)
 
 - **All black** is explained before the drawing window opens.
+- **Without a connection** the picture waits in the channel, as any message does. "The picture was not sent" is for one that the server refuses.
 - **No key is set at first,** so that Null9 never takes one that a game uses.
 
 ![A picture before it is sent, and drawing on it, on Android](android-mark-up.png)
