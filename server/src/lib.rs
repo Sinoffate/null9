@@ -27,6 +27,7 @@ mod away;
 mod badges;
 mod batches;
 mod brackets;
+mod call_signs;
 mod calls;
 mod cameras;
 mod certificates;
@@ -79,9 +80,11 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
+mod stream_follows;
 mod streams;
 mod table;
 mod talking;
@@ -131,6 +134,7 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     tables: table::Tables,
+    signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -162,6 +166,7 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             tables: table::Tables::default(),
+            signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -288,6 +293,7 @@ fn router(app: App) -> Router {
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
+        .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         // From before there was one list for everything. Older apps still use it.
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
@@ -382,6 +388,15 @@ fn router(app: App) -> Router {
         )
         .route("/channels/{channel}/table/turns", put(table::set_turns))
         .route("/channels/{channel}/table/turns/next", post(table::next_turn))
+        .route(
+            "/channels/{channel}/call/hand",
+            put(call_signs::raise_hand).delete(call_signs::lower_hand),
+        )
+        .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
+        .route(
+            "/channels/{channel}/call/break",
+            put(call_signs::start_break).delete(call_signs::stop_break),
+        )
         .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),

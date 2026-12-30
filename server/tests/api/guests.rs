@@ -306,6 +306,7 @@ async fn a_guest_sees_where_they_go_before_giving_a_name(db: PgPool) {
     let gus = s.guest(&code, "  Gus ").await;
     let call = gus.client.post("/guest/call", Value::Null).await.ok(200);
     assert_eq!((&call["room"], call.get("screen_limits")), (&json!(s.lounge), None));
+    assert_eq!(call.get("has_signs"), None);
     let claims = claims(&call);
     assert_eq!((&claims["sub"], &claims["name"]), (&json!(gus.identity), &json!("")));
     assert_eq!(

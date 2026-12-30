@@ -265,8 +265,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
 
     let _knows = knows_guests.then(|| feed.app.knows_guests(feed.wire.caller.session_id));
     let connection = Uuid::new_v4();
-    let (mut line, mut calls) =
-        feed.app.keys.connect(feed.wire.caller.user_id, feed.wire.caller.session_id);
+    let device = (feed.wire.caller.user_id, feed.wire.caller.session_id);
+    let (mut line, mut calls) = feed.app.keys.connect(device.0, device.1);
     let app = feed.app.clone();
     let work = async {
         feed.start(cursors).await?;
@@ -330,7 +330,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !talking::receive(&app, feed.wire.caller.session_id, &text)
                             && !activity::receive(&app, &feed.wire.caller, connection, &text)
                             && !statuses::receive(&app, &feed.wire.caller, connection, &text)
-                            && !voice_state::receive(&app, feed.wire.caller.session_id, connection, &text)
+                            && !voice_state::receive(&app, device, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
                         {

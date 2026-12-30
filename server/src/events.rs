@@ -76,6 +76,11 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    /// Not `call_…`, which apps from before take for news about its keys.
+    HandLowered {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallLetIn {
         channel_id: Uuid,
         by: Uuid,
@@ -119,6 +124,12 @@ pub enum Personal {
     /// person may see it.
     EventNotice {
         notice_id: Uuid,
+    },
+    /// Someone whom the person follows started to stream.
+    StreamStarted {
+        server_id: Uuid,
+        channel_id: Uuid,
+        message_id: Uuid,
     },
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
@@ -343,6 +354,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        // The longest that slow mode can be.
+        "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // They left the page before, at the latest a day after they were called off.

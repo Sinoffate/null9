@@ -29,6 +29,7 @@ wording:
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
+| 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
 [Private messages](#private-messages) and [guests](#guests) have a few codes of their own.
@@ -429,7 +430,8 @@ see it, in the account, the profile and the list of members:
 `has_pins`, for servers with pinned messages, `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
+and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -589,7 +591,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -802,7 +804,7 @@ means none. `more_people` is true when there are more than the 200 that are list
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `make_channels` in the group, if there is one. Overrides also need `change_channel_permissions`, and a sound `change_channel_sound` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `arrange_channels` |
@@ -1024,7 +1026,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
-| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect`, `share_screen` and `start_streams` |
+| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
@@ -1073,6 +1075,9 @@ time, because saying it only sometimes would give a hidden channel away.
   - `GET` lists the `running` streams and those that `ended`, the newest first, in the
     channels that the person can see. Page with the `seq` of the last one in `ended`.
   - Deleting the message of a running stream answers `409`.
+  - With `tell_followers` set to `true`, the server tells
+    [the people who follow](#following-someones-streams) the one who streams. Without it, nobody
+    is told. The answer never shows whether anyone was. The choice is not kept.
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
@@ -1188,6 +1193,26 @@ channels can both have them.
   `counter_id` and `corner`, and each app draws the number itself. It has to be a counter of the
   stream's own channel. It is left out when there is none, once the counter is removed, and when the
   stream ends. A removed counter sends no `message_updated`, only `counters`.
+
+### Slow mode
+
+In a channel with slow mode, each person can write once every so many seconds.
+
+- `slow_mode_seconds` of a channel is from 5 to 21,600 (6 hours), or 0 when it is off, as it is
+  at first. Change it with `PATCH /channels/{channel}`. That takes `manage_messages` there, and
+  managing the channel is not enough. `channels_changed` announces it.
+- It holds for messages, replies and files, together for all of a person's devices. In a voice
+  channel, it holds for the chats of streams. Editing, reactions and starting a stream are free.
+- People with `manage_messages` in the channel are not slowed. `permissions` of the channel says
+  whether someone has it.
+- `slow_mode_wait` of a channel is how many seconds the caller still has to wait, or 0. After
+  that, an app counts by itself: a new message by the caller, also from another device, starts
+  the time again.
+- A message that comes too early answers `429` with the code `slow_mode`, and `wait_seconds` in
+  the error. So does announcing a file, so that nobody uploads one for nothing. Don't send it
+  again by yourself, but let the person do it. An app that does not know the code shows `message`.
+- Sending the same `nonce` again after a lost answer still answers `200`.
+- Deleting the message, or leaving and coming back, does not end the wait.
 
 ## Files
 
@@ -1321,6 +1346,7 @@ limit.
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
 | `PUT /servers/{server}/notifications/mute` | `on` | Membership |
 | `PUT /channels/{channel}/notifications/mute` | `on` | `view_channel` |
+| `PUT` or `DELETE /me/stream-follows/{user}` | | Sharing a server, for `PUT` |
 
 These settings are the same on all of a person's devices, and nobody else can see them.
 The app decides from them which live updates to show as notifications.
@@ -1328,8 +1354,10 @@ The app decides from them which live updates to show as notifications.
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
 - `GET` returns `do_not_disturb`, `accepts_pokes`, `event_reminders`, `servers`, `channels`,
-  `muted_servers` and `muted_channels`. `servers` and `channels` hold levels by id. The last two are
-  lists of ids.
+  `muted_servers`, `muted_channels` and `stream_follows`. `servers` and `channels` hold levels by id.
+  The last three are lists of ids. `stream_follows` has the people
+  [whose streams](#following-someones-streams) the person wants to hear of. An older server leaves
+  it out.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
 - A muted channel notifies about nothing, not even mentions, and neither does any channel of a
@@ -1353,6 +1381,24 @@ A poke asks for the attention of someone who is online. Everyone may do it until
 - The answer is `409` if they are not online, or turned pokes off with `PUT /me/pokes`.
 - Whoever is on their [list of blocked people](#blocked-people) gets the usual answer, and nothing
   arrives.
+
+### Following someone's streams
+
+Someone can ask to be told when another person starts to stream.
+
+- `PUT` answers `404` for someone who shares no server with the person, and `409` with 1,000
+  followed people. Both requests can be repeated. Changes count towards the limit of
+  [friends](#friends).
+- When a followed person starts a stream with `tell_followers`, each device with an open
+  [live connection](#live-updates) gets `stream_started`. A phone gets a notice over
+  [the quiet connection](#the-quiet-connection-for-phones), if it asked for those.
+- **The server only tells people who can see the channel at that moment.** It leaves out those
+  with do not disturb on, those for whom the channel is muted or set to `nothing`, and everyone
+  when one of the two [blocked](#blocked-people) the other. Nobody is told later instead.
+- It tells each follower at most once in 10 minutes about the same person.
+- **The person who is followed is never told,** and no answer shows it. `PUT` also succeeds for
+  someone who blocked the person, because nobody is told that they are blocked.
+- Leaving a server doesn't end it. Deleting either account does.
 
 ### The quiet connection for phones
 
@@ -1402,6 +1448,10 @@ kind of message, at the start and whenever it changes:
 - `events` is there only if there is something to tell about an [event](#notices-about-events). It
   has the same notices as `event_notice`, also those that another device has shown already. They go
   once the event starts, and a day after it was called off. Do not disturb holds them back.
+- **Streams.** With `?streams=true`, `notices` also has each running stream that the person
+  [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
+  `body`, which can be empty. There can be several for one channel. One goes away when the
+  stream ends, or when the channel is read up to its `seq`. Without the parameter there are none.
 - For accounts with `is_admin`, `warnings` comes too while there are any about the
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
@@ -1798,6 +1848,37 @@ that only they see, and whose turn it is. The app does not use this yet.
   server restarts. Deleting an account takes out that person's rolls and turns.
 - Dice in a text channel are a [message](#messages) instead.
 
+### Raised hands and breaks
+
+| Request | Needs |
+| --- | --- |
+| `PUT /channels/{channel}/call/hand` | This device in the call |
+| `DELETE /channels/{channel}/call/hand` | |
+| `DELETE /channels/{channel}/call/members/{user}/hand` | `mute_members` |
+| `PUT /channels/{channel}/call/break` | This device in the call |
+| `DELETE /channels/{channel}/call/break` | |
+
+- `presence` shows both to everyone who sees the channel, within about a second. A person who
+  shows neither has none of the fields below.
+- `raised_hand` is the place among the raised hands, from 1 for the one that went up first. The
+  others move up when a hand goes down. Raising a hand that is up keeps its place.
+- Someone with `mute_members` can lower anyone's hand, also of someone ranked higher. It isn't
+  logged. The person's devices get `hand_lowered`, which says who did it.
+- `break_minutes` is for how many full minutes the person has been on a break. The server
+  counts them, so that everyone sees the same, whatever their clock says. Starting a break that
+  is running does not start it anew.
+- **The app mutes first:** it closes the microphone, says so with
+  [`voice_state`](#muted-and-deafened), and then starts the break. The break shows only while the
+  person is muted on all of their devices in the call. It ends for good when one of them says
+  `"muted": false` for this channel, when it hasn't shown 5 seconds after it started, and when
+  it hasn't shown for 30 seconds later on. A break that ended never comes back by itself.
+- The server never turns a microphone on, and the app must not do so when a break ends.
+- Both belong to the person, not to a device. They end when their last device leaves the call or
+  loses the connection for good, which takes 30 seconds, and when this server restarts.
+- They are in memory only, and never stored or logged. Any app can claim them.
+- The answer to [joining the call](#calls) has `has_signs` set to `true`. Older servers leave it out, and
+  the app then offers neither.
+
 ### Recording
 
 People record a call on their own device. This server only passes on the sign, with the
@@ -1932,8 +2013,10 @@ start from now. The server then sends:
 | `call_camera_stopped`, `call_camera_allowed` | The same for their camera | Say who did it. Keep the camera off |
 | `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
+| `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
@@ -2003,6 +2086,8 @@ start from now. The server then sends:
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
+- `raised_hand` and `break_minutes` are there while the person [raised a hand or takes a
+  break](#raised-hands-and-breaks).
 - `recording` means that one of the person's devices [records the call](#recording), as its app
   says.
 - `being_removed` means that the person has a device that may not be in the call any more,
@@ -2211,6 +2296,7 @@ nobody else, not even the person themselves:
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
+| Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |

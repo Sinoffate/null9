@@ -24,6 +24,8 @@ class ScenePages extends StatelessWidget {
         (Icons.search, 'Search', InterfacePage.search),
         (Icons.forum_outlined, 'Threads', InterfacePage.threads),
         (Icons.monitor, 'Streams', InterfacePage.streams),
+        if (host.session.seerrAddress != null)
+          (Icons.movie_outlined, 'Requests on Plex', InterfacePage.requests),
         (Icons.people_outline, 'People', InterfacePage.people),
         if (host.session.serverPlaces.isNotEmpty)
           (

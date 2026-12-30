@@ -160,7 +160,7 @@ async fn run(app: App, guest: GuestCaller, socket: WebSocket) {
                         heard = clock::Instant::now();
                         if let Frame::Text(text) = frame
                             && !talking::receive(&app, session, &text)
-                            && !voice_state::receive(&app, session, connection, &text)
+                            && !voice_state::receive(&app, (id, session), connection, &text)
                         {
                             keys::receive_from_guest(&app, &mut line, &text).await;
                         }

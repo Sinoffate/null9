@@ -46,6 +46,10 @@ pub struct Call {
     /// What the app must keep to when sharing a screen. A guest never does.
     #[serde(skip_serializing_if = "Option::is_none")]
     screen_limits: Option<ScreenLimits>,
+    /// Whether this server knows raised hands and breaks. Older ones leave it out, and so do the
+    /// calls of guests, who have neither.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_signs: bool,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -108,6 +112,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let device = (caller.user_id, caller.session_id);
     let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
     call.screen_limits = Some(screen_limits);
+    call.has_signs = true;
     Ok(Json(call))
 }
 
@@ -140,7 +145,7 @@ fn let_in(
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Call { url: config.public_url.clone(), room, token, screen_limits: None })
+    Ok(Call { url: config.public_url.clone(), room, token, screen_limits: None, has_signs: false })
 }
 
 /// The same for a guest, for the only call that they may be in.

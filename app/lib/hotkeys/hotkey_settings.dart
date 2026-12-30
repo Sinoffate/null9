@@ -20,6 +20,7 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
+    this.hasCameras = false,
   });
 
   final Hotkeys hotkeys;
@@ -33,6 +34,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
+
+  /// Whether the person sees anything about cameras.
+  final bool hasCameras;
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -230,30 +234,34 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     List<HotkeyUse> users = const [],
   }) {
     var choices = _hotkeys.choices;
-    var talkKey = _hotkeys.voice.settings.talkKey;
     for (final (action, hotkey) in [
       for (final user in users) (user, null),
       (action, hotkey),
     ]) {
-      if (action == HotkeyAction.talk) {
-        talkKey = hotkey?.trigger;
-      } else {
+      if (action != HotkeyAction.talk) {
         choices = choices.having(action, hotkey);
       }
     }
+    final voice = _hotkeys.voice;
+    if (users.contains(HotkeyAction.talk)) voice.giveUpKey(hotkey!.trigger);
+    // While a game has a talk key of its own, giving that up brings the normal one back.
+    final talkKey = voice.settings.talkKey;
     setState(() {
       _clash = null;
       _news = users.isEmpty
           ? null
           : (
               action,
-              [for (final user in users) '${_titleOf(user)} has no key now.']
-                  .join(' '),
+              [
+                for (final user in users)
+                  user == HotkeyAction.talk && talkKey != null
+                      ? '${_titleOf(user)} uses ${talkKey.label} now.'
+                      : '${_titleOf(user)} has no key now.',
+              ].join(' '),
             );
     });
-    final voice = _hotkeys.voice;
-    if (talkKey != voice.settings.talkKey) {
-      voice.change(voice.settings.withTalkKey(talkKey));
+    if (action == HotkeyAction.talk) {
+      voice.change(voice.settings.withTalkKey(hotkey?.trigger));
     }
     if (choices != _hotkeys.choices) _hotkeys.change(choices);
     _buttonOf(action).requestFocus();
@@ -287,7 +295,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       _news = null;
     });
     await _hotkeys.change(
-      const HotkeyChoices().without(_hotkeys.voice.settings.talkKey),
+      const HotkeyChoices()
+          .without(_hotkeys.voice.settings.talkKey)
+          .without(_hotkeys.voice.normalKey),
     );
   }
 
@@ -324,7 +334,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call) _row(action),
+                    if (action.reach == HotkeyReach.call &&
+                        (action != HotkeyAction.camera || widget.hasCameras))
+                      _row(action),
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _heading('Your whispers'),
