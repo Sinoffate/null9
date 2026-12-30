@@ -19,11 +19,14 @@ class LinuxNotices implements SystemNotices {
   bool _readsMarkup = true;
 
   @override
-  Future<void> start({required void Function(int id) onOpened}) async {
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String key) onButton,
+  }) async {
     await _plugin.initialize(
       settings: const LinuxInitializationSettings(defaultActionName: 'Open'),
       onDidReceiveNotificationResponse: (response) =>
-          openNotice(response.id, onOpened),
+          pressNotice(response.id, response.actionId, onOpened, onButton),
     );
     await _plugin.cancelAll();
     _readsMarkup = (await _plugin.getCapabilities()).bodyMarkup;
@@ -36,6 +39,10 @@ class LinuxNotices implements SystemNotices {
     title: notice.title,
     body: _readsMarkup ? escapeMarkup(notice.body) : notice.body,
     notificationDetails: LinuxNotificationDetails(
+      actions: [
+        for (final button in notice.buttons)
+          LinuxNotificationAction(key: button.key, label: button.text),
+      ],
       suppressSound: !notice.alerts,
     ),
   );
@@ -51,7 +58,10 @@ class WindowsNotices implements SystemNotices {
   final _plugin = FlutterLocalNotificationsWindows();
 
   @override
-  Future<void> start({required void Function(int id) onOpened}) async {
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String key) onButton,
+  }) async {
     final ready = await _plugin.initialize(
       settings: const WindowsInitializationSettings(
         appName: 'Null9',
@@ -60,9 +70,16 @@ class WindowsNotices implements SystemNotices {
         // Without this, an app that is not an MSIX package can't clear its notices.
         groupName: 'messages',
       ),
-      // Windows gives back the payload, but not the id.
-      onDidReceiveNotificationResponse: (response) =>
-          openNotice(int.tryParse(response.payload ?? ''), onOpened),
+      // Windows gives back the payload, or what stands for a button, but not the id.
+      onDidReceiveNotificationResponse: (response) {
+        final parts = (response.payload ?? '').split(':');
+        pressNotice(
+          int.tryParse(parts.first),
+          parts.elementAtOrNull(1),
+          onOpened,
+          onButton,
+        );
+      },
     );
     if (!ready) throw StateError('Windows refused to start notifications.');
     await _plugin.cancelAll();
@@ -73,10 +90,17 @@ class WindowsNotices implements SystemNotices {
     id: notice.id,
     title: notice.title,
     body: notice.body,
-    notificationDetails: notice.alerts
-        ? null
-        : WindowsNotificationDetails(audio: WindowsNotificationAudio.silent()),
     payload: '${notice.id}',
+    notificationDetails: WindowsNotificationDetails(
+      audio: notice.alerts ? null : WindowsNotificationAudio.silent(),
+      actions: [
+        for (final button in notice.buttons)
+          WindowsAction(
+            content: button.text,
+            arguments: '${notice.id}:${button.key}',
+          ),
+      ],
+    ),
   );
 
   @override
@@ -86,9 +110,16 @@ class WindowsNotices implements SystemNotices {
   Future<void> clearAll() => _plugin.cancelAll();
 }
 
+/// [key] is null for a click on the notice itself.
 @visibleForTesting
-void openNotice(int? id, void Function(int id) onOpened) {
+void pressNotice(
+  int? id,
+  String? key,
+  void Function(int id) onOpened,
+  void Function(int id, String key) onButton,
+) {
   if (id == null) return;
+  if (key != null && key != NoticeButton.open.key) return onButton(id, key);
   // The system does not bring the app to the front by itself.
   unawaited(raiseWindow());
   onOpened(id);

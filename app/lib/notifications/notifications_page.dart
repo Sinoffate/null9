@@ -15,6 +15,7 @@ class NotificationsPage extends StatelessWidget {
     required this.working,
     required this.servers,
     this.phone,
+    this.showsEvents = false,
   });
 
   final NotificationSettingsStore store;
@@ -25,6 +26,9 @@ class NotificationsPage extends StatelessWidget {
 
   /// Null on a computer.
   final PhoneNotifications? phone;
+
+  /// Whether the app shows events that people plan.
+  final bool showsEvents;
 
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
@@ -90,6 +94,17 @@ class NotificationsPage extends StatelessWidget {
               value: acceptsPokes,
               onChanged: (on) =>
                   saveSetting(context, () => store.setAcceptsPokes(on)),
+            ),
+          if (settings.eventReminders case final reminders? when showsEvents)
+            SwitchListTile(
+              title: const Text('Remind me of events'),
+              subtitle: const Text(
+                '15 minutes before an event that you said you come to. You can also '
+                'turn it off for one event',
+              ),
+              value: reminders,
+              onChanged: (on) =>
+                  saveSetting(context, () => store.setEventReminders(on)),
             ),
           for (final MapEntry(key: id, value: name) in servers.entries) ...[
             ListTile(

@@ -125,6 +125,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         search: opens(InterfacePage.search),
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
+        events: opens(InterfacePage.events),
         people: opens(InterfacePage.people),
         soundboard: _host.toggleSoundboard,
         settings: opens(InterfacePage.settings),

@@ -61,6 +61,10 @@ class Notifier {
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
+
+  /// What a press does on the notices that are not about messages. It gets the key of the
+  /// button.
+  final _others = <int, void Function(String key)>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -69,7 +73,8 @@ class Notifier {
   /// without a notification service.
   ValueListenable<bool> get working => _working;
 
-  Future<void> start() => _inOrder(() => _system.start(onOpened: _opened));
+  Future<void> start() =>
+      _inOrder(() => _system.start(onOpened: _opened, onButton: _pressed));
 
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
@@ -297,6 +302,36 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
+  /// Shows a notice that is not about a message, in place of the last one for [key].
+  Future<void> showOther(
+    String key, {
+    required String title,
+    required String body,
+    required String lockedTitle,
+    required List<NoticeButton> buttons,
+    required void Function(String key) onPressed,
+  }) {
+    final id = _ids.putIfAbsent(key, () => _ids.length + 1);
+    _others[id] = onPressed;
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: title,
+          body: body,
+          lockedTitle: lockedTitle,
+          buttons: buttons,
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearOther(String key) async {
+    final id = _ids[key];
+    if (id == null || _others.remove(id) == null) return;
+    await _inOrder(() => _system.clear(id));
+  }
+
   static const _pokeId = -3;
 
   /// Says that [name] poked this person. The newest poke replaces the one before.
@@ -318,6 +353,7 @@ class Notifier {
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
     _shown.clear();
+    _others.clear();
     _shownDirect.clear();
     _ids.clear();
     _read.clear();
@@ -351,7 +387,10 @@ class Notifier {
     };
   }
 
+  void _pressed(int id, String key) => _others[id]?.call(key);
+
   void _opened(int id) {
+    if (_others[id] case final press?) return press(NoticeButton.open.key);
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);
     }

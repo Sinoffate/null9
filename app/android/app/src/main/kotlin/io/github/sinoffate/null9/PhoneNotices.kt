@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -22,7 +23,14 @@ import io.flutter.plugin.common.MethodChannel
  * names or text, and puts those back when it is unlocked.
  */
 class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
-    private class Shown(val title: String, val text: String, val isPrivate: Boolean)
+    private class Shown(
+        val title: String,
+        val text: String,
+        val isPrivate: Boolean,
+        val lockedTitle: String?,
+        /** The words on the buttons, by what the Dart code calls each. */
+        val buttons: Map<String, String>,
+    )
 
     private val channel = MethodChannel(messenger, "null9/notices")
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -65,6 +73,8 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
                     call.argument("title")!!,
                     call.argument("body")!!,
                     call.argument("isPrivate")!!,
+                    call.argument("lockedTitle"),
+                    call.argument("buttons")!!,
                 )
                 post(id, alerts = call.argument("alerts")!!)
             }
@@ -100,7 +110,8 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
 
     private fun post(id: Int, alerts: Boolean) {
         val notice = shown[id]!!
-        val hidden = builder(alerts).setContentTitle(context.getString(R.string.new_message))
+        val hidden = builder(alerts)
+            .setContentTitle(notice.lockedTitle ?: context.getString(R.string.new_message))
         // Android may not have said yet that the phone was locked. Only [onScreen] may change
         // [isLocked], because it then also hides the notifications from before.
         val locked = isLocked || keyguard.isKeyguardLocked
@@ -110,6 +121,7 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setStyle(Notification.BigTextStyle().bigText(notice.text))
+        for ((key, text) in notice.buttons) builder.addAction(button(id, key, text))
         if (hides) {
             builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden.build())
         } else {
@@ -140,6 +152,25 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
             .setOnlyAlertOnce(!alerts)
     }
 
+    /** Does something without opening the app. */
+    private fun button(id: Int, key: String, text: String): Notification.Action {
+        val pressed = Intent(context, NoticeButtonReceiver::class.java)
+            // Two buttons must differ in more than what goes along.
+            .setData(Uri.fromParts("notice", "$id/$key", null))
+            .putExtra(ID, id)
+            .putExtra(KEY, key)
+        val intent = PendingIntent.getBroadcast(
+            context,
+            0,
+            pressed,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = Notification.Action.Builder(null, text, intent)
+        // Whoever holds a locked phone may not answer for its owner.
+        if (Build.VERSION.SDK_INT >= 31) builder.setAuthenticationRequired(true)
+        return builder.build()
+    }
+
     private fun finish(builder: Notification.Builder, id: Int): Notification = builder
         .setAutoCancel(true)
         .setContentIntent(
@@ -161,8 +192,24 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         if (id != 0) channel.invokeMethod("opened", id)
     }
 
+    /** Tells the Dart code that a button was pressed. */
+    fun onButton(intent: Intent) = channel.invokeMethod(
+        "pressed",
+        mapOf("id" to intent.getIntExtra(ID, 0), "key" to intent.getStringExtra(KEY)),
+    )
+
+    /** Not exported, so only our own notifications reach it. */
+    class NoticeButtonReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Without the engine, the app that showed the notification is gone.
+            AppEngine.notices?.onButton(intent)
+        }
+    }
+
     private companion object {
         const val CHANNEL = "messages"
+        const val ID = "id"
+        const val KEY = "key"
         const val OPENED = "io.github.sinoffate.null9.OPENED"
     }
 }

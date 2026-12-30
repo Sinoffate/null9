@@ -20,7 +20,10 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
 import '../direct/direct_messages.dart';
+import '../events/planned_event.dart';
+import '../events/planned_events.dart';
 import '../permissions/models.dart';
+import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
@@ -250,6 +253,29 @@ class Session extends ChangeNotifier {
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
   );
+
+  /// What people plan to do together.
+  late final events = PlannedEvents(
+    api,
+    areShownOn: (serverId) =>
+        triesLater && (_details[serverId]?.hasEvents ?? false),
+  );
+
+  /// Whether the app shows events on the server on screen.
+  bool get showsEvents => events.areShownOn(_serverId ?? '');
+
+  /// The voice channels in which an event can be. A temporary one is gone before that.
+  List<Channel> get channelsForEvents => [
+    for (final channel in voiceChannels)
+      if (channel.temporary == null) channel,
+  ];
+
+  bool get canPlanEvents =>
+      (server?.permissions.contains(makeEvents) ?? false) &&
+      channelsForEvents.isNotEmpty;
+
+  /// Asks for the events of the servers whose events are not here yet.
+  void lookForEvents() => _details.keys.forEach(events.look);
   bool _isDisposed = false;
 
   Account account;
@@ -328,6 +354,7 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
@@ -415,6 +442,9 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// News about events that this person comes to. The same one can arrive again.
+  Stream<EventNotice> get eventNotices => _eventNotices.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -652,6 +682,7 @@ class Session extends ChangeNotifier {
           for (final channel in old?.channels ?? const <Channel>[])
             if (_channel(details, channel.id) == null) channel.id,
         });
+        unawaited(events.look(serverId));
         for (final message in _sinceLoad.remove(serverId)!) {
           if (message.seq > details.seq) _count(serverId, message);
         }
@@ -1005,6 +1036,7 @@ class Session extends ChangeNotifier {
         _members.remove(serverId);
         _missEmoji(serverId);
         streams.miss(serverId);
+        events.miss(serverId);
         channelPeople.changed();
         _messageChanges.add(null);
         final channels = _details[serverId]?.channels ?? const [];
@@ -1062,6 +1094,12 @@ class Session extends ChangeNotifier {
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+      case LiveEventNotice(:final notice):
+        if (triesLater && _cursors.containsKey(notice.serverId)) {
+          _eventNotices.add(notice);
+        }
+      case LiveEventReminderChanged(:final eventId):
+        events.reminderChanged(eventId);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -1404,6 +1442,7 @@ class Session extends ChangeNotifier {
     for (final server in servers) {
       if (_wasReady) {
         streams.miss(server.id);
+        events.miss(server.id);
         _missEmoji(server.id);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
@@ -1446,6 +1485,8 @@ class Session extends ChangeNotifier {
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }
+      case 'planned_events_changed':
+        unawaited(events.load(serverId));
       case 'member_updated':
         unawaited(_loadMembers(serverId));
         if (event.userId case final userId?) {
@@ -1455,6 +1496,8 @@ class Session extends ChangeNotifier {
       case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
         channelPeople.changed();
+        // Whoever left comes to no event any more.
+        if (event.kind == 'member_left') unawaited(events.load(serverId));
       case 'emoji_changed':
         _missEmoji(serverId);
       case _:
@@ -1463,6 +1506,7 @@ class Session extends ChangeNotifier {
           channelPeople.changed();
         }
         streams.miss(serverId);
+        events.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -1611,6 +1655,7 @@ class Session extends ChangeNotifier {
     _activities.remove(serverId);
     _idle.remove(serverId);
     streams.forget(serverId);
+    events.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
@@ -2526,6 +2571,7 @@ class Session extends ChangeNotifier {
     _talking.dispose();
     _connections.dispose();
     pictures.dispose();
+    events.dispose();
     emojiPictures.dispose();
     typing.dispose();
     _startAgain?.cancel();
@@ -2547,6 +2593,7 @@ class Session extends ChangeNotifier {
       _arrivals,
       _chatRequests,
       _pokes,
+      _eventNotices,
       _reads,
       _deletions,
       _messageChanges,

@@ -77,6 +77,9 @@
         <receiver
             android:name=".UpdateInstaller$UpdateStatusReceiver"
             android:exported="false"/>
+        <receiver
+            android:name=".PhoneNotices$NoticeButtonReceiver"
+            android:exported="false"/>
         <!-- Windows of Yubico's kit that Null9 has its own for. -->
         <activity
             android:name="com.yubico.yubikit.android.ui.OtpActivity"

@@ -8,9 +8,16 @@ class FakeNotices implements SystemNotices {
   bool broken = false;
   Completer<void>? slow;
 
+  late void Function(int id, String key) press;
+
   @override
-  Future<void> start({required void Function(int id) onOpened}) async =>
-      click = onOpened;
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String key) onButton,
+  }) async {
+    click = onOpened;
+    press = onButton;
+  }
 
   @override
   Future<void> show(Notice notice) async {

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../call/voice_sound.dart';
+import '../events/planned_event.dart';
 import '../files/file_source.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -289,6 +290,21 @@ abstract interface class Null9Api implements FileSource {
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
+
+  /// The events of a server that the person can see and that are not over.
+  Future<List<PlannedEvent>> plannedEvents(String serverId);
+  Future<PlannedEvent> planEvent(
+    String serverId,
+    EventPlan plan, {
+    required String nonce,
+  });
+  Future<PlannedEvent> changeEvent(String eventId, EventPlan plan);
+  Future<void> callOffEvent(String eventId);
+  Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
+  Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// For the reminders of all events.
+  Future<void> setEventReminders(bool on);
 
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});

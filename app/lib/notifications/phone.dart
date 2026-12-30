@@ -117,9 +117,18 @@ class AndroidPhone implements Phone, SystemNotices {
   }
 
   @override
-  Future<void> start({required void Function(int id) onOpened}) async {
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String key) onButton,
+  }) async {
     _notices.setMethodCallHandler((call) async {
-      if (call.method == 'opened') onOpened(call.arguments as int);
+      switch (call.method) {
+        case 'opened':
+          onOpened(call.arguments as int);
+        case 'pressed':
+          final pressed = call.arguments as Map;
+          onButton(pressed['id'] as int, pressed['key'] as String);
+      }
     });
     await clearAll();
   }
@@ -132,6 +141,12 @@ class AndroidPhone implements Phone, SystemNotices {
       'body': notice.body,
       'alerts': notice.alerts,
       'isPrivate': notice.isPrivate,
+      'lockedTitle': notice.lockedTitle,
+      'buttons': {
+        // A tap on the notification opens it already.
+        for (final button in notice.buttons)
+          if (button.key != NoticeButton.open.key) button.key: button.text,
+      },
     });
     if (!isAllowed!) throw StateError('The person turned notifications off.');
   }
