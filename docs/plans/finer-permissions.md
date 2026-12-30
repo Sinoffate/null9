@@ -35,4 +35,5 @@ time, in the order above, because nearly all of it changes `server/src/access.rs
 
 ## Out of scope
 
-Channel passwords, power numbers, and slow mode, which is planned for the public release.
+Channel passwords, power numbers, and slow mode, which is part of the
+[moderation tools](moderation.md).

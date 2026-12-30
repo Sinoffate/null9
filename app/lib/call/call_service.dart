@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_details.dart';
+import 'cameras.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
@@ -233,6 +234,9 @@ abstract interface class CallService {
   /// Streams through a Null9 server, in the call or not. This and [startShare] exclude
   /// each other, because a device has one share at most.
   Streaming get streaming;
+
+  /// The cameras of the call, this person's own too.
+  Cameras get cameras;
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;

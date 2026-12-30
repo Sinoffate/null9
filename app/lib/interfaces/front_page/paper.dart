@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../state/settings.dart';
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../../theme/people_look.dart';
-import '../../state/settings.dart';
+import '../page_look.dart';
 import '../scene_fonts.dart';
 
 /// Every colour of the front page, which has two editions. It has its own instead of those
@@ -43,6 +45,9 @@ class Paper {
 
   static const _dayEdition = 'front_page.day';
 
+  /// Not red, so that "Others hear you" does not look like a problem.
+  static const _onList = Color(0xFFFFC65C);
+
   /// Behind what is new or live, with [onStamp] on it, in both editions.
   static const stamp = Color(0xFFE4412F), onStamp = Color(0xFF160504);
 
@@ -69,8 +74,7 @@ class Paper {
       accent: red,
       corners: Corners.square,
     ),
-    // Not red, so that "Others hear you" does not look like a problem.
-    listAccent: const Color(0xFFFFC65C),
+    listAccent: _onList,
   );
 
   ThemeData _makeTheme() {
@@ -85,6 +89,38 @@ class Paper {
 
   static final _themes = <Paper, ThemeData>{};
   static final _palettes = <Paper, Palette>{};
+
+  /// The app's own pages, in the edition that the person chose. The buttons are ink, so that
+  /// red is left for warnings.
+  static final pages = PageLook(
+    look: (settings) {
+      final paper = of(settings);
+      return Look(
+        name: 'Front page pages',
+        // As the panel about the call: light on dark in both.
+        list: paper == day ? night.sheet : const Color(0xFF242322),
+        background: paper.sheet,
+        text: paper.ink,
+        accent: paper.ink,
+        corners: Corners.square,
+      );
+    },
+    lettering: Lettering(
+      title: headlineText(24, day.ink),
+      label: labelText(16, day.ink),
+      // Without a colour, because that is another one in each edition.
+      people: PeopleLook(
+        name: TextStyle(
+          fontFamily: labelFont.family,
+          fontFamilyFallback: const [Palette.textFont],
+          fontWeight: FontWeight.w600,
+          fontSize: 17,
+          height: 1.25,
+        ),
+      ),
+    ),
+    listAccent: _onList,
+  );
 }
 
 const mastheadFont = SceneFont.masthead;
