@@ -68,6 +68,7 @@ pub struct Limits {
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     friends: Bucket<Uuid>,
+    badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
@@ -120,6 +121,7 @@ impl Default for Limits {
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
+            badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
@@ -241,6 +243,11 @@ impl Limits {
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
+    }
+
+    /// For making, giving, showing and hiding them.
+    pub fn badge_change(&self, user: Uuid) -> Result<()> {
+        self.badges.take(user)
     }
 
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {

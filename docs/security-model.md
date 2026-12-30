@@ -22,6 +22,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
+| Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
@@ -244,6 +245,11 @@ People can choose to get [test versions](decisions/0009-test-versions.md). GitHu
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
 never gets one unless the person turns that on.
 
+The Updates page also has a button for the list of planned features, a page on claude.ai. The
+app itself does not contact that website. The person's browser opens the page after the press,
+and claude.ai then sees their internet address. The address holds nothing about them or their
+server.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by
@@ -308,8 +314,8 @@ on, for streaming with another program, or turn it off.
 People can let others on their servers see which game they play. It is off on each device until
 they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
 pick the games. Every game that the app finds starts turned off, also one installed later, and
-nobody sees anything of it until the person picks it. A game that they add by hand counts as
-picked.
+nobody sees anything of it until the person picks it. One switch picks all the games found so
+far, or none. A game that they add by hand counts as picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing
