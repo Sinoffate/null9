@@ -12,6 +12,8 @@ use crate::{
 
 const MOST_CHARS: usize = 100;
 const MOST_WORDS_CHARS: usize = 50;
+/// Of all that is typed. Room for both, with letters that take four bytes.
+const MOST_BYTES: usize = 400;
 const MOST_DICE: u16 = 100;
 const MOST_SIDES: u16 = 1_000;
 const MOST_ADDED: u16 = 10_000;
@@ -59,6 +61,10 @@ pub struct Rolled {
 
 impl Dice {
     pub fn read(typed: &str) -> Result<Self> {
+        // First, because `split` takes long for a long text.
+        if typed.len() > MOST_BYTES {
+            return invalid("That is too long for dice.");
+        }
         let (text, words) = split(typed);
         let what_for = text::line("What the dice are for", words, MOST_WORDS_CHARS)?;
         if text.len() > MOST_CHARS {
@@ -222,6 +228,19 @@ mod tests {
             let read = read(typed);
             assert_eq!((&*read.to_string(), &*read.what_for), (dice, what_for));
         }
+    }
+
+    /// Reading looks at the text again at every space, so a long one would take seconds.
+    #[test]
+    fn long_text_is_refused_before_it_is_read() {
+        let spaces = " ".repeat(60_000);
+        for text in [format!("d6{spaces}climbing"), format!("d6{spaces}+1")] {
+            let start = std::time::Instant::now();
+            assert!(matches!(Dice::read(&text), Err(Error::Invalid(_))));
+            assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
+        }
+        // The longest that is allowed, in letters that take the most bytes.
+        assert_eq!(read(&format!("d6 {}", "𐐨".repeat(50))).what_for.chars().count(), 50);
     }
 
     #[test]

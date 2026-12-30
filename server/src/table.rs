@@ -373,8 +373,8 @@ pub async fn roll(
     Json(ask): Json<Ask>,
 ) -> Result<(StatusCode, Json<Roll>)> {
     enter(&app, &caller, channel_id).await?.require_in(channel_id, NEEDED)?;
-    let dice = Dice::read(&ask.dice)?;
     app.limits.dice(caller.user_id)?;
+    let dice = Dice::read(&ask.dice)?;
     let roll = Roll {
         id: Uuid::new_v4(),
         user_id: caller.user_id,
@@ -477,8 +477,8 @@ pub async fn set_turns(
     Json(mut set): Json<Set>,
 ) -> Result<Json<List>> {
     enter(&app, &caller, channel_id).await?.require_in(channel_id, NEEDED)?;
-    set.check()?;
     app.limits.table_change(caller.user_id)?;
+    set.check()?;
     let players: Vec<Uuid> = set.turns.iter().filter_map(|turn| turn.user_id).collect();
     let here = app.keys.people_in(channel_id);
     let list = app.tables.change(channel_id, |table| {

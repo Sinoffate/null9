@@ -478,7 +478,6 @@ impl Feed {
         self.wire.send(&ToApp::Talking { server_id, channels: seen }).await
     }
 
-    /// Goes to whoever would get the message, apart from the person's own devices.
     /// Only for a device in that call.
     async fn show_table(&mut self, news: table::News) -> Result<(), End> {
         let device = (self.wire.caller.user_id, self.wire.caller.session_id);
@@ -488,6 +487,7 @@ impl Feed {
         Ok(())
     }
 
+    /// Goes to whoever would get the message, apart from the person's own devices.
     async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
         let Typing { server_id, user_id, news } = typing;
         let can_view =
