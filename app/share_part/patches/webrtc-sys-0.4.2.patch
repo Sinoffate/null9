@@ -1,0 +1,50 @@
+--- a/src/frame_cryptor.cpp
++++ b/src/frame_cryptor.cpp
+@@ -21,6 +21,7 @@
+ 
+ #include "absl/types/optional.h"
+ #include "api/make_ref_counted.h"
++#include "av1_frames/av1_steps.h"
+ #include "livekit/peer_connection.h"
+ #include "livekit/peer_connection_factory.h"
+ #include "livekit/packet_trailer.h"
+@@ -141,7 +142,13 @@
+       new webrtc::FrameCryptorTransformer(rtc_runtime->signaling_thread(),
+                                           participant_id, mediaType, algorithm,
+                                           key_provider_));
+-  sender->SetEncoderToPacketizerFrameTransformer(e2ee_transformer_);
++  // Null9: encrypted AV1 needs a step of its own. See app/native/av1_frames in Null9.
++  if (mediaType == webrtc::FrameCryptorTransformer::MediaType::kVideoFrame) {
++    sender->SetEncoderToPacketizerFrameTransformer(
++        webrtc::make_ref_counted<null9::Av1Steps>(e2ee_transformer_, true));
++  } else {
++    sender->SetEncoderToPacketizerFrameTransformer(e2ee_transformer_);
++  }
+   e2ee_transformer_->SetEnabled(false);
+ }
+ 
+@@ -163,7 +170,12 @@
+       new webrtc::FrameCryptorTransformer(rtc_runtime->signaling_thread(),
+                                           participant_id, mediaType, algorithm,
+                                           key_provider_));
+-  receiver->SetDepacketizerToDecoderFrameTransformer(e2ee_transformer_);
++  if (mediaType == webrtc::FrameCryptorTransformer::MediaType::kVideoFrame) {
++    receiver->SetDepacketizerToDecoderFrameTransformer(
++        webrtc::make_ref_counted<null9::Av1Steps>(e2ee_transformer_, false));
++  } else {
++    receiver->SetDepacketizerToDecoderFrameTransformer(e2ee_transformer_);
++  }
+   e2ee_transformer_->SetEnabled(false);
+ }
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -12,6 +12,8 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++#![allow(warnings)] // Null9: as Cargo does for crates that it downloads.
++
+ #[cfg(target_os = "android")]
+ pub mod android;
+ pub mod apm;

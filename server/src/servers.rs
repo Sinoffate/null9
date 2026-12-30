@@ -112,6 +112,8 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Whether messages can be pinned here, for the same reason.
+    has_pins: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -237,6 +239,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_pins: true,
         away,
     })
 }

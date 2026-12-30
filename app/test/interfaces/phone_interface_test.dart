@@ -13,6 +13,7 @@ import 'package:null9/interfaces/interface_frame.dart';
 import 'package:null9/interfaces/interface_host.dart';
 import 'package:null9/interfaces/radio/radio_look.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
+import 'package:null9/interfaces/scene_people.dart';
 import 'package:null9/recording/recording_parts.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/screens/trust_sign.dart' show soundBlocked;
@@ -419,6 +420,94 @@ void main() {
       await tapOn(tester, find.text('Morning edition'));
       expect(find.text('Evening edition'), findsOne);
       expect(it.calls.state.value, same(state));
+    });
+  });
+
+  group('Power lines on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('power_lines'));
+
+    testWidgets('joins only from the tag, which says who records', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {
+          'mako': {'recording': true},
+        },
+        'Raid': {'tess': {}},
+      });
+      final words = find.text('Mako is recording this call. You join muted.');
+      expect(words.hitTestable(), findsOne);
+      await tester.tap(find.text('Tess'));
+      await tester.pumpAndSettle();
+      expect(it.calls.joined, isNull);
+      await tapOn(tester, find.text('1 voice, connect').first);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    for (final (size, text) in [
+      (phone, 1.0),
+      (const Size(360, 640), 1.5),
+      (const Size(844, 390), 1.0),
+      (const Size(800, 1280), 1.0),
+    ]) {
+      testWidgets('shows a warning first in a crowd at $size, text $text', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {for (var n = 0; n < 30; n++) 'p$n': {}});
+        it.connect(
+          [for (var n = 0; n < 30; n++) personOf('p$n', isEncrypted: n != 28)],
+          overdue: {'p28:1'},
+        );
+        await tester.pumpAndSettle();
+        final figure = find.byWidgetPredicate(
+          (widget) => widget is CallerFigure && widget.caller.id == 'p28',
+        );
+        final sign = find.descendant(
+          of: figure,
+          matching: find.byIcon(Icons.warning_amber_rounded),
+        );
+        await tester.ensureVisible(sign);
+        await tester.pumpAndSettle();
+        expect(sign.hitTestable(), findsOne);
+        expect(find.textContaining(RegExp('^and .* more')), findsOne);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+      'keeps the sign of someone who records where names do not fit',
+      (tester) async {
+        await it.open(tester, size: const Size(360, 640));
+        await it.show(tester, {
+          'Lounge': {
+            for (var n = 0; n < 5; n++) 'p$n': {if (n == 4) 'recording': true},
+          },
+        });
+        final sign = find.descendant(
+          of: find.byType(CallerSigns),
+          matching: find.byIcon(recordingIcon),
+        );
+        expect(sign.hitTestable(), findsOne);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('has its monitors and the light without touching the call', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      final before = callOf(it);
+      await tapOn(tester, find.text('Night'));
+      expect(find.text('Day'), findsOne);
+      await tapOn(tester, find.byKey(const ValueKey('monitor raids')));
+      expect(find.byType(TimelineView), findsOne);
+      expect(callOf(it), before);
     });
   });
 

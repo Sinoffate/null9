@@ -477,3 +477,31 @@ class GatedScreen extends LocalVideoTrack with _Gated {
   @override
   final bool Function() isAllowed;
 }
+
+/// Carries what a camera sees. Until [send], it is only for the person themselves, and is
+/// not published. From then on it is blank whenever [isAllowed] is false, for them too.
+class GatedCamera extends LocalVideoTrack with _Gated {
+  GatedCamera(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    CameraCaptureOptions options,
+  ) : super(TrackSource.camera, stream, track, options);
+
+  static Future<GatedCamera> open(CameraCaptureOptions options) async {
+    final stream = await LocalTrack.createStream(options);
+    return GatedCamera(stream, stream.getVideoTracks().first, options);
+  }
+
+  bool Function()? _maySend;
+
+  /// Closes the track, and lets [maySend] decide from now on. Call this before publishing it.
+  void send(bool Function() maySend) {
+    _maySend = maySend;
+    mediaStreamTrack.enabled = false;
+  }
+
+  @override
+  bool Function() get isAllowed => _maySend ?? _always;
+
+  static bool _always() => true;
+}
