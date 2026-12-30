@@ -192,6 +192,7 @@ async fn erase_all(app: &App) -> Result<()> {
     let accounts: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
+        app.tables.forget(user_id);
         // One that keeps failing must not hold up the others.
         match erase(&app.db, user_id).await {
             Ok(()) => app.wake_file_removal(),

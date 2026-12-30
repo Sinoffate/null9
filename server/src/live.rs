@@ -33,7 +33,7 @@ use crate::{
     pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses,
+    reactions, statuses, table,
     talking::{self, Talkers},
     typing::{self, News, Typing},
     voice_state,
@@ -208,6 +208,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut tables = app.tables.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -292,6 +293,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
                     }
                 }
+                Ok(news) = tables.recv() => feed.show_table(news).await?,
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -477,6 +479,15 @@ impl Feed {
     }
 
     /// Goes to whoever would get the message, apart from the person's own devices.
+    /// Only for a device in that call.
+    async fn show_table(&mut self, news: table::News) -> Result<(), End> {
+        let device = (self.wire.caller.user_id, self.wire.caller.session_id);
+        if news.is_for(device.0) && self.app.keys.is_in_call(device, news.channel_id) {
+            self.wire.send(&*news.change).await?;
+        }
+        Ok(())
+    }
+
     async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
         let Typing { server_id, user_id, news } = typing;
         let can_view =

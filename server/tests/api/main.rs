@@ -38,6 +38,7 @@ mod sound;
 mod spacers;
 mod statuses;
 mod streams;
+mod table;
 mod talking;
 mod temporary;
 mod themes;

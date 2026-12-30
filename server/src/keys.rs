@@ -117,6 +117,12 @@ impl Calls {
         self.whispers.as_ref().is_some_and(|all| lock(all).is_in_call(device, channel_id))
     }
 
+    /// Everyone with a device in that call.
+    pub fn people_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        places.unwrap_or_default().keys().map(|device| device.user).collect()
+    }
+
     /// True if this device is in the group of that call, and not only on its way in.
     pub fn is_member(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
@@ -721,6 +727,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
+    app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
