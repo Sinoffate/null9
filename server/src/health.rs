@@ -137,21 +137,26 @@ impl Gauge {
             return;
         }
         let is_over = self.has_all(|left| left >= self.limits.fine);
-        warn(about, self.level(), is_over, warnings);
+        if warn(about, self.level(), is_over, warnings) {
+            tracing::warn!(?about, level = ?self.level(), "this machine is running short");
+        }
     }
 }
 
-fn warn(about: About, level: Level, is_over: bool, warnings: &mut Vec<Warning>) {
+/// Whether there is a new one now.
+fn warn(about: About, level: Level, is_over: bool, warnings: &mut Vec<Warning>) -> bool {
     let before = warnings.iter().find(|warning| warning.about == about);
     if level > before.map_or(Level::Fine, |warning| warning.level) {
-        tracing::warn!(?about, ?level, "the host has to look at this machine");
         warnings.retain(|warning| warning.about != about);
         // The database keeps no more than this.
         let at = OffsetDateTime::now_utc().truncate_to_microsecond();
         warnings.push(Warning { about, id: Uuid::now_v7(), level, at });
-    } else if is_over {
+        return true;
+    }
+    if is_over {
         warnings.retain(|warning| warning.about != about);
     }
+    false
 }
 
 /// In bytes, as `df` and `free` count it.
@@ -695,7 +700,9 @@ impl Watcher {
             calls,
         };
         for (about, level) in Backups::levels(look.backups.as_ref(), now.at) {
-            warn(about, level, level == Level::Fine, &mut self.warnings);
+            if warn(about, level, level == Level::Fine, &mut self.warnings) {
+                tracing::warn!(?about, ?level, "the nightly backups need a look");
+            }
         }
         self.database.update(About::Database, &mut self.warnings);
         self.memory.update(About::Memory, &mut self.warnings);
