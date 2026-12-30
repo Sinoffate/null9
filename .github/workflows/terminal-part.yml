@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ["app/terminal_part/**", ".github/workflows/terminal-part.yml"]
   push:
-    branches: [main, claude/project-thread-rqmeaj]
+    branches: [main]
     paths: ["app/terminal_part/**", ".github/workflows/terminal-part.yml"]
   # New vulnerabilities turn up in code that has not changed.
   schedule:
