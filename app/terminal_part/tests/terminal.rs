@@ -283,6 +283,7 @@ fn harmful_output_types_nothing_and_shows_only_rows() {
                     assert_eq!(input, format!("{expected:?}"), "{name}");
                 }
                 let seen = app.wait_for_text("window", "END");
+                println!("{name}: fine");
                 assert!(!seen.contains("HARM"), "{name}: {seen}");
             }
         }
@@ -365,9 +366,28 @@ fn ends_only_the_program(what: &str) {
     assert_ends(&shell);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_title_without_end_ends_only_the_program() {
     ends_only_the_program("title");
+}
+
+/// Windows waits for the end of a title itself, so nothing of it gets here.
+#[cfg(windows)]
+#[test]
+fn a_title_without_end_never_reaches_the_program() {
+    let mut app = App::new("fill", &["title"]);
+    app.expect(STARTED);
+    let shell = app.process("shell");
+    let program = system::Process::new(app.program.id());
+    for _ in 0..100 {
+        assert!(program.memory() < 50 << 20);
+        sleep(Duration::from_millis(100));
+    }
+    app.picture("window", true);
+    drop(app.to.take());
+    app.wait_for_end();
+    assert_ends(&shell);
 }
 
 #[test]
