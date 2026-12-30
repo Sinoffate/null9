@@ -107,6 +107,25 @@ everyone. That is why there is only one narrow kind.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
 
+## Emoji of a server
+
+Everyone who reads a channel loads the emoji in it, so they follow the rules for profile
+pictures.
+
+- The app draws the file that someone picks again as a small PNG, still or moving. The server
+  takes only that kind, checks its outline and never decodes it. The app checks what it
+  receives in the same way before decoding it.
+- Only members of a server can load its emoji. A message or a reaction can name only those of
+  its own server, so nobody can learn what another server has.
+- Adding, renaming and removing them takes a permission of its own, and goes in the log.
+- Removing one erases its picture at once. Its name stays in old messages and reactions, and
+  a new emoji with the same name does not take its place there.
+- The host sets how much space they take, so nobody with the permission can fill the disk.
+- Deleting an account erases the emoji that the person added, as it does the themes they
+  shared.
+- They hold still for people who turned off moving pictures, or whose system asks for less
+  motion.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.
