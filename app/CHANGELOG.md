@@ -84,6 +84,9 @@ The first version of the app, for testing calls between a few people.
   settings. It goes along when you share the theme. Older versions can not read such a theme.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
+- Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
+  Windows and Linux: skulls, candles and sixty switches that do nothing. Your calls and
+  messages work as always, and "Normal view" at the top brings you back.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,

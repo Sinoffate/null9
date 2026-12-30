@@ -696,8 +696,7 @@ product's name or logo for it.
 An interface is another way to lay out the whole app. The normal view, which the rest of this
 page describes, stays the default. On a computer, people choose one under Look in the
 settings, from cards with a small picture and one line each. The choice is kept on the device
-and is not part of a theme. While there is none besides the normal view, the settings do not
-show the choice. A phone keeps its own layout.
+and is not part of a theme. A phone keeps its own layout.
 
 These rules hold for every interface, and the app keeps the first five itself:
 
@@ -715,6 +714,38 @@ These rules hold for every interface, and the app keeps the first five itself:
 To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the list in
 `app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
 `app/test/interfaces/every_interface_test.dart` then run for it too.
+
+### The Grim Engine
+
+![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
+
+A joke that works. Everything the normal view does in a call or a text channel can be done
+here, between toys that do nothing at all. "Pages" leads to search, threads, streams and
+people.
+
+- **Real:** the messages and the field to write in, on old paper with a tab for each channel.
+  Whoever is in the call, as a hooded skull with their signs, their menu and a volume crank.
+  The first four signs at the top say who talks, whether your microphone is open, what is new
+  and whether the call is encrypted. The last gauge is the real ping.
+- **"Buttons that just work"** is the call bar of the normal view, with every sign and
+  warning. It is plain on purpose, never tilts, and nothing is ever drawn over it. It grows
+  over the switches when it has more to say.
+- **Joining** takes four silly steps: wheel, writ, seal and femur. Only the last one joins.
+  "Just join" beside them does the same in one press. A writ is good for one channel.
+- **Toys:** sixty switches, the candles, the organ, the other signs and gauges. They are
+  silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
+  messages upside down, never what you write.
+- **The sending machine** starts its show after a message has left, and holds nothing up.
+- **Under the grate** is a button that leads back to the normal view after five seconds.
+- With reduced motion in the system, nothing swings, flies or drifts. Without a call and
+  without a toy in use, everything stands still, as it does while the window is not in use.
+- What stands still is kept as a picture, and a computer that draws slowly gets fewer
+  movements, so that it takes little from a game beside it.
+- In a small window, the candles, the organ and other toys give way first.
+
+It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
+it does not follow the person's theme. A test checks that its text can be read. All drawings
+are our own.
 
 ## When something is missing or wrong
 

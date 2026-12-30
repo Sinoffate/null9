@@ -1,7 +1,12 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/grim/grim_colours.dart';
+import 'package:null9/recording/recording_parts.dart';
 
+import '../fake_call_service.dart';
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
 
@@ -52,6 +57,8 @@ final callButtons = [
 ];
 
 void main() {
+  // Fonts that arrive in the middle of a test start a frame after its end.
+  setUpAll(GrimFonts.load);
   setUp(() => it = OpenApp()..watcher = FakeWatcher());
 
   test('Each has an id of its own', () {
@@ -116,6 +123,76 @@ void main() {
           semantics.dispose();
         });
       }
+
+      for (final scale in [1.0, 1.5]) {
+        testDesktop('has the encryption sign and a warning about someone in '
+            'reach in the smallest window, with text at $scale', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          it.settings.interface = one.id;
+          await it.open(tester, size: one.leastSize);
+          await it.session.knownDevices.verify(
+            userId: 'tess',
+            deviceKey: 'an older key',
+            name: 'Tess',
+            username: 'tess',
+          );
+          await joinStaffRoom(tester);
+          it.calls.state.value = const CallState(
+            phase: CallPhase.inCall,
+            code: '1',
+            notPrivate: null,
+            people: [
+              FakeCallService.me,
+              CallPerson(
+                id: 'tess:1',
+                name: 'Tess',
+                isMe: false,
+                isMuted: false,
+                isEncrypted: true,
+                deviceKey: 'a new key',
+              ),
+            ],
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(normalView.hitTestable(), findsOne);
+          expect(find.text('Encrypted').hitTestable(), findsWidgets);
+          await tapOn(tester, find.text('Check who is here').hitTestable());
+          expect(find.byType(Dialog), findsOne);
+        });
+      }
+
+      testDesktop('shows who records for as long as they do', (tester) async {
+        it.settings.interface = one.id;
+        await it.open(tester);
+        await joinStaffRoom(tester);
+        it.calls.state.value = const CallState(
+          phase: CallPhase.inCall,
+          people: [
+            CallPerson(
+              id: 'tess:1',
+              name: 'Tess',
+              isMe: false,
+              isMuted: false,
+              isEncrypted: true,
+            ),
+          ],
+          notPrivate: null,
+        );
+        it.calls.showRecordings(const [
+          RecordingSign(id: 't1', personId: 'tess:1'),
+        ]);
+        await tester.pumpAndSettle();
+        // The notice can be closed, and then something else has to say it.
+        await tapOn(tester, find.byTooltip('Close this message'));
+        final signs = find.byWidgetPredicate(
+          (one) => one is RecordingMark || one is RecordingPanel,
+        );
+        expect(signs.hitTestable(), findsWidgets);
+      });
 
       testDesktop('fits with large text', (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = 1.5;

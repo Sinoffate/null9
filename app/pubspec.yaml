@@ -73,6 +73,8 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
+    # Of the Grim Engine, which loads its fonts itself, once someone opens it.
+    - fonts/grim/
 
   fonts:
     - family: Atkinson Hyperlegible Next

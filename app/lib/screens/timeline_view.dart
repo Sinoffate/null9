@@ -23,6 +23,23 @@ import 'parts.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
 
+/// Lets an interface change how the messages below it look, without the field to write in.
+class MessagesFrame extends InheritedWidget {
+  const MessagesFrame({super.key, required this.wrap, required super.child});
+
+  /// Has to answer the same kinds of widgets every time, or the messages lose their place.
+  final Widget Function(Widget messages) wrap;
+
+  static Widget _around(BuildContext context, Widget messages) =>
+      context.dependOnInheritedWidgetOfExactType<MessagesFrame>()?.wrap(
+        messages,
+      ) ??
+      messages;
+
+  @override
+  bool updateShouldNotify(MessagesFrame old) => old.wrap != wrap;
+}
+
 /// The messages of a channel or a thread, and the box to write in.
 class TimelineView extends StatefulWidget {
   const TimelineView({
@@ -494,7 +511,10 @@ class _TimelineViewState extends State<TimelineView>
             ),
       );
     }
-    return SelectionArea(child: CopiedMessages(child: _messages()));
+    return MessagesFrame._around(
+      context,
+      SelectionArea(child: CopiedMessages(child: _messages())),
+    );
   }
 
   @override
