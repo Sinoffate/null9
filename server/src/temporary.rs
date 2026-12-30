@@ -25,12 +25,13 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
+    role_limits::Limit,
     text,
 };
 
 type State = axum::extract::State<App>;
 
-const PER_SERVER: i64 = 50;
+pub const PER_SERVER: i64 = 50;
 const MOST_PEOPLE: i32 = 100;
 
 /// How long one stays while nobody is in it. Also the time to join a new one.
@@ -69,23 +70,26 @@ fn check_people(max_people: Option<i32>) -> Result<()> {
 
 impl Create {
     /// Checks everything but the permission. Lock the server first.
-    pub async fn check(&self, app: &App, db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    pub async fn check(&self, app: &App, db: &mut PgConnection, access: &Access) -> Result<()> {
         check_people(self.max_people)?;
         if app.media.is_none() {
             // Nobody could join it, and nothing would ever delete it.
             return Err(Error::Unavailable("Calls are not set up on this server."));
         }
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM temporary_channels t JOIN channels c ON c.id = t.channel_id
+        let (count, own): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE t.made_by = $2)
+             FROM temporary_channels t JOIN channels c ON c.id = t.channel_id
              WHERE c.server_id = $1",
         )
-        .bind(server_id)
+        .bind(access.server_id)
+        .bind(access.user_id)
         .fetch_one(db)
         .await?;
         if count >= PER_SERVER {
             return Err(Error::Conflict("This server has too many temporary channels."));
         }
-        Ok(())
+        let refusal = "You already have as many temporary channels as your roles allow.";
+        access.limits.require(Limit::TemporaryChannels, own + 1, refusal)
     }
 
     pub async fn save(
