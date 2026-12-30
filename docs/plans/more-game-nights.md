@@ -80,8 +80,8 @@ server's information. We read "group" as one Null9 server.
 - **Who sees it:** each entry and each section can be limited to roles. A new section with an
   address or a password starts closed to everyone but those who manage the shelf, until they pick
   roles.
-- **A closed section** shows neither its title nor that it exists. Search and notifications leave
-  it out too. The server checks this for every request and file.
+- **A closed section** shows neither its title nor that it exists. The server never sends it to
+  the app of someone without the role. No number, gap, search or notification gives it away.
 - **Who may edit:** a new permission. Earlier versions are kept for 30 days, so that a mistake can be
   taken back. Someone who may not see a section can't see its earlier versions.
 - **The panel of game servers from the first plan** follows the shelf, because it would otherwise
@@ -93,7 +93,8 @@ server's information. We read "group" as one Null9 server.
   - The server's log says only "a game server" to them.
 - **A game server without a section** shows to every member. The host is told so when adding one.
 - **Whoever runs the Null9 server can read all of it,** also passwords of game servers. The app says
-  so where people type one, and [streamer mode](../security-model.md#streamer-mode) hides them.
+  so where people type one, and [streamer mode](../security-model.md#streamer-mode) hides them. They
+  are never logged.
 - **Links to other parts:** [games in common](https://github.com/Sinoffate/null9/pull/541) can lead to
   an entry, and an entry can start "Ask for players".
 - **Built to be used again:** step 6 of the [roadmap](../roadmap.md) has shared notes for each
@@ -134,6 +135,8 @@ server's information. We read "group" as one Null9 server.
   werewolves, see that too.
 - **At night, the server mutes everyone who joined the game.** It takes away the right to send
   sound, as when a moderator mutes someone. So it does not depend on each app.
+- **It mutes everyone in the game alike,** never by role. Otherwise the mute would give away who is what.
+  Each person sees that the game muted them.
 - **Everyone agrees first.** People press "Join the game" and are told that it can mute them. Leaving
   the game ends that at once. Those who did not join are never muted by it.
 - **When the night ends,** nobody's microphone opens by itself. Each person is as they were before,
@@ -218,8 +221,8 @@ server's information. We read "group" as one Null9 server.
 - **One buffer for two features:** rewinding a stream, from the
   [plan for calls and streams](https://github.com/Sinoffate/null9/pull/561), uses the same one.
 - **Playing clips is a large part too.** The app plays no video files today, and a file from a stranger
-  can attack the program that opens it. It should play only the narrow kind of file that Null9
-  writes, in the [program without keys](../decisions/0011-own-build-of-the-media-library.md) that
+  can attack the program that opens it. It must play only the narrow kind of file that Null9
+  writes, after a strict check, and only in the [program without keys](../decisions/0011-own-build-of-the-media-library.md) that
   decodes streams. Until that exists, a clip is a file to download.
 - **Your own screen without streaming** comes second. It means recording the screen all the time,
   which costs a game some speed and can catch private things.
@@ -231,7 +234,7 @@ server's information. We read "group" as one Null9 server.
 
 A friend watches a stream, and their gamepad works in the game of the person who streams.
 
-What we propose. `security-engineer` has not agreed to it yet:
+`security-engineer` [agrees](https://github.com/Sinoffate/null9/pull/562) with this shape:
 
 - **A gamepad and nothing else:** a fixed set of buttons, sticks and triggers. Never a keyboard, a
   mouse or text, because those could do anything on the computer.
@@ -242,10 +245,15 @@ What we propose. `security-engineer` has not agreed to it yet:
   and signed between just those two devices with the same library as calls. So neither the server
   nor another viewer can make up a press.
 - **A small program without keys** makes the gamepad for the game. It takes only messages of one
-  fixed size and form. If nothing arrives for a moment, it lets go of all buttons.
+  fixed size and form, checks every value in them, and limits how many it takes in a second. If
+  nothing arrives for a moment, it lets go of all buttons.
+- **If the two never compared codes,** the app says so clearly at the moment of handing over, and
+  asks. It does not forbid it.
 
-**What stands in the way is Windows.** A game only sees a gamepad that a driver makes. What we found
-on 30 December 2026:
+**Linux comes first. There is no Windows version for now,** because `security-engineer` accepts none
+of the ready-made drivers there. It needs one that is maintained, has a clean licence, is signed
+through Microsoft, and contacts nobody. A game only sees a gamepad that a driver makes. What we
+found on 30 December 2026:
 
 | Way | Problem |
 | --- | --- |
@@ -253,7 +261,7 @@ on 30 December 2026:
 | [LizardByte's new driver](https://github.com/LizardByte/libvirtualhid) | Each person who streams needs a paid licence, and [the driver checks it online](https://app.lizardbyte.dev/2026-08-16-introducing-libvirtualhid-and-virtual-hid-driver/) |
 | [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) | Signs its driver on the computer, with a certificate that it makes the computer trust. It needs administrator rights |
 | A driver of our own | Has to be signed the way Microsoft asks, and maintained by us |
-| Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click, and a [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026 |
+| Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click, and a [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026. So only the small program may use it, and it needs libinput 1.31.2 or newer |
 
 - **Works today:** Steam's own
   [Remote Play Together](https://store.steampowered.com/remoteplay) does this for local multiplayer
@@ -261,18 +269,10 @@ on 30 December 2026:
 - **Anti-cheat programs** can take a made-up gamepad for cheating. The app has to say so.
 - **Left out:** keyboard and mouse, controlling the computer, and playing from a phone.
 
-## What needs an answer first
+## What is agreed, and what is not known
 
-From `security-engineer`:
-
-1. Does [pass the controller](#pass-the-controller) have the right shape, and is any way on Windows
-   acceptable?
-2. May the server mute people for [secret roles](#secret-roles) if they agreed to it?
-3. Is it right that a closed section of the [game shelf](#game-shelf) also hides the game server in the panel?
-4. May [settings for each game](#settings-for-each-game) look for running games with a switch of its
-   own, without telling the server?
-5. Are the rules for [instant clips](#instant-clips) enough, with no voices and a sign for the
-   person who streams?
+`security-engineer` answered on 30 December 2026, and the conditions are in the sections above. The new
+build of the media library and the playing of clips each need a full review when they are built.
 
 Not known yet:
 
