@@ -17,7 +17,9 @@ use crate::{
     log::Entry,
     permissions::Permissions,
     reports,
+    role_limits::{Limit, Limits},
     roles::{self, Role},
+    seerr,
     spacers::Spacer,
     text, threads,
 };
@@ -40,6 +42,8 @@ pub struct Server {
     /// Older servers have none, and know no cameras.
     #[sqlx(flatten)]
     camera_limits: CameraLimits,
+    /// Where members ask for films and series, or null.
+    seerr_address: Option<String>,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -60,6 +64,15 @@ pub struct ScreenLimits {
 }
 
 impl ScreenLimits {
+    /// What someone with these limits may send in a server with these ones.
+    pub fn for_person(self, limits: &Limits) -> Self {
+        Self {
+            max_height: limits.lower(Limit::ShareHeight, self.max_height),
+            max_fps: limits.lower(Limit::ShareFps, self.max_fps),
+            max_kbps: limits.lower(Limit::ShareKbps, self.max_kbps),
+        }
+    }
+
     fn check(&self) -> Result<()> {
         // The lowest values that still give a readable picture.
         let rules = [
@@ -83,6 +96,8 @@ pub struct Details {
     server: Server,
     /// What the caller may do in the server as a whole.
     permissions: Permissions,
+    /// The most that the caller's roles let them do. Those of the server apply as well.
+    limits: Limits,
     /// When the caller's timeout ends, if they have one.
     #[serde(with = "time::serde::rfc3339::option")]
     timed_out_until: Option<OffsetDateTime>,
@@ -93,7 +108,7 @@ pub struct Details {
     /// The rows between them that nobody can open.
     spacers: Vec<Spacer>,
     threads: threads::Summary,
-    /// The largest file that can be shared, or null when file sharing is off.
+    /// The largest file that the caller can share, or null when file sharing is off.
     max_file_bytes: Option<i64>,
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
@@ -119,6 +134,9 @@ pub struct Update {
     /// Left out: no change. Null: turn it off.
     #[serde(default, deserialize_with = "present")]
     away: Option<Option<away::Set>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    seerr_address: Option<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -130,7 +148,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -190,7 +208,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -202,12 +220,16 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let Listed { groups, channels, spacers } = channels::listed(&mut db, &access).await?;
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
     let threads = threads::summary(&mut db, user_id, &visible).await?;
-    let max_file_bytes = app.files.as_ref().map(|store| store.config.max_file_bytes);
+    let max_file_bytes = app.files.as_ref().map(|store| {
+        let own = access.limits.get(Limit::FileBytes);
+        own.map_or(store.config.max_file_bytes, |own| own.min(store.config.max_file_bytes))
+    });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
+        limits: access.limits,
         timed_out_until: access.timed_out_until,
         roles,
         groups,
@@ -236,6 +258,10 @@ pub async fn update(
     if body.max_viewers.is_some_and(|most| !(0..=MOST_VIEWERS).contains(&most)) {
         return invalid(format!("max_viewers must be from 0 to {MOST_VIEWERS}."));
     }
+    let seerr_address = match body.seerr_address {
+        Some(Some(typed)) => Some(Some(seerr::address(&typed)?)),
+        other => other,
+    };
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
@@ -255,10 +281,17 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_seerr: Option<String> =
+        sqlx::query_scalar("SELECT seerr_address FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     let recording = body.recording_allowed.unwrap_or(old_recording);
 
     let mut needed = Permissions::NONE;
-    if name.as_ref().is_some_and(|name| *name != old_name) {
+    if name.as_ref().is_some_and(|name| *name != old_name)
+        || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+    {
         needed = needed | Permissions::MANAGE_SERVER;
     }
     if body.screen_limits.as_ref().is_some_and(|limits| *limits != old_limits)
@@ -318,6 +351,14 @@ pub async fn update(
             .bind(id)
             .bind(limits.max_cameras)
             .bind(limits.max_height)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(address) = seerr_address {
+        entry = entry.change("seerr_address", old_seerr, &address);
+        sqlx::query("UPDATE servers SET seerr_address = $2 WHERE id = $1")
+            .bind(id)
+            .bind(address)
             .execute(&mut *tx)
             .await?;
     }

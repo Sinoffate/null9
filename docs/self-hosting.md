@@ -424,6 +424,23 @@ NULL9_PRIVACY_URL="https://example.org/privacy"
 - The last one is optional.
 - Put a backslash before any `"`, `\` or `$` in the text.
 
+### Let people ask for films and series
+
+If you run [Seerr](https://docs.seerr.dev/) with a Plex server, a Null9 server can tell its members
+where it is, so that they can [ask for films and series](media-requests.md) in the app. **The app
+part is not built yet.** What it will need:
+
+- **An HTTPS address for Seerr that members can reach,** without a path, such as
+  `https://requests.example.com`.
+- **Only enter the address of a Seerr that you, or someone you trust, controls.** Everyone who signs in
+  there gives it a token that opens their entire Plex account. If the name ever ends up with
+  someone else, they could collect those tokens, so take the address out before you give up the name.
+- Seerr's setting "Enable New Plex Sign-In" lets in people who have access to your Plex server and are
+  new to Seerr. Without it, add them there first.
+
+**If you are a member:** a separate, free Plex account that has only the group's library shared with
+it is safer than your main one. Whoever misuses its token then gets little.
+
 ### Delete an account
 
 People can delete their own account. You can do it for them, for example when a parent asks:
