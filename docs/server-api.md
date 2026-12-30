@@ -1780,6 +1780,7 @@ null9-server reset-password ann
 null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
 null9-server healthcheck
+null9-server check-backups
 ```
 
 `reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
@@ -1788,5 +1789,10 @@ their authenticator app or security keys, and their recovery codes.
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a
 member of all of them.
+
+`check-backups` runs until it is stopped, next to the [nightly backups](self-hosting.md#back-up-every-night). When a
+backup was restored into the database that `DATABASE_URL` names and a table `backup_check.answer` is there, it
+starts the server on that database for a moment. It then writes `ok`, `failed`, or `older` if the
+database is from a newer version. Never point it at the real database.
 
 `GET /healthz` answers `200` when the server and its database work.

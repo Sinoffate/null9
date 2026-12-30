@@ -34,7 +34,7 @@ GOOD = "0.3.0-test.7"
 BAD = "0.3.0-test.8"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "update", "backups", ".env", "settings.env", "compose.override.yaml")
+LEFT = ("secrets", "files", "nightly", "update", "backups", ".env", "settings.env", "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 
@@ -221,8 +221,17 @@ def main(work):
         label = run("docker", "inspect", "--format", '{{index .Config.Labels "kept"}}', f"{PROJECT}-server-1")
         check("the owner's compose.override.yaml still counts", label == "yes-it-is", label)
 
+    def keeps_backups():
+        parts = compose("ps", "--format", "{{.Service}} {{.State}}").splitlines()
+        images = {
+            run("docker", "inspect", "--format", "{{.Image}}", f"{PROJECT}-{name}-1") for name in ("server", "backup-check")
+        }
+        check("the nightly backups go on, with a check that fits the server",
+              {"backup running", "backup-check running"} <= set(parts) and len(images) == 1, [parts, images])
+
     server = Server()
     server.wait()
+    run("./backups.sh", "on", cwd=DEPLOY)
     code = (DEPLOY / "secrets/setup-code").read_text().strip()
     server.token = server.ask("POST", "/setup", {"code": code, "username": "ann", "password": PASSWORD})["token"]
     server.ask("POST", "/servers", {"name": "Kept"})
@@ -324,6 +333,7 @@ def main(work):
     check("nobody has to sign in again, and all is there", server.ask("GET", "/servers")[0]["name"] == "Kept")
     check("the server knows its version", server.ask("GET", "/version")["version"] == GOOD)
     keeps_override()
+    keeps_backups()
     said = (DEPLOY / "from-the-update").read_text()
     check("the new setup.sh reaches neither Docker nor the helper", said == "ran\n", said)
     check("the owner's settings, keys and helper stay", (DEPLOY / "app-updates.sh").read_bytes() == kept and
@@ -357,6 +367,7 @@ def main(work):
         devices = database("-c", "SELECT count(*) FROM direct_devices WHERE device_key = 'kept'")
         check("private messages are back too", devices == "1", devices)
         keeps_override()
+        keeps_backups()
 
     is_back("a version that does not start is undone", update(server), "did-not-start")
     helper = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
@@ -392,7 +403,7 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "clear-files.sh", "compose.yaml", "database-setup.sh", "livekit.yaml", "restore.sh",
+            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "database-setup.sh", "livekit.yaml", "restore.sh",
             "setup.sh")))
     }
     with tempfile.TemporaryDirectory() as temporary:

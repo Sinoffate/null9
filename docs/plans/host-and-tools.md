@@ -1,8 +1,8 @@
 # Looking after a server, and tools for a group
 
 Ten features that the project owner picked on 30 December 2026. They follow the [first plan](chat-and-hosting.md) for chat and
-hosting, and its rules hold here too. The owner approved this plan the same day. **Nothing of it is
-built yet.** The order among everything else is on
+hosting, and its rules hold here too. The owner approved this plan the same day. **Only the
+[nightly backups](../self-hosting.md#back-up-every-night) are built,** without their warnings in the app. The order among everything else is on
 [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 
 | Group | Feature | Size | Needs first |

@@ -1,5 +1,6 @@
 use std::{
     io::{BufRead, IsTerminal, Read},
+    net::SocketAddr,
     process::ExitCode,
     time::Duration,
 };
@@ -8,7 +9,8 @@ use null9_server::{
     App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
 };
 use sqlx::{
-    ConnectOptions, Connection, PgPool,
+    ConnectOptions, Connection, PgConnection, PgPool,
+    migrate::MigrateError,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use tokio::{
@@ -29,6 +31,7 @@ Usage: null9-server [command]
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
   healthcheck                 Exit with 0 if the server on this machine is healthy
+  check-backups               Try out each backup that deploy/backup.sh restores for a test
 
 create-admin and reset-password read the password from standard input.
 delete-account reads the username from it once more, to confirm.
@@ -53,6 +56,7 @@ async fn main() -> ExitCode {
             delete_account(username, Some(heir)).await
         }
         ["healthcheck"] => healthcheck().await,
+        ["check-backups"] => check_backups().await,
         _ => Err(USAGE.into()),
     };
     match result {
@@ -123,14 +127,25 @@ async fn stop_signal() {
 }
 
 async fn database() -> Result<PgPool, String> {
-    let options: PgConnectOptions = config::database_url()?
-        .parse()
-        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL address.")?;
-    let unreachable = |e| format!("Cannot connect to the database: {e}");
+    let options = database_options()?;
     // Updating the tables may take a while, so it gets no time limit.
     let mut setup = options.connect().await.map_err(unreachable)?;
     MIGRATOR.run(&mut setup).await.map_err(|e| format!("Cannot update the database: {e}"))?;
     setup.close().await.map_err(unreachable)?;
+    pool(options).await
+}
+
+fn database_options() -> Result<PgConnectOptions, String> {
+    config::database_url()?
+        .parse()
+        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL address.".into())
+}
+
+fn unreachable(error: sqlx::Error) -> String {
+    format!("Cannot connect to the database: {error}")
+}
+
+async fn pool(options: PgConnectOptions) -> Result<PgPool, String> {
     PgPoolOptions::new()
         .max_connections(20)
         .acquire_timeout(Duration::from_secs(10))
@@ -138,6 +153,74 @@ async fn database() -> Result<PgPool, String> {
         .connect_with(options.options([("statement_timeout", "25s")]))
         .await
         .map_err(unreachable)
+}
+
+/// Waits for `deploy/backup.sh` to restore a backup into a database of its own, and then
+/// tries whether this server runs on it. Its container has no network and never sees the
+/// real database.
+async fn check_backups() -> Result<(), String> {
+    let options = database_options()?;
+    let check = async {
+        loop {
+            // Between two tests there is no database at all.
+            if let Ok(mut db) = options.connect().await {
+                if is_asked(&mut db).await.unwrap_or(false) {
+                    let said = try_backup(&mut db, &options).await;
+                    tracing::info!(said, "tried a backup");
+                    let answer = sqlx::query("INSERT INTO backup_check.answer VALUES ($1)");
+                    if let Err(error) = answer.bind(said).execute(&mut db).await {
+                        tracing::warn!(%error, "cannot answer");
+                    }
+                }
+                let _ = db.close().await;
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    };
+    tokio::select! {
+        () = check => {}
+        () = stop_signal() => {}
+    }
+    Ok(())
+}
+
+async fn is_asked(db: &mut PgConnection) -> sqlx::Result<bool> {
+    let table = "SELECT to_regclass('backup_check.answer') IS NOT NULL";
+    Ok(sqlx::query_scalar(table).fetch_one(&mut *db).await?
+        && sqlx::query_scalar("SELECT NOT EXISTS (SELECT FROM backup_check.answer)")
+            .fetch_one(db)
+            .await?)
+}
+
+/// `older` means that the database is from a newer server than this program.
+async fn try_backup(db: &mut PgConnection, options: &PgConnectOptions) -> &'static str {
+    match MIGRATOR.run(db).await {
+        Ok(()) => {}
+        Err(MigrateError::VersionMissing(_)) => return "older",
+        // The error itself could hold a piece of what people wrote.
+        Err(_) => return "failed",
+    }
+    match start_on(options.clone()).await {
+        Ok(()) => "ok",
+        Err(_) => "failed",
+    }
+}
+
+/// Starts the whole server on a database, asks it whether it is well, and stops it.
+async fn start_on(options: PgConnectOptions) -> Result<(), String> {
+    let db = pool(options).await?;
+    let app = App::new(db.clone(), config::Config::from_env()?);
+    let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
+    let address = listener.local_addr().map_err(|e| e.to_string())?;
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(serve(app, listener, async {
+        let _ = stopped.await;
+    }));
+    let health = ask_health(address).await;
+    drop(stop);
+    let _ = server.await;
+    db.close().await;
+    health
 }
 
 async fn create_admin(username: &str) -> Result<(), String> {
@@ -271,6 +354,10 @@ async fn healthcheck() -> Result<(), String> {
     if address.ip().is_unspecified() {
         address.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
     }
+    ask_health(address).await
+}
+
+async fn ask_health(address: SocketAddr) -> Result<(), String> {
     let check = async {
         let mut stream = TcpStream::connect(address).await?;
         stream.write_all(b"GET /healthz HTTP/1.0\r\n\r\n").await?;
