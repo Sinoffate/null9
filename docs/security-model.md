@@ -376,6 +376,9 @@ These have a security design. Nothing of them is built yet:
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+- [Signing in with your own login service](own-login.md), and losing the way in when removed there
+- [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
+- [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 
 ## What we do not promise
 
