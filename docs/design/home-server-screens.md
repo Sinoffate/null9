@@ -190,15 +190,28 @@ would go around the question.
 ## Beyond the plan
 
 These points came up while drawing. `planner` agreed to them on 2026-12-30, and the plan says the same.
-`security-engineer` has not answered yet on points 1, 3, 4 and 5.
+`security-engineer` [agreed too](https://github.com/Sinoffate/null9/pull/666), with the conditions
+below, and looks at both parts again once they are built.
 
 1. **Every member who sees a game server sees who restarted it last.** The plan had the name only in the
    log. People who were thrown out of a game would otherwise ask around.
+   - Only the last restart shows. Earlier ones are in the log, for those who may read it.
+   - The name is looked up each time, so a deleted account shows as "Deleted account".
 2. **The host can say that a game's number is wrong.** Valheim with crossplay always
    reports 0, and "Nobody is playing" would lead someone to end a running game.
-3. **"Join" needs a numeric address,** but the host may write a name. The app would look the name up on the
-   person's own device, and open Steam only with an address and port that it has checked itself.
+3. **"Join" needs a numeric address,** but the host may write a name. The app looks the name up on the
+   person's own device, only once they press "Join" and never when the page opens.
+   - The link for Steam is built only from a checked numeric address and a port from 1 to 65535. Nothing else
+     that the host wrote goes into it.
+   - Addresses in a home network are fine. The device's own (`127.0.0.0/8` and `::1`) are refused, and so is
+     anything that is not a host and a port.
+   - "Copy address" copies only a host and port that passed the same check.
+   - If the check or the lookup fails, the line says "This address does not work. Whoever runs this server can
+     correct it".
 4. **Someone who manages the server but can't choose** learns nothing about hidden game servers from
-   the settings.
+   the settings: no number, no gap and no word that there are any.
 5. **A title posted to a channel** is readable for people who can't open that Plex server. On the shelf
-   nobody sees such titles. Here a person decides it, and is told.
+   nobody sees such titles. Here a person decides it, and is told in plain words first.
+   - The message has only the title and its details, and nothing that gives access to the film.
+   - The shelf asks only the group's Plex server, and only for what this person may open there. It never looks at
+     their whole account.
