@@ -17,6 +17,7 @@ import '../voice_messages/voice_file.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'file_saver.dart';
+import 'file_source.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
 import 'shared_picture.dart';
@@ -57,7 +58,7 @@ class FileList extends StatelessWidget {
     this.saver = const SystemFileSaver(),
   });
 
-  final Null9Api api;
+  final FileSource api;
   final List<SharedFile> files;
 
   /// The name of whoever shared them, for a screen reader.
@@ -142,7 +143,7 @@ class _FileRow extends StatelessWidget {
 class _SaveButton extends StatefulWidget {
   const _SaveButton(this.api, this.file, this.saver);
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -215,7 +216,7 @@ class _Picture extends StatefulWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -322,7 +323,7 @@ class _Theme extends StatelessWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -352,7 +353,7 @@ class _Voice extends StatefulWidget {
     required this.player,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
   final Duration claimed;
@@ -443,7 +444,7 @@ class _LargePicture extends StatelessWidget {
     required this.save,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final Widget save;
 

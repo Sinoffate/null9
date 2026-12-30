@@ -13,10 +13,12 @@ import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
 import 'home_screen.dart';
 import 'parts.dart';
+import 'title_bar.dart';
 import 'welcome_screen.dart';
 
 /// The whole app.
@@ -29,6 +31,7 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
+    this.frame,
   });
 
   final AppModel app;
@@ -42,6 +45,9 @@ class Null9 extends StatefulWidget {
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
 
+  /// Null leaves the frame of the window to the system.
+  final WindowFrame? frame;
+
   @override
   State<Null9> createState() => _Null9State();
 }
@@ -54,16 +60,10 @@ class _Null9State extends State<Null9> {
   );
 
   Widget _app() {
-    final Null9(
-      :app,
-      :settings,
-      :updates,
-      :notifications,
-      :links,
-      :streamWindows,
-    ) = widget;
+    final Null9(:app, :settings, :updates, :notifications, :links) = widget;
+    final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
-    chosenInterface(settings)?.loadFonts();
+    interface?.loadFonts();
     final palette = appPalette(settings);
     return MaterialApp(
       title: 'Null9',
@@ -80,13 +80,14 @@ class _Null9State extends State<Null9> {
           mode: app.streamerMode,
           child: ListenableBuilder(
             listenable: app,
-            child: switch (streamWindows) {
-              final windows? => StreamWindowsLayer(
-                windows: windows,
+            child: _windows(switch (widget.frame) {
+              final frame? => FramedWindow(
+                frame: frame,
+                interface: interface,
                 child: child!,
               ),
               null => child!,
-            },
+            }),
             builder: (_, child) => ProfileScope(
               session: app.session,
               motion: settings.pictureMotion,
@@ -133,6 +134,12 @@ class _Null9State extends State<Null9> {
       ),
     );
   }
+
+  /// Around the app's own window, those of the streams.
+  Widget _windows(Widget child) => switch (widget.streamWindows) {
+    final windows? => StreamWindowsLayer(windows: windows, child: child),
+    null => child,
+  };
 }
 
 /// The system's text size, times the one chosen in the app.

@@ -21,6 +21,13 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Private messages with one person or a group of up to 10. Start one from someone's profile,
+  their menu, or the plus beside "Direct messages".
+- You choose who may write to you, under "Direct messages" in the settings. At first, messages
+  of someone new wait as a request until you accept them.
+- "Block" in the menu of a person stops their private messages, whispers and pokes. They are
+  not told.
+- Notifications about private messages say who wrote, and never what.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.
