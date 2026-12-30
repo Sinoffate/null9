@@ -487,6 +487,9 @@ show-names = yes
 | Valheim | `valve`, the game's port and 1 more, normally 2457 | Only with `-public 1`, which also puts it in the public list. With crossplay it always says 0 |
 | Factorio, Terraria | | Can't be asked this way |
 
+- **Tried so far,** on 30 December 2026: a real Minecraft Java server, version 1.7.9, with nobody, with two
+  people and stopped. Null9 said the same as the server each time. The games with `valve` were only
+  tried against a stand-in that follows Valve's description.
 - **If one does not answer,** check that its container publishes that port. For `valve` that is UDP.
 - `./game-servers.sh check` asks them once and changes nothing.
 - Run `on` again after a change to the file, and after an update of Null9. `off` stops it.
