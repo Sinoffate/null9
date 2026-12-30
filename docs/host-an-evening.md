@@ -16,6 +16,10 @@ security design for "Host an evening from your computer" in the [plan for the ho
 It is the same Null9 server as always, with one account, the host's, and one voice channel. Everyone else is a guest, by the rules for guests. So calls are encrypted in the same way, and nothing about
 who may do what is new. New are three things: how friends know that it is the right server, a door in the host's home network, and programs that listen on a PC with someone's whole life on it.
 
+**What follows from the rules for guests:** friends can speak, listen and watch, and only the host can share a screen or a camera. If the host leaves the call, it ends for everyone after 60 seconds.
+
+**The host's own app** signs in without a password. It starts the server, and gets its session through the pipe between the two.
+
 ## The invite
 
 It is a piece of text to paste into Null9. A link that a browser opens would need a domain. It holds:
@@ -38,7 +42,7 @@ takes ports from 1024 up only, tries each address once, and sends nothing before
   count, and a certificate that the rest of the internet trusts is refused too.
 - **There is no "connect anyway".** A wrong fingerprint is an error: "This is not the server from the invite."
 - **Every connection goes through one place in the code.** The app has several: requests, live updates, and the media library's own requests and its connection for setting up calls. The library makes some itself, so each has to be handed
-  a client that checks. One that is forgotten must fail, and not go around: the address has no certificate that a normal client accepts.
+  a client that checks. The [share part](../app/share_part/README.md), a program of its own that sends the host's screen, checks it as well. One that is forgotten must fail, and not go around: the address has no certificate that a normal client accepts.
 - **The exception holds for this evening only.** Nothing about it changes how the app checks other servers, and there is no switch for it elsewhere.
 - Voice and pictures have keys of their own, which are set up over the checked connection and [encrypted between the people](call-keys.md) on top.
 
@@ -54,8 +58,11 @@ takes ports from 1024 up only, tries each address once, and sends nothing before
 - **The app never changes a firewall by itself,** and doesn't ask for administrator rights. If Windows asks, the person decides.
 
 **Will it work?** If the address that the router reports is itself a private one or shared (`100.64/10`), the app says that friends from outside can't get in. If it is a public one, the app says "probably": only the first friend can really
-try it, because we have no company in the middle that could. The media server and the app ask no such service either: `use_external_ip` stays off, and the evening gives the app an empty list of helpers, because
-[LiveKit's apps otherwise ask public ones](https://github.com/livekit/livekit/blob/master/config-sample.yaml).
+try it, because we have no company in the middle that could. Three settings of LiveKit follow from that:
+
+- `use_external_ip` stays off, because it asks a public service. Instead `node_ip` is the address that the router reported, with `advertise_internal_ip` on for friends in the same house. Without `node_ip`, friends outside would be sent to an address in the host's home and hear nothing.
+- The port for voice and pictures is the same inside and outside, because the media server names only one.
+- **The friend's app sets an empty list of helpers itself.** The media server [adds public ones](https://github.com/livekit/livekit/blob/master/pkg/service/roommanager.go) when none are set, and the app would ask them.
 
 ## Programs on someone's own PC
 
@@ -63,10 +70,13 @@ A server at home usually has a machine of its own. This one runs next to photos,
 
 - **They can't read the person's files.** The server, the media server and the database run with rights to their own folder only: in an AppContainer on Windows, with Landlock and without new rights on Linux.
   If the trial shows that this can't be done, the feature isn't built. This is a condition and not a wish.
-- **They start no other programs,** and the media server and the Null9 server open no connections to anywhere but each other and people who came in.
+- **They start no other programs.**
+- **The Null9 server and the database reach nothing** but each other and the media server on this computer. Friends connect to them, never the other way round.
+- **The media server can't be shut off as tightly.** It has to send voice to the addresses that friends' apps name, and one of these could be a machine in the host's home. Landlock can limit ports, and not addresses. What stays possible for a harmful guest is to have it send small
+  packets for setting up a connection there, without seeing an answer. With `use_ice_lite`, it should never send first. The trial has to check that, and whether friends outside still get through.
 - **They live as long as the app.** If it closes or crashes, the system ends them too, through a job object on Windows and the matching signal on Linux.
 - **Only signed ones.** They come as a separate download, signed with the [release key](decisions/0006-signed-updates.md) like an update, with their version. The app checks the signature after the download and the files before each
-  start, and starts only the version that belongs to it. So nobody hosts with a hole that we closed long ago.
+  start, and starts only the version that belongs to it. If the app knows of a newer version, it asks to update before an evening. An old app that isn't allowed to look for new versions still hosts with old programs.
 - **Nobody gets an answer without a code.** The start page that other servers have, making accounts and setup are off. Wrong codes count towards the limits for guests.
 - **The app shows it all evening:** a line that says that this computer is open to the internet, until when, and "End evening". It keeps the computer awake during that time, and says so.
 
@@ -106,7 +116,7 @@ An evening can't become a lasting server. Whoever wants that [sets one up](self-
 
 - **An invite that gets around.** Its first 10 users get in. The host sees them, can take them out, and can end the invite and make a new one.
 - **Someone who floods the host's line.** They know the address now, and it often stays the same for weeks. Null9 can't help with that.
-- **A hole in one of the programs.** It would get as far as their own folder.
+- **A hole in one of the programs.** It would get as far as their own folder. From the media server, it could also send to other machines in the home.
 - **Malware on the host's PC.** It can do what the host can.
 
 ## How it is tested
@@ -114,15 +124,16 @@ An evening can't become a lasting server. Whoever wants that [sets one up](self-
 1. Between friend and host, someone shows another certificate, one from a public authority for the same address, and the right one together with another key. All connections of the app are tried one by one, also the media library's. Nothing is sent.
 2. A list from the network of everything that the app and the programs contact during an evening has only the router, the host and the friends on it.
 3. From outside and from the home network, only the two ports answer, and nothing without a code.
-4. Each program tries to read a file in the person's own folder, to start another program, and to reach another machine in the home network. All of it fails, on Windows and Linux.
+4. Each program tries to read a file in the person's own folder, and to start another program. The Null9 server and the database also try to reach another machine in the home network. All of it fails, on Windows and Linux. A guest's app names a machine in the host's home as its own address, and nothing arrives there.
 5. The app is killed, and the computer loses power, during an evening. No program runs on, the ports close, and the next start leaves neither folder nor ports.
 6. A made-up router sends huge answers, addresses of other machines, "for ever" only, and nothing. A second one pretends to be the router.
 7. A changed, older and unsigned program is not started.
-8. After the end, no typed name, address or key is found in the app's folders on either side.
+8. A friend outside and one in the same house hear each other and the host.
+9. After the end, no typed name, address or key is found in the app's folders on either side.
 
 ## Before it is built
 
-- **#644 says yes** to: the programs on Windows without administrator rights, shut off from the person's files and still able to talk to each other, and at least half of the group's homes reachable.
+- **#644 says yes** to: the programs on Windows without administrator rights, shut off from the person's files and still able to talk to each other over `127.0.0.1` or a local socket, the media server that never sends first, and at least half of the group's homes reachable.
 - [Guests](guests.md) are built and in use.
 - **Still open:** which program ends the TLS connection on the PC, since Caddy does that on a normal server, and how the database is shut off on Windows. A local socket is the first choice. If it has to be a port, only on `127.0.0.1` and with a random password.
 - The security review looks first at the check of the certificate in every connection, at the shutting off, and at the ports.

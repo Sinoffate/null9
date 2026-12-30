@@ -28,16 +28,23 @@ It uses OpenID Connect, the standard that these services share, with the library
 
 1. The app makes a random secret and keeps it. It starts an attempt at the Null9 server with a hash of the secret, and a port on its own device where it listens.
 2. The Null9 server makes `state`, `nonce` and the PKCE secret, keeps them in memory for 10 minutes, and gives the app the address to open.
-3. The person signs in, in the system's browser and never in a window inside the app. The login service sends the browser back to the Null9 server.
-4. **The Null9 server shows a page:** "Sign in to Null9 on *name of the device*?", with a button and a line that says to close the page if they did not just start this. Without
+   **The app opens only `https`,** and shows the name of the host first: "Sign in at login.example.com?" A dishonest server could otherwise have it open a file or a program.
+3. The person signs in, in the system's browser and never in a window inside the app. The login service sends the browser back to the Null9 server. There, `state` works once.
+4. **The Null9 server shows a page:** "Sign in to Null9 on *name of the device*?", or [what else gets approved](#steps-that-need-more), with a button and a line that says to close the page if they did not just start this. Without
    it, a program on the same device could use a browser that is still signed in, without anyone noticing.
+   **The press counts only from the browser that got the page:** the page has a random value for one use, once in the form and once in a cookie with `Secure`, `HttpOnly` and `SameSite=Strict`. Without both there is no ticket.
 5. After the press, the server trades the code for the tokens, checks them, and sends the browser on to the app with a ticket that works once, for one minute.
 6. The app hands in the ticket together with its secret, and gets an ordinary Null9 session.
 
 **Why the ticket goes through the person's own device:** someone could start an attempt on their own device and send the link to a friend. If the
 app only waited for the server, that friend's sign-in would open the account for the sender. Here the ticket arrives on the friend's device, where nobody has the
-secret for it. So the way back is always `127.0.0.1` with a port, or the app's own link on Android. The server takes nothing else as a target, and never a whole address.
+secret for it. The value in the page closes the other way round: whoever started the attempt knows `state` and could send the press themselves, and would get the ticket as the answer. So the way back is always `127.0.0.1` with a port, or the app's own link on Android. The server takes nothing else as a target, and never a whole address.
 Android can hand such a link to another app. That app has no secret either.
+
+**Nothing counts before the ticket is handed in with the secret.** That holds for all three uses: signing in, [tying an account](#which-account-it-is) and [a fresh sign-in](#steps-that-need-more). For the last two, the session that started the attempt has to hand it in. An answer of the
+login service alone changes nothing.
+
+**Limits:** 20 attempts an hour from one address, and 1,000 that wait at the same time.
 
 **The server checks** the signature with the keys of the login service, the issuer, that the token is for Null9, the time, and the `nonce`. It takes only signatures with a public
 key (RS256, ES256, EdDSA), never `none` or one made with the client secret. An unknown key makes it ask for the keys again, once a minute at most.
@@ -52,10 +59,12 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **Someone who has an account** ties it while signed in, with their Null9 password and their second step if they have one. The app shows which account gets tied. The other
   way round, "we found an account with your name", does not exist.
 - **Someone new** needs an invite, as today. The app sends it when the attempt starts, and the server checks it again when it makes the account. They pick a username and see the youngest age as
-  everyone does. With `NULL9_LOGIN_NEW_PEOPLE=everyone`, no invite is needed for the account.
-- **Tying ends the Null9 password** of that account. Otherwise someone who was removed there would still get in with it. The app says so before.
+  everyone does. With `NULL9_LOGIN_NEW_PEOPLE=everyone`, no invite is needed for the account. **Until the server has its first account,** nobody can use the login service. That account is made with the setup code, or a stranger could be first.
+- **Tying ends the Null9 password** of that account. Otherwise someone who was removed there would still get in with it. The app says so before. "Change password" is gone for tied accounts.
+- **Tying also ends every session of the account,** and gives the app that did it a new one. The others have no renewal token, so someone who was removed at the service would stay in on another device. **A tied account never has a session without such a token.**
 - **A second step in Null9 stays** if the person has one, and is asked after the login service. It protects them from whoever runs that service.
 - **Deleting a Null9 account** deletes the tie. Changing the address of the login service makes all ties useless, because the ids belong to the old one. The command from above says so.
+  A second one, `untie-all`, takes off all ties and makes a code for each account, which works once within 7 days. The host hands them out, and people tie their account to the new service with it.
 
 ## When someone is removed there
 
@@ -73,11 +82,12 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 
 ## Steps that need more
 
-Today, serious steps ask for the Null9 password again: updating the server, deleting an account, and changing the second step. An account that is tied has none, so the
+Today, serious steps ask for the Null9 password again: updating the server, deleting an account, changing the second step, and [starting over](direct-messages.md) with private messages. An account that is tied has none, so the
 app opens the browser once more, for a **fresh sign-in**:
 
 - The server asks with `prompt=login` and `max_age=0`, and takes the answer only if `auth_time` is later than the start of the attempt, less 30 seconds for clocks that differ. **Without `auth_time` the answer is no.** Some services
   leave the person signed in and ignore the question, and that must not count.
+- **The page in the browser names the step,** such as "Delete your Null9 account?"
 - It must be the same `iss` and `sub` as the account's.
 - The answer counts for one step, one session and 5 minutes, as `Purpose` does for the second step today. A sign-in for deleting an account can't update the server.
 - The second step in Null9 is asked as well, if the person has one.
@@ -87,14 +97,26 @@ app opens the browser once more, for a **fresh sign-in**:
 
 | What | Happens |
 | --- | --- |
-| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests, and goes on when the service answers again |
+| People who are signed in | Stay in for 24 hours after the last renewal that worked. Then the session rests: its live connection closes, its call ends and it gets no answers. It goes on when the service answers again |
 | Signing in, serious steps | Not possible, and the app says why |
 | Someone who was removed there meanwhile | Is still in, for 24 hours at most. The host can [remove or ban](security-model.md) them in Null9 at once |
 | The host | Has one account that keeps its Null9 password |
 
-- **At least one account that can host keeps its password.** The server refuses to tie the last one. The app advises a long password, a second step, and to keep it for emergencies.
+- **At least one account that can host keeps its password.** The server refuses to tie the last one, and to delete it. The app advises a long password, a second step, and to keep it for emergencies.
 - **On the machine,** `reset-password` works as today. For an account that is tied, it also takes off the tie, and says so.
 - An answer that is broken, late or not signed counts as "down", never as a yes and never as "removed".
+- **On a [spare server](spare-server.md)** people have to get in too. So it gets the client secret and the key that seals the renewal tokens, as it gets `two-factor-key`. Its address has to be allowed at the login service as well.
+
+## What is kept
+
+| What | Where | Until |
+| --- | --- | --- |
+| `iss` and `sub` of a tied account | Database | It is untied or deleted |
+| The renewal token of each session, sealed | Database | The session ends |
+| An attempt, with the name of the device | Memory | 10 minutes, or it is used |
+| When a sign-in ended because the service said so | Log of the server | 90 days |
+
+These go into the table in [children's privacy](childrens-privacy.md) when it is built.
 
 ## What this does not stop
 
@@ -107,14 +129,16 @@ app opens the browser once more, for a **fresh sign-in**:
 
 1. Against real Authentik, Authelia and Keycloak: sign in, disable the person, and measure how long each of their devices stays connected, in a call too. The same with back-channel logout.
 2. A made-up login service sends each kind of bad token: wrong signature, issuer, receiver, `nonce` and time, `none`, and one signed with the client secret. All are refused.
-3. An attempt that was started on one device and finished in the browser of another gives neither a session.
+3. An attempt that was started on one device and finished in the browser of another gives neither a session. The same for tying and for a fresh sign-in. The one who started it also sends the press themselves, with `state`, and gets no ticket.
 4. A ticket works once, not with another secret, and not after a minute. A target other than the two allowed is refused.
 5. Two accounts can't get the same id, also when both ask at the same moment. A person with the same name or email address as a member gets no account of theirs.
-6. After tying, the old Null9 password is refused at every address that takes one.
+6. After tying, the old Null9 password is refused at every address that takes one, and all sessions from before are over. No session of a tied account is without a renewal token.
 7. A fresh sign-in is refused if `auth_time` is missing or old, for another step, another session and another person.
 8. The service goes away for 25 hours and comes back. Nobody is signed out for good, and the host gets in all the time.
 9. No log holds a code, token, ticket or secret.
-10. A list of all addresses that ask for a password, taken from the code, shows that each uses the one function.
+10. A list of all addresses that ask for a password, taken from the code, shows that each uses the one function. A tied account can do each of these steps.
+11. A server gives the app an address with `file:`, `http:` and an app's own scheme. Nothing opens.
+12. Before the first account exists, a sign-in through the service makes none, also with `everyone`. The last host account with a password can't be tied or deleted.
 
 ## For whoever builds it
 

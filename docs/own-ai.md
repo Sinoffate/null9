@@ -39,9 +39,10 @@ Whatever would break one of these, such as summaries across channels, looking th
 
 - **The question,** if it stands in a channel. The answer then starts a thread. The rest of the channel is not sent.
 - **In a thread,** also the messages of that thread, the newest first until 8,000 characters are full. **Only those written after the AI was allowed in that channel.** Whoever wrote earlier did not see the sign.
-- **"Person 1" and "Person 2"** instead of names. No ids, no times, no roles, no statuses, and not who is there. A name that someone wrote into a message stays in it.
+- **"Person 1" and "Person 2"** instead of names, also where someone is mentioned. No ids, no times, no roles, no statuses, and not who is there. A name that someone wrote into a message stays in it.
 - Files, pictures, polls and reactions become "[a file]" and so on.
 - Messages that were deleted by then are not sent.
+- **Visitors from a [linked server](linked-servers.md) can't ask,** at least at first. They see the sign too, and what they write in such a thread can be given to the AI.
 - **Never** a private message. The server can't read those, and the app doesn't treat `@ai` as anything there. Never calls, and in the first version not the chats of streams.
 
 The request has a fixed text from Null9 first, then the messages. It offers the model no tools, and the server ignores everything in the reply but the text of the first answer. The
@@ -55,13 +56,15 @@ fixed text helps the answers. It is no protection, and no test may count on it.
   "AI" in the frame: the app draws it from the kind, never from a name.
 - **Plain text, shown as it is.** No links to press, no formatting, no emoji or pictures of the server, no [link preview](https://github.com/Sinoffate/null9/issues/471), and no text that opens anything.
 - **It mentions nobody.** The server doesn't look for mentions in this kind, and `@ai` in an answer starts nothing. Only the person who asked is notified.
-- The person who asked and moderators can delete it. If the question is deleted, its answer goes too, because it may repeat it. The same happens when the person deletes their account.
+- The person who asked and moderators can delete it. **If a message is deleted, every answer that was given it goes too,** because it may repeat it. The app says so before. The server keeps with each
+  answer which messages it got. The same happens when someone deletes their account.
 
 ## Where the host may point it
 
 - **Only on the machine:** the address and the name of the model stand in `settings.env`, a key for it in `secrets/`. No page in the app can change them. Otherwise someone who takes over the
   account of an administrator could have what people write sent elsewhere.
-- **Only to private addresses:** the machine itself, home networks (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`) and Tailscale (`100.64/10`). Not `169.254/16`, where some hosters answer with secrets of the machine.
+- **Only to private addresses:** the machine itself, home networks (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`) and Tailscale (`100.64/10`). Never `169.254/16`, `fe80::/10`, `fd00:ec2::254` or `100.100.100.200`,
+  where hosters answer with data and secrets of the machine.
 - The server looks up the name for each question, checks every address it gets, and connects to exactly the one it checked. It follows no redirects and uses no proxy.
 - **Without `https`, only on the same machine or over Tailscale** without a warning. For another address in the home network the settings page says that others in that network could read along.
 - It speaks the interface that [Ollama and others share](https://docs.ollama.com/api/openai-compatibility), and only the one address for chats.
@@ -90,7 +93,7 @@ An older app can't show the frame. The server gives it the text "An AI answered.
 
 ## What is kept
 
-The answer is a message and lives as long as one. The Null9 server keeps nothing else. What the program with the model keeps is up to it and to the host, and the sign says that the host decides.
+The answer is a message and lives as long as one. The Null9 server keeps nothing else but which messages it was given. What the program with the model keeps is up to it and to the host, and the sign says that the host decides.
 
 ## What this does not stop
 
@@ -108,6 +111,7 @@ The answer is a message and lives as long as one. The Null9 server keeps nothing
 6. No address lets a member send a message of the AI's kind, or change one.
 7. A display name "AI" and one with look-alike letters don't look like the frame, in every interface.
 8. No log holds a question or an answer.
+9. Someone deletes a message that was given to the AI, and one that a second answer got through the first. Both answers are gone.
 
 ## For whoever builds it
 
