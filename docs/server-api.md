@@ -1011,13 +1011,17 @@ details is `true` on servers that have one, and missing on older ones.
 - **In a message,** `wall` has an entry for each file that is on the wall, with its `file_id`,
   `put_by`, `put_by_name` and `put_at`. For a deleted account the first two are as for the author of
   a message. An entry with `stays_off` set to `true` is not on the wall, and only the person who
-  posted it can put it there. Its other fields are `null`. A change arrives live as
-  `message_updated`, leaves `edited_at` alone and makes nothing unread.
+  posted it can put it there. With `for_good` set to `true`, not even they can. Its other fields
+  are `null`. A change arrives live as `message_updated`, leaves `edited_at` alone and makes
+  nothing unread.
 - **Taking off** is for the person who posted the picture, whoever put it up, and `manage_messages`.
   Everyone else who can see it can send `shows_me`, because they may be in it. Nobody has to
-  prove it, and the server does not keep or tell who it was.
-- **The last word.** What the person who posted it took off, or someone with `shows_me`, only that
-  first person can put back. Others get `409`, or only the other pictures of the message go up.
+  prove it. The server never tells who it was, and forgets it after 15 seconds.
+- **Staying off.** What the person who posted it took off, only they can put back. What someone took
+  off with `shows_me`, nobody can put back, apart from that person themselves for 15 seconds. Then
+  it is as it was before. Otherwise the answer is `409`, or only the other pictures of the message
+  go up.
+- **`shows_me` works for 20 pictures a day.** After that the answer is `429`.
 - **Telling the person who posted it.** `GET /me/wall` lists their `pictures` that someone else put
   up, each with `server_id`, `channel_id`, `message_id`, `file`, `put_by`, `put_by_name` and
   `put_at`. It starts 10 seconds after, so that a mistake can be undone. Then `wall_news` arrives

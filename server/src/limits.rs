@@ -72,6 +72,8 @@ pub struct Limits {
     pokes_of_one: Bucket<(Uuid, Uuid)>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
+    /// Counts pictures.
+    shows_me: Bucket<Uuid>,
     idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
@@ -114,6 +116,8 @@ impl Default for Limits {
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
+            // Nobody has to prove it, so without this one person could empty the wall.
+            shows_me: Bucket::new(20.0, 20.0 / 86_400.0),
             idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
@@ -234,6 +238,10 @@ impl Limits {
     /// Every app that shares a server with this person loads the members again.
     pub fn status(&self, user: Uuid) -> Result<()> {
         self.statuses.take(user)
+    }
+
+    pub fn shows_me(&self, user: Uuid, pictures: usize) -> Result<()> {
+        self.shows_me.take_many(user, pictures as f64)
     }
 
     /// For saying that nobody uses a device.

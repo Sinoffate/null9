@@ -1,13 +1,17 @@
 //! The photo wall of a server: pictures from its channels that people put up. Everyone sees
-//! only those from channels that they can see. The person who posted a picture is told, and has
-//! the last word.
+//! only those from channels that they can see. The person who posted a picture is told, and can
+//! keep it off. Someone who is in it can take it off for good.
 
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use crate::{
@@ -34,12 +38,44 @@ const ENDINGS: [&str; 11] =
 /// Whoever puts up a picture can undo it for this long before its poster is told.
 const UNDO: Duration = Duration::from_secs(10);
 
+/// How long someone in a picture can undo taking it off. Apps offer it for as long as [`UNDO`],
+/// and the rest is for a slow connection.
+const UNDO_SHOWS_ME: Duration = Duration::from_secs(15);
+
+/// What was taken off because someone is in it, by file, for as long as they can undo it. Only
+/// in memory, because nobody may find out later who it was.
+#[derive(Default)]
+pub struct Undos(Mutex<HashMap<Uuid, Undo>>);
+
+#[derive(Clone)]
+struct Undo {
+    user_id: Uuid,
+    at: Instant,
+    put_by: Option<Uuid>,
+    put_at: OffsetDateTime,
+}
+
+impl Undos {
+    /// Those that can still be undone.
+    fn fresh(&self) -> MutexGuard<'_, HashMap<Uuid, Undo>> {
+        let mut undos = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        undos.retain(|_, undo| undo.at.elapsed() < UNDO_SHOWS_ME);
+        undos
+    }
+
+    fn find(&self, file_id: Uuid, user_id: Uuid) -> Option<Undo> {
+        self.fresh().get(&file_id).filter(|undo| undo.user_id == user_id).cloned()
+    }
+}
+
 /// What a message says about one of its files, if there is something to say.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Picture {
     file_id: Uuid,
     /// If true, it is not on the wall, and only the person who posted it can put it there.
     stays_off: bool,
+    /// If true, not even they can.
+    for_good: bool,
     /// The nil id if they deleted their account. This and the rest are empty if it is not up.
     put_by: Option<Uuid>,
     put_by_name: Option<String>,
@@ -111,9 +147,10 @@ pub struct Seen {
 struct Candidate {
     id: Uuid,
     name: String,
-    is_up: bool,
+    put_at: Option<OffsetDateTime>,
     put_by: Option<Uuid>,
     stays_off: bool,
+    for_good: bool,
 }
 
 fn is_picture(name: &str) -> bool {
@@ -133,8 +170,8 @@ pub async fn list(
     let limit = messages::page_size(page.limit);
     let mut ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT m.id FROM messages m
-         WHERE m.id IN (SELECT f.message_id FROM wall w JOIN files f ON f.id = w.file_id
-                 WHERE w.put_at IS NOT NULL)
+         WHERE m.id IN (SELECT f.message_id FROM files f JOIN wall w ON w.file_id = f.id
+                 WHERE f.channel_id = ANY($1) AND w.put_at IS NOT NULL)
              AND m.channel_id = ANY($1) AND m.seq < $2
          ORDER BY m.seq DESC LIMIT $3",
     )
@@ -158,19 +195,24 @@ pub async fn first(
     Path(server_id): Path<Uuid>,
     Query(span): Query<Span>,
 ) -> Result<Json<First>> {
+    // The database can't take a time that leaves its years once it is in UTC.
+    let utc = |time: OffsetDateTime| time.checked_to_offset(UtcOffset::UTC);
+    let (Some(from), Some(until)) = (utc(span.from), utc(span.until)) else {
+        return invalid("That time is too far away.");
+    };
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let channels = access.visible_channels(&mut db).await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT m.id FROM messages m
-         WHERE m.id IN (SELECT f.message_id FROM wall w JOIN files f ON f.id = w.file_id
-                 WHERE w.put_at IS NOT NULL)
+         WHERE m.id IN (SELECT f.message_id FROM files f JOIN wall w ON w.file_id = f.id
+                 WHERE f.channel_id = ANY($1) AND w.put_at IS NOT NULL)
              AND m.channel_id = ANY($1) AND m.created_at >= $2 AND m.created_at < $3
          ORDER BY m.seq LIMIT 1",
     )
     .bind(channels)
-    .bind(span.from)
-    .bind(span.until)
+    .bind(from)
+    .bind(until)
     .fetch_optional(&mut *db)
     .await?;
     let ids: Vec<Uuid> = id.into_iter().collect();
@@ -194,24 +236,32 @@ pub async fn set(
     let (message, access) = messages::lock_message(&mut tx, message_id, caller.user_id).await?;
     let pictures = candidates(&mut tx, message_id, body.file_ids.as_deref()).await?;
     let is_poster = message.author_id == caller.user_id;
+    let mut taken = Vec::new();
     let changed = if body.up {
-        access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
-        put_up(&mut tx, &pictures, caller.user_id, is_poster).await?
+        let (undone, rest) = undo(&mut tx, &app.wall_undos, pictures, caller.user_id).await?;
+        if rest.is_empty() {
+            undone
+        } else {
+            access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
+            put_up(&mut tx, &rest, caller.user_id, is_poster).await? || undone
+        }
     } else {
-        let up: Vec<&Candidate> = pictures.iter().filter(|p| p.is_up).collect();
-        let has_last_word = is_poster || body.shows_me;
-        if !has_last_word && up.iter().any(|p| p.put_by != Some(caller.user_id)) {
+        taken = pictures.into_iter().filter(|p| p.put_at.is_some()).collect();
+        let may = is_poster || taken.iter().all(|p| p.put_by == Some(caller.user_id));
+        if body.shows_me {
+            app.limits.shows_me(caller.user_id, taken.len())?;
+        } else if !may {
             access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
             Entry::new("picture_taken_off")
                 .place(Place::Channel(message.channel_id))
                 .person(message.author_id)
                 .detail("message_id", message_id)
-                .detail("pictures", up.len())
+                .detail("pictures", taken.len())
                 .add(&mut tx, &access)
                 .await?;
         }
-        let ids: Vec<Uuid> = up.iter().map(|p| p.id).collect();
-        take_off(&mut tx, &ids, has_last_word).await?;
+        let ids: Vec<Uuid> = taken.iter().map(|p| p.id).collect();
+        take_off(&mut tx, &ids, is_poster || body.shows_me, body.shows_me).await?;
         !ids.is_empty()
     };
     if changed {
@@ -220,6 +270,9 @@ pub async fn set(
     }
     let after = messages::by_id(&mut tx, message_id, caller.user_id).await?;
     tx.commit().await?;
+    if body.shows_me && !taken.is_empty() {
+        keep_undo(app.0.clone(), &taken, caller.user_id);
+    }
     if changed && body.up && !is_poster {
         tell_later(app.0, message.author_id);
     }
@@ -233,8 +286,8 @@ async fn candidates(
     chosen: Option<&[Uuid]>,
 ) -> Result<Vec<Candidate>> {
     let mut pictures: Vec<Candidate> = sqlx::query_as(
-        "SELECT f.id, f.name, w.put_at IS NOT NULL AS is_up, w.put_by,
-             coalesce(w.stays_off, false) AS stays_off
+        "SELECT f.id, f.name, w.put_at, w.put_by, coalesce(w.stays_off, false) AS stays_off,
+             coalesce(w.for_good, false) AS for_good
          FROM files f LEFT JOIN wall w ON w.file_id = f.id WHERE f.message_id = $1",
     )
     .bind(message_id)
@@ -253,6 +306,50 @@ async fn candidates(
     Ok(pictures)
 }
 
+/// Puts back those that the caller took off a moment ago because they are in them, as they were.
+/// Returns whether there were any, and the other pictures.
+async fn undo(
+    db: &mut PgConnection,
+    undos: &Undos,
+    pictures: Vec<Candidate>,
+    user_id: Uuid,
+) -> Result<(bool, Vec<Candidate>)> {
+    let mut rest = Vec::new();
+    let mut undone = false;
+    for picture in pictures {
+        match undos.find(picture.id, user_id) {
+            Some(undo) if picture.for_good => {
+                sqlx::query(
+                    "UPDATE wall SET put_at = $2, put_by = (SELECT id FROM users WHERE id = $3),
+                         stays_off = false, for_good = false
+                     WHERE file_id = $1",
+                )
+                .bind(picture.id)
+                .bind(undo.put_at)
+                .bind(undo.put_by)
+                .execute(&mut *db)
+                .await?;
+                undone = true;
+            }
+            _ => rest.push(picture),
+        }
+    }
+    Ok((undone, rest))
+}
+
+/// Lets the caller undo it, and then forgets who it was.
+fn keep_undo(app: App, taken: &[Candidate], user_id: Uuid) {
+    let at = Instant::now();
+    app.wall_undos.fresh().extend(taken.iter().filter_map(|picture| {
+        let put_at = picture.put_at?;
+        Some((picture.id, Undo { user_id, at, put_by: picture.put_by, put_at }))
+    }));
+    tokio::spawn(async move {
+        tokio::time::sleep(UNDO_SHOWS_ME).await;
+        drop(app.wall_undos.fresh());
+    });
+}
+
 /// Returns whether anything changed.
 async fn put_up(
     db: &mut PgConnection,
@@ -260,11 +357,15 @@ async fn put_up(
     user_id: Uuid,
     is_poster: bool,
 ) -> Result<bool> {
-    let allowed: Vec<&Candidate> = pictures.iter().filter(|p| is_poster || !p.stays_off).collect();
+    if pictures.iter().all(|p| p.for_good) {
+        return Err(Error::Conflict("Nobody can put it back on the wall."));
+    }
+    let allowed: Vec<&Candidate> =
+        pictures.iter().filter(|p| !p.for_good && (is_poster || !p.stays_off)).collect();
     if allowed.is_empty() {
         return Err(Error::Conflict("Only the person who posted it can put it back on the wall."));
     }
-    let new: Vec<Uuid> = allowed.iter().filter(|p| !p.is_up).map(|p| p.id).collect();
+    let new: Vec<Uuid> = allowed.iter().filter(|p| p.put_at.is_none()).map(|p| p.id).collect();
     sqlx::query(
         "INSERT INTO wall (file_id, put_at, put_by) SELECT id, now(), $2 FROM unnest($1) AS id
          ON CONFLICT (file_id) DO UPDATE
@@ -277,12 +378,19 @@ async fn put_up(
     Ok(!new.is_empty())
 }
 
-async fn take_off(db: &mut PgConnection, ids: &[Uuid], stay_off: bool) -> Result<()> {
+async fn take_off(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    stay_off: bool,
+    for_good: bool,
+) -> Result<()> {
     sqlx::query(
-        "UPDATE wall SET put_at = NULL, put_by = NULL, stays_off = $2 WHERE file_id = ANY($1)",
+        "UPDATE wall SET put_at = NULL, put_by = NULL, stays_off = $2, for_good = $3
+         WHERE file_id = ANY($1)",
     )
     .bind(ids)
     .bind(stay_off)
+    .bind(for_good)
     .execute(&mut *db)
     .await?;
     // Nothing left to remember about these.
@@ -318,7 +426,21 @@ pub async fn news(app: State, caller: Caller) -> Result<Json<News>> {
 }
 
 async fn waiting(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<PutUp>> {
-    let mut pictures: Vec<PutUp> = sqlx::query_as(
+    let servers: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT c.server_id FROM files f JOIN wall w ON w.file_id = f.id
+         JOIN channels c ON c.id = f.channel_id
+         WHERE f.uploader_id = $1 AND NOT w.seen AND w.put_at IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut channels = Vec::new();
+    for server_id in servers {
+        if let Some(access) = Access::find(db, server_id, user_id).await? {
+            channels.extend(access.visible_channels(db).await?);
+        }
+    }
+    let pictures = sqlx::query_as(
         "SELECT c.server_id, f.channel_id, f.message_id,
              json_build_object('id', f.id, 'name', f.name, 'size', f.size) AS file,
              coalesce(w.put_by, '00000000-0000-0000-0000-000000000000') AS put_by,
@@ -326,22 +448,14 @@ async fn waiting(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<PutUp>> {
          FROM wall w JOIN files f ON f.id = w.file_id JOIN channels c ON c.id = f.channel_id
          LEFT JOIN users u ON u.id = w.put_by
          WHERE f.uploader_id = $1 AND NOT w.seen AND w.put_by IS DISTINCT FROM $1
-             AND w.put_at <= now() - make_interval(secs => $2)
+             AND w.put_at <= now() - make_interval(secs => $2) AND f.channel_id = ANY($3)
          ORDER BY w.put_at, f.message_id, f.position LIMIT 100",
     )
     .bind(user_id)
     .bind(UNDO.as_secs_f64())
+    .bind(channels)
     .fetch_all(&mut *db)
     .await?;
-    let mut servers: Vec<Uuid> = pictures.iter().map(|p| p.server_id).collect();
-    servers.sort();
-    servers.dedup();
-    for server_id in servers {
-        let access = Access::find(db, server_id, user_id).await?;
-        pictures.retain(|p| {
-            p.server_id != server_id || access.as_ref().is_some_and(|a| a.can_view(p.channel_id))
-        });
-    }
     Ok(pictures)
 }
 

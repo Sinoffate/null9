@@ -198,6 +198,21 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## The photo wall
+
+People can put pictures from the channels of a server on its photo wall.
+
+- **Nobody sees more than before.** A picture stays in its message. The server shows it on the wall
+  only to people who can see that channel now, and leaves no gap for the others. A picture from a
+  private message can't go there.
+- **The server goes by the name of a file,** and never looks into it. The app checks a picture before
+  it draws it, as in a channel.
+- **The person who posted it is told,** and can take it off. Nobody else can put it back then.
+- **Anyone who can see a picture can say that it shows them,** which takes it off for good. Nobody has
+  to prove it, so each person can do it for 20 pictures a day. The server keeps who it was in memory
+  for 15 seconds, so that they can undo it. It is not in the log, and nobody is told.
+- A moderator who takes off a picture of someone else is in the server's log.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place is GitHub, for the

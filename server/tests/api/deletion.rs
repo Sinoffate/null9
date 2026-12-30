@@ -135,7 +135,7 @@ const OTHERS: &str = "
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes
-    wall: file_id put_at stays_off seen
+    wall: file_id for_good put_at stays_off seen
 ";
 
 fn others() -> Vec<String> {

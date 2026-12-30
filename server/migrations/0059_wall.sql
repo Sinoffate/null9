@@ -6,9 +6,10 @@ CREATE TABLE wall (
     put_at timestamptz,
     -- Also empty once their account is deleted.
     put_by uuid REFERENCES users ON DELETE SET NULL,
-    -- The person who posted it, or someone in it, took it off. Only the first can put it back.
-    -- Who it was is not kept.
+    -- The person who posted it took it off, and only they can put it back.
     stays_off boolean NOT NULL DEFAULT false CHECK (NOT stays_off OR put_at IS NULL),
+    -- Someone in it took it off, and nobody can put it back. Who it was is not kept.
+    for_good boolean NOT NULL DEFAULT false CHECK (NOT for_good OR stays_off),
     -- The person who posted it knows that it was put up once.
     seen boolean NOT NULL DEFAULT false,
     CHECK (put_by IS NULL OR put_at IS NOT NULL)

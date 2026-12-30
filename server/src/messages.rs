@@ -82,7 +82,7 @@ macro_rules! select_messages {
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  coalesce((SELECT json_agg(json_build_object('file_id', f.id,
-                         'stays_off', w.stays_off, 'put_at', w.put_at,
+                         'stays_off', w.stays_off, 'for_good', w.for_good, 'put_at', w.put_at,
                          'put_by', CASE WHEN w.put_at IS NOT NULL THEN
                              coalesce(w.put_by, '00000000-0000-0000-0000-000000000000') END,
                          'put_by_name', CASE WHEN w.put_at IS NOT NULL THEN

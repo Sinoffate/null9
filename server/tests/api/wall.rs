@@ -212,7 +212,7 @@ async fn what_its_poster_took_off_only_they_can_put_back(db: PgPool) {
     let answer = change(&bob, &message, own.clone()).await.ok(200);
     let entry = &answer["wall"][0];
     let expected = json!({ "file_id": message["files"][0]["id"], "stays_off": true,
-        "put_by": null, "put_by_name": null, "put_at": null });
+        "for_good": false, "put_by": null, "put_by_name": null, "put_at": null });
     assert_eq!(entry, &expected);
 
     // Not even the owner of the server.
@@ -235,21 +235,104 @@ async fn anyone_in_a_picture_takes_it_off_without_being_named(db: PgPool) {
     change(&ann, &message, json!({ "up": true, "shows_me": true })).await.ok(400);
     let answer = shows_me(&eve, &message).await.ok(200);
     assert_eq!(answer["wall"][0]["stays_off"], true);
+    assert_eq!(answer["wall"][0]["for_good"], true);
     assert!(!answer["wall"].to_string().contains(&eve.id));
     assert_eq!(wall(&ann, &id).await, [""; 0]);
-    put_up(&ann, &message).await.ok(409);
-    put_up(&eve, &message).await.ok(409);
+    // Not even the person who posted it.
+    for who in [&ann, &bob] {
+        put_up(who, &message).await.ok(409);
+        take_off(who, &message).await.ok(200);
+        put_up(who, &message).await.ok(409);
+    }
     let log = ann.get(&format!("/servers/{id}/log?action=picture_taken_off")).await.ok(200);
     assert_eq!(log["entries"], json!([]));
     let kept: String =
         sqlx::query_scalar("SELECT wall::text FROM wall").fetch_one(&server.db).await.unwrap();
     assert!(!kept.contains(&eve.id), "{kept}");
-    put_up(&bob, &message).await.ok(200);
 
     // Something that is not up can't be kept off in advance.
     let other = post_files(&bob, &channel, &["b.png"]).await;
     assert_eq!(shows_me(&eve, &other).await.ok(200)["wall"], json!([]));
     put_up(&ann, &other).await.ok(200);
+}
+
+#[sqlx::test]
+async fn whoever_is_in_a_picture_can_undo_taking_it_off(db: PgPool) {
+    let Group { id, channel, ann, bob, eve, server: _server } = group(db).await;
+    let message = post_files(&bob, &channel, &["a.png", "b.png"]).await;
+    let before = put_up(&ann, &message).await.ok(200)["wall"].clone();
+    shows_me(&eve, &message).await.ok(200);
+    // It is as it was, and does not say that they had a hand in it.
+    assert_eq!(put_up(&eve, &message).await.ok(200)["wall"], before);
+    assert_eq!(wall(&bob, &id).await, ["a.png", "b.png"]);
+
+    // Nobody else can undo it meanwhile, and they can't use it twice.
+    shows_me(&eve, &message).await.ok(200);
+    put_up(&bob, &message).await.ok(409);
+    let one = json!({ "up": true, "file_ids": [message["files"][0]["id"]] });
+    change(&eve, &message, one).await.ok(200);
+    assert_eq!(wall(&bob, &id).await, ["a.png"]);
+}
+
+#[sqlx::test]
+async fn undoing_it_ends_after_a_while(db: PgPool) {
+    let Group { channel, ann, bob, eve, server: _server, .. } = group(db).await;
+    let message = post_files(&bob, &channel, &["a.png"]).await;
+    put_up(&ann, &message).await.ok(200);
+    shows_me(&eve, &message).await.ok(200);
+    tokio::time::sleep(Duration::from_secs(16)).await;
+    put_up(&eve, &message).await.ok(409);
+}
+
+#[sqlx::test]
+async fn nobody_can_empty_the_wall_by_saying_that_it_shows_them(db: PgPool) {
+    let Group { id, channel, ann, bob, eve, server: _server } = group(db).await;
+    let names: Vec<String> = (0..7).map(|n| format!("{n}.png")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut messages = Vec::new();
+    for _ in 0..3 {
+        messages.push(post_files(&bob, &channel, &names).await);
+        put_up(&ann, &messages[messages.len() - 1]).await.ok(200);
+    }
+    shows_me(&eve, &messages[0]).await.ok(200);
+    // What is off already does not count.
+    shows_me(&eve, &messages[0]).await.ok(200);
+    shows_me(&eve, &messages[1]).await.ok(200);
+    // Seven more would be 21.
+    shows_me(&eve, &messages[2]).await.ok(429);
+    assert_eq!(wall(&ann, &id).await.len(), 7);
+    // What someone may do without being in it is not limited.
+    take_off(&bob, &messages[2]).await.ok(200);
+}
+
+#[sqlx::test]
+async fn hidden_pictures_do_not_keep_someone_from_being_told(db: PgPool) {
+    let Group { channel, ann, bob, eve, server, .. } = group(db).await;
+    let message = post_files(&bob, &channel, &["a.png"]).await;
+    put_up(&eve, &message).await.ok(200);
+    a_minute_passes(&server.db).await;
+    a_minute_passes(&server.db).await;
+    // A hundred older ones from a server that the person has left.
+    let (_, hidden) = ann.create_server().await;
+    sqlx::query(
+        "WITH m AS (INSERT INTO messages (id, channel_id, author_id, seq, body, nonce)
+             SELECT gen_random_uuid(), $2::uuid, author_id, seq, body, gen_random_uuid()
+             FROM messages WHERE id::text = $1 RETURNING id, author_id),
+         f AS (INSERT INTO files (id, channel_id, uploader_id, message_id, name, size)
+             SELECT gen_random_uuid(), $2::uuid, author_id, id, 'b.png', 5
+             FROM m, generate_series(1, 100) RETURNING id)
+         INSERT INTO wall (file_id, put_at, put_by)
+         SELECT f.id, now() - interval '1 hour', u.id FROM f, users u WHERE u.id::text = $3",
+    )
+    .bind(text(&message["id"]))
+    .bind(&hidden)
+    .bind(&ann.id)
+    .execute(&server.db)
+    .await
+    .unwrap();
+    let told = news(&bob).await;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["message_id"], message["id"]);
 }
 
 #[sqlx::test]
@@ -372,6 +455,9 @@ async fn the_first_picture_of_a_day_a_year_ago_is_found(db: PgPool) {
     take_off(&eve, &messages[2]).await.ok(200);
     assert_eq!(eve.get(&path).await.ok(200), json!({ "message": null }));
     eve.get(&format!("/servers/{id}/wall/first?from=yesterday&until=now")).await.ok(400);
+    // This is in the year 10000 where the server is.
+    let far = "from=9999-12-31T23:59:59-01:00&until=9999-12-31T23:59:59-01:00";
+    eve.get(&format!("/servers/{id}/wall/first?{far}")).await.ok(400);
 }
 
 #[sqlx::test]
