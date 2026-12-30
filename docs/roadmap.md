@@ -141,9 +141,9 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
 Simple server installer, server updates, backups, load tests and an outside security
 review. Check the Null9 name for trademarks, domains and app stores.
 
-- Slow mode, spam limits and word filters for channels
-- Reporting messages, files and people, to moderators or whoever runs the server
-  ([#171](https://github.com/Sinoffate/null9/issues/171))
+- Moderation and admin tools, with [a plan of their own](plans/moderation.md). Reports, slow
+  mode and other fast tools are being built early, next to step 5. Automatic rules, checks for
+  new members and a page for the host come last
 - Giving a person a copy of their data ([#170](https://github.com/Sinoffate/null9/issues/170)), and
   a limit on how long messages are kept ([#172](https://github.com/Sinoffate/null9/issues/172))
 - Legal advice on children's privacy and app laws, before strangers can install Null9
