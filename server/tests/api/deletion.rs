@@ -62,6 +62,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sessions.user_id", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
+    ("stream_follows.followed_id", "goes with the row"),
+    ("stream_follows.follower_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -120,6 +122,7 @@ const OTHERS: &str = "
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
+    stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
@@ -257,6 +260,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let fay = server.join(ann, id, "fay").await;
     zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
     fay.put(&format!("/me/friends/{}", zan.id), Value::Null).await.ok(204);
+    zan.put(&format!("/me/stream-follows/{}", eve.id), Value::Null).await.ok(204);
+    fay.put(&format!("/me/stream-follows/{}", zan.id), Value::Null).await.ok(204);
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);

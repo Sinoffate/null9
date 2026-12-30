@@ -70,6 +70,7 @@ pub mod setup;
 mod sound;
 mod spacers;
 mod statuses;
+mod stream_follows;
 mod streams;
 mod talking;
 mod temporary;
@@ -251,6 +252,7 @@ fn router(app: App) -> Router {
         .route("/me/pokes", put(pokes::set))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
+        .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))

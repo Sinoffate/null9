@@ -82,6 +82,12 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Someone whom the person follows started to stream.
+    StreamStarted {
+        server_id: Uuid,
+        channel_id: Uuid,
+        message_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]

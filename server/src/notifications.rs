@@ -15,6 +15,7 @@ use crate::{
     events::{self, Personal},
     extract::{Json, Path},
     statuses::{self, Availability},
+    stream_follows,
 };
 
 type State = axum::extract::State<App>;
@@ -38,6 +39,8 @@ pub struct Settings {
     servers: HashMap<Uuid, Level>,
     /// Only the channels that differ from their server.
     channels: HashMap<Uuid, Level>,
+    /// The people whose streams they want to hear of.
+    stream_follows: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +96,7 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
         accepts_pokes,
         servers: servers.into_iter().collect(),
         channels: channels.into_iter().collect(),
+        stream_follows: stream_follows::of(db, user_id).await?,
     })
 }
 
