@@ -30,6 +30,7 @@ before opening a server to the public.
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
 | Whom they have blocked, and who may write to them | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
+| Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |

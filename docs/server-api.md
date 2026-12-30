@@ -10,7 +10,9 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).
+  [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
+  [sound pack](#sound-packs) or an [emoji](#emoji), or
+  [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -507,6 +509,30 @@ People share looks for the app with everyone on a server.
   then one a minute.
 - No live event announces a change. Load the list when someone opens it.
 
+### Sound packs
+
+People share sets of the app's own sounds, such as those for muting and joining, with everyone
+on a server.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /servers/{server}/sound-packs` | | The packs, the newest first: `id`, `name`, `size` in bytes, `shared_by`, `created_at` |
+| `POST /servers/{server}/sound-packs` | The [file of the pack](../app/README.md#sound-packs) itself | The pack, as in the list |
+| `GET /servers/{server}/sound-packs/{pack}` | | The file, as it was sent |
+| `DELETE /servers/{server}/sound-packs/{pack}` | | |
+
+- Every member can load them. Sharing and taking out need the same permissions as for
+  [themes](#themes).
+- A file can have up to 1,000,000 bytes. Send `Content-Length`.
+- The server refuses a file with any part it does not know. Each sound is at most 3 seconds of
+  bare samples in base64, with no format around them, so the server decodes no audio. The
+  sounds of a recording and of whispers can't be in a pack.
+- An app must check a pack in the same way before it uses it, because a server may not have. It
+  also makes sounds quieter that are too loud, and refuses a pack that would make muting silent.
+- There can be 50 packs in a server, and 5 from one person. Sharing counts towards the same
+  limit as sharing themes: 10 at once, then one a minute.
+- No live event announces a change. Load the list when someone opens it.
+
 ### Emoji
 
 A server can have emoji of its own, for messages and reactions there.
@@ -578,6 +604,7 @@ or name of a person.
 | `badge_updated` | Changed: `emoji`, `name` |
 | `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
 | `theme_removed` | None. Only when someone takes out another person's theme |
+| `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
 | `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
@@ -601,7 +628,7 @@ or name of a person.
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
-names of files, themes or events, invite codes, internet addresses or devices.
+names of files, themes, sound packs or events, invite codes, internet addresses or devices.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is

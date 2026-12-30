@@ -199,6 +199,8 @@ first.
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
+- `lib/sound_packs/` reads and writes sets of the app's own sounds, and chooses one. No screen
+  uses it yet.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
 - `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
@@ -302,6 +304,26 @@ app can read it.
 
 The chat shows a file with that ending as a small preview. The ending proves nothing, so a
 file that `theme_file.dart` refuses shows as any other file.
+
+## Sound packs
+
+A sound pack is a JSON file of at most 1 MB that ends in `.null9sounds`:
+
+```json
+{
+  "null9_sounds": 1,
+  "name": "Frogs",
+  "sounds": { "mute": "AAABAAIA...", "still_there": "AAABAAIA..." }
+}
+```
+
+- The sounds are `mute`, `unmute`, `deafen`, `undeafen`, `join`, `arrive`, `depart` and
+  `still_there`. A pack needs at least one. The built-in sound plays for each that is left out.
+- Each is one channel of 16-bit samples in Base64, the low byte first, with 48,000 samples a
+  second. One can have 3 seconds, and all of them together have room for about 7.
+- Packs come from strangers, so `lib/sound_packs/sound_pack.dart` refuses a file with anything
+  unknown or out of place. It is also the only way to get a pack, so every sound in one was
+  made quiet enough, and those for the microphone can be heard within half a second.
 
 ## Patch notes
 

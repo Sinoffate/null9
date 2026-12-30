@@ -17,6 +17,7 @@ use crate::{
     planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
+    sound_packs,
     themes::{share, theme},
     two_factor::turn_on,
 };
@@ -86,6 +87,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
     ("slow_mode_writes.user_id", "goes with the row"),
+    ("sound_packs.file", "goes with the row"),
+    ("sound_packs.name", "goes with the row"),
+    ("sound_packs.shared_by", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
@@ -183,6 +187,7 @@ const OTHERS: &str = "
         max_cameras camera_max_height seerr_address
     sessions: id token_hash created_at last_used_at expires_at
     slow_mode_writes: channel_id at
+    sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
@@ -280,6 +285,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     add_with_code(zan, "Zanzibar's key", &codes[0]).await;
     add_certificate(zan, "Zanzibar's card", &codes[1]).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
+    sound_packs::share(zan, id, sound_packs::pack("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;

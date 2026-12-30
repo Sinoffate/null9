@@ -45,6 +45,7 @@ mod setup;
 mod shares;
 mod slow_mode;
 mod sound;
+mod sound_packs;
 mod spacers;
 mod statuses;
 mod stream_follows;

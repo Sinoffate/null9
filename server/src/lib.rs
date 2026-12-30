@@ -80,6 +80,7 @@ mod servers;
 pub mod setup;
 mod slow_mode;
 mod sound;
+mod sound_packs;
 mod spacers;
 mod statuses;
 mod stream_follows;
@@ -325,6 +326,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
+            "/servers/{server}/sound-packs/{pack}",
+            get(sound_packs::show).delete(sound_packs::remove),
+        )
+        .route(
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
@@ -482,6 +487,10 @@ fn router(app: App) -> Router {
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
+        .route(
+            "/api/v1/servers/{server}/sound-packs",
+            get(sound_packs::list).post(sound_packs::share),
+        )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

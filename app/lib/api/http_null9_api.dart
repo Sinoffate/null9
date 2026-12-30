@@ -580,6 +580,37 @@ class HttpNull9Api implements Null9Api {
       _readAll('/emoji/$emojiId', maxEmojiBytes);
 
   @override
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {
+    try {
+      return await readAnswers(
+        _ask('GET', '/servers/$serverId/sound-packs'),
+        ServerSoundPack.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack) =>
+      readAnswer(
+        _send('POST', '/servers/$serverId/sound-packs', pack),
+        ServerSoundPack.fromJson,
+      );
+
+  @override
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  }) => _readAll('/servers/$serverId/sound-packs/$packId', limit);
+
+  @override
+  Future<void> removeServerSoundPack(String serverId, String packId) =>
+      _ask('DELETE', '/servers/$serverId/sound-packs/$packId');
+
+  @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
     _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
     (json) => {for (final id in json['ids'] as List) id as String},

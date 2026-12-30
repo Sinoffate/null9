@@ -148,6 +148,21 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<void> removeServerTheme(String serverId, String themeId);
 
+  /// The sound packs that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId);
+
+  /// Takes the file of a sound pack.
+  Future<ServerSoundPack> shareSoundPack(String serverId, Uint8List pack);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  });
+  Future<void> removeServerSoundPack(String serverId, String packId);
+
   /// The emoji of a server. Null from a server that is too old to have any.
   Future<EmojiList?> serverEmoji(String serverId);
 
