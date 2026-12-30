@@ -185,7 +185,8 @@ fn a_device_that_is_not_approved_gets_nothing() {
     assert!(stranger.messages.copies(own).unwrap().is_empty());
     assert!(!stranger.messages.holds(&null9_messages::base64(&packed.key)));
 
-    // Nor can such a device hand out anything itself.
+    // Nor can such a device hand out anything itself, even to one that it trusts.
+    stranger.messages.trust_without_asking(TESS, &phone.device_key);
     let refused = stranger.messages.pack_history(own, phone.identity, &path).err();
     assert_eq!(refused, Some(Error::NotApproved));
 
@@ -273,6 +274,21 @@ fn a_broken_copy_leaves_nothing_and_can_be_tried_again() {
     laptop.read(&server, own).unwrap();
     assert_eq!(laptop.messages.take_copy(own, number, &path).unwrap(), 32);
     assert_eq!(texts(&laptop, id).len(), 32);
+}
+
+#[test]
+fn a_third_device_does_not_get_the_key() {
+    let Setting { mut server, own, mut phone, laptop, .. } = setting();
+    let mut tablet = App::new(TESS);
+    server.stock(&mut tablet);
+    approve(&mut server, own, &mut phone, &mut tablet);
+    let packed = phone.messages.pack_history(own, laptop.identity, &place()).unwrap();
+    phone.messages.send_history(own, laptop.identity, &file(&packed.key), NOW).unwrap();
+    phone.run(&mut server, own);
+    tablet.run(&mut server, own);
+    assert!(tablet.messages.pack_history(own, laptop.identity, &place()).is_ok());
+    assert!(tablet.messages.copies(own).unwrap().is_empty());
+    assert!(!tablet.messages.holds(&null9_messages::base64(&packed.key)));
 }
 
 #[test]
