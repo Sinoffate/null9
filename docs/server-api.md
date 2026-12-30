@@ -350,7 +350,8 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, and `has_shared_list`, for those with the
+[list of files and links](#files-and-links-of-a-channel). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -981,6 +982,34 @@ To share a file:
 - A download can ask for part of a file with `Range`, for example to resume.
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
+
+### Files and links of a channel
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /channels/{channel}/shared` | `kind`?, `author_id`?, `name`?, `before`?, `limit`? | `view_channel` |
+| `GET /channels/{channel}/shared/people` | | `view_channel` |
+
+- The first lists the messages that carry a file or a link, the newest first, replies in threads
+  included. Each of the `entries` has the whole `message`, the `file_ids` of the files in it that pass the
+  filter, and `links`, which says whether to look for links in its text.
+- Pages hold 50 messages, or up to 100 with `limit`. Ask for the next one with `next` as
+  `before`, until `next` is empty. A page can hold fewer messages before that.
+- `kind` is one of these. Only the name of a file decides, so the app still has to check what is in it.
+  - `pictures`: names that end in `.jpg`, `.jpeg`, `.png`, `.gif` or `.webp`.
+  - `voice_messages`: names like `voice-message-1m05s.ogg`.
+  - `files`: all other files.
+  - `links`
+- `name` is a part of the name of a file, or of the text of a message with a link, without regard to case.
+  It is a `POST` so that names do not end up in web server logs.
+- **Links.** The server only looks for `http://` and `https://`. The app finds the links with the same rules as
+  when it shows the message, and leaves out a message where these stand in code, or where no link fits
+  `name`. The server never opens a link.
+- The second lists the `people` whose files and links are still there, also those who have left, by name.
+  Each has `user_id`, `username` and `name`.
+- Nothing extra is stored. A deleted message is gone from the list, and `message_created` and
+  `message_updated` tell an open list what to change. When someone can no longer see the channel,
+  the answer is `404`.
 
 ## Notifications
 
@@ -1617,7 +1646,7 @@ nobody else, not even the person themselves:
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji added by one person | 50, then 1 every 10 seconds |
-| Searches by one person | 10, then 1 a second |
+| Searches by one person, with filtered lists of files and links | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |

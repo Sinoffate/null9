@@ -69,6 +69,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod shared;
 mod sound;
 mod spacers;
 mod statuses;
@@ -342,6 +343,8 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/pins", get(pins::list))
+        .route("/channels/{channel}/shared", post(shared::list))
+        .route("/channels/{channel}/shared/people", get(shared::people))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))

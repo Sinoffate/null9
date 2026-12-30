@@ -114,6 +114,8 @@ pub struct Details {
     has_permission_parts: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// Whether it lists what was shared in a channel, for the same reason.
+    has_shared_list: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -240,6 +242,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         max_file_bytes,
         has_permission_parts: true,
         has_pins: true,
+        has_shared_list: true,
         away,
     })
 }

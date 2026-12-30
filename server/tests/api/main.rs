@@ -35,6 +35,7 @@ mod recording;
 mod security_keys;
 mod seerr;
 mod setup;
+mod shared;
 mod shares;
 mod sound;
 mod spacers;
