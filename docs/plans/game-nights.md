@@ -165,13 +165,16 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
   - A second program, off by default, holds that control. It has no network and is separate from
     the one that asks for the status.
   - The host lists on the machine which containers it may restart. The app can't add one.
-  - The Null9 server can only leave an empty file with the number of a listed server. So someone who
+  - The Null9 server can only leave an empty file with the number of a listed server. The second program
+    looks that number up in the host's list, and acts on nothing else from the request. So someone who
     took over the Null9 server could restart those game servers, and nothing else.
   - It tells the Null9 server only whether each listed container runs.
   - It only restarts, and each server at most once in 10 minutes.
 - **We looked at a ready-made [filter for Docker](https://github.com/Tecnativa/docker-socket-proxy).**
   Its switch for restarts also allows stopping and killing, and we found no way to limit it to
   some containers.
+- **No password again** for a restart. It only ends a game, and the limits above keep the harm small.
+  That changes if this part ever touches files or settings.
 - **Left out:** starting and stopping, consoles, settings, backups, and game servers that don't run in
   Docker.
 
@@ -182,6 +185,8 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
 - **Each person's own app asks Plex,** with the sign-in from
   [watching together](https://github.com/Sinoffate/null9/pull/530). So the Null9 server never
   contacts Plex or holds a sign-in, and the shelf shows nobody titles from a library they can't open.
+- **The app uses the token that Plex gives for that one server,** never the one for the whole account. It
+  talks only over HTTPS with a checked certificate, and follows no redirects.
 - **It posts nothing by itself.** Anyone can press "Tell the channel" to post a title. The app says first
   that everyone in the channel can read it, also people who can't open that library.
 - **Why not a post from the server:** Plex can report new titles to an address by
@@ -198,9 +203,8 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
 | [#577](https://github.com/Sinoffate/null9/issues/577) Photo wall | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
 | [#579](https://github.com/Sinoffate/null9/issues/579) Quote book | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
 | [#581](https://github.com/Sinoffate/null9/issues/581) Achievements | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
-| [#583](https://github.com/Sinoffate/null9/issues/583) Celebrations | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571), and the answer of `security-engineer` |
-
-Group stats get their issue once `security-engineer` has agreed to what is kept.
+| [#583](https://github.com/Sinoffate/null9/issues/583) Celebrations | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
+| [#715](https://github.com/Sinoffate/null9/issues/715) Group stats | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
 
 ### Photo wall
 
@@ -210,7 +214,8 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
 - **The person who posted it** is told, and can take it off. Then only they can put it back.
   Deleting the message takes it off too.
 - **"It shows me. Take it off"** is there for everyone who can see a picture, because the app can't know
-  who is in it.
+  who is in it. After that nobody can put the picture back. Each person can do this 20 times a day, so
+  that nobody empties the wall.
 - **Video clips** show as a file to download at first, because the app does not play video files.
 - **Left out:** albums, editing, and finding faces.
 
@@ -243,6 +248,8 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
   that person turns it on.
 - **The app never asks for a birthday or a year.** [Our rules](../childrens-privacy.md#rules-for-every-feature)
   forbid asking for a birth date. A person picks any day they like, and what to call it.
+  The app itself never calls it a birthday, and the server refuses a year.
+- **Only people who can see that channel** see it, and the person can remove their day at any time.
 - **Off until someone adds a day.** Nobody can add one for another person.
 
 ### Group stats
@@ -250,23 +257,30 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
 - **What it does:** hours together in calls, most-played games and the longest calls.
 - **Off for everyone until they join in.** The app shows first what is counted. Only time with at
   least two people who joined in counts, and only from then on.
-- **What the server keeps:** a total for each game and month, a total for each person and month, and the ten longest
-  calls with the names of those who joined in. No list of who was with whom, and no times of day.
+- **What the server keeps:** a total for each game and month, with how many people played it. A total for
+  each person and month. The ten longest calls with their channel and the names of those who joined in. No
+  times of day.
+- **To count the players of a game,** the server has to remember who played it, without their hours.
+  It deletes that at the end of the month, and keeps only the number.
 - **Games** count only if the person also [shows which game they play](../security-model.md#which-game-someone-plays).
 - **How long:** the totals of a month, and a call in the list, are deleted after a year. A person's own go at once when they
   leave the stats, and so does their name on the calls. The totals of games stay until then, because
   they hold no names. The app says so before someone joins in.
-- **Who sees what:** each person sees their own hours. The hours of the group show only when at least three
-  people joined in, because with two each could work out the other's.
-- **This changes a promise.** Today the server never stores which game someone plays. So
-  `security-engineer` has to agree, and the security model has to say so.
+- **Who sees what:** only members who joined in see the page, and each sees their own hours. A call in the
+  list shows only to those who can see its channel.
+- **Hours of others show only from three people on,** because with two each could work out the other's. For the
+  group, at least three people were counted in that month. For a game, at least three of them played it.
+- **These hours are rounded** to tens, or say "under 10", so that nobody can work out one person's.
+- **When an account is deleted,** the same goes as for leaving.
+- **This changes a promise.** Today the server never stores which game someone plays. The pull request that
+  builds this also changes the security model.
 
 ## 0.5.4 The table
 
 | Task | Owner | Needs |
 | --- | --- | --- |
 | [#573](https://github.com/Sinoffate/null9/issues/573) Design the screens | `ux-engineer` | |
-| [#585](https://github.com/Sinoffate/null9/issues/585) Whiteboard | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573), and the answer of `security-engineer` before boards are stored |
+| [#585](https://github.com/Sinoffate/null9/issues/585) Whiteboard | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
 | [#587](https://github.com/Sinoffate/null9/issues/587) Dice and the list of turns | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
 | [#589](https://github.com/Sinoffate/null9/issues/589) Tournament brackets | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
 
@@ -282,7 +296,10 @@ Tokens on a map get their issue once the whiteboard is built.
   clear it.
 - **A board that nobody keeps** is deleted 10 minutes after the call is empty.
 - **The server keeps the board and can read it,** like messages in a channel. Otherwise nobody who
-  comes later could see it. The app says so, and does not show "Encrypted" on it.
+  comes later could see it. The app says so the whole time a board is
+  open, and does not show "Encrypted" on it. The security model says it too.
+- **Only people who can see the channel** get the board, and the server checks it. A kept board is deleted
+  with its channel, like the messages there.
 - **Limits** on strokes, size and speed keep one person from slowing down everyone. The server
   accepts only the shapes it knows.
 - **Later:** drawing on a shared screen, in step 6, can use the same tools. It needs its own look at
@@ -325,9 +342,13 @@ Shared music gets its issue once the server's record and the Plex part of [#529]
 
 - **What it does:** a higher or lower voice, a radio and a robot, with a test that plays it back
   before anyone hears it. A key can turn it on and off.
+- **The test mutes the person,** and they stay muted until they unmute.
+- **It ends with the call,** so that nobody starts the next one with it by surprise.
+- **If it fails, the person is muted.** Their normal voice never gets through by accident.
 - **It runs on the speaker's own device,** after the noise removal and before the encryption.
 - **Others see a small sign** while someone uses one. While two people
-  [compare codes](../call-keys.md) by voice, the app turns it off.
+  [compare codes](../call-keys.md) by voice, the app turns it off. "Codes match" waits while the
+  other person shows the sign. The sign is a help and no proof, because an app could leave it out.
 - **Changing the pitch takes time.** The [target](step-2-voice-proof.md) of 120 ms from mouth to ear still holds. A trial measures the delay
   first. Radio and robot need almost none.
 - **Left out:** sounding like a certain person.
@@ -344,7 +365,8 @@ Shared music gets its issue once the server's record and the Plex part of [#529]
 
 - **What it does:** a voice channel can have a mood: rain, a tavern or the hum of a spaceship.
 - **Each app plays it by itself,** so it uses no upload and is not part of the call. Each person sets
-  how loud it is, or turns it off. It gets quieter while someone speaks.
+  how loud it is, or turns it off. It gets quieter while someone speaks, and
+  fades out while [shared music](#shared-music) plays.
 - **Who may** set it: those who can change the channel's sound.
 - **Needs:** sounds that we make ourselves, or with a licence that lets us pass them on.
 - **Left out:** the group's own long recordings.
@@ -353,6 +375,14 @@ Shared music gets its issue once the server's record and the Plex part of [#529]
 
 One queue for a voice channel. People add songs, change the order and vote to skip. It keeps
 everyone in step as [watching together](https://github.com/Sinoffate/null9/pull/530) does.
+
+- **The app asks each person before they first listen,** because Plex and the owner of the Plex server learn
+  who listens. Without a yes it contacts nobody.
+- **Starting the music** needs the same permission as starting a video to watch together. After that,
+  everyone who listens can add songs, move them, pause and vote.
+- **A skip** takes more than half of those who listen. Whoever added a song can skip it alone, and so
+  can someone who may take people out of the channel.
+- **The Plex token** follows the same rules as for [what is new on Plex](#now-on-plex).
 
 What each service allows, read on 30 December 2026:
 
@@ -372,17 +402,18 @@ What each service allows, read on 30 December 2026:
 - **Left out:** uploading songs, because whoever runs the server would pass on copies.
 - **Works today:** one person can share the sound of a program with everyone.
 
-## What needs an answer first
+## What Security answered
 
-From `security-engineer`:
+On 30 December 2026, in [#549](https://github.com/Sinoffate/null9/pull/549) and
+[#672](https://github.com/Sinoffate/null9/pull/672), `security-engineer` agreed to these, with conditions
+that are in the parts above:
 
-1. Are the two separate programs in [0.5.2](#052-home-server) the right split, and may the Null9 server
-   pick a listed game server by number?
-2. Should a restart ask for the password again? The worst it can do is end a game.
-3. Is it enough that each person's app reads what is new on Plex, with their own sign-in?
-4. May [group stats](#group-stats) be stored as described, for people who joined in?
-5. Does a day of the year, without asking for a birthday, keep to the rules on children's privacy?
-6. Is a [whiteboard](#whiteboard) that the server can read acceptable, if the app says so?
+- The two separate programs in [0.5.2](#052-home-server), and picking a listed game server by number.
+- A restart without asking for the password again.
+- Each person's app reading [what is new on Plex](#now-on-plex) with their own sign-in.
+- Storing [group stats](#group-stats) for people who joined in.
+- [A day of the year](#celebrations) without asking for a birthday.
+- A [whiteboard](#whiteboard) that the server can read.
 
 Not known yet:
 
