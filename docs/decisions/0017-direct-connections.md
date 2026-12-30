@@ -36,8 +36,8 @@ For groups:
 - WebRTC between the two devices, with the library that the app has already.
 - The call keys and message keys stay as they are, and seal everything also on the direct way. The direct connection itself is not trusted,
   because the server introduces the two devices.
-- Direct only between two people who accepted each other, and in a call only after answering, because it shows the internet address. One
-  setting turns it off.
+- Direct only between two people who accepted each other, and in a call only after answering, because it shows the internet address. The app asks
+  before the first time, and a setting turns it off.
 - Messages keep a numbered place in the server's line. Contents go through the server only when a device is missing.
 - Files are deleted from the server once every device has them, and after 30 days at the latest.
 - Groups go through the server.

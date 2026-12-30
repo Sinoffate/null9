@@ -40,10 +40,11 @@ lets the other person flood their connection. Through the server, nobody but the
   addresses before its person answered.
 - **Outside a call,** an app connects only when its person opens that conversation or sends something there, and the other
   device agrees only if its person accepted the first one. This does tell the other device that this one is online.
-- **A setting, "Connect directly",** is on at the start. If either person turns it off, everything between them goes through the
-  server. The other one isn't told which of the two did it.
-- **The app says it** before the first direct connection of all, in one sentence: "Tess will be able to see your internet
-  address." The choices are "Connect directly" and "Always use the server".
+- **The app asks first.** Before the first direct connection of all, it says: "Tess will be able to see your internet
+  address." The choices are "Connect directly" and "Always use the server". Until the person chose, nothing connects directly.
+  So this keeps to [safe settings first](childrens-privacy.md#rules-for-every-feature).
+- **The choice is a setting,** "Connect directly", for everyone they accepted, now and later. If either person has it off, everything between
+  them goes through the server. The other one isn't told why.
 - **No outside company is asked.** An app learns its own address from the Null9 server on port 3478, as in every call.
 - Addresses are never logged, by the app or the server, and never shown on a screen. The other device could still
   read them, so the app never promises that it hides them.
@@ -103,12 +104,17 @@ contents take the direct way.
 4. If a device hasn't said so after 5 seconds, the sender uploads the same bytes for that number. The outbox keeps them until
    every device has them or the upload is done, also after a restart.
 
+**The hash is not what makes this safe.** It only finds damage early. What counts is that each device checks the MLS message itself, with
+its signature and epoch, when it opens it.
+
 **What stays true:** one order for everyone, a removal before the next message, no keys of earlier epochs, unread counts, and
 a sign when something is missing.
 
 - **A place can stay empty** if the sender's device goes away between the steps. The server ends such a place after 30 seconds, or at once when
   a commit comes, so that nobody can hold up a removal. The others go on. The sender then sends the message again under a new number, with the same id. Whoever had it
   already ignores the second one.
+- **The server checks for an old place** in the same lock as the next request in that conversation, not only by a timer. The number of a
+  place that ended stays, and every device says `have` for it, also one that got the contents.
 - **The server saves storage, not much traffic, for text.** A place is about 200 bytes, and a short sealed message about 320. For
   files, all of the traffic is gone.
 - **A phone that sleeps isn't connected.** So a message to someone with a phone usually waits on the server, sealed, until
@@ -146,7 +152,7 @@ the server.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /me/direct`, `PUT /me/direct` | One more field, `connect_directly` | |
+| `GET /me/direct`, `PUT /me/direct` | One more field, `connect_directly`: `null` until the person chose, then `true` or `false` | |
 | `POST /conversations/{id}/signal` | `to`: a session id, `connection`: a UUID, `data`: up to 16 KB | `204`, always the same |
 | `POST /conversations/{id}/messages` | `sha256` and `size` in the place of `message` | `number`, `sent_at` |
 | `PUT /conversations/{id}/entries/{number}/message` | The sealed bytes. Only from the device that has that place, and only with that hash | `204`, or `409` with `stale` when the place has ended |
@@ -156,20 +162,33 @@ the server.
   `204` whether or not it was passed on, so it says nothing about blocks or who is there.
 - The server passes a signal on only in a pair that is open, that both accepted, and where both have `connect_directly` on. Both
   devices must be approved. The app checks the same. At most 60, then 2 a second.
-- A conversation has `direct`: whether the server would pass signals on.
+- A conversation has `direct`: whether the server would pass signals on. It is `false` in the same way for a block, a closed pair and either
+  person's setting, and never says why.
 
-## Before it is built
+## What was tried
 
-Not tried yet, and the first step of the build:
+A throwaway test on 2026-12-30 in the app's own media library, `flutter_webrtc` 1.8.0, with the settings of
+[call keys](call-keys.md#media-keys). Two connections in one program on one Linux machine, without LiveKit's kit:
 
-- Whether the app can seal and open media on a connection that LiveKit's kit didn't make, on Linux, Windows and Android.
+| Question | Result |
+| --- | --- |
+| Can the app seal and open voice on a connection that LiveKit's kit didn't make? | Yes |
+| What is heard with a key that the receiver doesn't have? | Nothing. The packets arrive, and none is decoded. As in calls, the library doesn't report it |
+| Does the sound come back once the receiver has that key? | Yes |
+| What is sent without a key? | No packets at all |
+| Can a file go over the same connection? | Yes. 20 MB arrived whole in 4.6 seconds, and sound was decoded afterwards |
+
+Not tried yet, and the first steps of the build:
+
+- Windows and Android, pictures, two machines, and real networks between them.
 - Moving a running call to the media server without losing more than a second of sound.
+- Sound while a file is being sent. The file must not crowd it out.
 - How many calls connect directly between real homes and phones. In
   [one large sample of Chrome calls](https://medium.com/@fippo/what-kind-of-turn-server-is-being-used-d67dbfc2ff5d), 17.7% needed a relay.
 
 ## Order of the build
 
-1. The trial above.
+1. The rest of the trial above.
 2. The server: signals, places and `connect_directly`.
 3. Messages and files, after direct messages work through the server.
 4. Voice calls, then cameras and shared screens, with [#484](https://github.com/Sinoffate/null9/issues/484).
