@@ -311,7 +311,11 @@ class GrimEngineState extends State<GrimEngine> {
       child: SingleChildScrollView(
         child: Center(
           child: Container(
-            height: box.maxHeight.clamp(_leastHatch, 760),
+            // Held sideways, the game gets all of the height, and the buttons of the hatch
+            // stand below it.
+            height: box.maxHeight < _leastHatch
+                ? max(300, box.maxHeight + 52)
+                : min(box.maxHeight, 760),
             constraints: const BoxConstraints(maxWidth: 640),
             padding: const EdgeInsets.all(8),
             child: Hatch(
