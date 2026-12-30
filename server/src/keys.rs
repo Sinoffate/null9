@@ -38,6 +38,7 @@ use crate::{
     App,
     access::Access,
     error::{Error, Result},
+    knocks,
     limits::Limits,
     permissions::Permissions,
     streams,
@@ -727,7 +728,9 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
-    app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
+    let people = app.keys.people_in(channel_id);
+    app.signs.keep_only(channel_id, &people);
+    knocks::update(app, channel_id, &people);
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
@@ -824,8 +827,16 @@ async fn tick(
 ) -> Result<()> {
     let now = Instant::now();
     let current = open(&app.db, call, channel_id, server, now).await?;
-    match permitted(app, channel_id, &current.devices()).await? {
-        Some(allowed) => current.keep_only(&allowed, now),
+    knocks::end_refused(app, channel_id).await?;
+    let mut rights = find_rights(app, channel_id, &current.devices()).await?;
+    if let Some(rights) = &mut rights {
+        let has_host = current.connected().any(|device| rights.is_host(*device));
+        if app.knocks.end_without_host(channel_id, has_host, now) {
+            rights.visitors.clear();
+        }
+    }
+    match rights {
+        Some(rights) => current.keep_only(&rights.in_call(), now),
         None => current.end(Reason::ChannelDeleted),
     }
     finish(app, call, channel_id).await;
@@ -840,16 +851,16 @@ async fn permitted(
     devices: &[Device],
 ) -> Result<Option<HashSet<Device>>> {
     let rights = find_rights(app, channel_id, devices).await?;
-    Ok(rights.map(|rights| {
-        let devices = rights.devices.into_iter();
-        devices.filter(|(_, own)| own.contains(Permissions::CONNECT)).map(|(d, _)| d).collect()
-    }))
+    Ok(rights.map(|rights| rights.in_call()))
 }
 
 /// What some devices may do in one voice channel at this moment.
 struct Rights {
     /// Those that are signed in, and whose owner is a member of the server.
     devices: HashMap<Device, Permissions>,
+    /// Those that may be in the call only because someone let them in. This counts for the
+    /// call and nothing else.
+    visitors: HashSet<Device>,
     max_viewers: usize,
 }
 
@@ -857,19 +868,30 @@ impl Rights {
     fn of(&self, device: Device) -> Option<Permissions> {
         self.devices.get(&device).copied()
     }
+
+    /// Whether its owner may be in the call without anyone's help.
+    fn is_host(&self, device: Device) -> bool {
+        self.of(device).is_some_and(|own| own.contains(Permissions::CONNECT))
+    }
+
+    /// Those that may be in the call.
+    fn in_call(&self) -> HashSet<Device> {
+        let hosts = self.devices.keys().copied().filter(|device| self.is_host(*device));
+        hosts.chain(self.visitors.iter().copied()).collect()
+    }
 }
 
 /// `None` if there is no such voice channel.
 async fn find_rights(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<Option<Rights>> {
     let mut db = app.db.acquire().await?;
-    let found: Option<(Uuid, i32)> = sqlx::query_as(
-        "SELECT s.id, s.max_viewers FROM channels c JOIN servers s ON s.id = c.server_id
+    let found: Option<(Uuid, i32, bool)> = sqlx::query_as(
+        "SELECT s.id, s.max_viewers, c.allows_visitors FROM channels c JOIN servers s ON s.id = c.server_id
          WHERE c.id = $1 AND c.kind = 'voice'",
     )
     .bind(channel_id)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((server_id, max_viewers)) = found else { return Ok(None) };
+    let Some((server_id, max_viewers, allows_visitors)) = found else { return Ok(None) };
     let sessions: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
@@ -878,16 +900,24 @@ async fn find_rights(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<
     .await?;
     let mut people = HashMap::new();
     let mut devices = HashMap::new();
+    let mut visitors = HashSet::new();
     for (user, session) in sessions {
         if let Entry::Vacant(empty) = people.entry(user) {
             let access = Access::find(&mut db, server_id, user).await?;
-            empty.insert(access.map(|access| access.channel(channel_id)));
+            let is_let_in = allows_visitors && app.knocks.is_visitor(channel_id, user);
+            empty.insert(access.map(|access| {
+                (access.channel(channel_id), access.may_be_in_call(channel_id, is_let_in))
+            }));
         }
-        if let Some(own) = people[&user] {
-            devices.insert(Device { user, session }, own);
+        if let Some((own, may_be_in_call)) = people[&user] {
+            let device = Device { user, session };
+            devices.insert(device, own);
+            if may_be_in_call && !own.contains(Permissions::CONNECT) {
+                visitors.insert(device);
+            }
         }
     }
-    Ok(Some(Rights { devices, max_viewers: max_viewers.try_into().unwrap_or(0) }))
+    Ok(Some(Rights { devices, visitors, max_viewers: max_viewers.try_into().unwrap_or(0) }))
 }
 
 #[cfg(test)]

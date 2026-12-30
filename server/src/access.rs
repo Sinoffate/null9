@@ -246,6 +246,22 @@ impl Access {
         self.at(channel_id)
     }
 
+    /// Whether someone inside may let them into the call here although they lack `connect`.
+    pub fn may_visit(&self, channel_id: Uuid) -> bool {
+        self.can_view(channel_id)
+            && self.timed_out_until.is_none()
+            && !self.is_removed_from(channel_id)
+    }
+
+    /// Whether they may be in the call here. `is_let_in` is for someone who was let in for this
+    /// visit, in a channel that allows that. Ask this only for joining, staying in, and holding
+    /// the keys of the call itself: `channel` never has such a visit, so that it opens nothing
+    /// else and can't be passed on.
+    pub fn may_be_in_call(&self, channel_id: Uuid, is_let_in: bool) -> bool {
+        self.channel(channel_id).contains(Permissions::CONNECT)
+            || is_let_in && self.may_visit(channel_id)
+    }
+
     /// What they may do in a channel group, and so in every channel that follows it.
     ///
     /// Someone whose roles do not let them view channels may still manage the group

@@ -47,6 +47,7 @@ pub mod health;
 mod invites;
 mod join_sounds;
 mod keys;
+mod knocks;
 mod layers;
 mod limits;
 mod live;
@@ -124,6 +125,8 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     signs: call_signs::Signs,
+    knocks: knocks::Knocks,
+    knock_news: broadcast::Sender<knocks::Told>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -154,6 +157,8 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             signs: call_signs::Signs::default(),
+            knocks: knocks::Knocks::default(),
+            knock_news: broadcast::Sender::new(256),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -360,6 +365,9 @@ fn router(app: App) -> Router {
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
         )
+        .route("/channels/{channel}/call/knock", put(knocks::knock).delete(knocks::take_back))
+        .route("/channels/{channel}/call/knocks", get(knocks::list))
+        .route("/channels/{channel}/call/knocks/{user}/let-in", post(knocks::let_in))
         .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
         .route(
             "/channels/{channel}/call/break",

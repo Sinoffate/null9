@@ -229,6 +229,11 @@ impl Call {
         self.seats.keys().copied().collect()
     }
 
+    /// Those with a connection at this moment.
+    pub fn connected(&self) -> impl Iterator<Item = &Device> {
+        self.seats.iter().filter(|(_, seat)| seat.connection.is_some()).map(|(device, _)| device)
+    }
+
     /// Everyone in the call and on their way in, for the whispers.
     pub fn places(&self) -> HashMap<Device, Place> {
         let members = match &self.phase {

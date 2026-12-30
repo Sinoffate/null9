@@ -85,6 +85,7 @@ pub struct Limits {
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
+    knocks: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
     direct_commits: Bucket<Uuid>,
@@ -140,6 +141,7 @@ impl Default for Limits {
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
             call_signs: Bucket::new(10.0, 0.2),
+            knocks: Bucket::new(3.0, 1.0 / 60.0),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
             conversations: Bucket::new(20.0, 1.0 / 300.0),
@@ -310,6 +312,11 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    /// Everyone in the call hears a sound.
+    pub fn knock(&self, user: Uuid) -> Result<()> {
+        self.knocks.take(user)
     }
 
     /// For raising a hand or taking a break. Others may hear a sound.

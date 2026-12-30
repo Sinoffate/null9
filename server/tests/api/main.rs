@@ -18,6 +18,7 @@ mod health;
 mod invites;
 mod join_sounds;
 mod keys;
+mod knocks;
 mod limits;
 mod live;
 mod log;

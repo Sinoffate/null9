@@ -70,6 +70,8 @@ pub struct Channel {
     /// How many seconds this person still has to wait before they can write here.
     #[sqlx(skip)]
     slow_mode_wait: i32,
+    /// Whether people inside can let in someone who lacks `connect`, for one visit.
+    allows_visitors: bool,
     /// Whether it uses its group's overrides instead of having its own.
     follows_group: bool,
     /// The newest message this person has read.
@@ -140,6 +142,8 @@ pub struct Update {
     color: Option<Option<Color>>,
     /// 0 turns slow mode off.
     slow_mode_seconds: Option<i32>,
+    /// Only for a voice channel that stays.
+    allows_visitors: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -179,6 +183,7 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     let mut channels: Vec<Channel> = sqlx::query_as(
         "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.emoji, c.color,
              c.sound_mode, c.sound_kbps, c.slow_mode_seconds,
+             c.allows_visitors,
              c.follows_group,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
@@ -384,6 +389,7 @@ pub async fn create(
         color: None,
         slow_mode_seconds: 0,
         slow_mode_wait: 0,
+        allows_visitors: false,
         follows_group: in_group && !own,
         read_seq: 0,
         unread: 0,
@@ -420,14 +426,21 @@ pub async fn update(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
-    let (old_emoji, old_color, old_slow_mode): (Option<String>, Option<Color>, i32) =
-        sqlx::query_as("SELECT emoji, color, slow_mode_seconds FROM channels WHERE id = $1")
-            .bind(channel_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (old_emoji, old_color, old_slow_mode, allowed_visitors): (
+        Option<String>,
+        Option<Color>,
+        i32,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT emoji, color, slow_mode_seconds, allows_visitors FROM channels WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *tx)
+    .await?;
     let emoji = emoji.unwrap_or_else(|| old_emoji.clone());
     let color = body.color.unwrap_or(old_color);
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
+    let allows_visitors = body.allows_visitors.unwrap_or(allowed_visitors);
     let before = overrides::in_force(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
@@ -448,6 +461,14 @@ pub async fn update(
     if slow_mode != old_slow_mode {
         needed = needed | Permissions::MANAGE_MESSAGES;
     }
+    if allows_visitors != allowed_visitors {
+        // It decides who can get in, like an override.
+        needed = needed | Permissions::CHANGE_CHANNEL_PERMISSIONS;
+    }
+    if allows_visitors && !allowed_visitors {
+        // Nobody can hand out what they lack.
+        needed = needed | Permissions::CONNECT;
+    }
     if moved || body.after.is_some() {
         needed = needed | Permissions::ARRANGE_CHANNELS;
     }
@@ -465,6 +486,12 @@ pub async fn update(
     require_changes(access.channel(channel_id), needed, any)?;
     if sets_sound {
         require_voice(kind)?;
+    }
+    if allows_visitors && !allowed_visitors {
+        require_voice(kind)?;
+        if temporary::find(&mut tx, channel_id).await?.is_some() {
+            return Err(Error::Conflict("A temporary channel can't let in visitors."));
+        }
     }
 
     if moved || follow != followed {
@@ -509,7 +536,8 @@ pub async fn update(
              color = $8,
              sound_mode = $9,
              sound_kbps = $10,
-             slow_mode_seconds = $11
+             slow_mode_seconds = $11,
+             allows_visitors = $12
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -523,6 +551,7 @@ pub async fn update(
     .bind(sound.mode())
     .bind(sound.kbps())
     .bind(slow_mode)
+    .bind(allows_visitors)
     .execute(&mut *tx)
     .await?;
     let mut reordered = false;
@@ -542,6 +571,7 @@ pub async fn update(
         .change("moved", false, moved)
         .change("reordered", false, reordered && !moved)
         .change("follows_group", followed, follow)
+        .change("allows_visitors", allowed_visitors, allows_visitors)
         .change("sound_mode", old_sound.mode(), sound.mode())
         .change("sound_kbps", old_sound.kbps(), sound.kbps())
         .change("slow_mode_seconds", old_slow_mode, slow_mode)
@@ -552,7 +582,14 @@ pub async fn update(
         events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
     }
     let after = overrides::in_force(&mut tx, channel_id).await?;
-    previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
+    let closes = allowed_visitors && !allows_visitors && !trial.dry_run;
+    let place = Place::Channel(channel_id);
+    let done = previews::finish(tx, &access, trial, &before, &after, place).await?;
+    if closes {
+        // Those inside have to go already. This is for when it is allowed again at once.
+        app.knocks.end_visits(channel_id);
+    }
+    Ok(done)
 }
 
 /// Deletes the channel and every message in it.
@@ -602,7 +639,7 @@ pub async fn remove(
 
 fn require_voice(kind: Kind) -> Result<()> {
     if kind != Kind::Voice {
-        return invalid("Only voice channels have sound.");
+        return invalid("Only voice channels have that.");
     }
     Ok(())
 }
