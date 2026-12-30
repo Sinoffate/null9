@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +27,7 @@ class LiveCards extends StatelessWidget {
     required this.news,
     required this.onWatch,
     required this.onClose,
+    required this.onRoom,
     required this.child,
   });
 
@@ -34,41 +36,72 @@ class LiveCards extends StatelessWidget {
 
   /// With [isSeen], the person put it away themselves.
   final void Function(LiveNews news, {required bool isSeen}) onClose;
+
+  /// Says whether there is room for a card at all.
+  final void Function(bool hasRoom) onRoom;
   final Widget child;
 
+  /// Below the bar at the top, which leads everywhere else.
+  static const _top = 62.0;
+  static const _gap = 8.0;
+
+  /// Anything narrower is the edge bar beside a game.
+  static const _narrowest = 300.0;
+
+  /// How many cards fit in [room], each with the longest text that it can have.
+  static int _countIn(double room, TextScaler scaler) {
+    final longest = scaler.scale(124) + 72;
+    return max(1, (room + _gap) ~/ (longest + _gap));
+  }
+
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      child,
-      SafeArea(
-        // Below the bar at the top, which leads everywhere else.
-        minimum: const EdgeInsets.fromLTRB(12, 62, 12, 12),
-        child: Align(
-          alignment: Alignment.topRight,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: ValueListenableBuilder(
-              valueListenable: news,
-              builder: (context, all, _) => Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  for (final one in all)
-                    LiveCard(
-                      key: ObjectKey(one),
-                      news: one,
-                      onWatch: () => onWatch(one),
-                      onClose: ({required isSeen}) =>
-                          onClose(one, isSeen: isSeen),
-                    ),
-                ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final hasRoom = box.maxWidth >= _narrowest;
+      onRoom(hasRoom);
+      // The lower half has the buttons of a call, which nothing may cover.
+      final room = (box.maxHeight - _top) / 2;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          if (hasRoom)
+            Positioned(
+              top: _top,
+              right: 12,
+              width: min(400, box.maxWidth - 24),
+              child: ValueListenableBuilder(
+                valueListenable: news,
+                builder: (context, all, _) {
+                  final count = min(
+                    all.length,
+                    _countIn(room, MediaQuery.textScalerOf(context)),
+                  );
+                  final most = (room - _gap * (count - 1)) / max(1, count);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: _gap,
+                    children: [
+                      // The newest ones. Another one follows once one of them closes.
+                      for (final one in all.sublist(all.length - count))
+                        ConstrainedBox(
+                          key: ObjectKey(one),
+                          constraints: BoxConstraints(maxHeight: most),
+                          child: LiveCard(
+                            news: one,
+                            onWatch: () => onWatch(one),
+                            onClose: ({required isSeen}) =>
+                                onClose(one, isSeen: isSeen),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
-          ),
-        ),
-      ),
-    ],
+        ],
+      );
+    },
   );
 }
 
@@ -123,41 +156,45 @@ class _LiveCardState extends State<LiveCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
           children: [
-            Semantics(
-              container: true,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  const ExcludeSemantics(child: Icon(liveIcon, size: 22)),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 2,
-                      children: [
-                        Text(
-                          isNamed ? liveTitle(stream) : someoneIsLive,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (isNamed)
-                          Text(
-                            liveText(stream),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: palette.muted,
+            Flexible(
+              child: SingleChildScrollView(
+                child: Semantics(
+                  container: true,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 12,
+                    children: [
+                      const ExcludeSemantics(child: Icon(liveIcon, size: 22)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
+                          children: [
+                            Text(
+                              isNamed ? liveTitle(stream) : someoneIsLive,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
+                            if (isNamed)
+                              Text(
+                                liveText(stream),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: palette.muted,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             Wrap(

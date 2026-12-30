@@ -222,6 +222,53 @@ void main() {
       );
     });
 
+    for (final (size, scale, shown) in [
+      (desktop, 1.0, 2),
+      (phone, 1.0, 1),
+      (phone, 2.0, 1),
+      (const Size(844, 390), 1.0, 1),
+      (const Size(844, 390), 2.0, 1),
+    ]) {
+      testDesktop('as many cards as fit in the upper half of $size with text '
+          'times $scale', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await it.open(tester, size: size);
+        const title = 'A long title that takes up more than a line on a phone';
+        for (final which in ['First', 'Second', 'Third']) {
+          await goLive(tester, title: '$which. $title');
+        }
+        final cards = find.byType(LiveCard);
+        expect(cards, findsNWidgets(shown));
+        expect(find.textContaining('Third'), findsOne);
+        final end = tester.getRect(cards.last).bottom;
+        expect(end, lessThanOrEqualTo(62 + (size.height - 62) / 2));
+        final watch = find.descendant(
+          of: cards.last,
+          matching: find.text('Watch'),
+        );
+        expect(tester.getRect(watch).bottom, lessThan(end));
+      });
+    }
+
+    testDesktop('the system says it beside a game, in the edge bar', (
+      tester,
+    ) async {
+      await it.open(tester);
+      await goLive(tester);
+      expect(find.byType(LiveCard), findsOne);
+      tester.view.physicalSize = const Size(104, 900);
+      await tester.pumpAndSettle();
+      // The full app is not made for that width, only the edge bar is.
+      while (tester.takeException() != null) {}
+      expect(find.byType(LiveCard), findsNothing);
+      expect(it.notices.visible, isEmpty);
+      await goLive(tester);
+      while (tester.takeException() != null) {}
+      expect(find.byType(LiveCard), findsNothing);
+      expect(it.notices.visible.values.single.title, 'Mako is live');
+    });
+
     testDesktop('nothing comes without the switch for later', (tester) async {
       it.settings.triesLater = false;
       await it.open(tester);

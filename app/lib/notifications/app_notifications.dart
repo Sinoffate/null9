@@ -114,6 +114,9 @@ class AppNotifications {
   final _liveNews = ValueNotifier(const <LiveNews>[]);
   static const _mostCards = 3;
 
+  /// False beside a game, where the edge bar is all that shows of Null9.
+  bool hasRoomForCards = true;
+
   void closeLive(LiveNews news) => _liveNews.value = [
     for (final other in _liveNews.value)
       if (other != news) other,
@@ -246,7 +249,7 @@ class AppNotifications {
     final session = _session;
     await _store.current;
     if (session != _session) return;
-    if (!_isInFront()) {
+    if (!_isInFront() || !hasRoomForCards) {
       if (phone?.isOn == false) return;
       return _notifier?.arrived(stream);
     }

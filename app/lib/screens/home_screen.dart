@@ -1825,6 +1825,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: LiveCards(
         news: widget.notifications.liveNews,
         onWatch: _watchLive,
+        onRoom: (hasRoom) => widget.notifications.hasRoomForCards = hasRoom,
         onClose: (news, {required isSeen}) {
           widget.notifications.closeLive(news);
           if (isSeen) _session.sawStream(news.stream.message);
