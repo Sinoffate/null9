@@ -97,6 +97,11 @@ def turn(rotation):
     shell(f"settings put system user_rotation {rotation}")
 
 
+def allow():
+    for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
+        shell(f"pm grant {APP} android.permission.{permission}")
+
+
 def expect_no_service():
     time.sleep(3)
     if "isForeground=true" in shell(f"dumpsys activity services {APP}"):
@@ -122,6 +127,7 @@ def unlock():
 
 
 STEPS = {
+    "allow": allow,
     "agree": agree,
     "refuse": lambda: press("Cancel"),
     "home": home,
@@ -154,16 +160,8 @@ def do(step):
         failures.append(f"{step}: {problem!r}")
 
 
-def allow():
-    """The test installs the app, so its microphone can be allowed only after that."""
-    while "Success" not in adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO && echo Success"):
-        time.sleep(0.5)
-    shell(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
-
-
 FOLDER.mkdir(parents=True, exist_ok=True)
-for work in (allow, watch):
-    threading.Thread(target=work, daemon=True).start()
+threading.Thread(target=watch, daemon=True).start()
 names = ["NULL9_TEST_SERVER", "NULL9_TEST_TOKEN_A", "NULL9_TEST_TOKEN_B"]
 test = subprocess.Popen(
     # The usual output holds everything back until a test has ended.

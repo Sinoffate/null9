@@ -71,7 +71,6 @@ jobs:
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
           adb shell settings put global window_animation_scale 0
           adb shell svc power stayon true
-          adb install -g app/build/app/outputs/flutter-apk/app-debug.apk
           adb reverse tcp:7880 tcp:7880
       - name: Share the screen
         working-directory: app

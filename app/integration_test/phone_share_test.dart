@@ -94,6 +94,11 @@ void main() {
   late LiveKitCallService a;
   late LiveKitCallService b;
 
+  setUpAll(() async {
+    _ask('allow');
+    await Future<void>.delayed(const Duration(seconds: 5));
+  });
+
   setUp(() async {
     a = LiveKitCallService();
     b = LiveKitCallService();
