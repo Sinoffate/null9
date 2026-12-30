@@ -27,6 +27,8 @@ import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../pokes/poked_window.dart';
+import '../pokes/received_pokes.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -150,6 +152,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<DirectChat> _fromWindows;
+  late final StreamSubscription<LivePoke> _fromPokes;
+  final _pokes = ReceivedPokes();
+  bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
   late final PrioritySpeakers _priority;
@@ -201,6 +206,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       _openChat(chat);
     });
+    _fromPokes = _session.pokes.listen(_onPoke);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -258,6 +264,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _onPoke(LivePoke poke) {
+    if (!mounted) return;
+    _pokes.add(poke);
+    _say(
+      [
+        '${poke.name} poked you',
+        if (poke.message.isNotEmpty) poke.message,
+      ].join(': '),
+    );
+    if (_isPokedOpen) return;
+    _isPokedOpen = true;
+    unawaited(
+      showPokedWindow(context, _session, _pokes).whenComplete(() {
+        _isPokedOpen = false;
+        if (!mounted) return;
+        _pokes.clear();
+        widget.notifications.pokesSeen();
+      }),
+    );
+  }
+
   Future<void> _playNews(WhisperNews news) async {
     final choices = _session.voice.settings;
     if (!choices.sounds) return;
@@ -299,6 +326,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromWindows.cancel());
+    unawaited(_fromPokes.cancel());
+    _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
     _priority.dispose();

@@ -91,6 +91,25 @@ void main() {
     expect(find.textContaining('Change your password'), findsOneWidget);
   });
 
+  testDesktop('the devices that it let in are asked about too', (tester) async {
+    const tablet = OwnDevice(
+      sessionId: 'tablet',
+      name: 'Tablet',
+      state: OwnDeviceState.approved,
+    );
+    final it = await openDirect(
+      tester,
+      before: (it) => it.direct!
+        ..ownDevices = const [_here, _laptop, tablet]
+        ..letIn['laptop'] = const [tablet],
+    );
+    await tapOn(tester, find.text('Not mine'));
+    expect(find.textContaining('It let in “Tablet”'), findsOneWidget);
+    await tapOn(tester, find.text('End that sign-in too'));
+    expect(it.direct!.log, ['end laptop', 'end tablet']);
+    expect(find.text('“Tablet” is signed out'), findsOneWidget);
+  });
+
   testDesktop('so is one with another code', (tester) async {
     final it = await openDirect(
       tester,

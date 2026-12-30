@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../permissions/names.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -261,21 +262,44 @@ Future<void> _refuse(
   OwnDevice device,
 ) async {
   final navigator = Navigator.of(context, rootNavigator: true);
-  if (!await tryDirect(context, () => direct.endDevice(device))) return;
+  var letIn = const <OwnDevice>[];
+  if (!await tryDirect(
+    context,
+    () async => letIn = await direct.endDevice(device),
+  )) {
+    return;
+  }
   if (!navigator.mounted) return;
-  await showDialog<void>(
+  final names = listed([for (final one in letIn) '“${one.name}”']);
+  final endsMore = await showDialog<bool>(
     context: navigator.context,
     builder: (context) => AlertDialog(
       title: Text('“${device.name}” is signed out'),
-      content: const SizedBox(
+      content: SizedBox(
         width: 420,
         child: Text(
-          'If someone else used it, they know your password. Change your password '
-          'now, in the settings under Account.',
-          style: TextStyle(fontSize: 16, height: 1.5),
+          [
+            'If someone else used it, they know your password. Change your password '
+                'now, in the settings under Account.',
+            if (letIn.isNotEmpty)
+              'It let in $names, and none of your other devices did. If '
+                  '${letIn.length == 1 ? 'that is' : 'those are'} not yours, end '
+                  '${letIn.length == 1 ? 'that sign-in' : 'those sign-ins'} too.',
+          ].join('\n\n'),
+          style: const TextStyle(fontSize: 16, height: 1.5),
         ),
       ),
       actions: [
+        if (letIn.isNotEmpty)
+          TextButton(
+            style: harmful(context),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              letIn.length == 1
+                  ? 'End that sign-in too'
+                  : 'End those sign-ins too',
+            ),
+          ),
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('OK'),
@@ -283,6 +307,11 @@ Future<void> _refuse(
       ],
     ),
   );
+  if (endsMore != true) return;
+  for (final one in letIn) {
+    if (!navigator.mounted) return;
+    await _refuse(navigator.context, direct, one);
+  }
 }
 
 /// Lets [device] in after the person compared its code.

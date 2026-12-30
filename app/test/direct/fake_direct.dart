@@ -135,7 +135,13 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   }
 
   @override
-  Future<void> endDevice(OwnDevice device) => did('end ${device.sessionId}');
+  Future<List<OwnDevice>> endDevice(OwnDevice device) async {
+    await did('end ${device.sessionId}');
+    return letIn[device.sessionId] ?? const [];
+  }
+
+  /// The devices that only the one with this id had let in.
+  final letIn = <String, List<OwnDevice>>{};
 
   @override
   Future<void> startOver({required String password, Proof? proof}) =>
@@ -344,6 +350,12 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   Future<bool> confirmCode(DirectDevice device, DirectCode seen) async {
     await did('confirm ${device.deviceKey}');
     return codes[device.deviceKey] == seen;
+  }
+
+  @override
+  Future<void> goOn() async {
+    await did('go on');
+    change(() => hold = null);
   }
 
   @override

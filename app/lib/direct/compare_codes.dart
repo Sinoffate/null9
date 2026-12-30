@@ -52,6 +52,12 @@ class _CompareCodesState extends State<_CompareCodes> {
   Timer? _waiting;
 
   DirectCode? get _now => widget.chat.codeOf(widget.device);
+
+  /// Whether it says that it is the person's own, so that they have both at hand.
+  bool get _isMine => widget.device.isMine;
+  String get _own => widget.device.name.isEmpty
+      ? 'the other device'
+      : '“${widget.device.name}”';
   String get _name =>
       _shown?.name ??
       widget.session.nameInChat(widget.chat, widget.device.userId);
@@ -120,7 +126,7 @@ class _CompareCodesState extends State<_CompareCodes> {
 
   @override
   Widget build(BuildContext context) {
-    final title = 'Compare codes with $_name';
+    final title = 'Compare codes with ${_isMine ? _own : _name}';
     final palette = context.palette;
     return switch (_step) {
       _Step.comparing => CallWindow(
@@ -140,19 +146,27 @@ class _CompareCodesState extends State<_CompareCodes> {
         ],
         children: [
           _who(context),
-          MixedText([
-            'Ask $_name to open ',
-            const Strong('Details'),
-            ' in this conversation, and to press the shield beside your device. '
-                'Then read the code to each other, all twelve groups.',
-          ]),
+          if (_isMine)
+            MixedText([
+              'Open this conversation on $_own too, and press ',
+              const Strong('Compare codes'),
+              ' there. Both have to show the same code, all twelve groups.',
+            ])
+          else
+            MixedText([
+              'Ask $_name to open ',
+              const Strong('Details'),
+              ' in this conversation, and to press the shield beside your device. '
+                  'Then read the code to each other, all twelve groups.',
+            ]),
           CodeBox(_shown!.code),
-          Text(
-            'Best over something other than Null9, or by voice if you know how '
-            "$_name sounds. You each confirm for yourselves, because your app can't "
-            'speak for $_name.',
-            style: TextStyle(fontSize: 14, height: 1.5, color: palette.muted),
-          ),
+          if (!_isMine)
+            Text(
+              'Best over something other than Null9, or by voice if you know how '
+              "$_name sounds. You each confirm for yourselves, because your app can't "
+              'speak for $_name.',
+              style: TextStyle(fontSize: 14, height: 1.5, color: palette.muted),
+            ),
         ],
       ),
       _Step.again => CallWindow(
@@ -173,7 +187,7 @@ class _CompareCodesState extends State<_CompareCodes> {
                 ? 'There is no code right now, because the device is not in this '
                       'conversation any more.'
                 : 'Something changed, so the old code no longer counts. Nothing '
-                      'was saved. $_name has a new code too.',
+                      'was saved. ${_isMine ? _capital(_own) : _name} has a new code too.',
           ),
         ],
       ),
@@ -186,20 +200,27 @@ class _CompareCodesState extends State<_CompareCodes> {
             child: const Text('Compare once more'),
           ),
         ],
-        children: [
-          MixedText([
-            Strong('$_name was not verified.'),
-            " Until this is cleared up, don't write anything private here.",
-          ]),
-          const MixedText([
-            'First compare once more. Each device has a code of its own, so one of '
-                'you may have looked at another one.',
-          ]),
-          MixedText([
-            'If it differs again, someone may be sitting between you and $_name. '
-                'Reach $_name some other way and tell them.',
-          ]),
-        ],
+        children: _isMine
+            ? [
+                MixedText([
+                  Strong('${_capital(_own)} was not confirmed.'),
+                  ' It could be someone else, under your name. Compare once more, or remove it from this conversation.',
+                ]),
+              ]
+            : [
+                MixedText([
+                  Strong('$_name was not verified.'),
+                  " Until this is cleared up, don't write anything private here.",
+                ]),
+                const MixedText([
+                  'First compare once more. Each device has a code of its own, so one of '
+                      'you may have looked at another one.',
+                ]),
+                MixedText([
+                  'If it differs again, someone may be sitting between you and $_name. '
+                      'Reach $_name some other way and tell them.',
+                ]),
+              ],
       ),
       _Step.done => CallWindow(
         title: title,
@@ -214,10 +235,14 @@ class _CompareCodesState extends State<_CompareCodes> {
           _who(context),
           Semantics(
             liveRegion: true,
-            child: MixedText([
-              Strong("This device of $_name's is verified."),
-              ' $_name has to confirm too, for their app to know you.',
-            ]),
+            child: _isMine
+                ? MixedText([
+                    Strong('${_capital(_own)} is confirmed as yours.'),
+                  ])
+                : MixedText([
+                    Strong("This device of $_name's is verified."),
+                    ' $_name has to confirm too, for their app to know you.',
+                  ]),
           ),
         ],
       ),
@@ -248,6 +273,8 @@ class _CompareCodesState extends State<_CompareCodes> {
     ],
   );
 }
+
+String _capital(String text) => text[0].toUpperCase() + text.substring(1);
 
 /// A code to compare, on a ground of its own.
 class CodeBox extends StatelessWidget {

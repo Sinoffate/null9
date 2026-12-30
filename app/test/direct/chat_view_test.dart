@@ -426,6 +426,17 @@ void main() {
     });
   });
 
+  testDesktop('news can share its number with a message', (tester) async {
+    await openChat(
+      tester,
+      entries: [
+        DirectNews(2, at(9, 30), DirectNewsKind.gap),
+        wrote(tess, 'Hi', number: 2),
+      ],
+    );
+    expect(find.text('Hi', findRichText: true), findsOneWidget);
+  });
+
   testDesktop('one refusal stands for every reason', (tester) async {
     final (_, chat) = await openChat(tester);
     await tester.enterText(composer('Tess'), 'Half a');

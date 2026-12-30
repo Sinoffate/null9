@@ -8,7 +8,6 @@ import 'compare_codes.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'direct_words.dart';
-import 'own_devices.dart';
 
 /// The only other person in [chat] if they are blocked. A group goes on, with their messages
 /// folded.
@@ -72,10 +71,15 @@ Widget? insteadOfWriting(
       title: 'This conversation is not private any more',
       text:
           'Its list of people and devices broke a rule, so Null9 sends nothing '
-          'here. Start a new conversation to go on.',
+          'here. Look at who is in it before you go on.',
       isWarning: true,
       actions: [
-        if (session.readyDirect case final direct? when chat.others.isNotEmpty)
+        OutlinedButton(
+          onPressed: () => unawaited(tryDirect(context, chat.goOn)),
+          child: const Text('Go on here'),
+        ),
+        if (session.readyDirect case final direct?
+            when chat.isGroup && chat.others.isNotEmpty)
           FilledButton(
             onPressed: () => session.showChat(
               direct.newGroup({
@@ -175,7 +179,8 @@ class _OwnDevice extends StatelessWidget {
     ].join(),
     actions: [
       OutlinedButton(
-        onPressed: () => unawaited(showOwnDevices(context, session)),
+        onPressed: () =>
+            unawaited(compareCodes(context, session, chat, device)),
         child: const Text('Compare codes'),
       ),
       FilledButton(

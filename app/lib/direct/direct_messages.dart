@@ -62,8 +62,9 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   Future<bool> confirmOwnCode(OwnDevice device, {required String seen});
 
   /// Ends the sign-in of [device] and has everyone forget its key. For "Not mine", "It is
-  /// different" and a lost device.
-  Future<void> endDevice(OwnDevice device);
+  /// different" and a lost device. Answers the devices that only [device] had let in, because
+  /// whoever had it may have let in one of their own. Mostly there are none.
+  Future<List<OwnDevice>> endDevice(OwnDevice device);
 
   /// Goes on with this device alone, without the ones before.
   Future<void> startOver({required String password, Proof? proof});
@@ -147,7 +148,8 @@ abstract interface class DirectChat implements Listenable {
   /// Loads as far back as the message with [id].
   Future<void> loadTo(String id);
 
-  /// The person's own messages that the server does not have yet, oldest first.
+  /// The person's own messages that the server does not have yet, oldest first. One leaves
+  /// as it appears in [entries], with the same id.
   List<DirectOutgoing> get outgoing;
 
   /// What someone started to write here, and the files they added. Kept while the app runs.
@@ -208,8 +210,11 @@ abstract interface class DirectChat implements Listenable {
   Future<bool> confirmCode(DirectDevice device, DirectCode seen);
 
   /// The person writes to devices that nobody confirmed. Only where
-  /// [HoldNewDevice.maySendAnyway].
+  /// [HoldNewDevice.maySendAnyway]. They stay [DirectTrust.nobody].
   Future<void> sendAnyway(HoldNewDevice hold);
+
+  /// The person goes on after [HoldNotPrivate]. This device asks to be put back.
+  Future<void> goOn();
 
   /// Takes a device out that stands under the person's own name.
   Future<void> removeUnknown(DirectDevice device);
@@ -267,7 +272,8 @@ class HoldNewDevice extends DirectHold {
   int get hashCode => Object.hash(maySendAnyway, Object.hashAll(devices));
 }
 
-/// A device under the person's own name that they don't know.
+/// A device under the person's own name that they don't know. It ends with
+/// [DirectChat.removeUnknown], or with comparing codes as with anyone else's device.
 class HoldOwnDevice extends DirectHold {
   const HoldOwnDevice(this.device);
 
@@ -281,7 +287,8 @@ class HoldOwnDevice extends DirectHold {
   int get hashCode => device.hashCode;
 }
 
-/// A rule for the group was broken, so it is not private any more.
+/// A rule for the group was broken, so it is not private any more. Ends with
+/// [DirectChat.goOn].
 class HoldNotPrivate extends DirectHold {
   const HoldNotPrivate();
 }
@@ -388,7 +395,8 @@ class OwnDevice {
 sealed class DirectEntry {
   const DirectEntry(this.number, this.at);
 
-  /// Its place in the conversation.
+  /// Its place in the conversation. News can share the number of the message it stands
+  /// before.
   final int number;
 
   /// When the server got it.

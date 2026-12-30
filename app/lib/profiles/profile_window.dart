@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
 import '../permissions/ranks.dart';
+import '../pokes/poke_dialog.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -187,6 +188,19 @@ class _ProfileWindowState extends State<ProfileWindow> {
               child: const Text('Message'),
             ),
           ],
+          if (session.mayPoke(userId))
+            OutlinedButton(
+              onPressed: () => unawaited(
+                showPokeDialog(
+                  context,
+                  session,
+                  serverId: session.serverId!,
+                  userId: userId,
+                  name: name,
+                ),
+              ),
+              child: const Text('Poke'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),

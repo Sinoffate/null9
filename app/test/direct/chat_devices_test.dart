@@ -257,13 +257,24 @@ void main() {
       isMine: true,
       name: 'Old phone',
     );
-    final (it, _) = await openChat(tester, hold: const HoldOwnDevice(unknown));
+    final (it, chat) = await openChat(
+      tester,
+      hold: const HoldOwnDevice(unknown),
+    );
     expect(
       find.text("A device that you don't know can read this conversation"),
       findsOneWidget,
     );
-    expect(find.text('Compare codes'), findsOneWidget);
     expect(composer('Tess'), findsNothing);
+    chat.codes['ann-9'] = (name: 'Ann', username: 'ann', code: _code);
+    await tapOn(tester, find.text('Compare codes'));
+    expect(find.text('Compare codes with “Old phone”'), findsOneWidget);
+    expect(find.text('4821'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tapOn(tester, find.text('Codes match'));
+    expect(it.direct!.log.last, 'confirm ann-9');
+    expect(find.text('“Old phone” is confirmed as yours.'), findsOneWidget);
+    await tapOn(tester, find.text('Done'));
     // It is said outside the conversation too.
     await tapOn(tester, find.text('netcode').first);
     await tapOn(tester, find.text('Look'));
@@ -274,7 +285,7 @@ void main() {
   testDesktop('a group that broke a rule is not private any more', (
     tester,
   ) async {
-    await openChat(
+    final (it, _) = await openChat(
       tester,
       isGroup: true,
       others: [mako, tess],
@@ -285,5 +296,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Send anyway'), findsNothing);
+    expect(find.text('Start a new one'), findsOneWidget);
+    await tapOn(tester, find.text('Go on here'));
+    expect(it.direct!.log.last, 'go on');
+    expect(composer('Raid leads'), findsOneWidget);
   });
 }

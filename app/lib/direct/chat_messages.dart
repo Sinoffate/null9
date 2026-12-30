@@ -291,7 +291,8 @@ class ChatMessagesState extends State<ChatMessages>
 
   static Key _keyOf(Object item) => ValueKey(switch (item) {
     DirectMessage(:final id) || DirectOutgoing(:final id) => id,
-    DirectEntry(:final number) => number,
+    // News can share its number with a message, and with other news.
+    DirectNews(:final number, :final kind) => (number, kind),
     _ => item,
   });
 
