@@ -247,10 +247,8 @@ async fn deleting_a_message_erases_its_reactions(db: PgPool) {
 /// Whoever could send messages before can also react, and whoever was kept from it cannot.
 #[sqlx::test(migrations = false)]
 async fn the_update_lets_people_react_where_they_can_write(db: PgPool) {
-    let name = "reactions";
-    let (before, after): (Vec<_>, Vec<_>) =
-        null9_server::MIGRATOR.iter().partition(|m| m.description != name);
-    for migration in before {
+    let update = null9_server::MIGRATOR.iter().find(|m| m.description == "reactions").unwrap();
+    for migration in null9_server::MIGRATOR.iter().filter(|m| m.version < update.version) {
         raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
     }
     // 256 is send_messages, 128 view_channel, 1024 connect.
@@ -273,8 +271,7 @@ async fn the_update_lets_people_react_where_they_can_write(db: PgPool) {
     .execute(&db)
     .await
     .unwrap();
-    assert_eq!(after.len(), 1);
-    raw_sql(after[0].sql.clone()).execute(&db).await.unwrap();
+    raw_sql(update.sql.clone()).execute(&db).await.unwrap();
 
     const REACT: i64 = 1 << 18;
     let now: Vec<(String, i64, i64, i64)> = sqlx::query_as(

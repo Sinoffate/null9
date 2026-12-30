@@ -107,6 +107,17 @@ void main() {
     expect((app.plex!.tokenForSeerr, plexStore.saved), (null, null));
   });
 
+  test('the session follows the switch for what comes later', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    expect(app.session!.triesLater, isFalse);
+    settings.triesLater = true;
+    expect(app.session!.triesLater, isFalse);
+    settings.isTestVersion = true;
+    expect(app.session!.triesLater, isTrue);
+    expect(app.session!.triesNext, isFalse);
+  });
+
   test('registers with an invite', () async {
     await app.start();
     await app.register(

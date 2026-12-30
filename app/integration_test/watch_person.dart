@@ -11,6 +11,7 @@ import 'package:livekit_client/livekit_client.dart'
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_cameras.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watching.dart';
@@ -142,6 +143,7 @@ class WatchPerson {
     bool withSharePart = false,
     String? onCard,
     WatchingShares? watching,
+    CallCameras? cameras,
   }) async {
     // Only the app's own connection may speak for them.
     await made.disconnect();
@@ -164,7 +166,7 @@ class WatchPerson {
               desktopOffers: true,
             ),
           )
-        : LiveKitCallService(watching: watching);
+        : LiveKitCallService(watching: watching, cameras: cameras);
     final address = ServerAddress.parse('http://$testServer');
     final api = HttpNull9Api(address)..token = made.token;
     late final WatchPerson person;
