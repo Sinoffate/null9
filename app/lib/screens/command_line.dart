@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
@@ -58,7 +59,7 @@ class _CommandLineState extends State<CommandLine> {
   Said? _said;
 
   Session get _session => widget.session;
-  TextEditingController get _text => widget.writer.text;
+  MessageController get _text => widget.writer.text;
   FocusNode get _focus => widget.writer.focus;
 
   @override
@@ -409,6 +410,7 @@ class _CommandLineState extends State<CommandLine> {
           child: TextField(
             controller: _text,
             focusNode: _focus,
+            inputFormatters: _text.formatters,
             autofocus: !widget.isPhone,
             minLines: 1,
             maxLines: 6,

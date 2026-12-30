@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../times/moment_sign.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
@@ -23,6 +24,7 @@ class MessageBody extends StatefulWidget {
     required this.text,
     required this.mentionName,
     this.emoji,
+    this.hasMoments = false,
     this.openLink = openInBrowser,
   });
 
@@ -35,6 +37,9 @@ class MessageBody extends StatefulWidget {
   /// The emoji of the server that the text can hold, by name. Null where there are none.
   final Map<String, ServerEmoji>? emoji;
 
+  /// Whether times show in the time zone of this device.
+  final bool hasMoments;
+
   final OpenLink openLink;
 
   @override
@@ -45,9 +50,10 @@ Future<bool> openInBrowser(Uri address) =>
     launchUrl(address, mode: LaunchMode.externalApplication);
 
 class _MessageBodyState extends State<MessageBody> {
-  /// What is on screen, which can be less than the whole text, and the emoji it was read with.
+  /// What is on screen, which can be less than the whole text, and what it was read with.
   String? _shown;
   Set<String>? _names;
+  bool? _hadMoments;
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
@@ -73,10 +79,16 @@ class _MessageBodyState extends State<MessageBody> {
   void _parse() {
     final text = StreamerScope.safeText(context, widget.text);
     final names = widget.emoji?.keys.toSet();
-    if (text == _shown && setEquals(names, _names)) return;
+    final hasMoments = widget.hasMoments;
+    if (text == _shown &&
+        setEquals(names, _names) &&
+        hasMoments == _hadMoments) {
+      return;
+    }
     _shown = text;
     _names = names;
-    _blocks = parseMessage(text, emoji: {...?names});
+    _hadMoments = hasMoments;
+    _blocks = parseMessage(text, emoji: {...?names}, hasMoments: hasMoments);
   }
 
   @override
@@ -369,6 +381,15 @@ class _ParagraphState extends State<_Paragraph> {
           );
           continue;
         }
+      }
+      if (run.moment case final moment?) {
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: MomentSign(moment),
+          ),
+        );
+        continue;
       }
       final link = run.link;
       final focusColor = link != null && link == focused

@@ -894,6 +894,8 @@ time, because saying it only sometimes would give a hidden channel away.
   copy instead of posting twice.
 - **Text.** Up to 8,000 characters, stored as typed. The app does the formatting and
   must treat the text as untrusted.
+- **Times** are only text to the server. The app writes "2 January 2027, 17:00 UTC" between U+2068 and
+  U+2069, and shows that in the time zone of whoever reads it.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../message_body/message_controller.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
 import '../state/line_writer.dart';
@@ -115,6 +116,17 @@ class _CommandLineViewState extends State<CommandLineView> {
         stopSharing: call.stopSharing,
         leave: call.leave,
         openCall: _host.openCall,
+        time:
+            _host.session.triesLater &&
+                _host.isChannelOpen &&
+                (_host.session.channel?.may('send_messages') ?? false)
+            ? (typed) => unawaited(
+                writeTime(context, typed, (words) {
+                  _writer.text.write(words);
+                  _writer.focus.requestFocus();
+                }),
+              )
+            : null,
         search: opens(InterfacePage.search),
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/menu_parts.dart';
 import '../theme/palette.dart';
 import 'file_list.dart';
 import 'file_picker.dart';
@@ -12,19 +13,23 @@ import 'outgoing_file.dart';
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
 
-/// Adds files to a message that someone is writing.
+/// Adds files to a message that someone is writing, and [others] from a menu.
 class AttachButton extends StatefulWidget {
   const AttachButton({
     super.key,
     required this.files,
     required this.maxFileBytes,
+    this.others = const [],
     this.picker = const SystemFilePicker(),
   });
 
   final ValueNotifier<List<OutgoingFile>> files;
 
-  /// The largest file that the server takes.
-  final int maxFileBytes;
+  /// The largest file that the server takes. Null when no files can be shared here.
+  final int? maxFileBytes;
+
+  /// The rows for what else can be added.
+  final List<Widget> others;
   final FilePicker picker;
 
   @override
@@ -34,7 +39,7 @@ class AttachButton extends StatefulWidget {
 class _AttachButtonState extends State<AttachButton> {
   bool _isBusy = false;
 
-  Future<void> _pick() async {
+  Future<void> _pick(int max) async {
     final messenger = ScaffoldMessenger.of(context);
     final files = widget.files;
     final problems = <String>[];
@@ -47,10 +52,10 @@ class _AttachButtonState extends State<AttachButton> {
         }
         if (file.size == 0) {
           problems.add('${file.name} is empty.');
-        } else if (file.size > widget.maxFileBytes) {
+        } else if (file.size > max) {
           problems.add(
             '${file.name} is too large. This server takes files of up to '
-            '${sizeText(widget.maxFileBytes)}.',
+            '${sizeText(max)}.',
           );
         } else {
           try {
@@ -105,12 +110,39 @@ class _AttachButtonState extends State<AttachButton> {
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: 'Add files',
-    color: context.palette.text,
-    icon: const Icon(Icons.attach_file),
-    onPressed: _isBusy ? null : () => unawaited(_pick()),
-  );
+  Widget build(BuildContext context) {
+    final pick = switch (widget.maxFileBytes) {
+      final max? when !_isBusy => () => unawaited(_pick(max)),
+      _ => null,
+    };
+    if (widget.others.isEmpty) {
+      return IconButton(
+        tooltip: 'Add files',
+        color: context.palette.text,
+        icon: const Icon(Icons.attach_file),
+        onPressed: pick,
+      );
+    }
+    return MenuAnchor(
+      menuChildren: menuGroups([
+        [
+          if (widget.maxFileBytes != null)
+            MenuRow(
+              icon: Icons.insert_drive_file_outlined,
+              text: 'Add files',
+              onPressed: pick,
+            ),
+        ],
+        widget.others,
+      ]),
+      builder: (context, menu, _) => IconButton(
+        tooltip: 'Add to the message',
+        color: context.palette.text,
+        icon: const Icon(Icons.add),
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      ),
+    );
+  }
 }
 
 /// The files that go with the message someone is writing.

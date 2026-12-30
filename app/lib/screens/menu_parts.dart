@@ -24,6 +24,7 @@ class MenuRow extends StatelessWidget {
     required this.icon,
     required this.text,
     required this.onPressed,
+    this.typed,
     this.isHarmful = false,
     this.overflowAxis = Axis.horizontal,
   });
@@ -34,13 +35,17 @@ class MenuRow extends StatelessWidget {
     VoidCallback? onPressed,
     this.isHarmful = false,
     this.overflowAxis = Axis.horizontal,
-  }) : icon = action.icon,
+  }) : typed = null,
+       icon = action.icon,
        text = action.text,
        onPressed = onPressed ?? action.onPressed;
 
   final IconData icon;
   final String text;
   final VoidCallback? onPressed;
+
+  /// What someone can type to do the same.
+  final String? typed;
 
   /// Shown in the colour of warnings.
   final bool isHarmful;
@@ -61,6 +66,13 @@ class MenuRow extends StatelessWidget {
           : null,
       overflowAxis: overflowAxis,
       leadingIcon: Icon(icon),
+      trailingIcon: switch (typed) {
+        final typed? => Text(
+          typed,
+          style: TextStyle(fontSize: 13, color: context.palette.muted),
+        ),
+        null => null,
+      },
       onPressed: onPressed,
       child: Text(text),
     );

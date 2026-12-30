@@ -18,6 +18,7 @@ import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
+import '../times/moment.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
@@ -139,6 +140,23 @@ class _MessageTileState extends State<MessageTile> {
             onPressed: () => Clipboard.setData(
               ClipboardData(
                 text: readMentions(message.body, session.usernameOf),
+              ),
+            ),
+          ),
+        if (momentsIn(message.body) case [final first, ...final others]
+            when session.triesLater)
+          MenuRow(
+            icon: Icons.schedule,
+            text: others.isEmpty ? 'Copy the time' : 'Copy the times',
+            onPressed: () => Clipboard.setData(
+              ClipboardData(
+                text: [
+                  for (final moment in [first, ...others])
+                    longMoment(
+                      moment,
+                      has24Hours: MediaQuery.alwaysUse24HourFormatOf(context),
+                    ),
+                ].join('\n'),
               ),
             ),
           ),
@@ -310,6 +328,7 @@ class MessageContent extends StatelessWidget {
             text: message.body,
             mentionName: session.nameOf,
             emoji: emojiOfMessage(session, message),
+            hasMoments: session.triesLater,
           ),
         ),
       if (message.files.isNotEmpty)
@@ -595,6 +614,7 @@ class PendingTile extends StatelessWidget {
                 text: message.body,
                 mentionName: session.nameOf,
                 emoji: session.emojiOf(session.serverId)?.byName,
+                hasMoments: session.triesLater,
               ),
             ),
           for (final file in message.files)

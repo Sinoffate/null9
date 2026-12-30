@@ -10,6 +10,7 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../times/moment.dart';
 import '../ui/raise_window.dart';
 import 'notification_settings.dart';
 import 'notifier.dart';
@@ -39,10 +40,7 @@ class AppNotifications {
         settings: _store.settings,
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
         open: (arrival) => _open(arrival.message),
-        textOf: (arrival) => readMentions(
-          arrival.message.body,
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
       );
       unawaited(_notifier!.start());
@@ -96,6 +94,24 @@ class AppNotifications {
           _unopened = null;
         },
       );
+
+  String _textOf(ArrivedMessage arrival) {
+    final session = _session;
+    final text = readMentions(
+      arrival.message.body,
+      (id) => session?.nameOf(id, serverId: arrival.serverId),
+    );
+    return session?.triesLater ?? false
+        ? withLocalMoments(
+            text,
+            now: DateTime.now(),
+            has24Hours: WidgetsBinding
+                .instance
+                .platformDispatcher
+                .alwaysUse24HourFormat,
+          )
+        : withoutMomentMarks(text);
+  }
 
   void _open(Message message) =>
       _opened.hasListener ? _opened.add(message) : _unopened = message;

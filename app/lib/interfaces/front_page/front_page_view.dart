@@ -19,6 +19,7 @@ import '../../screens/watch_parts.dart';
 import '../../state/timeline.dart';
 import '../../streamer_mode/streamer_mode.dart';
 import '../../theme/palette.dart';
+import '../../times/moment.dart';
 import '../../theme/people_look.dart';
 import '../interface_host.dart';
 import '../party.dart';
@@ -882,7 +883,20 @@ String _byline(BuildContext context, Message message) =>
     '${message.authorName}, ${timeOf(context, message.createdAt)}';
 
 String _headline(BuildContext context, InterfaceHost host, Message message) =>
-    StreamerScope.safeText(context, headlineOf(message, host.session.nameOf));
+    StreamerScope.safeText(
+      context,
+      headlineOf(
+        message,
+        host.session.nameOf,
+        timeInWords: host.session.triesLater
+            ? (moment) => shortMoment(
+                moment,
+                now: DateTime.now(),
+                has24Hours: MediaQuery.alwaysUse24HourFormatOf(context),
+              )
+            : null,
+      ),
+    );
 
 /// The middle: the newest message in large letters, and below it the channel as it is
 /// everywhere in the app. Only that marks messages as read.

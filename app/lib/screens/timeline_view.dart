@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../message_body/message_controller.dart';
 import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
@@ -17,11 +18,14 @@ import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../times/moment.dart';
+import '../times/moment_window.dart';
 import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import 'mention_picker.dart';
 import 'mentions.dart';
+import 'menu_parts.dart';
 import 'message_tile.dart';
 import 'parts.dart';
 import 'resting_cursor.dart';
@@ -77,7 +81,11 @@ class _TimelineViewState extends State<TimelineView>
     with WidgetsBindingObserver {
   final _scroll = ScrollController();
   late final _text =
-      widget.writer?.text ?? TextEditingController(text: widget.timeline.draft);
+      widget.writer?.text ??
+      MessageController(
+        text: widget.timeline.draft,
+        hasMoments: () => _session.triesLater,
+      );
   late final _writing = widget.writer?.focus ?? FocusNode();
 
   /// How many messages were on their way at the last change.
@@ -111,6 +119,7 @@ class _TimelineViewState extends State<TimelineView>
       server?.permissions,
       server?.roles,
       _session.emojiIn(widget.channel.id),
+      _session.triesLater,
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
@@ -255,6 +264,7 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _send() {
+    if (takeTimeCommand(context, _text)) return _writing.requestFocus();
     if (!sendWritten(_session, _timeline, _text)) return;
     _toNewest();
     _writing.requestFocus();
@@ -800,7 +810,7 @@ class _Composer extends StatelessWidget {
 
   final Session session;
   final String channelId;
-  final TextEditingController controller;
+  final MessageController controller;
   final FocusNode focusNode;
   final String hint;
   final Timeline timeline;
@@ -823,16 +833,14 @@ class _Composer extends StatelessWidget {
       serverName: session.server?.name,
     );
     if (chosen == null || !context.mounted) return;
-    final TextEditingValue(:text, :selection) = controller.value;
-    // Without a cursor, at the end.
-    final (from, to) = selection.isValid
-        ? (selection.start, selection.end)
-        : (text.length, text.length);
-    final before = '${text.substring(0, from)}${chosen.emoji} ';
-    controller.value = TextEditingValue(
-      text: before + text.substring(to),
-      selection: TextSelection.collapsed(offset: before.length),
-    );
+    controller.write(chosen.emoji);
+    focusNode.requestFocus();
+  }
+
+  Future<void> _addMoment(BuildContext context) async {
+    final chosen = await chooseMoment(context);
+    if (chosen == null || !context.mounted) return;
+    controller.write(writeMoment(chosen));
     focusNode.requestFocus();
   }
 
@@ -872,6 +880,7 @@ class _Composer extends StatelessWidget {
                     controller: controller,
                     focusNode: focusNode,
                     onChanged: onTyped,
+                    inputFormatters: controller.formatters,
                     autofocus: takesFocus && hasKeyboard,
                     minLines: 1,
                     maxLines: 8,
@@ -880,13 +889,22 @@ class _Composer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
-                      prefixIcon: switch (maxFileBytes) {
-                        final max? => AttachButton(
-                          files: files,
-                          maxFileBytes: max,
-                        ),
-                        null => null,
-                      },
+                      prefixIcon: maxFileBytes == null && !session.triesLater
+                          ? null
+                          : AttachButton(
+                              files: files,
+                              maxFileBytes: maxFileBytes,
+                              others: [
+                                if (session.triesLater)
+                                  MenuRow(
+                                    icon: Icons.schedule,
+                                    text: 'Add a time',
+                                    typed: '/time',
+                                    onPressed: () =>
+                                        unawaited(_addMoment(context)),
+                                  ),
+                              ],
+                            ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -948,7 +966,10 @@ class _EditDialog extends StatefulWidget {
 }
 
 class _EditDialogState extends State<_EditDialog> {
-  late final _text = TextEditingController(text: widget.text);
+  late final _text = MessageController(
+    text: widget.text,
+    hasMoments: () => widget.session.triesLater,
+  );
   bool _isSaving = false;
   String? _problem;
 
@@ -992,6 +1013,7 @@ class _EditDialogState extends State<_EditDialog> {
               controller: _text,
               child: TextField(
                 controller: _text,
+                inputFormatters: _text.formatters,
                 autofocus: true,
                 minLines: 2,
                 maxLines: 12,

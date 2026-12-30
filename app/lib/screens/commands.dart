@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
+import '../times/moment.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -137,6 +138,7 @@ class CommandPlaces {
     required this.stopSharing,
     required this.leave,
     required this.openCall,
+    required this.time,
     required this.search,
     required this.threads,
     required this.streams,
@@ -164,6 +166,9 @@ class CommandPlaces {
   final Future<void> Function()? stopSharing;
   final Future<void> Function() leave;
   final void Function() openCall;
+
+  /// Adds a time of day to the message, or lets the person choose one if that is none.
+  final void Function(String typed)? time;
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
@@ -512,6 +517,21 @@ List<Command> commandsFor(
         words,
       ),
     ],
+    if (to.time case final time?)
+      Command.about(
+        'time',
+        'time',
+        'Add a time that everyone reads in their own time zone',
+        (typed) => [
+          Suggestion(
+            '/time $typed',
+            nextAt(typed, DateTime.now()) == null
+                ? 'Choose a day and a time'
+                : 'Add this time',
+            () => go(() => time(typed), ''),
+          ),
+        ],
+      ),
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
