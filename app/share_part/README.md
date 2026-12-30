@@ -102,7 +102,8 @@ The made-up screen has a pattern of colors, and each picture has a number. The p
 it gave which one to the share part. A viewer must not get:
 
 - a picture that was given after the share was covered, whenever it arrives,
-- one from before that takes longer than the slowest in the two seconds before, and 50 ms,
+- one from before that takes longer than the slowest in the two seconds before, and 50 ms. More than
+  200 ms is never allowed,
 - any picture of the screen, if the viewer came while it was covered,
 - anything of the pattern in a twelfth of the picture, even if it is faint.
 

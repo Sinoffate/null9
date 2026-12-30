@@ -36,6 +36,10 @@ const WAYS: [Way; 2] = [Way::Processor, Way::Card];
 /// On top of the longest time that a picture took before.
 const MARGIN: Duration = Duration::from_millis(50);
 
+/// It is never more than this, however slow the connection was. A machine that needs longer fails
+/// the test, so that nobody mistakes a leak for a slow picture.
+const MOST_ON_THE_WAY: Duration = Duration::from_millis(200);
+
 /// How long a share stays covered, at least.
 const WHILE_COVERED: u32 = 3;
 
@@ -143,7 +147,8 @@ impl Sharer {
 
         self.app.say(json!({ "use": { "slot": null } }));
         let from = now();
-        Covered { from, to: u64::MAX, on_the_way: longest + MARGIN.as_micros() as u64 }
+        let on_the_way = (Duration::from_micros(longest) + MARGIN).min(MOST_ON_THE_WAY);
+        Covered { from, to: u64::MAX, on_the_way: on_the_way.as_micros() as u64 }
     }
 
     /// Lets the screen be seen again.
