@@ -510,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       MediaQuery.sizeOf(context).width >=
       MediaQuery.textScalerOf(context).scale(1000);
 
-  Widget _startButton() => canShare(_session.calls)
+  Widget _startButton() => canShare(_session.calls, widget.settings)
       ? ValueListenableBuilder(
           valueListenable: _session.calls.streaming.state,
           builder: (context, state, _) => FilledButton(
@@ -904,6 +904,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   volumes: _volumes,
                   priority: _priority,
                   recordings: _recordings,
+                  settings: widget.settings,
                   isPhone: isPhone,
                 )
               : TimelineView(

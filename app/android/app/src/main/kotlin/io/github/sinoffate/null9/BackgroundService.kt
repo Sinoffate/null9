@@ -1,5 +1,6 @@
 package io.github.sinoffate.null9
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -16,11 +18,11 @@ import android.os.IBinder
 import android.os.Looper
 
 /**
- * Keeps the app running without a screen, so that it stays connected and can show
- * notifications. Android shows a lasting notification meanwhile.
+ * Keeps the app running without a screen. Android shows a lasting notification meanwhile.
  *
- * It only does this for notifications so far. Calls will be another reason to hold it, with
- * their own service type.
+ * There are two reasons for it, alone or together, each with service types of its own. For
+ * notifications, it stays connected. For a share, it captures the screen while the person
+ * uses other apps, and keeps the microphone of the call, which would go silent otherwise.
  */
 class BackgroundService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -29,38 +31,87 @@ class BackgroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP_SHARE) AppEngine.share?.onPersonStops()
         // Even if it is not wanted any more: Android ends an app that was asked to and does not.
-        val runs = try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(ID, lasting(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(ID, lasting())
-            }
-            true
-        } catch (_: IllegalStateException) {
-            // Android does not allow it from the background now.
-            false
-        } catch (_: SecurityException) {
-            false
-        }
-        if (!runs || !isHeld(this)) {
+        val runs = show()
+        answerShare(runs && isSharing)
+        val isWanted = isHeld(this)
+        if (!runs || !(isWanted || isSharing)) {
             answer(runs)
             stopSelf()
             return START_NOT_STICKY
         }
-        isRunning = true
-        AppEngine.run(this)
-        watchNetwork()
+        running = this
+        if (isWanted) {
+            AppEngine.run(this)
+            watchNetwork()
+        }
         answer(true)
         return START_STICKY
     }
 
+    /** Shows the notification, with the service types for what it runs for now. */
+    private fun show(): Boolean {
+        val types = types()
+        if (isSharing) {
+            if (show(types)) return true
+            // The call may not use the microphone, or not from here. The share still can go on.
+            if (show(types and MICROPHONE.inv())) return true
+            isSharing = false
+            answerShare(false)
+        }
+        return show(types())
+    }
+
+    private fun show(types: Int): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(ID, lasting(), types)
+        } else {
+            startForeground(ID, lasting())
+        }
+        true
+    } catch (_: IllegalStateException) {
+        // Android does not allow it from the background now.
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
+    private fun types(): Int {
+        var types = 0
+        // Android has no type for this before 14, and wants none.
+        if (Build.VERSION.SDK_INT >= 34 && (isHeld || !isSharing)) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+        if (Build.VERSION.SDK_INT >= 29 && isSharing) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            val mayRecord = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (Build.VERSION.SDK_INT >= 30 && mayRecord) types = types or MICROPHONE
+        }
+        return types
+    }
+
+    /** One of the reasons to run is over. */
+    private fun onLessWanted() {
+        if (isHeld || isSharing) {
+            show()
+        } else {
+            stopSelf()
+        }
+        if (!isHeld) stopWatchingNetwork()
+    }
+
     override fun onDestroy() {
-        network?.let(getSystemService(ConnectivityManager::class.java)::unregisterNetworkCallback)
-        network = null
-        isRunning = false
+        stopWatchingNetwork()
+        running = null
         if (isHeld) AppEngine.background?.stopped()
         super.onDestroy()
+    }
+
+    private fun stopWatchingNetwork() {
+        network?.let(getSystemService(ConnectivityManager::class.java)::unregisterNetworkCallback)
+        network = null
     }
 
     /** A connection does not move to another network by itself. */
@@ -85,23 +136,42 @@ class BackgroundService : Service() {
     }
 
     private fun lasting(): Notification {
+        // People can hide the one for the connection, and should still see that they share.
+        val (id, name) = if (isSharing) {
+            SHARE_CHANNEL to R.string.share
+        } else {
+            CHANNEL to R.string.connection
+        }
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL,
-                    getString(R.string.connection),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply { setShowBadge(false) },
+                NotificationChannel(id, getString(name), NotificationManager.IMPORTANCE_LOW)
+                    .apply { setShowBadge(false) },
             )
-            Notification.Builder(this, CHANNEL)
+            Notification.Builder(this, id)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
         }
+        if (isSharing) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    null,
+                    getString(R.string.share_stop),
+                    PendingIntent.getService(
+                        this,
+                        0,
+                        Intent(this, BackgroundService::class.java).setAction(STOP_SHARE),
+                        PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                ).build(),
+            )
+        }
+        val title = if (isSharing) R.string.share_title else R.string.connection_title
+        val text = if (isSharing) R.string.share_text else R.string.connection_text
         return builder
             .setSmallIcon(R.drawable.ic_notice)
-            .setContentTitle(getString(R.string.connection_title))
-            .setContentText(getString(R.string.connection_text))
+            .setContentTitle(getString(title))
+            .setContentText(getString(text))
             .setContentIntent(
                 PendingIntent.getActivity(
                     this,
@@ -117,22 +187,50 @@ class BackgroundService : Service() {
         /** Messages count up from 1, so this one is out of their way. */
         const val ID = -1
         private const val CHANNEL = "connection"
+        private const val SHARE_CHANNEL = "share"
+        private const val STOP_SHARE = "io.github.sinoffate.null9.STOP_SHARE"
+        private const val MICROPHONE = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         private const val FILE = "background"
         private const val WANTED = "notifications"
 
-        var isRunning = false
-            private set
+        private var running: BackgroundService? = null
+        val isRunning get() = running != null
 
-        /** Whether the app still wants the service in this run of the app. */
+        /** Whether the app still wants it for notifications in this run of the app. */
         var isHeld = false
             private set
 
+        /** Whether it runs for a share. That never outlives this run of the app. */
+        private var isSharing = false
+
         private var waiting = mutableListOf<(Boolean) -> Unit>()
+        private var waitingToShare: ((Boolean) -> Unit)? = null
+
+        /**
+         * Runs the service for a share until [releaseShare]. Only right after the person
+         * agreed to share: Android allows it at no other time.
+         */
+        fun holdShare(context: Context, onAnswer: (Boolean) -> Unit) {
+            isSharing = true
+            waitingToShare = onAnswer
+            // Also if it runs already. From the background, it could not use the microphone.
+            if (!start(context)) {
+                isSharing = false
+                answerShare(false)
+            }
+        }
+
+        fun releaseShare() {
+            if (!isSharing) return
+            isSharing = false
+            running?.onLessWanted()
+        }
 
         /** Runs the service until [release], also after the phone restarts. */
         fun hold(context: Context, onAnswer: (Boolean) -> Unit) {
+            val wasHeld = isHeld
             want(context, true)
-            if (isRunning) return onAnswer(true)
+            if (isRunning && wasHeld) return onAnswer(true)
             waiting.add(onAnswer)
             if (!start(context)) answer(false)
         }
@@ -140,7 +238,7 @@ class BackgroundService : Service() {
         fun release(context: Context) {
             want(context, false)
             // One that is still starting stops by itself. Android would end the app otherwise.
-            if (isRunning) context.stopService(Intent(context, BackgroundService::class.java))
+            running?.onLessWanted()
         }
 
         /** For when Android starts the app: the Dart code has not asked for anything yet. */
@@ -158,6 +256,12 @@ class BackgroundService : Service() {
             true
         } catch (_: IllegalStateException) {
             false
+        }
+
+        private fun answerShare(runs: Boolean) {
+            val answered = waitingToShare
+            waitingToShare = null
+            answered?.invoke(runs)
         }
 
         private fun answer(runs: Boolean) {

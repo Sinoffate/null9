@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -25,6 +26,9 @@ class MainActivity : FlutterActivity() {
 
     /** Waits for the person to answer a question about a permission. */
     private var asking: (() -> Unit)? = null
+
+    /** Waits for the person to answer whether the screen may be captured. */
+    private var capturing: ((Intent?) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +53,8 @@ class MainActivity : FlutterActivity() {
         // The Dart code can live on, and must not wait for a screen that is gone.
         asking?.invoke()
         asking = null
+        capturing?.invoke(null)
+        capturing = null
         picking?.success(null)
         picking = null
         super.onDestroy()
@@ -59,6 +65,23 @@ class MainActivity : FlutterActivity() {
         asking?.invoke()
         asking = onAnswer
         requestPermissions(arrayOf(permission), ASK)
+    }
+
+    /**
+     * Lets Android ask the person whether, and what, to capture. Answers with what allows
+     * that once, or with null.
+     */
+    fun askToCapture(onAnswer: (Intent?) -> Unit) {
+        capturing?.invoke(null)
+        capturing = onAnswer
+        val question = getSystemService(MediaProjectionManager::class.java)
+            .createScreenCaptureIntent()
+        try {
+            startActivityForResult(question, CAPTURE)
+        } catch (_: ActivityNotFoundException) {
+            capturing = null
+            onAnswer(null)
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -141,6 +164,12 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("The replacement needs another kind of activity than Flutter's")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == CAPTURE) {
+            val onAnswer = capturing
+            capturing = null
+            onAnswer?.invoke(data.takeIf { resultCode == Activity.RESULT_OK })
+            return
+        }
         if (requestCode == PICK_FILES) {
             describe(data.takeIf { resultCode == Activity.RESULT_OK })
             return
@@ -341,6 +370,7 @@ class MainActivity : FlutterActivity() {
         const val PICK_FILES = 9002
         const val PART_BYTES = 256 * 1024
         const val ASK = 9009
+        const val CAPTURE = 9010
 
         // The app can outlive a screen, and so can a file that it sends or saves.
 

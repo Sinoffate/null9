@@ -32,6 +32,7 @@ import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
 import 'people_in_call.dart';
+import 'phone_screen.dart';
 import 'received_shares.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
@@ -1323,6 +1324,14 @@ class LiveKitCallService implements CallService {
         ),
       ];
     }
+    if (shareSupport.isPhone) {
+      return [
+        const ShareSource(id: '', name: 'Screen', kind: ShareKind.screen),
+        // Nobody can choose it here. It says that Android offers it.
+        if (await PhoneScreen.canBeOneApp())
+          const ShareSource(id: '', name: 'One app', kind: ShareKind.window),
+      ];
+    }
     try {
       final sources = await rtc.desktopCapturer.getSources(
         types: [
@@ -1450,11 +1459,17 @@ class LiveKitCallService implements CallService {
         ),
         () => _isSending(_share) && _maySendShare,
       );
+      if (track == null) return;
       if (_room != room || _share != null) {
         await track.stop();
         return;
       }
       _share = track;
+      unawaited(
+        track.endedByPhone?.then((end) {
+          if (_share == track) return _endShare(whyScreenEnded(end, 'share'));
+        }),
+      );
       if (_keys == null) {
         _publishing = _publishShare(room, track);
       } else {
@@ -1820,10 +1835,14 @@ class LiveKitCallService implements CallService {
         _shareSource,
       );
     }
+    final source = switch (_shareSource) {
+      final size? when shareSupport.isPhone => sideways(size),
+      final size => size,
+    };
     final wanted = _shareLimits.apply(
       frameRate: _shareFrameRate,
-      sourceHeight: _shareSource?.height,
-      height: _shareLines(_shareSource),
+      sourceHeight: source?.height,
+      height: _shareLines(source),
       mostKbps: _shareKbps,
     );
     if (wanted == _shareEncoding) return;

@@ -1,0 +1,177 @@
+// Shares the screen of an Android phone or emulator in a real call. phone_share.py starts this
+// and presses what the person would press. See ../README.md.
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:livekit_client/livekit_client.dart';
+import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/livekit_call_service.dart';
+
+const _server = String.fromEnvironment('NULL9_TEST_SERVER');
+const _tokens = [
+  String.fromEnvironment('NULL9_TEST_TOKEN_A'),
+  String.fromEnvironment('NULL9_TEST_TOKEN_B'),
+];
+
+/// Tells phone_share.py what to do now.
+void _ask(String what) => debugPrint('PLEASE $what');
+
+Future<void> _until(String what, FutureOr<bool> Function() isTrue) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 60));
+  while (!await isTrue()) {
+    if (DateTime.now().isAfter(deadline)) fail('Timed out waiting until $what');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+}
+
+extension on LiveKitCallService {
+  VideoTrack? get _picture => room?.remoteParticipants.values
+      .expand((person) => person.videoTrackPublications)
+      .firstOrNull
+      ?.track;
+
+  /// The report on the picture that comes in.
+  Future<Map<dynamic, dynamic>> pictureReport() async =>
+      (await (_picture as RemoteVideoTrack?)?.receiver?.getStats() ?? const [])
+          .where((report) => report.type == 'inbound-rtp')
+          .firstOrNull
+          ?.values ??
+      const {};
+
+  Future<bool> seesPicture(bool Function(num width, num height) fits) async =>
+      switch (await pictureReport()) {
+        {'frameWidth': final num width, 'frameHeight': final num height} =>
+          fits(width, height),
+        _ => false,
+      };
+
+  /// How many different colors there are in the picture. A blank one has a single one.
+  Future<int> colors() async {
+    final file = await _picture!.mediaStreamTrack.captureFrame();
+    final codec = await ui.instantiateImageCodec(file.asUint8List());
+    final image = (await codec.getNextFrame()).image;
+    final pixels = (await image.toByteData())!.buffer.asUint32List();
+    return {for (var i = 0; i < pixels.length; i += 97) pixels[i]}.length;
+  }
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  late LiveKitCallService a;
+  late LiveKitCallService b;
+
+  setUp(() async {
+    a = LiveKitCallService();
+    b = LiveKitCallService();
+    for (final (person, token) in [(a, _tokens[0]), (b, _tokens[1])]) {
+      await person.join(
+        CallAccess.parse(server: _server, token: token, testKey: 'test key'),
+      );
+    }
+    await _until(
+      'both are in the call',
+      () =>
+          a.state.value.people.length == 2 && b.state.value.people.length == 2,
+    );
+  });
+
+  tearDown(() async {
+    await a.leave();
+    await b.leave();
+  });
+
+  Future<void> share({String answer = 'agree'}) async {
+    final source = (await a.shareSources()).first;
+    _ask(answer);
+    await a.startShare(source, frameRate: 30, height: 720, maxKbps: 4000);
+  }
+
+  Future<void> shareAndSee() async {
+    await share();
+    await _until(
+      'b sees the share',
+      () => b.state.value.shares.any((share) => share.isEncrypted),
+    );
+    await _until(
+      'b gets a picture held upright, of 720 columns',
+      () => b.seesPicture((width, height) => height > width && width == 720),
+    );
+  }
+
+  Future<void> expectEnd(String? why) async {
+    await _until('the share ends', () => a.state.value.shares.isEmpty);
+    await _until('b sees that', () => b.state.value.shares.isEmpty);
+    expect(a.state.value.shareNotice, why);
+    expect(a.state.value.phase, CallPhase.inCall);
+  }
+
+  testWidgets('shows the screen, also of other apps and turned', (
+    tester,
+  ) async {
+    await shareAndSee();
+    await _until('the picture is not blank', () async => await b.colors() > 5);
+    _ask('home');
+    await Future<void>.delayed(const Duration(seconds: 5));
+    final before = await b.pictureReport();
+    _ask('move');
+    await Future<void>.delayed(const Duration(seconds: 10));
+    final after = await b.pictureReport();
+    final frames =
+        (after['framesDecoded'] as num) - (before['framesDecoded'] as num);
+    debugPrint('MEASURED ${frames / 10} frames a second beside other apps');
+    expect(frames, greaterThan(10));
+    _ask('sideways');
+    await _until(
+      'the picture is wider than high',
+      () => b.seesPicture((width, height) => width > height && height == 720),
+    );
+    _ask('upright');
+    await _until(
+      'the picture is upright again',
+      () => b.seesPicture((width, height) => height > width && width == 720),
+    );
+    _ask('open');
+    await a.stopShare();
+    await expectEnd(null);
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  testWidgets(
+    'shares nothing if the person refuses, and can share after that',
+    (tester) async {
+      await share(answer: 'refuse');
+      expect(a.state.value.shares, isEmpty);
+      await shareAndSee();
+      await a.stopShare();
+      await expectEnd(null);
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets('ends with the button in the notification', (tester) async {
+    await shareAndSee();
+    _ask('stop');
+    await expectEnd(null);
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  testWidgets('ends with the screen', (tester) async {
+    await shareAndSee();
+    _ask('lock');
+    await expectEnd('Your share ended, because the screen turned off.');
+    _ask('unlock');
+    await Future<void>.delayed(const Duration(seconds: 5));
+    await shareAndSee();
+    await a.stopShare();
+    await expectEnd(null);
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  testWidgets('ends with the call', (tester) async {
+    await shareAndSee();
+    await a.leave();
+    _ask('expect no service');
+    await Future<void>.delayed(const Duration(seconds: 8));
+  }, timeout: const Timeout(Duration(minutes: 5)));
+}

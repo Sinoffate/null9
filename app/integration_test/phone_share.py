@@ -1,0 +1,165 @@
+"""Runs phone_share_test.dart on an Android phone or emulator, and presses what a person would.
+
+Usage: python3 phone_share.py <folder for screenshots>. ../README.md says what it needs.
+"""
+
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import threading
+import time
+
+APP = "io.github.sinoffate.null9"
+HERE = pathlib.Path(__file__).parent
+FOLDER = pathlib.Path(sys.argv[1])
+failures = []
+
+
+def adb(*command, timeout=30):
+    done = subprocess.run(
+        ["adb", *command], capture_output=True, timeout=timeout, check=False
+    )
+    return done.stdout.decode(errors="replace")
+
+
+def shell(command):
+    return adb("shell", command)
+
+
+def picture(name):
+    done = subprocess.run(
+        ["adb", "exec-out", "screencap", "-p"], capture_output=True, check=False
+    )
+    (FOLDER / f"{int(time.time())}-{name}.png").write_bytes(done.stdout)
+
+
+def on_screen():
+    """Each text on the screen, with the middle of where it stands."""
+    shell("uiautomator dump /sdcard/ui.xml")
+    found = {}
+    for node in re.findall(r"<node [^>]*>", shell("cat /sdcard/ui.xml")):
+        text = re.search(r' text="([^"]*)"', node)[1]
+        text = text or re.search(r' content-desc="([^"]*)"', node)[1]
+        left, top, right, bottom = map(
+            int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups()
+        )
+        if text:
+            found[text.lower()] = ((left + right) // 2, (top + bottom) // 2)
+    return found
+
+
+def press(*texts, tries=15):
+    """Presses the first of the texts that is there."""
+    seen = {}
+    for _ in range(tries):
+        seen = on_screen()
+        for text in texts:
+            if text.lower() in seen:
+                x, y = seen[text.lower()]
+                shell(f"input tap {x} {y}")
+                time.sleep(1)
+                return
+        time.sleep(1)
+    picture("not-found")
+    failures.append(f"None of {texts} on the screen, only {list(seen)}")
+
+
+def agree():
+    picture("question")
+    if int(shell("getprop ro.build.version.sdk")) >= 34:
+        press("A single app", "Share one app")
+        press("Entire screen", "Share entire screen")
+    press("Start now", "Start", "Share screen", "Next")
+
+
+def stop():
+    shell("cmd statusbar expand-notifications")
+    time.sleep(2)
+    picture("notification")
+    if "stop sharing" not in on_screen():
+        press("Expand", "You are sharing your screen")
+    press("Stop sharing")
+    shell("cmd statusbar collapse")
+
+
+def turn(rotation):
+    shell("settings put system accelerometer_rotation 0")
+    shell(f"settings put system user_rotation {rotation}")
+
+
+def expect_no_service():
+    time.sleep(3)
+    if "isForeground=true" in shell(f"dumpsys activity services {APP}"):
+        failures.append("The service still runs after the call")
+
+
+def home():
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    print(shell(f"dumpsys activity services {APP} | grep -i foreground"))
+
+
+def move():
+    """Keeps something moving, because Android sends no pictures of a still screen."""
+    for _ in range(12):
+        shell("input swipe 500 1500 500 500 400")
+        shell("input swipe 500 500 500 1500 400")
+
+
+def unlock():
+    shell("input keyevent KEYCODE_WAKEUP")
+    shell("wm dismiss-keyguard")
+
+
+STEPS = {
+    "agree": agree,
+    "refuse": lambda: press("Cancel"),
+    "home": home,
+    "move": move,
+    "sideways": lambda: (turn(1), shell("am start -a android.settings.SETTINGS")),
+    "upright": lambda: turn(0),
+    "open": lambda: shell(f"am start -n {APP}/.MainActivity"),
+    "stop": stop,
+    "lock": lambda: shell("input keyevent KEYCODE_SLEEP"),
+    "unlock": unlock,
+    "expect no service": expect_no_service,
+}
+
+
+def follow():
+    log = subprocess.Popen(
+        ["adb", "logcat", "-T", "1", "-s", "flutter"], stdout=subprocess.PIPE
+    )
+    for line in log.stdout:
+        words = line.decode(errors="replace").strip()
+        if "MEASURED" in words:
+            print(words, flush=True)
+        step = words.partition("PLEASE ")[2]
+        if step in STEPS:
+            print("Step:", step, flush=True)
+            STEPS[step]()
+            picture(step.replace(" ", "-"))
+
+
+def allow():
+    """The test installs the app, so its microphone can be allowed only after that."""
+    while "Success" not in adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO && echo Success"):
+        time.sleep(0.5)
+    shell(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
+
+
+FOLDER.mkdir(parents=True, exist_ok=True)
+for work in (follow, allow):
+    threading.Thread(target=work, daemon=True).start()
+names = ["NULL9_TEST_SERVER", "NULL9_TEST_TOKEN_A", "NULL9_TEST_TOKEN_B"]
+result = subprocess.run(
+    ["flutter", "test", "integration_test/phone_share_test.dart"]
+    + [f"--dart-define={name}={os.environ[name]}" for name in names],
+    cwd=HERE.parent,
+    check=False,
+)
+for failure in failures:
+    print("FAILED:", failure)
+sys.exit(result.returncode or bool(failures))

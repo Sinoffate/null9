@@ -13,12 +13,13 @@ import '../recording/recordings.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart' show canShare;
+import 'call_bar.dart' show CallActions;
 import 'call_errors.dart';
 import 'caller_menu.dart';
 import 'hold_to_talk.dart';
@@ -37,6 +38,7 @@ class VoiceView extends StatelessWidget {
     required this.volumes,
     required this.priority,
     required this.recordings,
+    required this.settings,
     this.isPhone = false,
   });
 
@@ -45,6 +47,7 @@ class VoiceView extends StatelessWidget {
   final CallVolumes volumes;
   final PrioritySpeakers priority;
   final Recordings recordings;
+  final Settings settings;
 
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
@@ -60,6 +63,7 @@ class VoiceView extends StatelessWidget {
             volumes: volumes,
             priority: priority,
             recordings: recordings,
+            settings: settings,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -189,6 +193,7 @@ class _InCall extends StatelessWidget {
     required this.volumes,
     required this.priority,
     required this.recordings,
+    required this.settings,
     required this.isPhone,
   });
 
@@ -198,6 +203,7 @@ class _InCall extends StatelessWidget {
   final CallVolumes volumes;
   final PrioritySpeakers priority;
   final Recordings recordings;
+  final Settings settings;
   final bool isPhone;
 
   /// Everyone whom the server lists, because nothing else is known yet.
@@ -277,7 +283,22 @@ class _InCall extends StatelessWidget {
       ),
       _ => null,
     };
+    final actions = CallActions(context, session, settings, priority);
     final about = [
+      // Elsewhere the call bar has it.
+      if (isPhone && actions.canShareHere)
+        if (actions.stopSharing case final stop?)
+          FilledButton.icon(
+            onPressed: stop,
+            icon: const Icon(Icons.stop_screen_share_outlined),
+            label: const Text('Stop sharing'),
+          )
+        else if (channel.may('share_screen'))
+          OutlinedButton.icon(
+            onPressed: actions.share,
+            icon: const Icon(Icons.monitor),
+            label: const Text('Share your screen'),
+          ),
       if (isPhone && state.phase == CallPhase.inCall)
         CallDetailsButton(
           connection: calls.connection,
@@ -329,7 +350,7 @@ class _InCall extends StatelessWidget {
               icon: Icons.mic_off_outlined,
               text:
                   '${session.muteReason(channel)}. You can still listen'
-                  '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
+                  '${channel.may('share_screen') && actions.canShareHere ? ', and share your screen without its sound' : ''}.'
                   '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
             ),
           if (voice.usesButton) ...[
