@@ -1,8 +1,8 @@
 # More for calls and streams
 
 Six features that the project owner picked from a list on 30 December 2026, after the ones in
-[better calls and streams](calls-and-streams.md). **Nothing of it is built, and the owner has not
-approved this plan yet.** The sizes and the rules for all of them are the same as there.
+[better calls and streams](calls-and-streams.md). **The owner agreed to this plan on
+30 December 2026. Nothing of it is built yet.** The sizes and the rules for all of them are the same as there.
 
 | Joins the group | Feature | Size | Needs first |
 | --- | --- | --- | --- |
@@ -128,6 +128,9 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
 - **After an answer from `security-engineer`:** the widget.
 - The new opening for sound goes into the same build of the media library as the one for
   [rewind](calls-and-streams.md#rewind-a-stream), if both are ready at about the same time.
+
+**Open issues:** the line on a channel ([#647](https://github.com/Sinoffate/null9/issues/647)), the sleep timer ([#648](https://github.com/Sinoffate/null9/issues/648)), the trials of a second sound device ([#649](https://github.com/Sinoffate/null9/issues/649)), of
+music with little delay ([#650](https://github.com/Sinoffate/null9/issues/650)) and of the mouse under Wayland ([#651](https://github.com/Sinoffate/null9/issues/651)), zoom ([#652](https://github.com/Sinoffate/null9/issues/652)) and the widget ([#653](https://github.com/Sinoffate/null9/issues/653)).
 
 ## What needs an answer first
 
