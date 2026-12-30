@@ -130,6 +130,7 @@ services:
       NULL9_HTTPS_PORT: ${NULL9_HTTPS_PORT:-443}
     volumes:
       - {type: bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true, bind: *existing}
+      - {type: bind, source: ./invite.html, target: /srv/invite.html, read_only: true, bind: *existing}
       - caddy-data:/data
       - caddy-config:/config
     read_only: true

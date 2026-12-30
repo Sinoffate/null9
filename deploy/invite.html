@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark light">
+<title>Join on Null9</title>
+<link rel="icon" href="data:,">
+<!--
+  What an invite's picture code opens. The invite stands behind the "#", which browsers keep to
+  themselves, so it reaches no server and no log. Everything is in this one file and it loads
+  nothing. The Caddyfile allows exactly this style and this script by their hashes, so after a
+  change in either, run test_invite.py, which prints the new ones.
+-->
+<style>
+  :root {
+    --back: #122022; --panel: #213032; --line: #3d4c4e; --text: #eaf3f0; --muted: #b3c0be;
+    --button: #ffd24d; --on-button: #10272a; --focus: #ffd24d;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --back: #ffffff; --panel: #eef1f1; --line: #b9c3c4; --text: #10272a; --muted: #47595c;
+      --button: #123b40; --on-button: #ffffff; --focus: #123b40;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; padding: 32px 20px; background: var(--back); color: var(--text);
+    font: 1.0625rem/1.5 system-ui, sans-serif;
+  }
+  main { max-width: 28rem; margin: 0 auto; }
+  svg { width: 72px; height: 72px; display: block; }
+  h1 { font-size: 1.625rem; line-height: 1.25; margin: 20px 0 8px; }
+  h2 { font-size: 1.0625rem; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  .host { overflow-wrap: anywhere; }
+  .muted { color: var(--muted); }
+  .button {
+    display: block; width: 100%; min-height: 48px; margin: 12px 0; padding: 11px 16px;
+    border: 1px solid var(--button); border-radius: 10px; background: var(--button);
+    color: var(--on-button); font: inherit; font-weight: 600; text-align: center;
+    text-decoration: none; cursor: pointer;
+  }
+  .second { background: transparent; border-color: var(--line); color: var(--text); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  section { margin-top: 24px; padding: 16px; border-radius: 10px; background: var(--panel); }
+  section > :last-child { margin-bottom: 0; }
+  code { display: block; margin: 0 0 12px; overflow-wrap: anywhere; font-size: 1rem; user-select: all; }
+  .files code { display: inline; margin: 0; }
+</style>
+<main>
+  <svg viewBox="0 0 512 512" aria-hidden="true">
+    <rect width="512" height="512" rx="112" fill="#153f45"/>
+    <g transform="translate(256 256) scale(10.989) translate(-21 -13)" fill="none" stroke="#ffd24d" stroke-width="5" stroke-linecap="round">
+      <path d="M3 11a8 8 0 0 1 16 0v4a8 8 0 0 1-16 0z"/>
+      <path d="M7 18 15 8"/>
+      <path d="M25 10a7 7 0 1 1 14 0a7 7 0 1 1-14 0z"/>
+      <path d="M39 10c0 7-3 11-8 13"/>
+    </g>
+  </svg>
+  <noscript>
+    <h1>You are invited to Null9</h1>
+    <p>This page needs JavaScript to read your invite. You can also copy the whole address of
+      this page, and paste it in Null9 under "I have an invite".</p>
+  </noscript>
+  <div id="broken" hidden>
+    <h1>This invite is not complete</h1>
+    <p>Scan the code again, or ask for a new invite.</p>
+  </div>
+  <div id="invited" hidden>
+    <h1>You are invited to <span class="host" id="host"></span></h1>
+    <p class="muted">Null9 is an app for talking, sharing screens and chatting. This server belongs
+      to the people who invited you.</p>
+    <a class="button" id="open">I have Null9 already</a>
+    <a class="button second" href="https://github.com/Sinoffate/null9/releases" target="_blank" rel="noopener noreferrer">Get Null9</a>
+    <section class="files" id="android" hidden>
+      <h2>On this phone</h2>
+      <p>Download <code>null9-android.apk</code> from the newest version and open it. Android asks
+        whether your browser may install apps. Allow it.</p>
+      <p>Then come back here and press "I have Null9 already", or scan the code again.</p>
+    </section>
+    <section class="files" id="computer" hidden>
+      <h2>On this computer</h2>
+      <p>Download <code>null9-windows-x64.exe</code> for Windows or
+        <code>null9-linux-x64.tar.gz</code> for Linux from the newest version, and install it.</p>
+      <p>Then come back here and press "I have Null9 already".</p>
+    </section>
+    <section id="apple" hidden>
+      <h2>Not on this device yet</h2>
+      <p>Null9 runs on Windows, Linux and Android. Open this invite on one of those.</p>
+    </section>
+    <section>
+      <h2>Nothing happens?</h2>
+      <p>Copy the invite, and paste it in Null9 under "I have an invite".</p>
+      <code id="invite"></code>
+      <button class="button second" id="copy" type="button">Copy invite</button>
+      <p class="muted" id="copied" role="status"></p>
+    </section>
+  </div>
+</main>
+<script>
+  "use strict";
+  const at = id => document.getElementById(id);
+  function show() {
+    // Codes are made by the server from these characters only. Anything else is not an invite.
+    const code = /^#([A-Za-z0-9_-]{16,64})$/.exec(location.hash)?.[1];
+    at("invited").hidden = !code;
+    at("broken").hidden = !!code;
+    at("copied").textContent = "";
+    at("host").textContent = location.host;
+    at("invite").textContent = code ? `${location.host}#${code}` : "";
+    if (code) at("open").href = `null9://${location.host}/invite#${code}`;
+    else at("open").removeAttribute("href");
+  }
+  const system = navigator.userAgent;
+  const isApple = /iPhone|iPad|Macintosh/.test(system);
+  at(/Android/.test(system) ? "android" : isApple ? "apple" : "computer").hidden = false;
+  at("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(at("invite").textContent);
+      at("copied").textContent = "Copied.";
+    } catch {
+      getSelection().selectAllChildren(at("invite"));
+      at("copied").textContent = "Your browser did not allow it. Copy the marked text yourself.";
+    }
+  });
+  addEventListener("hashchange", show);
+  show();
+</script>
+</html>

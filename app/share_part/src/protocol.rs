@@ -63,6 +63,9 @@ pub enum Command {
     Forget { slot: u8 },
     /// Send no more than this from now on.
     Limit(Limits),
+    /// Encode as this from now on. The connection then ends, as when a graphics card fails.
+    /// Not for a stream, which OBS encodes.
+    Format(Format),
     /// Leave out all pictures, or go on. Only for a stream, which can't be made smaller.
     Hold(bool),
     /// Also give the app small pictures of what is captured, of at most this size, or stop
@@ -96,6 +99,7 @@ impl Command {
                 (1..=LONGEST.0).contains(width) && (1..=LONGEST.1).contains(height)
             }
             Command::Encoders
+            | Command::Format(_)
             | Command::Hold(_)
             | Command::Preview(None)
             | Command::Alive
@@ -119,6 +123,9 @@ pub struct Settings {
     /// NVIDIA's name for how much work goes into each picture, from P1 to P5.
     #[serde(default = "best_preset")]
     pub preset: u8,
+    /// Only for the encoder of a graphics card.
+    #[serde(default)]
+    pub format: Format,
     /// Record sound too, but never what this process and those that it started play. It is the
     /// app, which plays the call.
     #[serde(default)]
@@ -149,6 +156,17 @@ pub enum Encoder {
     /// The one that Windows or VA-API has for the card of another maker.
     Card,
     Processor,
+}
+
+/// How a graphics card encodes. If none can make the chosen one, or the media server does not
+/// take it, it is H.264. What the processor encodes is always VP8.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    #[default]
+    H264,
+    H265,
+    Av1,
 }
 
 /// How large a preview may be. It keeps the shape of what is captured.
@@ -270,10 +288,16 @@ pub enum Report {
     Done { n: u64 },
     /// Something is wrong with what OBS sends. The share goes on, or keeps waiting.
     Problem { what: Problem },
-    /// These encoders work, best first.
-    Encoders { work: Vec<Encoder> },
+    /// These encoders work, best first, and all of them make H.264. `newer` has each one again
+    /// with every other format that it can make.
+    Encoders { work: Vec<Encoder>, newer: Vec<(Encoder, Format)> },
     /// This encodes the pictures from now on. Before the first of these, it is the processor.
-    EncodedBy { encoder: Encoder },
+    /// The format is only there if it is newer than H.264.
+    EncodedBy {
+        encoder: Encoder,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        format: Option<Format>,
+    },
     /// The person chose something, or a stream has begun, and this is its size.
     Chosen { width: u32, height: u32 },
     /// The recorded sound does not go along. The picture still does. If the recording failed,
@@ -377,14 +401,16 @@ mod tests {
             what: None,
             encoder: Encoder::Automatic,
             preset: 5,
+            format: Format::H264,
             sound_without: None,
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
-        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"sound_without":77"#;
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77"#;
         let settings = Settings {
             what: Some(What::Window(197412)),
             encoder: Encoder::Nvenc,
             preset: 3,
+            format: Format::Av1,
             sound_without: NonZeroU32::new(77),
             ..settings
         };
@@ -393,6 +419,7 @@ mod tests {
             Ok(Command::Start(settings))
         );
         assert_eq!(read(r#"{"n":1,"do":"encoders"}"#), Ok(Command::Encoders));
+        assert_eq!(read(r#"{"n":1,"do":{"format":"h265"}}"#), Ok(Command::Format(Format::H265)));
         assert_eq!(
             read(
                 r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w"}}}"#
@@ -567,12 +594,19 @@ mod tests {
         );
         assert_eq!(text(Report::Encrypted), r#"{"is":"encrypted"}"#);
         assert_eq!(
-            text(Report::Encoders { work: vec![Encoder::Nvenc, Encoder::Card] }),
-            r#"{"is":"encoders","work":["nvenc","card"]}"#
+            text(Report::Encoders {
+                work: vec![Encoder::Nvenc, Encoder::Card],
+                newer: vec![(Encoder::Nvenc, Format::Av1)],
+            }),
+            r#"{"is":"encoders","work":["nvenc","card"],"newer":[["nvenc","av1"]]}"#
         );
         assert_eq!(
-            text(Report::EncodedBy { encoder: Encoder::Processor }),
+            text(Report::EncodedBy { encoder: Encoder::Processor, format: None }),
             r#"{"is":"encoded_by","encoder":"processor"}"#
+        );
+        assert_eq!(
+            text(Report::EncodedBy { encoder: Encoder::Card, format: Some(Format::H265) }),
+            r#"{"is":"encoded_by","encoder":"card","format":"h265"}"#
         );
         assert_eq!(
             text(Report::Ended { why: Why::NothingChosen }),

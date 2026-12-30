@@ -630,6 +630,8 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 ## Test a change to the packaging
 
+`deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
+
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, damages some, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and

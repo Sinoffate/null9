@@ -118,7 +118,7 @@ if [ "$(id -u)" -eq 0 ]; then
     chown 65532:65532 update/request nightly
 fi
 # The containers run as other users, and some systems make new files private.
-chmod a+r Caddyfile livekit.yaml database-setup.sh backup.sh
+chmod a+r Caddyfile invite.html livekit.yaml database-setup.sh backup.sh
 
 owner=$(stat -c '%u:%g' secrets/livekit-keys.yaml)
 # What backups.sh turned on stays on.

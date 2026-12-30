@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
@@ -14,6 +15,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
+import '../plex/plex_account.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -46,6 +48,8 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.games,
+    this.plex,
+    this.gameSwitcher,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -96,6 +100,12 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// The sign-in to Plex of whoever is signed in here.
+  final PlexAccount? plex;
+
+  /// Null on a phone too.
+  final GameSwitcher? gameSwitcher;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -246,6 +256,8 @@ class AppModel extends ChangeNotifier {
       },
     );
     opened.start();
+    unawaited(plex?.open('$address ${account.id}'));
+    gameSwitcher?.open();
   }
 
   void _onEnded(SessionEnd end) {
@@ -253,6 +265,7 @@ class AppModel extends ChangeNotifier {
     if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      gameSwitcher?.forgetPeople();
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);
       }
@@ -305,7 +318,12 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
+    // Another account can't see what stays, but their own can once they are back.
+    if (!isByPerson) plex?.close();
+    gameSwitcher?.close();
     final left = [
+      if (isByPerson && !(await plex?.signOut() ?? true))
+        "Your sign-in to Plex could not be erased from the system's key store.",
       if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",
       if (isByPerson && !await knownDevices.delete())
@@ -343,6 +361,7 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     session?.dispose();
+    gameSwitcher?.dispose();
     streamerMode.dispose();
     super.dispose();
   }
