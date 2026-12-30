@@ -14,14 +14,15 @@ use crate::{
     spacers::Spacer,
 };
 
-/// Puts a channel or spacer right after another one in `group_id`, or first.
+/// Puts a channel or spacer right after another one in `group_id`, or first. Returns whether
+/// that changed the order.
 pub async fn place_channel(
     db: &mut PgConnection,
     access: &Access,
     group_id: Option<Uuid>,
     id: Uuid,
     after: Option<Uuid>,
-) -> Result<()> {
+) -> Result<bool> {
     let rows = channels(db, access.server_id, group_id).await?;
     // The same answer for one that is hidden from them as for one that does not exist.
     let sees = |row: &Row| {
@@ -29,26 +30,29 @@ pub async fn place_channel(
         place.is_none_or(|place| access.can_view(place))
     };
     let known = after.is_none_or(|after| rows.iter().any(|row| row.id == after && sees(row)));
-    let mut order: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let old: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let mut order = old.clone();
     if !known || !put(&mut order, id, after) {
         return invalid("There is no such channel to put it after.");
     }
-    save_channels(db, &order).await
+    save_channels(db, &order).await?;
+    Ok(order != old)
 }
 
-/// Puts a group right after another one, or first.
+/// Puts a group right after another one, or first. Returns whether that changed the order.
 pub async fn place_group(
     db: &mut PgConnection,
     server_id: Uuid,
     group_id: Uuid,
     after: Option<Uuid>,
-) -> Result<()> {
-    let mut order: Vec<Uuid> = sqlx::query_scalar(
+) -> Result<bool> {
+    let old: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM channel_groups WHERE server_id = $1 ORDER BY position, id",
     )
     .bind(server_id)
     .fetch_all(&mut *db)
     .await?;
+    let mut order = old.clone();
     if !put(&mut order, group_id, after) {
         return invalid("There is no such channel group to put it after.");
     }
@@ -59,7 +63,7 @@ pub async fn place_group(
     .bind(&order)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(order != old)
 }
 
 /// The position after every channel and spacer in `group_id`.

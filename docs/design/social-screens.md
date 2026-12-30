@@ -541,6 +541,11 @@ itself:
   codes" opens [the same window as in a call](verify-screens.md#comparing-a-code-with-one-person).
   "Send anyway" is there only if they had never verified this person. If they had, comparing is
   the only way on. A screen reader reads the warning at once.
+- It also stands in a new, empty conversation, before the first message, below the words on who can
+  read it. Text that someone already typed is kept and comes back with the message box.
+- **It goes away by itself** once a device that this person trusts says that the new one belongs to
+  the same person. The quiet line takes its place, and a screen reader says "You can write to Tess
+  now". Focus moves to the message box only if it was in the warning, and nothing is sent by itself.
 - In a group, it names the person, and holds back the messages of the whole group.
 - **"Details"** is the list of who can read the conversation, with every device. Below it stands
   what the server knows, in one sentence, with "More" for the whole list.
@@ -567,6 +572,38 @@ itself:
 - **Without a safe place for keys** on a computer, "Direct messages" says what to install, in place
   of the conversations.
 
+### A lost device and the locked backup
+
+![Turning on the backup, its code, checking it, opening it, a new code, and ending a device](desktop-direct-backup.png)
+
+![The backup code, opening a backup, its settings, and the own devices, on Android](android-direct-backup.png)
+
+- **Ending a device** in the list of devices says what it does: it can't read anything new, and
+  people this person writes with are told not to trust it any more. What was on it stays on it.
+- **"Stop trusting"** does the same for a device whose sign-in has ended already. After a change of
+  password, the app asks "Did someone else have one of your devices?" and leads to this list.
+- For the others, such a device is one that nobody confirmed, if it comes back.
+
+The backup is off until the person turns it on. The app offers it once, after their first private
+messages, and it is always in the settings, under "Direct messages".
+
+- **Turning it on** has three steps: what it costs, the code, and one group of the code typed
+  again. The app picks the group. Before the third step is done, there is no backup.
+- **The code** is always called "backup code", because the "recovery codes" are for signing in. It
+  shows once. A screen reader reads it by group, one character at a time. "Copy" marks it as secret,
+  so that the system doesn't show it in a preview.
+- **Typing it** takes small letters, and with or without spaces. A wrong one says "This code
+  doesn't open the backup", and what was typed stays.
+- **Bringing messages back** follows [starting over](#devices). It shows how far it is, and at the
+  end "Your messages are back up to 12 December, 18:53", so that someone notices if newer ones are
+  missing. Closing the window changes nothing, and the settings offer it again.
+- **Deleting the backup** asks once more and says that nobody can bring it back.
+- **A new code** is asked for when a device was ended, in a line above the conversations and in the
+  settings, until there is one. It goes through the same steps, and the old backup is deleted
+  only when the new one is complete.
+- The questions about starting over and about signing out of the last device say whether there is a
+  backup, and from when.
+
 ### When something is missing
 
 - "A message from Tess may be missing" stands where it would be, in yellow. Pressing it says that
@@ -577,7 +614,7 @@ itself:
   [one refusal](#who-may-write) takes the place of the message box. It gives no reason, because a
   missing reason would point to a block. What was written stays.
 - When the server takes a device out, the line reads "The server ended the sign-in of a device of
-  Tess's", never "Tess left". `security-engineer` still has to confirm this.
+  Tess's", never "Tess left".
 
 ### A group
 
@@ -674,6 +711,7 @@ itself:
 | | The devices of each person, in one of the three states, and whether sending is stopped |
 | | Older messages from an own device, with how far it is |
 | | Search in what is stored on the device |
+| | The locked backup: whether there is one, from when, how large, and whether it needs a new code |
 
 ### Still open for direct messages
 

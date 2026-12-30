@@ -62,6 +62,45 @@ void main() {
     ]);
   });
 
+  test('asks for part of the log, and names the people in it', () async {
+    answer = {
+      'entries': [
+        {
+          'id': 'e1',
+          'created_at': '2026-01-02T03:04:05Z',
+          'actor_id': 'u1',
+          'by_server': false,
+          'action': 'member_banned',
+          'user_id': 'u2',
+          'role_id': null,
+          'channel_id': 'c1',
+          'group_id': null,
+          'role_name': null,
+          'place_name': 'general',
+          'details': <String, Object?>{},
+        },
+      ],
+      'has_more': false,
+      'people': [
+        {'id': 'u2', 'username': 'max', 'display_name': 'Max'},
+      ],
+    };
+    final page = await api.log('s1', placeId: 'c1', since: DateTime.utc(2026));
+    expect(requests.single.$4, {
+      'place_id': 'c1',
+      'since': '2026-01-01T00:00:00.000Z',
+    });
+    final found = page.entries.single;
+    expect((found.placeName, found.user?.username), ('general', 'max'));
+    expect(found.actor, isNull);
+    expect(page.canFilterByPlaceAndTime, isTrue);
+  });
+
+  test('reads the log of an older server', () async {
+    answer = {'entries': <Object>[], 'has_more': false};
+    expect((await api.log('s1')).canFilterByPlaceAndTime, isFalse);
+  });
+
   test('says what a role allowed before it was changed', () async {
     await api.updateRole(
       's1',

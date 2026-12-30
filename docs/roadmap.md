@@ -106,10 +106,11 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
 
 - Direct messages and small groups, with calls. Decided by the project owner,
   2026-12-26: only the people in them can read them. That covers files and voice messages
-  sent there too, so search runs on each device. `security-engineer` designs this before
-  it is built ([#470](https://github.com/Sinoffate/null9/issues/470), then
-  [#481](https://github.com/Sinoffate/null9/issues/481) to
-  [#484](https://github.com/Sinoffate/null9/issues/484))
+  sent there too, so search runs on each device. [Direct messages](direct-messages.md) has the
+  design ([#481](https://github.com/Sinoffate/null9/issues/481) to
+  [#484](https://github.com/Sinoffate/null9/issues/484) build it, then
+  [#494](https://github.com/Sinoffate/null9/issues/494) and
+  [#496](https://github.com/Sinoffate/null9/issues/496) for the history on a new device)
 - Cameras in calls ([#473](https://github.com/Sinoffate/null9/issues/473)), and sharing a
   screen from Android ([#474](https://github.com/Sinoffate/null9/issues/474))
 - A status people write themselves ([#475](https://github.com/Sinoffate/null9/issues/475))
