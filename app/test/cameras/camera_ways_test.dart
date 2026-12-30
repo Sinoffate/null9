@@ -223,29 +223,34 @@ void main() {
     });
   });
 
-  for (final one in interfaces) {
-    testDesktop('${one.name} says that the camera is on, and stops it', (
-      tester,
-    ) async {
-      FakeEdge();
-      await it.open(tester);
-      it.settings.interface = one.id;
-      await tester.pumpAndSettle();
-      await join(tester);
-      cameras().all = [_own];
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Others see you'), findsWidgets);
-      final stop = [
-        for (final words in ['Stop camera', '/camera off'])
-          ...find.textContaining(words).hitTestable().evaluate(),
-        for (final words in ['Stop camera', '/camera off'])
-          ...find.byTooltip(words).hitTestable().evaluate(),
-      ];
-      expect(stop, isNotEmpty);
-      await tester.tap(find.byWidget(stop.first.widget).first);
-      await tester.pumpAndSettle();
-      expect(cameras().isOn, isFalse);
-    });
+  for (final size in [desktop, phone]) {
+    for (final one in interfaces) {
+      testWidgets(
+        '${one.name} says that the camera is on, and stops it, at $size',
+        (tester) async {
+          FakeEdge();
+          it.settings.interface = one.id;
+          await it.open(tester, size: size);
+          await join(tester);
+          cameras().all = [_own];
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Others see you'), findsWidgets);
+          final stop = [
+            for (final words in ['Stop camera', '/camera off']) ...[
+              ...find.textContaining(words).hitTestable().evaluate(),
+              ...find.byTooltip(words).hitTestable().evaluate(),
+            ],
+          ];
+          expect(stop, isNotEmpty);
+          await tester.tap(find.byWidget(stop.first.widget).first);
+          await tester.pumpAndSettle();
+          expect(cameras().isOn, isFalse);
+        },
+        variant: TargetPlatformVariant.only(
+          size == phone ? TargetPlatform.android : TargetPlatform.linux,
+        ),
+      );
+    }
   }
 
   group('The settings', () {
