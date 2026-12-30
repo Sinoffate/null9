@@ -32,6 +32,7 @@ void main() {
   late FakeCallService calls;
   late VoiceInput voice;
   late FakePlayer player;
+  late CallSounds sounds;
   late List<Tone> beforeRun;
   final access = CallAccess.parse(
     server: 'ws://127.0.0.1:7880',
@@ -43,7 +44,7 @@ void main() {
     calls = FakeCallService();
     voice = voiceFor(calls);
     player = FakePlayer();
-    final sounds = CallSounds(voice: voice, player: player);
+    sounds = CallSounds(voice: voice, player: player);
     voice.join(access);
     time.elapse(const Duration(seconds: 3));
     beforeRun = [for (final (tone, _) in player.played) tone];
@@ -279,6 +280,17 @@ void main() {
       voice.change(voice.settings.withSounds(false));
       calls.setMuted(true);
       expect(played(time), isEmpty);
+    });
+  });
+
+  test('tells whether a hotkey counted, also while deafened', () {
+    run((time) {
+      sounds.counted(worked: true);
+      expect(played(time), [Tone.counted]);
+      show([], isDeafened: true);
+      played(time);
+      sounds.counted(worked: false);
+      expect(played(time), [Tone.notCounted]);
     });
   });
 }

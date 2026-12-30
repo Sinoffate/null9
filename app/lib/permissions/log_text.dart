@@ -29,6 +29,8 @@ const logActions = {
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'counter_changed': 'Counters changed',
+  'counter_removed': 'Counters removed',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -109,6 +111,8 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the emoji :$from: to :$to:',
       null => 'renamed an emoji',
     },
+    'counter_changed' => 'changed the name or number of a counter in $place',
+    'counter_removed' => 'removed a counter in $place',
     'theme_removed' => 'took out a theme that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',

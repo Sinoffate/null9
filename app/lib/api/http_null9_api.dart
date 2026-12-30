@@ -789,6 +789,62 @@ class HttpNull9Api implements Null9Api {
       _ask('POST', '/streams/$streamId/end');
 
   @override
+  Future<List<Counter>> counters(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/counters'),
+    (json) => listOf(json['counters'], Counter.fromJson),
+  );
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/counters',
+      body: {'name': name, 'number': number},
+    ),
+    Counter.fromJson,
+  );
+
+  @override
+  Future<void> count(String counterId, CounterStep step) =>
+      _ask('POST', '/counters/$counterId/count', body: {'step': step.name});
+
+  @override
+  Future<void> changeCounter(String counterId, {String? name, int? number}) =>
+      _ask(
+        'PATCH',
+        '/counters/$counterId',
+        body: {'name': ?name, 'number': ?number},
+      );
+
+  @override
+  Future<void> removeCounter(String counterId) =>
+      _ask('DELETE', '/counters/$counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) => readAnswer(
+    _ask(
+      'PUT',
+      '/streams/$streamId/counter',
+      body: {'counter_id': counterId, 'corner': corner.id},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> hideCounter(String streamId) => readAnswer(
+    _ask('DELETE', '/streams/$streamId/counter'),
+    Message.fromJson,
+  );
+
+  @override
   Future<void> follow(String rootId, {required bool isFollowing}) =>
       _ask('PUT', '/messages/$rootId/follow', body: {'following': isFollowing});
 

@@ -930,6 +930,61 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<void> endStream(String streamId) async => _check('end $streamId');
 
+  /// By channel.
+  final counterLists = <String, List<Counter>>{};
+
+  /// Holds the answer to the next questions for counters back.
+  Completer<void>? countersWait;
+
+  @override
+  Future<List<Counter>> counters(String channelId) async {
+    _check('counters $channelId');
+    final answer = counterLists[channelId] ?? const [];
+    await countersWait?.future;
+    return answer;
+  }
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) async {
+    _check('add counter $name $number in $channelId');
+    return Counter(id: 'counter-$name', name: name, number: number);
+  }
+
+  @override
+  Future<void> count(String counterId, CounterStep step) async =>
+      _check('count $counterId ${step.name}');
+
+  @override
+  Future<void> changeCounter(
+    String counterId, {
+    String? name,
+    int? number,
+  }) async => _check('change counter $counterId $name $number');
+
+  @override
+  Future<void> removeCounter(String counterId) async =>
+      _check('remove counter $counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) async {
+    _check('show $counterId on $streamId ${corner.name}');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
+
+  @override
+  Future<Message> hideCounter(String streamId) async {
+    _check('hide the counter on $streamId');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
+
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) async {
     _check('follow $rootId $isFollowing');

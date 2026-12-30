@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
@@ -21,9 +22,10 @@ void main() {
   late OpenApp app;
   late FakeHotkeyWatcher watcher;
   late int raised;
+  void Function({required bool worked})? counted;
 
   Future<void> open(WidgetTester tester, {ServerDetails? server}) async {
-    app = OpenApp();
+    app = OpenApp()..counted = counted;
     if (server != null) app.api.serverList = [server];
     watcher = FakeHotkeyWatcher();
     raised = 0;
@@ -152,6 +154,56 @@ void main() {
     await tapOn(tester, find.byTooltip('Add a server'));
     await keys(tester, LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyM);
     expect(state().isMuted, isTrue);
+  });
+
+  group('a counter', () {
+    const more = CounterHotkey('d', CounterStep.more);
+
+    Future<List<bool>> openWithSounds(WidgetTester tester) async {
+      final heard = <bool>[];
+      counted = ({required worked}) => heard.add(worked);
+      await open(tester);
+      await app.app.hotkeys!.change(
+        app.app.hotkeys!.choices.having(more, const Hotkey(HoldKey.f10)),
+      );
+      await tester.pumpAndSettle();
+      return heard;
+    }
+
+    testDesktop('counts without a call, and says so by ear', (tester) async {
+      final heard = await openWithSounds(tester);
+      watcher.press(more.id);
+      await tester.pumpAndSettle();
+      expect(app.api.log, contains('count d more'));
+      expect(heard, [true]);
+    });
+
+    testDesktop('says by ear that the server refused', (tester) async {
+      final heard = await openWithSounds(tester);
+      app.api.failure = const ApiException(ApiProblem.conflict, 'No more.');
+      watcher.press(more.id);
+      await tester.pumpAndSettle();
+      expect(heard, [false]);
+      app.api.failure = null;
+    });
+
+    testDesktop('is not counted later when there is no connection', (
+      tester,
+    ) async {
+      final heard = await openWithSounds(tester);
+      app.live
+        ..failure = ApiException.offline
+        ..drop();
+      await tester.pump();
+      watcher.press(more.id);
+      await tester.pump();
+      expect(heard, [false]);
+      expect(app.api.log, isNot(contains('count d more')));
+      app.live.failure = null;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(app.api.log, isNot(contains('count d more')));
+    });
   });
 
   testDesktop('leave the call', (tester) async {

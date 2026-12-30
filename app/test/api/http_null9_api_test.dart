@@ -109,6 +109,99 @@ void main() {
     return uploader;
   }
 
+  test('works with the counters of a channel', () async {
+    const deaths = {
+      'id': 'd',
+      'name': 'Deaths',
+      'number': 5,
+      'changed_by': 'u1',
+      'changed_by_name': 'Ann',
+      'can_undo': true,
+    };
+    const expected = Counter(
+      id: 'd',
+      name: 'Deaths',
+      number: 5,
+      changedBy: 'u1',
+      changedByName: 'Ann',
+      canUndo: true,
+    );
+    answer = (request, _) => reply(request, 200, {
+      'counters': [deaths],
+    });
+    expect(await api.counters('c1'), [expected]);
+    expect(requests.last.$2, endsWith('/channels/c1/counters'));
+
+    answer = (request, _) => reply(request, 201, deaths);
+    expect(await api.addCounter('c1', name: 'Deaths', number: 5), expected);
+    expect(requests.last.$1, 'POST');
+    expect(requests.last.$2, endsWith('/channels/c1/counters'));
+    expect(requests.last.$3, {'name': 'Deaths', 'number': 5});
+
+    answer = (request, _) => reply(request, 200, deaths);
+    await api.count('d', CounterStep.more);
+    expect(requests.last.$2, endsWith('/counters/d/count'));
+    expect(requests.last.$3, {'step': 'more'});
+
+    await api.changeCounter('d', number: 9);
+    expect(requests.last.$1, 'PATCH');
+    expect(requests.last.$2, endsWith('/counters/d'));
+    expect(requests.last.$3, {'number': 9});
+
+    answer = (request, _) => reply(request, 204);
+    await api.removeCounter('d');
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, endsWith('/counters/d'));
+  });
+
+  test('keeps in mind that a server has counters', () {
+    const server = ServerDetails(id: 's', name: 'S', hasCounters: true);
+    expect(server.withChannels(const []).hasCounters, isTrue);
+    expect(server.inParts.hasCounters, isTrue);
+  });
+
+  test('undoing a counter that was just added leaves none', () async {
+    answer = (request, _) async {
+      request.response.write('null');
+      await request.response.close();
+    };
+    await api.count('d', CounterStep.undo);
+    expect(requests.last.$3, {'step': 'undo'});
+  });
+
+  test('puts a counter on a stream, and takes it off', () async {
+    final stream = {..._message, 'is_stream': true};
+    answer = (request, _) => reply(request, 200, {
+      ...stream,
+      'stream_counter': {'counter_id': 'd', 'corner': 'bottom_left'},
+    });
+    final shown = await api.showCounter('m1', 'd', CounterCorner.bottomLeft);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/streams/m1/counter'));
+    expect(requests.last.$3, {'counter_id': 'd', 'corner': 'bottom_left'});
+    const expected = StreamCounter('d', CounterCorner.bottomLeft);
+    expect(shown.streamCounter, expected);
+    final reply1 = Message.fromJson({
+      ...stream,
+      'id': 'm2',
+      'thread_root_id': 'm1',
+      'created_at': '2027-01-01T00:00:00Z',
+    });
+    expect(shown.withReply(reply1).streamCounter, expected);
+
+    answer = (request, _) => reply(request, 200, stream);
+    expect((await api.hideCounter('m1')).streamCounter, isNull);
+    expect(requests.last.$1, 'DELETE');
+  });
+
+  test('puts a counter in a corner it does not know at the top left', () {
+    final message = Message.fromJson({
+      ..._message,
+      'stream_counter': {'counter_id': 'd', 'corner': 'middle'},
+    });
+    expect(message.streamCounter!.corner, CounterCorner.topLeft);
+  });
+
   test('lists, starts and ends streams', () async {
     final message = {..._message, 'is_stream': true};
     answer = (request, _) => reply(request, 200, {

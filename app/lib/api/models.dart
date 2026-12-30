@@ -182,6 +182,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasCounters = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -214,6 +215,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasCounters = json['has_counters'] as bool? ?? false,
       super.fromJson();
 
   final String? ownerId;
@@ -286,6 +288,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether its channels can have a [Counter].
+  final bool hasCounters;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -336,6 +341,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    hasCounters: hasCounters,
   );
 }
 
@@ -819,6 +825,105 @@ class SharedFile {
   final int size;
 }
 
+/// How a person can count.
+enum CounterStep { more, less, undo }
+
+/// A number that the people in a channel count together.
+@immutable
+class Counter {
+  const Counter({
+    required this.id,
+    required this.name,
+    required this.number,
+    this.changedBy,
+    this.changedByName,
+    this.canUndo = false,
+  });
+
+  Counter.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      number = json['number'] as int,
+      changedBy = json['changed_by'] as String?,
+      changedByName = json['changed_by_name'] as String?,
+      canUndo = json['can_undo'] as bool;
+
+  /// The largest [number]. The smallest is 0.
+  static const most = 999999;
+
+  /// How many characters a [name] can have.
+  static const longestName = 40;
+
+  /// How many a channel can have.
+  static const mostInChannel = 20;
+
+  final String id;
+
+  /// As typed by whoever added it, so never trusted.
+  final String name;
+  final int number;
+
+  /// Who changed it last. Null if they deleted their account.
+  final String? changedBy;
+  final String? changedByName;
+
+  /// Whether the last change can still be taken back, by whoever made it.
+  final bool canUndo;
+
+  bool canBeUndoneBy(String userId) => canUndo && changedBy == userId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Counter &&
+      other.id == id &&
+      other.name == name &&
+      other.number == number &&
+      other.changedBy == changedBy &&
+      other.changedByName == changedByName &&
+      other.canUndo == canUndo;
+
+  @override
+  int get hashCode => Object.hash(id, name, number, changedBy, canUndo);
+}
+
+/// Where a counter stands on a stream.
+enum CounterCorner {
+  topLeft('top_left'),
+  topRight('top_right'),
+  bottomLeft('bottom_left'),
+  bottomRight('bottom_right');
+
+  const CounterCorner(this.id);
+
+  /// What the server calls it.
+  final String id;
+}
+
+/// The counter that everyone who watches a stream sees.
+@immutable
+class StreamCounter {
+  const StreamCounter(this.counterId, this.corner);
+
+  StreamCounter.fromJson(Json json)
+    : counterId = json['counter_id'] as String,
+      corner = CounterCorner.values.firstWhere(
+        (corner) => corner.id == json['corner'],
+        orElse: () => CounterCorner.topLeft,
+      );
+
+  final String counterId;
+  final CounterCorner corner;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StreamCounter &&
+      other.counterId == counterId &&
+      other.corner == corner;
+
+  @override
+  int get hashCode => Object.hash(counterId, corner);
+}
+
 /// A picture of a server's own, for messages and reactions there.
 @immutable
 class ServerEmoji {
@@ -920,6 +1025,7 @@ class Message {
     this.files = const [],
     this.isStream = false,
     this.streamEndedAt,
+    this.streamCounter,
     this.emoji = const {},
   });
 
@@ -944,6 +1050,10 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      streamCounter = switch (json['stream_counter']) {
+        final Json counter => StreamCounter.fromJson(counter),
+        _ => null,
+      },
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
         _ => const {},
@@ -985,6 +1095,9 @@ class Message {
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
+  /// What the person who streams put on it.
+  final StreamCounter? streamCounter;
+
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
   final Map<String, String> emoji;
@@ -1014,6 +1127,7 @@ class Message {
       files: files,
       isStream: isStream,
       streamEndedAt: streamEndedAt,
+      streamCounter: streamCounter,
       emoji: emoji,
     );
   }

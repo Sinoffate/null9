@@ -128,6 +128,11 @@ class CallSounds {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));
   }
 
+  /// Tells whether a hotkey changed a counter. It answers what the person did just now, so
+  /// they hear it also while deafened, and without a call.
+  void counted({required bool worked}) =>
+      unawaited(_play([if (worked) Tone.counted else Tone.notCounted]));
+
   void dispose() {
     _settling?.cancel();
     _others.stop();

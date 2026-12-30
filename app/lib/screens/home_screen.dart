@@ -412,6 +412,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
       return;
     }
+    if (use case final CounterHotkey hotkey) {
+      unawaited(_count(hotkey));
+      return;
+    }
     switch (use as HotkeyAction) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -447,6 +451,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case HotkeyAction.search:
         if (_isInFront && _session.server != null) _show(_Pane.search);
     }
+  }
+
+  /// Says by ear what came of it, because the person may be in a game.
+  Future<void> _count(CounterHotkey hotkey) async {
+    var worked = _session.liveStatus.value.isConnected;
+    if (worked) {
+      try {
+        await _session.counters.count(hotkey.counterId, hotkey.step);
+      } on ApiException {
+        worked = false;
+      }
+    }
+    widget.app.counted?.call(worked: worked);
   }
 
   /// Not behind a dialog, where nobody would see what changed.

@@ -189,7 +189,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     if (trigger is HoldButton && action.reach == HotkeyReach.app) {
       return _refuse('${action.title} only takes keys. Press one.');
     }
-    if (_onWayland && action.reach == HotkeyReach.call) {
+    if (_onWayland && action.reach != HotkeyReach.app) {
       if (trigger is! HoldKey || trigger.shortcutName == null) {
         return _refuse(
           "Your desktop can't use ${trigger.label} for this. Try a key such "
@@ -524,7 +524,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// The window hears about keys only, and so do Wayland's desktops.
   bool _takesButtons(HotkeyUse action) =>
-      action.reach == HotkeyReach.call && !_onWayland;
+      action.reach != HotkeyReach.app && !_onWayland;
 
   Widget _choice() {
     final held = _withHeld(HoldKey.f9);

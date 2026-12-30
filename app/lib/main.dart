@@ -19,6 +19,7 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'counters/kept_counters.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
@@ -85,6 +86,16 @@ Future<void> main(List<String> arguments) async {
                 .firstOrNull
                 ?.name ??
             sound.title,
+      final CounterHotkey counter => switch (settings.nameOfCounter(
+        counter.counterId,
+      )) {
+        final name? => CounterHotkey(
+          counter.counterId,
+          counter.step,
+          name: name,
+        ).title,
+        null => counter.title,
+      },
       final use => use?.title ?? id,
     },
   );
@@ -156,6 +167,7 @@ Future<void> main(List<String> arguments) async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    counted: sounds.counted,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null

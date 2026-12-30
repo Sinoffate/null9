@@ -238,6 +238,31 @@ abstract interface class Null9Api {
 
   /// Only for the person who streams.
   Future<void> endStream(String streamId);
+
+  /// The counters of a channel, in the order in which they were added.
+  Future<List<Counter>> counters(String channelId);
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  });
+
+  /// Changes a counter by one, or takes back the last change. What came of it is said live,
+  /// in the order in which the server counted.
+  Future<void> count(String counterId, CounterStep step);
+
+  /// Needs `manage_messages`, like [removeCounter].
+  Future<void> changeCounter(String counterId, {String? name, int? number});
+  Future<void> removeCounter(String counterId);
+
+  /// Puts a counter of the stream's own voice channel on it, in place of any other. Only
+  /// for the person who streams.
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  );
+  Future<Message> hideCounter(String streamId);
   Future<Message> send(
     String channelId, {
     required String body,

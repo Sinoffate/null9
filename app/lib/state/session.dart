@@ -31,6 +31,7 @@ import 'channel_people.dart';
 import 'closed.dart';
 import 'connection_news.dart';
 import 'code_checks.dart';
+import 'counters.dart';
 import 'known_devices.dart';
 import 'streams.dart';
 import 'talking_news.dart';
@@ -207,6 +208,7 @@ class Session extends ChangeNotifier {
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
+  late final counters = Counters(api);
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
@@ -910,6 +912,7 @@ class Session extends ChangeNotifier {
     _timelines.removeWhere((_, timeline) => closing.contains(timeline));
     _closedThreads.removeWhere((_, timeline) => closing.contains(timeline));
     _disposeLater(closing);
+    counters.forget(channelIds);
     if (!_isDisposed) channelIds.forEach(_lostChannels.add);
   }
 
@@ -951,6 +954,7 @@ class Session extends ChangeNotifier {
         streams.miss(serverId);
         channelPeople.changed();
         final channels = _details[serverId]?.channels ?? const [];
+        counters.miss([for (final channel in channels) channel.id]);
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
         }
@@ -1000,6 +1004,8 @@ class Session extends ChangeNotifier {
         if (_cursors.containsKey(serverId)) {
           _connections.hear(serverId, channels);
         }
+      case LiveCounters(:final serverId, :final channelId, counters: final all):
+        if (_cursors.containsKey(serverId)) counters.apply(channelId, all);
       case LiveTyping():
         typing.onNews(update);
       case LivePoke(:final serverId, :final userId):
@@ -1348,6 +1354,10 @@ class Session extends ChangeNotifier {
       if (_wasReady) {
         streams.miss(server.id);
         _missEmoji(server.id);
+        counters.miss([
+          for (final channel in _details[server.id]?.channels ?? const [])
+            channel.id,
+        ]);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
@@ -2456,6 +2466,7 @@ class Session extends ChangeNotifier {
     codeChecks.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
+    counters.dispose();
     _talking.dispose();
     _connections.dispose();
     pictures.dispose();

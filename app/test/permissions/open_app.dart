@@ -184,6 +184,7 @@ class OpenApp {
   Hotkeys? hotkeys;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+  void Function({required bool worked})? counted;
 
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
@@ -244,6 +245,7 @@ class OpenApp {
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      counted: counted,
       games: games,
       plex: plex,
       seerr: seerr,

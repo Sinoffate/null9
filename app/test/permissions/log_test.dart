@@ -244,6 +244,18 @@ void main() {
     }
   });
 
+  testDesktop('says where a counter was changed or removed', (tester) async {
+    await it.open(tester);
+    expect(
+      logText(it.session, entry('counter_changed', channel: 'netcode')),
+      'changed the name or number of a counter in netcode',
+    );
+    expect(
+      logText(it.session, entry('counter_removed', channel: 'netcode')),
+      'removed a counter in netcode',
+    );
+  });
+
   testDesktop('tells the server from an account that was deleted', (
     tester,
   ) async {

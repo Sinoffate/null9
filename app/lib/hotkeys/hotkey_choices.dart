@@ -1,10 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:global_keys/global_keys.dart';
 
+import '../api/models.dart';
+
 /// Where a hotkey works.
 enum HotkeyReach {
   /// During a call, also while another app is in front, where the system allows it.
   call,
+
+  /// The same, and also without a call while someone is signed in.
+  signedIn,
 
   /// Only while Null9 is in front.
   app,
@@ -25,7 +30,8 @@ abstract interface class HotkeyUse {
   static HotkeyUse? fromId(String id) =>
       HotkeyAction.values.asNameMap()[id] ??
       SoundHotkey.fromId(id) ??
-      WhisperHotkey.fromId(id);
+      WhisperHotkey.fromId(id) ??
+      CounterHotkey.fromId(id);
 }
 
 /// What a person can set a key for, besides their sounds and whispers.
@@ -117,6 +123,52 @@ class WhisperHotkey implements HotkeyUse {
   int get hashCode => whisperId.hashCode;
 }
 
+/// Changes a counter by one.
+@immutable
+class CounterHotkey implements HotkeyUse {
+  const CounterHotkey(this.counterId, this.step, {this._name = 'a counter'})
+    : assert(
+        step != CounterStep.undo,
+        'nobody takes back what they do not see',
+      );
+
+  /// Null for any other [HotkeyUse.id].
+  static CounterHotkey? fromId(String id) {
+    for (final step in const [CounterStep.more, CounterStep.less]) {
+      final prefix = _prefix(step);
+      if (id.length > prefix.length && id.startsWith(prefix)) {
+        return CounterHotkey(id.substring(prefix.length), step);
+      }
+    }
+    return null;
+  }
+
+  static String _prefix(CounterStep step) => 'counter.${step.name}.';
+
+  final String counterId;
+  final CounterStep step;
+
+  /// What the counter is called. Two of these are the same whatever this says.
+  final String _name;
+  @override
+  String get title =>
+      step == CounterStep.less ? 'One less for $_name' : 'One more for $_name';
+  @override
+  HotkeyReach get reach => HotkeyReach.signedIn;
+  @override
+  String get id => '${_prefix(step)}$counterId';
+  @override
+  bool get isHeld => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CounterHotkey &&
+      other.counterId == counterId &&
+      other.step == step;
+  @override
+  int get hashCode => Object.hash(counterId, step);
+}
+
 /// The hotkeys that a person chose. They stay on this device.
 @immutable
 class HotkeyChoices {
@@ -166,7 +218,7 @@ class HotkeyChoices {
 
   /// The window hears about keys, not about buttons.
   static bool _canReach(HotkeyUse action, Hotkey hotkey) =>
-      action.reach == HotkeyReach.call || hotkey.trigger is HoldKey;
+      action.reach != HotkeyReach.app || hotkey.trigger is HoldKey;
 
   /// A key to hold needs the whole key, whatever else is held with it.
   static bool _clash(HotkeyUse a, Hotkey keyOfA, HotkeyUse b, Hotkey keyOfB) =>
@@ -205,7 +257,13 @@ class HotkeyChoices {
   /// [held].
   Map<String, Hotkey> get duringCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
-      if (action.reach == HotkeyReach.call && !action.isHeld) action.id: hotkey,
+      if (action.reach != HotkeyReach.app && !action.isHeld) action.id: hotkey,
+  };
+
+  /// Those of [duringCall] that also work without a call.
+  Map<String, Hotkey> get outsideCall => {
+    for (final MapEntry(key: action, value: hotkey) in _keys.entries)
+      if (action.reach == HotkeyReach.signedIn) action.id: hotkey,
   };
 
   /// The keys that the person holds during a call, other than to talk.

@@ -14,6 +14,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../counters/kept_counters.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
@@ -48,6 +49,7 @@ class AppModel extends ChangeNotifier {
     this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
+    this.counted,
     this.games,
     this.plex,
     this.gameSwitcher,
@@ -100,6 +102,9 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
 
+  /// Says by ear whether a hotkey changed a counter.
+  final void Function({required bool worked})? counted;
+
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
 
@@ -131,6 +136,9 @@ class AppModel extends ChangeNotifier {
   /// Whether the key store holds a session.
   bool _isSaved = false;
   Session? session;
+
+  /// The counters with a hotkey or a file on this device. Null while nobody is signed in.
+  KeptCounters? keptCounters;
 
   /// Something to tell the person, such as why they were signed out.
   String? notice;
@@ -260,6 +268,13 @@ class AppModel extends ChangeNotifier {
         null => null,
       },
     );
+    // First, because the session can end while it starts.
+    keptCounters = KeptCounters(
+      settings,
+      accountId: account.id,
+      counters: opened.counters,
+    );
+    hotkeys?.isSignedIn = true;
     opened.start();
     unawaited(plex?.open('$address ${account.id}'));
     gameSwitcher?.open();
@@ -280,7 +295,9 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
-        settings.saveWhispers(session.account.id, const []);
+        settings
+          ..saveWhispers(session.account.id, const [])
+          ..forgetCounters(session.account.id);
       }
     }
     unawaited(
@@ -328,8 +345,12 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    final counters = keptCounters;
+    keptCounters = null;
+    hotkeys?.isSignedIn = false;
     notice = reason;
     notifyListeners();
+    counters?.dispose();
     closing.dispose();
     gameSwitcher?.close();
     // Another account can't see what stays, but their own can once they are back.
@@ -377,6 +398,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    keptCounters?.dispose();
     session?.dispose();
     gameSwitcher?.dispose();
     streamerMode.dispose();
