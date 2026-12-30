@@ -332,7 +332,10 @@ class RiteOfPassage extends StatelessWidget {
                           'You dwell in ${own.name}.',
                         if (isReady) 'The femur is ready.',
                       ].join(' '),
-                      maxLines: 2,
+                      // Two lines of large text would take the room of the writ.
+                      maxLines: MediaQuery.textScalerOf(context).scale(15) > 23
+                          ? 1
+                          : 2,
                       overflow: TextOverflow.ellipsis,
                       style: GrimFonts.textStyle(
                         15,

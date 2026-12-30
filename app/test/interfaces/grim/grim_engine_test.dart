@@ -207,6 +207,15 @@ void main() {
     });
   }
 
+  testDesktop('Fits with text at twice the size', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addChannels([_voice(1)]);
+    await it.open(tester, size: const Size(1440, 900));
+    await join(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testDesktop('Has the gauges at the usual size of a window', (tester) async {
     await it.open(tester, size: const Size(1440, 900));
     expect(find.text('Dread'), findsOne);
