@@ -34,7 +34,7 @@ Both owners take part, once:
    an hour.
 2. The owner of the home server pastes it, sees which address and group it is for, and picks who may visit: everyone, or one role. Their app fetches the home server's public key and
    takes it to the host server, with the secret.
-3. The owner of the host server sees the name, the address and the key of the other group as a code of six groups of five digits, and says yes. The other owner sees the same code. **Until that yes, nobody can visit.**
+3. The owner of the host server sees the name, the address and the key of the other group as a code of six groups of five digits, and says yes. The other owner sees the same code. The app asks them to compare it outside Null9, such as on the phone, because the name and address are only what the other side says of itself. **Until that yes, nobody can visit.**
    So a link code that fell into wrong hands connects nobody unseen.
 
 - Making a link takes the **owner** of each group, with their password and their second step if they have one. Administrators can't, because it lets in people whom the group doesn't choose one by one.
@@ -51,10 +51,10 @@ Signed with Ed25519 as a JSON Web Token, by the library that both servers use al
 | --- | --- | --- |
 | `typ` | `null9-visit+jwt` | It can never pass for another token |
 | `iss`, `aud` | The link's id with the key of the home server, and with that of the host server | It is good for this link at this server, and nowhere else |
-| `sub` | A random id of this member **for this link** | The host server recognizes someone who comes back. Two host servers can't tell that they have the same visitor |
+| `sub` | A random id of this member **for this link** | The host server recognizes someone who comes back. Two host servers can't tell from it that they have the same visitor. The name, a picture and the internet address can still show it |
 | `name` | Display name | Shown with the name of the home server |
 | `iat`, `exp`, `jti` | Five minutes, and a random id | Used once, right away |
-| `ended` | The `sub` of those who may no longer visit | [See below](#when-someone-may-no-longer-visit) |
+| `ended` | The `sub` of those who may no longer visit, and since when | [See below](#when-someone-may-no-longer-visit) |
 
 The host server:
 
@@ -64,6 +64,9 @@ The host server:
 
 **The signing key** is a new secret of each machine, `secrets/link-key`, made by `setup.sh`. It is not the key for calls, because a host can replace that one without harm. Losing this
 one ends all links. It goes into the guide's list of what to back up.
+
+**If it is stolen, a new key isn't enough.** The host servers trust the old one until their owner ends the link. So the command that replaces it lists all links, and says that each of those owners has to end theirs and make a new one. Until then the thief can
+send visitors as if they were this group.
 
 **The home server learns** who asked for a statement for which link, and when. **It doesn't learn** what they do there.
 
@@ -99,7 +102,8 @@ What the owner of the host server can allow, and nothing beyond it:
 | The home server's owner ends the link | The same. The app stops visiting at once, but only the host server's owner can throw out a changed app at once. So the app tells them to ask |
 
 **The home server passes on who is out through the other visitors.** When someone may no longer visit, it asks the apps of the others that are online to renew. Each new statement has the `ended` list of the last 30 days, at most 200.
-The host server ends those sign-ins right away. One online visitor with an honest app is enough. Without one, the 24 hours count.
+The host server ends those sign-ins right away. **It also remembers the time next to each `sub`,** the latest that it has seen, and refuses statements for that `sub` made at or before it. Otherwise someone could
+keep an unused statement and come back for another 24 hours. A statement made later counts again, for someone who may visit once more. One online visitor with an honest app is enough. Without one, the 24 hours count.
 
 The app says the 24 hours to the owners when they make the link. For a call that must be safe from someone at once, a moderator of the host server takes them out.
 
@@ -128,7 +132,7 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 2. Statements that are refused: signed by another key, for another link, for another server, too old, used twice, with another algorithm or none, with a key in the header, too long.
 3. A call token, a statement and a guest token are each refused where another of them belongs.
 4. A link code used twice, after an hour, or without the last yes connects nobody.
-5. Someone is removed at home while another visitor is online: out of the call and the channel within a minute, with new keys. With nobody online: after 24 hours at the latest.
+5. Someone is removed at home while another visitor is online: out of the call and the channel within a minute, with new keys. With nobody online: after 24 hours at the latest. Someone who hands in a statement after they were on the `ended` list, but made before, is refused. An old list that arrives late doesn't throw out someone who was let back in.
 6. A visitor finds no message from before the link, also not through search, replies, pins, threads and files.
 7. A changed home server that sends a name of a member, 1,000 people, or an `ended` list with others' ids gets nothing beyond its own link.
 8. The same person visits two host servers. Nothing that both have in common names them, apart from what they typed.

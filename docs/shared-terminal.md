@@ -23,8 +23,9 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
 - **Always a new one,** started by Null9 in a window of its own. Null9 has no code to look into a terminal that is open already.
 - It runs as the person, with the rights they have, and never asks for more. If Null9 itself runs as an administrator, it refuses.
 - **It gets nothing of Null9's:** no open files or connections, and none of the variables that begin with `NULL9_`. What the shell gets is the person's normal environment.
-- **Only this window's keyboard** reaches it. Pasting several lines asks first. Nothing in the app can put text into it: no message, link, theme or other window.
-- **Answers to programs** are limited to what they need to run: the position of the cursor, the size, and which kind of terminal it is. The clipboard, in both directions, the window title, links, pictures, and notifications are off.
+- **Only this window's keyboard** reaches it. Pasting several lines asks first, and control characters are taken out of what is pasted. Nothing in the app can put text into it: no message, link, theme or other window.
+- **Answers to programs** are limited to what they need to run: the position of the cursor, the size, and which kind of terminal it is. The clipboard, in both directions, the window title, links, pictures, and notifications are off. The library hands over most answers as one kind of event with a finished text (`PtyWrite`), so our list has to compare that text with
+  the few forms we allow, and drop the rest. These events are never logged, because they can hold what was on the screen.
 - When the window or Null9 closes, the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object ends them.
 - **Building blocks:** [alacritty_terminal](https://crates.io/crates/alacritty_terminal) 0.26 (Apache 2.0, April 2026) works out the screen, and also starts a shell on Linux and Windows. So `portable-pty`, whose last release is from February 2025, isn't needed.
   Its way to the clipboard is one setting, which has to be off, and its other wishes reach us as events that we answer or drop. That comes from its source code, and the trial has to confirm it. A dependency check comes before.

@@ -38,7 +38,8 @@ So guests are something else from the start:
 - **A host can turn guests off** for the whole machine with `NULL9_GUESTS=off`. That also ends the passes that are open.
 
 **A pass is never worth more than its maker.** The server looks once a second, together with everyone else in a call. When the maker leaves, is
-kicked or banned, or loses `invite_guests` or `connect` there, their passes end, and so do the calls of their guests. A timeout ends them too.
+kicked or banned, or loses `invite_guests` or `connect` there, their passes end, and so do the calls of their guests. A timeout ends them too. **A guest may speak only while the maker may:** if the maker is muted by a moderator or loses
+`speak`, their guests fall silent as well. Otherwise someone who was muted could talk on as their own guest.
 
 ## Joining
 
@@ -62,12 +63,13 @@ out. Otherwise a link that got around would give strangers free calls on someone
 | Looking at a pass, and using it | What step 2 above lists |
 | The call of that channel | A token for the media server with the rights of the pass |
 | A share in that channel | The [watch group](watch-keys.md) of that share, as anyone in the call |
-| A live connection of their own kind | The messages for keys, the people in this call, their mute signs, who is talking, and when the pass ends |
+| A live connection of their own kind | The messages for keys, the people in this call, their mute signs, who is talking, that [someone records](call-keys.md#the-sign), and when the pass ends |
+| Saying that the recording sign was shown | As for everyone. A guest gets the sign before any keys, and arrives muted |
 | The pictures of people in this call | Only while both are in it |
 | Leaving | The pass is used up |
 
 **Everything else is closed:** other channels and their names, the list of members, profiles, messages, files, search, statuses, games,
-friends, private messages, pokes, whispers in either direction, the soundboard, join sounds, recording, themes, emoji, reports and settings.
+friends, private messages, pokes, whispers in either direction, the soundboard, join sounds, starting a recording, themes, emoji, reports and settings.
 
 - **The live connection is a separate one.** It sends only the kinds in the table, picked by name. It is not the members' connection
   with parts taken out, because a new kind of message would then reach guests until someone notices.
@@ -88,6 +90,7 @@ Most of [call keys](call-keys.md) applies unchanged. A guest's name in the group
   connection, gives out no more tokens, and has the group change its keys.
 - **The end is checked, not only planned.** Each check of a guest's token compares the time. So a pass has ended even if the clean-up is late or
   the server was off.
+- **While the Null9 server is down,** nobody ends a media connection that is already open, as for [members](call-keys.md#what-this-does-not-stop). It ends when the server is back.
 
 ## Keeping order
 
@@ -128,11 +131,12 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 1. Every address of the server, taken from its own list, with a guest's token: only those in the table answer. The same for a guest code used as an invite, and an invite used as a guest code.
 2. The live connection of a guest gets nothing about another channel, a message, a member outside the call or a new kind of event, while all of that happens.
 3. A guest hears nothing from after the end of the pass, also with a changed app that keeps its old token, and also when the server restarts just then.
-4. The pass ends when its maker is kicked, times out, or loses the permission. The guests are out within the time that a removed member is.
+4. The pass ends when its maker is kicked, times out, or loses the permission. The guests are out within the time that a removed member is. When a moderator mutes the maker, the guests are silent too, also with a changed app.
 5. The last member leaves, and the guests are out after 60 seconds.
 6. A guest first in the order for commits doesn't slow down the next change of keys.
 7. After the end, no table holds the typed name, and the log file holds neither code nor token.
 8. A guest with the name of a member is refused, also with look-alike letters.
+9. A guest who joins while someone records sees the sign and hears its sound before they get a key.
 
 ## For whoever builds it
 
