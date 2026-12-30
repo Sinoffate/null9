@@ -19,16 +19,17 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 | Allowing it | The settings of the channel, for people who may manage the server |
 | The model | A part of "Health" in the settings of the server, for accounts that can host |
 
-**Where it isn't allowed, nothing shows.** Without a model, or on an older server, there isn't even the switch.
+**Where it isn't allowed, there is no sign.** Only someone who types `@ai` there reads that nobody will answer. Without a model, or on an older server, there isn't even the switch.
 
 ## A question and its answer
 
 ![A question in a channel, and the answer in its thread](desktop-ai-thread.png)
 
 - **The answer has a frame of its own:** a dashed line, a bar with a sign and "AI", and who asked. It has no picture and no name, so it doesn't look like a person.
-- **"A program wrote this. It can be wrong."** stands below every answer.
+- **"A program wrote this. It can be wrong."** stands below every answer, also below one with older words or a missing end.
 - **In the channel,** the question shows "1 answer" like any thread.
-- **The sign above the field** is there once the thread has an answer and while the AI is allowed. A press on it opens the same text as the sign in the channel.
+- **The sign above the field** is there in every thread of a channel where the AI is allowed, also before the first answer. Someone who opens a thread directly, as from a
+  notification, hasn't seen the sign in the channel. A press on it opens the same text as the sign in the channel.
 
 ![What the sign says](desktop-ai-sign.png)
 
@@ -36,10 +37,11 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 ![Before someone's first question](desktop-ai-first.png)
 
-- **It comes once for each person and server,** and again if the host changes the model or its address. The question stays in the field until they press "Ask".
+- **It comes once for each person and server,** and again if the host changes the model or its address. It has the host's words for the model too.
+  The question stays in the field until they press "Ask".
 - "Back to my question" has the focus at first.
 
-![Typing @, where it isn't allowed, waiting, answering, and every limit](desktop-ai-asking.png)
+![Typing @, where it isn't allowed, a thread without an answer, waiting, answering, and every limit](desktop-ai-asking.png)
 
 - **Waiting shows in the thread,** where the answer will be, for everyone. The number counts down, and a screen reader says only "The AI is answering" and the answer's arrival, and only to the person who asked.
 - **A question over a limit isn't sent.** It stays in the field with the reason.
@@ -48,7 +50,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 ![Older words, the menu, what it was given, no answer, a long answer, plain text, deleting, look-alikes, and older apps](desktop-ai-answers.png)
 
-- **An answer with older words** says whose message changed and when. The line about the program gives way to it.
+- **An answer with older words** says whose message changed and when. That it can be wrong stays below.
 - **"What the AI was given"** counts the messages and marks them in the thread. Everyone who reads the answer can read all of them anyway.
 - **"Ask again"** is only for the person who asked. It counts as a new question.
 - **Deleting a message** says how many answers go with it, before it happens. The same question comes when the answers of several messages go, and it has one number.
@@ -62,10 +64,12 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 - **It is off at first.** Turning it on shows what follows, before "Save": everyone reads a message about it, and older messages never count.
 
-![Off, off again, the messages in the channel, no model, no permission, and turned off by the host](desktop-ai-channel-states.png)
+![Off, off again, the messages in the channel, no model, no permission, off and on for the machine, and turned off by the host](desktop-ai-channel-states.png)
 
 - **The message in the channel** is an ordinary line of the server with the name of whoever did it. An older app shows its words.
-- **When the host turns the AI off,** the switch is dimmed with the reason.
+- **When the host turns the AI off,** the switch is dimmed with the reason, and the sign goes away in every channel. Each channel where the AI was allowed says so.
+- **When the host turns it on again,** the channels keep their choice, but counting starts anew: a message says that the AI is on again, and only what is written after it can be given to the model. The same
+  holds when the model was taken out of the settings and comes back. A model that only doesn't answer for a while changes nothing, because the sign stays.
 
 ## The page for the host
 
@@ -91,6 +95,7 @@ stands where an author would. "AI allowed here" stands with the name of the chan
 - An answer is read as "Answer of the AI, asked by Ann, 14:21", then its text, then that it can be wrong.
 - `@ai` is in the list that opens with "@", so the arrow keys and Enter reach it.
 - When an answer arrives, the focus doesn't move.
+- On a phone, a sheet that opens during a call ends above mute, deafen and leave.
 - The dashed line and the bar keep a contrast of 3 to 1 in every theme. The word "AI" is there for everyone who can't see them.
 
 ## What the app needs from the server
@@ -98,7 +103,7 @@ stands where an author would. "AI allowed here" stands with the name of the chan
 | What | For |
 | --- | --- |
 | Whether a model is set up and turned on, and the host's words for it | The switch and the sign |
-| Whether the AI is allowed in a channel, who allowed it, and since when | The sign |
+| Whether the AI is allowed in a channel, who allowed it, and since when it counts | The sign |
 | The place in the queue, and that a question is being answered, dropped or lost | Waiting |
 | Which messages an answer was given, and which of them changed since | Older words, "What the AI was given", and the question before deleting |
 | Whether the end was cut off | A long answer |

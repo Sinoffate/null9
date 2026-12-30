@@ -38,7 +38,8 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 ![Waiting, the second step, no browser, no account, every failure, and a server that isn't set up](desktop-own-login-states.png)
 
-- **"No account here is tied to this login"** never says that an account with the same name exists.
+- **"No account here is tied to this login"** never says that an account with the same name exists. It always says how someone who has an account gets back
+  to it, with "I have a code" and the Null9 password. That is so on a server that is open to everyone too, so that nobody makes a second account by mistake.
 - **A wrong password** gets the same answer for every account. The hint about the button is there on every server that has a login service, so it gives nothing away.
 - **The second step** and a new username have five minutes after the browser. When they are over, the app says "Sign in again".
 
@@ -98,7 +99,7 @@ On Android the page opens in the browser of the phone, never in a window inside 
 
 ![Confirmed, waiting, too late, not asked again, someone else, no answer, the second step, and other steps](desktop-own-login-step-states.png)
 
-- **"It is you"** gives the time until which it counts. A screen reader says it once, and the focus moves to the last button, which Enter doesn't press by itself.
+- **"It is you"** gives the time until which it counts. A screen reader says it once, and the focus moves to these words. The last button is the next stop of the Tab key, so an Enter too many deletes nothing.
 
 ## When the login service says no, or nothing
 
@@ -106,7 +107,8 @@ On Android the page opens in the browser of the phone, never in a window inside 
 
 - **One sentence for both reasons:** "Your login service can't confirm your sign-in right now." It is true when the service is down, and when it answers with an error for only this person.
 - **The channels aren't shown** while it is paused, because the server gives no answers. What was typed and not sent stays on the device.
-- **Only this server is paused.** The others go on.
+- **A call on this server ends** when the pause begins. The line an hour before says so, and the others see that the person left, as for anyone.
+- **Only this server is paused.** Its tab has a clock. The others go on.
 
 ![An hour before, the end of a sign-in, back again, and what a host sees](desktop-own-login-ended.png)
 
@@ -131,7 +133,8 @@ On Android the page opens in the browser of the phone, never in a window inside 
 
 - Every question is a dialog with its title as the name. Escape is "Cancel", and the focus goes back to the button that opened it.
 - Waiting, the end of an attempt and coming back are said once, without moving the focus while someone types elsewhere.
-- When the app comes back from the browser, the focus is on what is next: the code, the last button, or the first channel.
+- When the app comes back from the browser, the focus is on what is next: the code, the words "It is you", or the first channel.
+- On a phone, a sheet that opens during a call ends above mute, deafen and leave.
 - Nothing is told by color alone. Each state has a sign and words.
 - An address that is too long wraps, and is never cut off, because its end is the part that counts.
 
