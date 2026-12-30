@@ -1211,17 +1211,29 @@ class Session extends ChangeNotifier {
   bool get showsStatuses => triesNext && account.hasStatuses;
 
   /// What someone on the server on screen says about themselves, as others see it.
-  PersonStatus statusOf(String userId) {
+  PersonStatus statusOf(String userId) => _statusOn(_serverId, userId);
+
+  /// How to find someone who may share another server with this person, from the first server
+  /// that they are connected to.
+  Availability availabilityOf(String userId) => _statusOn(
+    [
+      for (final MapEntry(:key, :value) in _online.entries)
+        if (value.contains(userId)) key,
+    ].firstOrNull,
+    userId,
+  ).availability;
+
+  PersonStatus _statusOn(String? serverId, String userId) {
     if (!triesNext) return const PersonStatus();
     final status = userId == account.id
         ? account.status
-        : memberOf(userId)?.status ?? const PersonStatus();
+        : _members[serverId]?[userId]?.status ?? const PersonStatus();
     // Whoever is offline is neither away nor silent.
-    if (!isOnline(userId)) {
+    if (!(_online[serverId]?.contains(userId) ?? false)) {
       return status.having(Availability.online);
     }
     return status.availability == Availability.online &&
-            (_idle[_serverId]?.contains(userId) ?? false)
+            (_idle[serverId]?.contains(userId) ?? false)
         ? status.having(Availability.away)
         : status;
   }
