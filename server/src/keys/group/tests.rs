@@ -249,7 +249,7 @@ fn a_key_package_must_be_the_sessions_own_and_usable() {
     assert_eq!(open(&group).len(), 1);
 
     assert_eq!(
-        refused(group.check_encryption_key(&[0; 32])),
+        refused(check_encryption_key(group.provider.crypto(), &[0; 32])),
         Refusal::Invalid("a broken encryption key")
     );
 }

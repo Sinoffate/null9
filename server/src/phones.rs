@@ -23,6 +23,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    direct::{self, News},
     error::Result,
     events::{Personal, Wake},
     extract::Query,
@@ -55,12 +56,15 @@ impl Pace {
 }
 
 /// What the phone is told: everything to show now, in place of what it had before.
-#[derive(Serialize)]
-struct Notices<'a> {
-    notices: &'a [Notice],
+#[derive(Default, PartialEq, Serialize)]
+struct Notices {
+    notices: Vec<Notice>,
+    /// Private messages, by the name of their author alone. This server has no text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    direct: Vec<direct::Notice>,
     /// About events that the person comes to. Left out without any.
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    events: &'a [planned::Notice],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    events: Vec<planned::Notice>,
 }
 
 /// Goes out with every ping.
@@ -108,14 +112,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         app,
         settings: Settings::default(),
         cursors: HashMap::new(),
-        shown: Vec::new(),
-        shown_events: Vec::new(),
+        shown: Notices::default(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
-        (phone.shown, phone.shown_events) = phone.notices().await?;
-        phone.send().await?;
+        phone.shown = phone.find().await?;
+        phone.wire.send(&phone.shown).await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
@@ -126,6 +129,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     Ok(Wake::Server(id, seq)) => phone.concerns(id, seq).await?,
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
+                    }
+                    Ok(Wake::Direct(id, news)) => {
+                        id == caller.user_id && matches!(
+                            news,
+                            News::Entry { .. } | News::Changed { .. } | News::Read { .. }
+                                | News::Blocks
+                        )
                     }
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
@@ -179,8 +189,7 @@ struct Phone {
     settings: Settings,
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
-    shown: Vec<Notice>,
-    shown_events: Vec<planned::Notice>,
+    shown: Notices,
 }
 
 impl Phone {
@@ -215,7 +224,7 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.iter().any(|notice| notice.message_id == message.id) {
+        if self.shown.notices.iter().any(|notice| notice.message_id == message.id) {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -235,11 +244,13 @@ impl Phone {
     /// The same for something that the person did on another device.
     async fn changes(&mut self, change: Personal) -> Result<bool, End> {
         Ok(match change {
-            Personal::ChannelRead { channel_id, .. } => {
-                self.shown.iter().any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
-            }
+            Personal::ChannelRead { channel_id, .. } => self
+                .shown
+                .notices
+                .iter()
+                .any(|n| n.channel_id == channel_id && n.thread_root_id.is_none()),
             Personal::ThreadRead { root_id, .. } => {
-                self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
+                self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
             Personal::ThreadFollowed { .. } | Personal::EventNews => true,
             // For the calls of a device that is on `/live`.
@@ -263,26 +274,25 @@ impl Phone {
 
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
-        let (messages, events) = self.notices().await?;
-        if messages != self.shown || events != self.shown_events {
-            (self.shown, self.shown_events) = (messages, events);
-            self.send().await?;
+        let found = self.find().await?;
+        if found != self.shown {
+            self.shown = found;
+            self.wire.send(&self.shown).await?;
         }
         Ok(())
     }
 
-    async fn send(&mut self) -> Result<(), End> {
-        self.wire.send(&Notices { notices: &self.shown, events: &self.shown_events }).await
-    }
-
-    async fn notices(&self) -> Result<(Vec<Notice>, Vec<planned::Notice>), End> {
+    async fn find(&self) -> Result<Notices, End> {
         let mut db = self.app.db.acquire().await?;
         let user_id = self.wire.caller.user_id;
-        let messages = find(&mut db, user_id).await?;
-        if self.settings.silences() {
-            return Ok((messages, vec![]));
-        }
-        Ok((messages, planned::notices(&mut db, user_id, None).await?))
+        Ok(Notices {
+            notices: find(&mut db, user_id).await?,
+            direct: direct::notices(&mut db, self.wire.caller).await?,
+            events: match self.settings.silences() {
+                true => vec![],
+                false => planned::notices(&mut db, user_id, None).await?,
+            },
+        })
     }
 }
 
@@ -300,7 +310,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
              JOIN channels c ON c.server_id = m.server_id
              LEFT JOIN channel_notify n ON n.user_id = m.user_id AND n.channel_id = c.id
              LEFT JOIN read_markers r ON r.user_id = m.user_id AND r.channel_id = c.id
-             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'),
+             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'
+                 AND NOT m.notify_muted AND n.muted IS NOT TRUE),
          newest AS (
              SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg

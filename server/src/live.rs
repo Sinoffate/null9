@@ -25,7 +25,8 @@ use crate::{
     access::Access,
     activity,
     auth::Caller,
-    batches::Batch,
+    batches::{Batch, Row},
+    direct::{self, News},
     error::{Error, Result},
     events::{self, Personal, Wake},
     keys,
@@ -35,7 +36,7 @@ use crate::{
     quality::{self, Qualities},
     reactions, statuses,
     talking::{self, Talkers},
-    typing::{self, News, Typing},
+    typing::{self, Typing},
     voice_state,
 };
 
@@ -104,7 +105,7 @@ enum ToApp {
     Typing {
         user_id: Uuid,
         #[serde(flatten)]
-        news: News,
+        news: typing::News,
     },
     /// Someone wants this person's attention.
     Poke {
@@ -255,6 +256,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.tell(change).await?;
                         }
                     }
+                    Ok(Wake::Direct(id, news)) => {
+                        if id == feed.wire.caller.user_id {
+                            feed.show_direct(news).await?;
+                        }
+                    }
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     Ok(Wake::User(_)) => feed.update_all().await?,
@@ -268,6 +274,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         feed.update_all().await?;
                         feed.resync_all().await?;
                         feed.tell_devices().await?;
+                        feed.show_standing().await?;
                     }
                 },
                 Ok(()) = presence.changed() => {
@@ -384,6 +391,7 @@ impl Feed {
         self.update_presence().await?;
         self.update_talkers().await?;
         self.update_qualities().await?;
+        self.show_standing().await?;
         self.tell_devices().await
     }
 
@@ -407,6 +415,27 @@ impl Feed {
 
     async fn tell_devices(&self) -> Result<(), End> {
         Ok(planned::tell_devices(&self.app.db, &self.app.wakes, self.wire.caller.user_id).await?)
+    }
+
+    /// Tells the app how far its private conversations are, if it can take part in any.
+    async fn show_standing(&mut self) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let standing = direct::standing(&mut db, self.wire.caller).await?;
+        drop(db);
+        match standing {
+            Some(standing) => self.wire.send(&standing).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn show_direct(&mut self, news: News) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let message = direct::about(&mut db, self.wire.caller, news).await?;
+        drop(db);
+        match message {
+            Some(message) => self.wire.send(&message).await,
+            None => Ok(()),
+        }
     }
 
     /// Tells the app who is present, in each server where that changed.
@@ -587,27 +616,27 @@ impl Feed {
                 self.cursors.insert(server_id, last.seq);
             }
 
-            // A deleted channel took along the rules for who sees it. Asked after `access`, so
-            // that no channel goes in between.
-            let planned: Vec<Uuid> = batch
+            // Rows about a channel that are not a message. A deleted channel took along the
+            // rules for who sees it. Asked after `access`, so that no channel goes in between.
+            let is_message = |row: &Row| row.kind.starts_with("message_");
+            let places: Vec<Uuid> = batch
                 .rows
                 .iter()
-                .filter(|row| row.kind == events::PLANS_CHANGED)
+                .filter(|row| !is_message(row))
                 .filter_map(|row| row.channel_id)
                 .collect();
-            let still_there: Vec<Uuid> = if planned.is_empty() {
+            let still_there: Vec<Uuid> = if places.is_empty() {
                 vec![]
             } else {
                 sqlx::query_scalar("SELECT id FROM channels WHERE id = ANY($1)")
-                    .bind(planned)
+                    .bind(places)
                     .fetch_all(&self.app.db)
                     .await?
             };
 
             for row in &batch.rows {
-                if row.kind == events::PLANS_CHANGED
-                    && row.channel_id.is_none_or(|id| !still_there.contains(&id))
-                {
+                let is_message = is_message(row);
+                if !is_message && row.channel_id.is_some_and(|id| !still_there.contains(&id)) {
                     continue;
                 }
                 if row.channel_id.is_some_and(|id| !access.can_view(id)) {
@@ -618,7 +647,6 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
-                let is_message = row.channel_id.is_some() && row.kind != events::PLANS_CHANGED;
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
