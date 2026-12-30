@@ -1570,7 +1570,12 @@ class ListButton extends StatelessWidget {
                             ),
                           ),
                   ),
-                  ?trailing,
+                  if (trailing case final trailing?)
+                    // The name keeps some room beside very large text.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: trailing,
+                    ),
                 ],
               ),
             ),

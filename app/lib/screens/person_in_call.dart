@@ -70,6 +70,20 @@ class PersonInCall {
   /// Everything about them that has no line of its own in [words]. Can be empty.
   late final String about = _about();
 
+  /// Whether there is something about them that a sign beside a picture does not say: a
+  /// problem, a recording, a screen to watch or a sign of trust. An interface with only
+  /// pictures shows [words] for them.
+  late final bool needsWords =
+      isRecording ||
+      isBlocked ||
+      hasTrustSign ||
+      !person.isConnected ||
+      !person.isMe && checks.code != null && person.deviceKey == null ||
+      person.isSilent && !person.isMuted ||
+      recordings.isMissing(person.id) ||
+      (_caller?.isSharing ?? false) ||
+      (_caller?.watchGroups.isNotEmpty ?? false);
+
   String _about() {
     final volume = (person.volume * 100).round();
     final maySpeak = state.maySpeak && !channel.isMutedHere;

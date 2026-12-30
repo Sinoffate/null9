@@ -1101,7 +1101,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// With [interface] in place of the list of channels, and in its colours. Null for the
   /// normal view.
   Widget _phone(Palette palette, [AppInterface? interface]) {
-    final phone = interface?.phone;
+    final strip = interface?.phone?.isStrip ?? false ? interface : null;
+    // With a strip, every page is as in the normal view.
+    final phone = strip == null ? interface?.phone : null;
+    final hasStrip = strip != null && _session.server != null;
     final hasThread = _session.thread != null;
     final isList = !_isChannelOpen && _pane == _Pane.channel;
     final scene =
@@ -1172,9 +1175,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : _channelView(isPhone: true);
       if (phone != null) {
         page = SceneTheme(
-          palette: phone.page(widget.settings),
+          palette: phone.page!(widget.settings),
           child: ColoredBox(
-            color: phone.page(widget.settings).main,
+            color: phone.page!(widget.settings).main,
             child: page,
           ),
         );
@@ -1184,6 +1187,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isPhone: true,
       isTyping: _isKeyboardOpen,
       isLow: MediaQuery.sizeOf(context).height < 480,
+      hasButtons: !hasStrip,
       isStreamOpen: !isList && _shownStream != null,
       isCallOpen:
           !isList &&
@@ -1198,7 +1202,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       child: Column(
         children: [
-          if (scene != null && isList)
+          if ((scene != null || hasStrip) && isList)
             InterfaceBar(
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
@@ -1215,7 +1219,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
-          if (isList && phone == null)
+          if (isList && phone == null && strip == null)
             if (chosenInterface(widget.settings) case final chosen?
                 when chosen == _broken)
               NormalForNow(
@@ -1225,36 +1229,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onBack: _backToInterface,
               ),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) => Column(
-                children: [
-                  // They scroll rather than push the buttons of the call off the screen.
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: box.maxHeight),
-                    child: _notices(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, box) => Column(
+                            children: [
+                              // They scroll rather than push the buttons of the call off the screen.
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: box.maxHeight,
+                                ),
+                                child: _notices(),
+                              ),
+                              Expanded(
+                                // Pages such as the settings keep the person's own theme.
+                                child: phone == null || _pane != _Pane.channel
+                                    ? Backdrop(child: page)
+                                    : page,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (_boardCard() case final card?)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: card,
+                          ),
+                        ),
+                      // Not a part of the scene, so that nothing drawn there can hide it.
+                      if (phone == null)
+                        callBar
+                      else
+                        SceneTheme(
+                          palette: phone.call!(widget.settings),
+                          child: callBar,
+                        ),
+                    ],
                   ),
-                  Expanded(
-                    // Pages such as the settings keep the person's own theme.
-                    child: phone == null || _pane != _Pane.channel
-                        ? Backdrop(child: page)
-                        : page,
+                ),
+                if (hasStrip)
+                  InterfaceGuard(
+                    key: ValueKey(strip.id),
+                    onBroken: () => _isBroken(strip),
+                    child: Builder(
+                      builder: (context) => strip.phone!.build(
+                        context,
+                        _hostFor(strip, isPhone: true),
+                      ),
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
-          if (_boardCard() case final card?)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.45,
-              ),
-              child: Padding(padding: const EdgeInsets.all(8), child: card),
-            ),
-          // Not a part of the scene, so that nothing drawn there can hide it.
-          if (phone == null)
-            callBar
-          else
-            SceneTheme(palette: phone.call(widget.settings), child: callBar),
           ColoredBox(
             color: palette.main,
             child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
