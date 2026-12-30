@@ -1,6 +1,7 @@
 # Better calls and streams
 
-Thirteen features that the project owner picked on 30 December 2026, in four groups. **Nothing of
+Fourteen features that the project owner asked for on 30 December 2026, in four groups. They picked
+thirteen from a list, and casting is their own idea. **Nothing of
 it is built, and the owner has not approved this plan yet.** It says what each feature does, what it
 needs, and what we left out. Where these groups go among the other plans is not decided here.
 
@@ -22,13 +23,15 @@ needs a design or a trial of its own first.
 | | [Rewind a stream](#rewind-a-stream) | Large | The buffer of instant clips |
 | **Phone and couch** | [Your phone as a control pad](#your-phone-as-a-control-pad) | Medium | [Private messages](https://github.com/Sinoffate/null9/pull/532) |
 | | [Big screen mode](#big-screen-mode) | Large | A trial on a Steam Deck and a TV |
+| | [Cast a stream](#cast-a-stream) | Large | The opening for frames from [rewind](#rewind-a-stream), an answer from `security-engineer`, a trial with real devices |
 
 Five sizes are larger than on the list that the owner picked from. Microphone alerts, knock and the
 pause card were small there. Your camera in your stream and rewind were medium.
 
 ## Rules for all of them
 
-- **No voice, picture or key goes anywhere new.** What the server gets to know is named under each
+- **No voice, picture or key goes anywhere new,** except the picture of a stream that its viewer
+  [casts](#cast-a-stream). What the server gets to know is named under each
   feature.
 - **A microphone opens only when its person does something for it on that device.**
 - An app from before a feature shows nothing or something readable, never something wrong.
@@ -253,7 +256,7 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
 ## Phone and couch
 
 **Done when:** someone mutes, plays a sound and stops their stream from their phone while a game fills the
-screen, and joins a call on the TV without a keyboard.
+screen, joins a call on the TV without a keyboard, and casts a stream to a TV that has no Null9.
 
 ### Your phone as a control pad
 
@@ -294,6 +297,41 @@ screen, and joins a call on the TV without a keyboard.
   mouse or the screen.
 - **Left out:** Android TV, sharing from the Steam Deck, and settings.
 
+### Cast a stream
+
+- **What it does:** "Cast" next to a stream lists the devices on the person's own network. The
+  picked one shows the stream, and Null9 becomes its remote control: pause, volume and stop.
+- **The viewer's own app does it.** A TV can't take part in our encryption. So the app that watches
+  decrypts the stream, as it does now, and passes it on inside the home. The TV gets no key, no account
+  and no address of the Null9 server.
+- **Only the picture and sound of that one stream.** Never the voices of a call, the chat or other
+  streams.
+- **This part is weaker than the rest of Null9,** and the app has to say so before the first time:
+  - "Encrypted" no longer covers the way to the TV. With the simplest way, below, others on the same
+    network could watch along.
+  - The TV and its maker can see what is on it. We can't change that.
+- **The app opens nothing until someone presses "Cast".** Then it looks for devices, and gives the stream
+  only to the picked one, at an address that can't be guessed and only in the home network. It all ends
+  when the person stops, stops watching, or is taken out of the stream.
+- **Ways to do it,** in the order that we would try them:
+
+  | Way | Works with | For and against |
+  | --- | --- | --- |
+  | [Cast streaming](https://chromium.googlesource.com/openscreen/+/HEAD/cast/docs/protocol_flow.md) | Chromecast and Google TV | Made for live pictures, sent straight to the device. The trial has to show the delay, how it is encrypted, and whether an app other than Google's may use it |
+  | Google's [ready-made player](https://developers.google.com/cast/docs/caf_receiver/) | The same | It needs no registration with Google. It loads the stream from our app in pieces, so it would be some seconds late. Google's page asks for a player of one's own for encrypted streams, so this one would be open on the home network |
+  | DLNA | Many other TVs | An old standard that differs from TV to TV. Only if the owner's TV needs it |
+
+- **A player of our own on the TV** would be better protected. But it has to be registered with Google and
+  hosted on a website, and Null9 must not depend on either.
+- **Format:** Cast devices [differ in what they play](https://developers.google.com/cast/docs/media). The first
+  Chromecasts stop at H.264 with 1080p and 30 pictures a second. A stream in another format would have to be encoded again.
+- **For another computer or tablet with Null9,** none of this is needed. "Watch there" can open the stream on
+  it, encrypted all the way, with the sealed commands of the [control pad](#your-phone-as-a-control-pad). This is the better way
+  for a PC at the TV, and comes first.
+- **Done when:** a stream runs for an hour on a real device, stops there within 2 seconds after the viewer was
+  taken out, and another computer on the network that doesn't know the address gets nothing from the app.
+- **Left out:** casting a whole call, casting outside the home, AirPlay, and casting one's own screen without a stream.
+
 ## In which order
 
 - **Everyday calls** can start at any time. The four don't need each other. Even voices and raise your
@@ -303,8 +341,9 @@ screen, and joins a call on the TV without a keyboard.
 - **Livelier streams:** the pause card comes before the camera, which uses its drawing step. Rewind comes after
   the buffer for instant clips.
 - **Phone and couch:** the control pad waits for private messages. Its button for the pause card can follow later.
+  Casting to a TV comes after rewind, because both need the same opening in the media library.
 - **Trials can run early,** next to other work: echo, voices on Linux, the camera's cost for a
-  game, key frames, and the Steam Deck.
+  game, key frames, the Steam Deck, and casting to a real device.
 
 ## What needs an answer first
 
@@ -320,6 +359,8 @@ From `security-engineer`:
    them unmute?
 5. [Rewind](#rewind-a-stream): does the host's switch start on or off?
 6. [Your camera in your stream](#your-camera-in-your-stream): is it enough that the app takes a stopped camera out of the picture?
+7. [Cast a stream](#cast-a-stream): what may a device without Null9 receive? Is an open stream inside the home network
+   acceptable after a warning, or only an encrypted one? Does the host get a say, or at least a sign that a viewer casts?
 
 Not known yet: **nothing was tried.** The facts about our own code come from reading it on 30
 December 2026, and those about other projects from their own pages.
