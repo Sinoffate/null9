@@ -10,6 +10,7 @@ import 'package:null9/screens/who_is_here.dart';
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
+import 'fake_edge.dart';
 
 /// Only the parts that the normal view lends out.
 final plain = AppInterface(
@@ -73,6 +74,7 @@ void main() {
   for (final one in [plain, ...interfaces]) {
     group(one.name, () {
       setUp(() {
+        if (one.isEdgeBar) FakeEdge();
         if (interfaces.contains(one)) return;
         interfaces.add(one);
         addTearDown(() => interfaces.remove(one));
@@ -104,7 +106,7 @@ void main() {
       });
 
       for (final size in [
-        one.leastSize,
+        one.isEdgeBar ? const Size(1024, 640) : one.leastSize,
         const Size(1440, 900),
         const Size(3440, 1440),
       ]) {
@@ -159,6 +161,16 @@ void main() {
           (one) => one is RecordingMark || one is RecordingPanel,
         );
         expect(signs.hitTestable(), findsWidgets);
+      });
+
+      testDesktop('shows a warning about the call', (tester) async {
+        it.settings.interface = one.id;
+        await it.open(tester);
+        it.session.callNotice = 'The call broke down.';
+        it.session.selectChannel('roadmap');
+        await tester.pumpAndSettle();
+        final warning = find.textContaining('The call broke down.');
+        expect(warning.hitTestable(), findsOne);
       });
 
       testDesktop('fits with large text', (tester) async {

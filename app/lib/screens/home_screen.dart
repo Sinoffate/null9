@@ -143,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The interface that could not be drawn. It is tried again once it is chosen again, and
   /// at the next start.
   AppInterface? _broken;
+  String _whyBroken = '';
 
   /// The text channel that was open last, by server.
   final Map<String, String> _lastText = {};
@@ -1160,11 +1161,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// this computer. The first is null while the normal view is on screen.
   (AppInterface?, AppInterface?) _interfaceFor(Size size) {
     final chosen = chosenInterface(widget.settings);
-    if (chosen == null || size.width < phoneWidth) return (null, null);
+    // An edge bar makes its window as narrow as it likes.
+    if (chosen == null || size.width < phoneWidth && !chosen.isEdgeBar) {
+      return (null, null);
+    }
     final isNormalNow =
         chosen == _broken ||
-        size.width < chosen.leastSize.width ||
-        size.height < chosen.leastSize.height ||
+        !_fits(chosen, size) ||
         _session.server == null ||
         _session.problem != null ||
         _pane == _Pane.settings ||
@@ -1175,6 +1178,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _session.thread != null);
     return (isNormalNow ? null : chosen, chosen);
   }
+
+  static bool _fits(AppInterface interface, Size size) =>
+      interface.isEdgeBar ||
+      size.width >= interface.leastSize.width &&
+          size.height >= interface.leastSize.height;
+
+  void _giveUp(AppInterface interface, String why) => setState(() {
+    _broken = interface;
+    _whyBroken = why;
+  });
 
   /// Leaves whatever was open in the normal view.
   void _backToInterface() {
@@ -1262,28 +1275,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         hasTopic: hasTopic,
       ),
       callBar: _callBar,
+      bar: InterfaceBar(
+        session: _session,
+        onSettings: () => _openSettings(isPhone: false),
+        onNormal: interface.isEdgeBar
+            ? null
+            : () => widget.settings.interface = null,
+      ),
+      notices: _notices(),
+      board: _boardCard(),
+      giveUp: (why) => _giveUp(interface, why),
     );
+    final view = InterfaceGuard(
+      key: ValueKey(interface.id),
+      onBroken: () => _giveUp(
+        interface,
+        '${interface.name} could not be shown, so this is the normal view.',
+      ),
+      child: Builder(builder: (context) => interface.build(context, host)),
+    );
+    if (interface.isEdgeBar) return view;
     return Column(
       children: [
-        InterfaceBar(
-          session: _session,
-          onSettings: () => host.openPage(InterfacePage.settings),
-          onNormal: () => widget.settings.interface = null,
-        ),
-        _notices(),
-        Expanded(
-          child: _withBoard(
-            palette,
-            size.width,
-            InterfaceGuard(
-              key: ValueKey(interface.id),
-              onBroken: () => setState(() => _broken = interface),
-              child: Builder(
-                builder: (context) => interface.build(context, host),
-              ),
-            ),
-          ),
-        ),
+        host.bar,
+        host.notices,
+        Expanded(child: _withBoard(palette, size.width, view)),
       ],
     );
   }
@@ -1512,11 +1528,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     key: _inside,
                     builder: (context, box) {
                       _session.hasRoomForThread = box.maxWidth >= 1040;
-                      if (box.maxWidth < phoneWidth) return _phone(palette);
                       final (shown, chosen) = _interfaceFor(box.biggest);
                       if (shown != null) {
                         return _interface(palette, shown, box.biggest);
                       }
+                      if (box.maxWidth < 300) {
+                        // The window of an edge bar, about to be as wide as before.
+                        return ColoredBox(color: palette.bar);
+                      }
+                      if (box.maxWidth < phoneWidth) return _phone(palette);
                       final normal = _desktop(palette, box.maxWidth);
                       // While a server loads or can't be reached, it says so itself.
                       if (chosen == null ||
@@ -1529,10 +1549,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         children: [
                           NormalForNow(
                             interface: chosen,
-                            isBroken: chosen == _broken,
-                            fits:
-                                box.maxWidth >= chosen.leastSize.width &&
-                                box.maxHeight >= chosen.leastSize.height,
+                            problem: chosen == _broken ? _whyBroken : null,
+                            fits: _fits(chosen, box.biggest),
                             onBack: _backToInterface,
                           ),
                           Expanded(child: normal),

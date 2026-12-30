@@ -15,7 +15,9 @@ class InterfaceBar extends StatelessWidget {
 
   final Session session;
   final VoidCallback onSettings;
-  final VoidCallback onNormal;
+
+  /// Null where the interface has a button of its own for that.
+  final VoidCallback? onNormal;
 
   @override
   Widget build(BuildContext context) {
@@ -89,12 +91,13 @@ class InterfaceBar extends StatelessWidget {
               icon: const Icon(Icons.settings_outlined, size: 18),
               label: const Text('Settings', semanticsLabel: 'Null9 settings'),
             ),
-            TextButton.icon(
-              style: style,
-              onPressed: onNormal,
-              icon: const Icon(Icons.web_asset, size: 18),
-              label: const Text('Normal view'),
-            ),
+            if (onNormal != null)
+              TextButton.icon(
+                style: style,
+                onPressed: onNormal,
+                icon: const Icon(Icons.web_asset, size: 18),
+                label: const Text('Normal view'),
+              ),
           ],
         ),
       ),
@@ -107,15 +110,15 @@ class NormalForNow extends StatelessWidget {
   const NormalForNow({
     super.key,
     required this.interface,
-    required this.isBroken,
+    required this.problem,
     required this.fits,
     required this.onBack,
   });
 
   final AppInterface interface;
 
-  /// Whether it could not be drawn.
-  final bool isBroken;
+  /// Why it can't be shown at all, if so.
+  final String? problem;
 
   /// Whether the window is large enough for it.
   final bool fits;
@@ -127,7 +130,7 @@ class NormalForNow extends StatelessWidget {
     final name = interface.name;
     return Semantics(
       container: true,
-      liveRegion: isBroken,
+      liveRegion: problem != null,
       child: ColoredBox(
         color: palette.bar,
         child: Padding(
@@ -139,16 +142,15 @@ class NormalForNow extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
-                    isBroken
-                        ? '$name could not be shown, so this is the normal view.'
-                        : !fits
-                        ? 'The window is too small for $name.'
-                        : 'This page is from the normal view.',
+                    problem ??
+                        (fits
+                            ? 'This page is from the normal view.'
+                            : 'The window is too small for $name.'),
                     style: TextStyle(fontSize: 14, color: palette.listMuted),
                   ),
                 ),
               ),
-              if (fits && !isBroken)
+              if (fits && problem == null)
                 TextButton.icon(
                   style: TextButton.styleFrom(
                     foregroundColor: palette.listText,
