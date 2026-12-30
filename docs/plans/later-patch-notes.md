@@ -14,3 +14,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Make it yours
+
+- Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
+  everyone, or save it as a file. "Voice and sound" has it all in one place.
+- Listen to a pack before you use it. "Undo" brings back the sounds that you had.
