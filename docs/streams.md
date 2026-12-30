@@ -46,6 +46,7 @@ The person chooses the channel when they start. It decides who may do what:
 | See that there is a stream, its title and its chat | `view_channel` |
 | Write in the chat | `send_messages`, and `attach_files` for files |
 | Delete what others wrote | `manage_messages` |
+| Show a [counter](server-api.md#counters) of that channel over one's own stream | Being the person who streams |
 
 - **Sound** is off until the person switches it on in the start window. It works like
   [the sound of a share](watch-keys.md#the-sound-of-a-share), with the same keys and

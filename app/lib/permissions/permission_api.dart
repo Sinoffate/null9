@@ -16,6 +16,7 @@ abstract interface class PermissionApi {
     bool? isRecordingAllowed,
     (Away?,)? away,
     int? maxViewers,
+    CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
   });
 
@@ -149,7 +150,8 @@ abstract interface class PermissionApi {
     DateTime? since,
   });
 
-  /// Everyone who is muted in a voice channel or was taken out of its call.
+  /// Everyone who is muted in a voice channel, has their camera stopped or was taken out of
+  /// its call.
   Future<List<CallLimit>> callLimits(String channelId);
 
   /// Mutes someone for everyone in the call, or allows them to unmute.
@@ -157,6 +159,13 @@ abstract interface class PermissionApi {
     String channelId,
     String userId, {
     required bool isMuted,
+  });
+
+  /// Stops someone's camera and keeps it off, or lets them turn it on again.
+  Future<void> setCameraStopped(
+    String channelId,
+    String userId, {
+    required bool isStopped,
   });
 
   /// Takes someone out of the call and keeps them out, or lets them back in.

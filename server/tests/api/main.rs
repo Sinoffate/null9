@@ -7,6 +7,7 @@ mod badges;
 mod cameras;
 mod certificates;
 mod common;
+mod counters;
 mod deletion;
 mod direct;
 mod emoji;

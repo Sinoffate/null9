@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
-    direct,
+    counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -140,6 +140,7 @@ pub async fn close(
     // Before the sign-ins go, because a message that is on its way takes them in this order.
     direct::account_closes(&mut tx, user_id).await?;
     friends::erase(&mut tx, user_id).await?;
+    counters::forget_person(&mut tx, user_id).await?;
     for query in [
         "DELETE FROM whisper_blocks WHERE user_id = $1 OR blocked_id = $1",
         "DELETE FROM invites WHERE created_by = $1",

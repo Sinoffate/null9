@@ -17,6 +17,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    counters,
     error::{Error, Result, is_duplicate},
     events::{self, Event},
     extract::{Json, Path, Query},
@@ -245,6 +246,7 @@ async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<()> {
     .fetch_optional(&mut *db)
     .await?;
     if let Some((channel, server_id)) = ended {
+        counters::take_off_stream(db, id).await?;
         events::emit(db, server_id, Event::MessageUpdated { channel, message: id }).await?;
     }
     Ok(())

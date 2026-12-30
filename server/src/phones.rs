@@ -141,6 +141,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
+                    Ok(Wake::Counters(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
