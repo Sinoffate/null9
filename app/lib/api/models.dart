@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:convert';
 import 'dart:ui';
 
@@ -178,8 +179,10 @@ class ServerDetails extends ServerSummary {
     this.away,
     this.knowsAway = true,
     this.maxViewers,
+    this.hasPins = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
+    this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
   });
@@ -207,11 +210,13 @@ class ServerDetails extends ServerSummary {
       },
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
+      hasPins = json['has_pins'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       super.fromJson();
@@ -273,11 +278,32 @@ class ServerDetails extends ServerSummary {
   /// too old for that.
   final int? maxViewers;
 
+  /// Whether the server is new enough to pin messages.
+  final bool hasPins;
+
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// The most that the person's roles let them do. Null if this server is too old for that,
+  /// and then its bans can't end either.
+  final Map<String, int>? limits;
+
+  /// What this person may send of their screen: the lower of what the server and their roles
+  /// allow.
+  ScreenLimits get myScreenLimits {
+    int? lower(int? server, String name) => switch ((server, limits?[name])) {
+      (final server?, final own?) => min(server, own),
+      (final server, final own) => server ?? own,
+    };
+    return ScreenLimits(
+      maxHeight: lower(screenLimits.maxHeight, 'share_height'),
+      maxFps: lower(screenLimits.maxFps, 'share_fps'),
+      maxKbps: lower(screenLimits.maxKbps, 'share_kbps'),
+    );
+  }
 
   /// Where members can ask for films and series. The app checked how it is written, and nobody
   /// can check who runs it.
@@ -332,10 +358,12 @@ class ServerDetails extends ServerSummary {
     away: away,
     knowsAway: knowsAway,
     maxViewers: maxViewers,
+    hasPins: hasPins,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    limits: limits,
   );
 }
 
@@ -920,6 +948,7 @@ class Message {
     this.files = const [],
     this.isStream = false,
     this.streamEndedAt,
+    this.isPinned = false,
     this.emoji = const {},
   });
 
@@ -951,7 +980,9 @@ class Message {
       streamEndedAt = switch (json['stream_ended_at']) {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
-      };
+      },
+      // An older server has no pins.
+      isPinned = json['pinned'] as bool? ?? false;
 
   final String id;
   final String channelId;
@@ -985,6 +1016,9 @@ class Message {
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
+  /// Whether it is in the list of pins of its channel.
+  final bool isPinned;
+
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
   final Map<String, String> emoji;
@@ -1014,9 +1048,26 @@ class Message {
       files: files,
       isStream: isStream,
       streamEndedAt: streamEndedAt,
+      isPinned: isPinned,
       emoji: emoji,
     );
   }
+}
+
+/// A message that people keep easy to find in its channel.
+class Pin {
+  const Pin(this.message, {required this.by, required this.byName});
+
+  Pin.fromJson(Json json)
+    : message = Message.fromJson(json['message'] as Json),
+      by = json['pinned_by'] as String,
+      byName = json['pinned_by_name'] as String;
+
+  final Message message;
+
+  /// Who pinned it.
+  final String by;
+  final String byName;
 }
 
 class MessagePage {

@@ -330,6 +330,7 @@ class Session extends ChangeNotifier {
   final _pokes = StreamController<LivePoke>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
+  final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
 
   // These run at once, because sending and playing must stop before the server
@@ -425,6 +426,10 @@ class Session extends ChangeNotifier {
 
   /// The ids of messages that are deleted.
   Stream<String> get deletions => _deletions.stream;
+
+  /// Every message that is new or changed, on any server. Null when so much was missed that
+  /// any message may have changed.
+  Stream<Message?> get messageChanges => _messageChanges.stream;
 
   /// The ids of channels that are gone, or that the person may no longer see.
   Stream<String> get lostChannels => _lostChannels.stream;
@@ -621,7 +626,7 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _watchTimeout(details);
         if (serverId == _callServerId) {
-          _limitShare(details.screenLimits);
+          _limitShare(details.myScreenLimits);
           if (callChannel case final channel?) {
             final before = _channel(old, channel.id)?.sound;
             if (before != null && before.mode != channel.sound.mode) {
@@ -1001,6 +1006,7 @@ class Session extends ChangeNotifier {
         _missEmoji(serverId);
         streams.miss(serverId);
         channelPeople.changed();
+        _messageChanges.add(null);
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
@@ -1431,6 +1437,7 @@ class Session extends ChangeNotifier {
           isNew: event.kind == 'message_created' && isNew,
         );
         if (message.isDeleted) _deletions.add(message.id);
+        _messageChanges.add(message);
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
@@ -1473,6 +1480,14 @@ class Session extends ChangeNotifier {
       timeline?.noteReply(message);
       thread?.noteReply(message);
     }
+  }
+
+  /// Pins [message] to its channel, or takes that back. Throws an [ApiException].
+  Future<void> pin(Message message, {required bool pinned}) async {
+    final changed = await api.pin(message.id, pinned: pinned);
+    if (_isDisposed) return;
+    _onMessage(changed);
+    _messageChanges.add(changed);
   }
 
   /// Gets the message that started a thread again. Its author may be gone.
@@ -1879,7 +1894,8 @@ class Session extends ChangeNotifier {
   /// The same for the stream of this device, which can be on another server.
   void _limitStream() {
     final channelId = calls.streaming.state.value.channelId;
-    if (_details[_serverOf(channelId ?? '')]?.screenLimits case final limits?) {
+    if (_details[_serverOf(channelId ?? '')]?.myScreenLimits
+        case final limits?) {
       unawaited(calls.streaming.limit(shareLimitsOf(limits)));
     }
   }
@@ -1978,7 +1994,7 @@ class Session extends ChangeNotifier {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
     await calls.streaming.limit(
-      shareLimitsOf(_details[serverId]!.screenLimits),
+      shareLimitsOf(_details[serverId]!.myScreenLimits),
     );
     return streams.start(
       serverId,
@@ -2539,6 +2555,7 @@ class Session extends ChangeNotifier {
       _pokes,
       _reads,
       _deletions,
+      _messageChanges,
       _lostChannels,
       _callMessages,
       _callConnections,

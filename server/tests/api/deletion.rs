@@ -13,6 +13,7 @@ use crate::{
     direct::Device,
     emoji,
     files::wait_until_empty,
+    looks::banner,
     profiles::picture,
     security_keys::add_with_code,
     themes::{share, theme},
@@ -27,12 +28,14 @@ const NAME: &str = "zanzibar";
 /// it. **A new column has to be added here or to `OTHERS`,** or the test fails. When it
 /// goes here, also give the person something in it in `fill`.
 const ABOUT_PEOPLE: &[(&str, &str)] = &[
+    ("banners.user_id", "goes with the row, and the banner with it"),
     ("bans.banned_by", "emptied"),
     ("bans.reason", "goes with the ban on them. A reason they gave for someone else stays"),
     ("bans.user_id", "goes with the row"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("counters.changed_by", "emptied"),
     ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
     ("conversation_people.user_id", "goes with the row"),
     ("conversations.pair_high", "goes with the row"),
@@ -77,6 +80,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("slow_mode_writes.user_id", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
+    ("stream_follows.followed_id", "goes with the row"),
+    ("stream_follows.follower_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -100,6 +105,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// packages of private messages, in `direct.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go.
 const OTHERS: &str = "
+    banners: id image
     badges: id server_id emoji custom_id name created_at
     given_badges: server_id badge_id state given_at
     bans: server_id created_at until
@@ -110,6 +116,7 @@ const OTHERS: &str = "
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps slow_mode_seconds
+    counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
     direct_devices: session_id state device_key
@@ -133,7 +140,7 @@ const OTHERS: &str = "
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify notify_muted join_sound_off
+    members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
@@ -156,6 +163,8 @@ const OTHERS: &str = "
     slow_mode_writes: channel_id at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
+    stream_counters: message_id counter_id corner
+    stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
@@ -163,7 +172,7 @@ const OTHERS: &str = "
     timeouts: server_id created_at until
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes who_may_write
+        accepts_pokes who_may_write name_effect frame
 ";
 
 fn others() -> Vec<String> {
@@ -236,6 +245,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
+    zan.set_banner(banner()).await.ok(200);
     zan.set_join_sound(vec![1; 100]).await.ok(200);
     let (_, codes) = turn_on(zan).await;
     add_with_code(zan, "Zanzibar's key", &codes[0]).await;
@@ -261,6 +271,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -313,6 +324,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let fay = server.join(ann, id, "fay").await;
     zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
     fay.put(&format!("/me/friends/{}", zan.id), Value::Null).await.ok(204);
+    zan.put(&format!("/me/stream-follows/{}", eve.id), Value::Null).await.ok(204);
+    fay.put(&format!("/me/stream-follows/{}", zan.id), Value::Null).await.ok(204);
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);

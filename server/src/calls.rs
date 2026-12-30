@@ -44,6 +44,8 @@ pub struct Call {
     token: String,
     /// What the app must keep to when sharing a screen.
     screen_limits: ScreenLimits,
+    /// Whether this server knows raised hands and breaks. Older ones leave it out.
+    has_signs: bool,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -125,7 +127,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
+    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits, has_signs: true }))
 }
 
 /// What this person's app has to keep to.
