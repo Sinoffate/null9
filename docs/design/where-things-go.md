@@ -81,7 +81,8 @@ these, in this order:
 | Memories | Photos, Quotes, Stats | |
 
 - **The tabs of a page** follow rule 4. A page with one tab has none, and takes that tab's name. With
-  only game servers, the line says "Game servers".
+  only game servers, the line says "Game servers". Plex has "New on Plex" and "Requests on Plex" then, because
+  "Requests" alone means private messages.
 - **Events has one button,** "Plan", with what the person may plan: an event, a vote, a tournament.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
@@ -182,7 +183,7 @@ The page has five parts, from the top. None of them grows into another.
 | Part | What it holds |
 | --- | --- |
 | **Title** | The name, the line of what is going on, "Kept here" and the settings |
-| **One row of signs** | Timer, run timer, whose turn, music, counters, raised hands. What doesn't fit is behind "2 more" |
+| **One row of signs** | Timer, run timer, whose turn, music, counters, raised hands. What doesn't fit is behind "2 more". A press on a sign opens the rest of it. A counter has its plus in the row |
 | **One large thing** | A share, a camera, watching together, a whiteboard, a game, the wheel, a pull request or a terminal. Others that are open stand as small tiles, as with several shared screens |
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
