@@ -242,6 +242,13 @@ The first version of the app, for testing calls between a few people.
 - Update the server from there with one button, once you turned that on. It backs up the
   database first, and goes back by itself if the new version does not start. "Update from
   the app" in the guide for running your own server says how.
+- A server that you built by hand hears about new test versions too, instead of "No newer
+  version is out".
+- Updating from the app no longer tries to install an older version on a server that you built by
+  hand, if its machine is set to a time zone west of Greenwich. To get this, update by hand and
+  turn updates from the app on again.
+- The setup scripts stop when you run them in a second copy of the server's folder, and name
+  the right one.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 
