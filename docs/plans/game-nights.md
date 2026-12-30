@@ -223,6 +223,8 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
   switch, "Others may quote me", stops all of them.
 - **Typed by someone else,** it waits until the person quoted says yes, because it can be false or
   mean. It goes away when they leave the server.
+  The question ends after 30 days, and nobody can ask the same person more than three times a day.
+  Whoever typed it is not told about a no.
 - A quote from a message follows who can see its channel. A typed one is for all members.
 - **Never from the sound of a call.** People type it.
 
