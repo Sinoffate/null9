@@ -1500,6 +1500,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ]),
     builder: (context, _) => ChannelList(
       session: _session,
+      settings: widget.settings,
       recordings: _recordings,
       whispers: _whispers,
       volumes: _volumes,
