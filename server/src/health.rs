@@ -334,7 +334,13 @@ impl Backups {
 
     /// Reads what backup.sh wrote into this folder.
     fn read(dir: &Path) -> Option<Self> {
-        let on = fs::read_to_string(dir.join("on")).ok()?;
+        let on = fs::read_to_string(dir.join("on"));
+        if let Err(error) = &on
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "could not read how the backups do");
+        }
+        let on = on.ok()?;
         Self::parse(&on, &fs::read_to_string(dir.join("state")).unwrap_or_default())
     }
 
