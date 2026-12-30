@@ -1,7 +1,6 @@
 use std::array;
 use std::f32::consts::TAU;
 
-use crate::RATE;
 use crate::filter::{Filter, Level};
 
 const HUM_HZ: f32 = 50.0;
@@ -12,16 +11,17 @@ const HIGHEST: f32 = 6000.0;
 
 /// Multiplies the voice with a low hum, like robots in old television series.
 pub struct Hum {
+    step: f32,
     turn: f32,
 }
 
 impl Hum {
-    pub fn new() -> Self {
-        Self { turn: 0.0 }
+    pub fn new(rate: usize) -> Self {
+        Self { step: HUM_HZ / rate as f32, turn: 0.0 }
     }
 
     pub fn next(&mut self, x: f32) -> f32 {
-        self.turn = (self.turn + HUM_HZ / RATE as f32).fract();
+        self.turn = (self.turn + self.step).fract();
         x * (self.turn * TAU).sin() * std::f32::consts::SQRT_2
     }
 }
@@ -29,6 +29,7 @@ impl Hum {
 /// A buzz that always has the same pitch, made as loud as the voice in each of its bands: a
 /// vocoder. The melody of the voice is gone, and the words stay.
 pub struct Buzz {
+    step: f32,
     turn: f32,
     bands: [Band; BANDS],
     hiss: [Filter; 2],
@@ -42,26 +43,27 @@ struct Band {
 }
 
 impl Buzz {
-    pub fn new() -> Self {
+    pub fn new(rate: usize) -> Self {
         let apart = (HIGHEST / LOWEST).powf(1.0 / (BANDS - 1) as f32);
         let q = apart.sqrt() / (apart - 1.0);
         Self {
+            step: BUZZ_HZ / rate as f32,
             turn: 0.0,
             bands: array::from_fn(|i| {
-                let filter = Filter::band_pass(LOWEST * apart.powi(i as i32), q);
+                let filter = Filter::band_pass(rate, LOWEST * apart.powi(i as i32), q);
                 Band {
                     voice: [filter; 2],
                     buzz: [filter; 2],
-                    voice_level: Level::new(0.006),
-                    buzz_level: Level::new(0.02),
+                    voice_level: Level::new(rate, 0.006),
+                    buzz_level: Level::new(rate, 0.02),
                 }
             }),
-            hiss: [Filter::high_pass(5000.0); 2],
+            hiss: [Filter::high_pass(rate, 5000.0); 2],
         }
     }
 
     pub fn next(&mut self, x: f32) -> f32 {
-        self.turn = (self.turn + BUZZ_HZ / RATE as f32).fract();
+        self.turn = (self.turn + self.step).fract();
         let buzz = self.turn * 2.0 - 1.0;
         let mut sum = 0.0;
         for band in &mut self.bands {

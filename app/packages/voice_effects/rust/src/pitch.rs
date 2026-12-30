@@ -1,15 +1,12 @@
-use crate::RATE;
 use crate::filter::Filter;
 
 /// About 85 ms. A power of two, so that places wrap around cheaply.
 const KEPT: usize = 4096;
-/// One wave of the highest and the lowest voice it looks for: 400 and 71 Hz.
-const SHORTEST: usize = RATE / 400;
-const LONGEST: usize = RATE * 14 / 1000;
-const FADE: usize = RATE * 5 / 1000;
-/// How much sound it compares to find a wave, and how finely at first.
-const COMPARED: usize = RATE / 100;
-const STEP: usize = 8;
+/// What it looks for a wave with: two places in a sound with only low tones, compared at so
+/// many points per second.
+const POINTS: usize = 6000;
+/// Room for the longest wave at the highest rate.
+const MOST_ROUGH: usize = 128;
 /// The curve between samples needs two newer ones.
 const CLOSEST: f32 = 2.0;
 /// Two places in the sound that are this alike can be joined without a click.
@@ -19,6 +16,13 @@ const ALIKE: f32 = 0.85;
 /// to the newest sound, or a whole wave behind, it jumps by one wave of the voice. So it
 /// only ever waits for about one wave, and not for a fixed window.
 pub struct Pitch {
+    /// One wave of the highest and the lowest voice it looks for: 400 and 71 Hz.
+    shortest: usize,
+    longest: usize,
+    fade_length: usize,
+    /// How much sound it compares to find a wave, and how finely at first.
+    compared: usize,
+    step: usize,
     speed: f32,
     /// Without it, high tones that no longer fit would come back as wrong ones.
     too_high: [Filter; 2],
@@ -41,17 +45,23 @@ struct Fade {
 
 impl Pitch {
     /// `speed` is 2 for an octave higher, and 0.5 for an octave lower.
-    pub fn new(speed: f32) -> Self {
+    pub fn new(rate: usize, speed: f32) -> Self {
         assert!((0.5..=2.0).contains(&speed));
-        let highest = 0.45 * RATE as f32 / speed.max(1.0);
+        let highest = 0.45 * rate as f32 / speed.max(1.0);
+        let fade_length = rate / 200;
         Self {
+            shortest: rate / 400,
+            longest: rate * 14 / 1000,
+            fade_length,
+            compared: rate / 100,
+            step: rate / POINTS,
             speed,
-            too_high: [Filter::low_pass(highest); 2],
+            too_high: [Filter::low_pass(rate, highest); 2],
             sound: Box::new([0.0; KEPT]),
             waves: Box::new([0.0; KEPT]),
-            only_waves: Filter::low_pass(900.0),
+            only_waves: Filter::low_pass(rate, 900.0),
             newest: 0,
-            behind: CLOSEST + FADE as f32,
+            behind: CLOSEST + fade_length as f32,
             look_at: 0.0,
             fade: None,
         }
@@ -77,10 +87,10 @@ impl Pitch {
         fade.old += 1.0 - self.speed;
         fade.done += 1;
         let (old, alike, done) = (fade.old, fade.alike, fade.done);
-        if done == FADE {
+        if done == self.fade_length {
             self.fade = None;
         }
-        let a = done as f32 / FADE as f32;
+        let a = done as f32 / self.fade_length as f32;
         let b = 1.0 - a;
         // Two sounds that are not alike would be quieter halfway through.
         (new * a + self.at(old) * b) / (a * a + b * b + 2.0 * a * b * alike).sqrt()
@@ -89,23 +99,23 @@ impl Pitch {
     fn jump_if_needed(&mut self) {
         if self.speed > 1.0 {
             // The old place goes on moving closer while it fades out, and so does the new one.
-            let closer = FADE as f32 * (self.speed - 1.0) + 1.0;
+            let closer = self.fade_length as f32 * (self.speed - 1.0) + 1.0;
             if self.behind < CLOSEST + closer {
-                let shortest = SHORTEST.max(closer.ceil() as usize);
-                let (wave, alike) = self.find_wave(shortest, LONGEST, 1);
+                let shortest = self.shortest.max(closer.ceil() as usize);
+                let (wave, alike) = self.find_wave(shortest, self.longest, 1);
                 self.jump(self.behind + wave as f32, alike);
             }
         } else if self.behind >= self.look_at {
             let room = (self.behind - CLOSEST) as usize;
-            if room < SHORTEST {
+            if room < self.shortest {
                 return;
             }
-            let (wave, alike) = self.find_wave(SHORTEST, room.min(LONGEST), -1);
-            if alike >= ALIKE || room >= LONGEST {
+            let (wave, alike) = self.find_wave(self.shortest, room.min(self.longest), -1);
+            if alike >= ALIKE || room >= self.longest {
                 self.look_at = 0.0;
                 self.jump(self.behind - wave as f32, alike);
             } else {
-                self.look_at = self.behind + STEP as f32;
+                self.look_at = self.behind + self.step as f32;
             }
         }
     }
@@ -121,8 +131,8 @@ impl Pitch {
         let here = self.behind as isize;
         let alike = |wave: usize| self.alike(here, here + side * wave as isize);
         let mut best = (shortest, -1.0);
-        let mut rough = [0.0; LONGEST / STEP + 1];
-        let places = || (shortest..=longest).step_by(STEP);
+        let mut rough = [0.0; MOST_ROUGH];
+        let places = || (shortest..=longest).step_by(self.step);
         for (value, wave) in rough.iter_mut().zip(places()) {
             *value = alike(wave);
             if *value > best.1 {
@@ -137,9 +147,10 @@ impl Pitch {
             while i + 1 < count && rough[i + 1] > rough[i] {
                 i += 1;
             }
-            best = (shortest + i * STEP, rough[i]);
+            best = (shortest + i * self.step, rough[i]);
         }
-        for wave in best.0.saturating_sub(STEP - 1).max(shortest)..=(best.0 + STEP - 1).min(longest)
+        for wave in best.0.saturating_sub(self.step - 1).max(shortest)
+            ..=(best.0 + self.step - 1).min(longest)
         {
             let value = alike(wave);
             if value > best.1 {
@@ -152,7 +163,7 @@ impl Pitch {
     /// From -1 to 1, for the sound that leads up to two places.
     fn alike(&self, one: isize, other: isize) -> f32 {
         let (mut both, mut first, mut second) = (0.0, 1e-9, 1e-9);
-        for back in (0..COMPARED as isize).step_by(STEP) {
+        for back in (0..self.compared as isize).step_by(self.step) {
             let a = self.waves[self.place(one + back)];
             let b = self.waves[self.place(other + back)];
             both += a * b;

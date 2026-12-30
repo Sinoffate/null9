@@ -351,12 +351,19 @@ seconds each, on Linux on one core of a 2.6 GHz Intel Xeon virtual machine, on 2
 - **Silence stays silence.** That is why the radio has no hiss: a hiss would keep silence
   detection from ever pausing.
 - **A changed voice hides nobody.** It can be changed back, so the app must not promise that.
+- **"Lower by 12" scored worst**, so an octave lower may sound rough.
+- **Turning an effect on or off** takes 50 ms, and fades over the last 10 of them. The
+  effect has to hear the voice first.
+- **If an effect fails, only silence comes out** until the person chooses again, and never
+  their own voice. The same goes for a microphone with a rate that it doesn't know. It knows
+  16, 32 and 48 kHz.
+- **"Hear it first"** keeps up to 5 seconds in memory. The microphone gives out only silence
+  until the test ends, so a mistake elsewhere in the app can't send it.
 - **How it was measured:** the delay heard compares how the loudness goes up and down before
   and after. The longest wait is what the effect holds back on purpose. The work is the
   slowest of several runs. The voice score is DNSMOS from 1 to 5, as in the
   [noise comparison](../tests/noise/README.md). It was made for noise, not for effects.
-- **Not measured:** Windows, Android, words understood, and turning an effect on in the
-  middle of a word.
+- **Not measured:** Windows, Android, and words understood.
 
 To repeat it with 48 kHz mono WAV files of 16 bits, run
 `cargo run --release --example trial -- FOLDER voice.wav` in `app/packages/voice_effects/rust/`.

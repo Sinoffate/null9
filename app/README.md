@@ -257,6 +257,8 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
+  not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
 - `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
