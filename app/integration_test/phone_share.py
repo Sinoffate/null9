@@ -15,6 +15,7 @@ APP = "io.github.sinoffate.null9"
 HERE = pathlib.Path(__file__).parent
 FOLDER = pathlib.Path(sys.argv[1])
 failures = []
+one_at_a_time = threading.Lock()
 
 
 def adb(*command, timeout=30):
@@ -128,19 +129,22 @@ STEPS = {
 }
 
 
-def follow():
-    log = subprocess.Popen(
-        ["adb", "logcat", "-T", "1", "-s", "flutter"], stdout=subprocess.PIPE
-    )
-    for line in log.stdout:
-        words = line.decode(errors="replace").strip()
-        if "MEASURED" in words:
-            print(words, flush=True)
-        step = words.partition("PLEASE ")[2]
+def follow(lines):
+    """Prints what the test says, and does what it asks for."""
+    for line in lines:
+        print(line, end="", flush=True)
+        step = line.strip().partition("PLEASE ")[2]
         if step in STEPS:
-            print("Step:", step, flush=True)
+            threading.Thread(target=do, args=[step], daemon=True).start()
+
+
+def do(step):
+    try:
+        with one_at_a_time:
             STEPS[step]()
             picture(step.replace(" ", "-"))
+    except Exception as problem:  # noqa: BLE001 - whatever it is, the run has failed
+        failures.append(f"{step}: {problem!r}")
 
 
 def allow():
@@ -151,15 +155,19 @@ def allow():
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
-for work in (follow, allow):
-    threading.Thread(target=work, daemon=True).start()
+threading.Thread(target=allow, daemon=True).start()
 names = ["NULL9_TEST_SERVER", "NULL9_TEST_TOKEN_A", "NULL9_TEST_TOKEN_B"]
-result = subprocess.run(
-    ["flutter", "test", "integration_test/phone_share_test.dart"]
+test = subprocess.Popen(
+    # The usual output holds everything back until a test has ended.
+    ["flutter", "test", "-r", "expanded", "integration_test/phone_share_test.dart"]
     + [f"--dart-define={name}={os.environ[name]}" for name in names],
     cwd=HERE.parent,
-    check=False,
+    stdout=subprocess.PIPE,
+    text=True,
+    errors="replace",
 )
+follow(test.stdout)
+test.wait()
 for failure in failures:
     print("FAILED:", failure)
-sys.exit(result.returncode or bool(failures))
+sys.exit(test.returncode or bool(failures))

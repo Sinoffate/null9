@@ -141,7 +141,7 @@ void main() {
     _ask('open');
     await a.stopShare();
     await expectEnd(null);
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   testWidgets(
     'shares nothing if the person refuses, and can share after that',
@@ -152,14 +152,14 @@ void main() {
       await a.stopShare();
       await expectEnd(null);
     },
-    timeout: const Timeout(Duration(minutes: 5)),
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
   testWidgets('ends with the button in the notification', (tester) async {
     await shareAndSee();
     _ask('stop');
     await expectEnd(null);
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   testWidgets('ends with the screen', (tester) async {
     await shareAndSee();
@@ -170,12 +170,12 @@ void main() {
     await shareAndSee();
     await a.stopShare();
     await expectEnd(null);
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   testWidgets('ends with the call', (tester) async {
     await shareAndSee();
     await a.leave();
     _ask('expect no service');
     await Future<void>.delayed(const Duration(seconds: 8));
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

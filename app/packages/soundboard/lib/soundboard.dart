@@ -93,7 +93,10 @@ class SoundboardOutput {
     rust.play(copy, sound.length, _capture);
   });
 
-  void stop() => rust.stop();
+  /// Safe to call anywhere, because every call ends with it.
+  void stop() {
+    if (isSupported) rust.stop();
+  }
 
   /// How much of the sound was sent, or null when none plays.
   Duration? get position {
