@@ -42,7 +42,8 @@ part, whose turn it is, and what each person may see.
   Nothing is stored, and a restart ends it.
 - Each person gets only what they may see. Hidden things are never sent to the others' apps.
 - One round at a time in a channel. Who started it, or someone with `move_members`, can end it.
-- An older app shows a line of text that a round is going on.
+- An app that knows rounds, but not this kind, shows a line of text that comes with it. Apps from before
+  0.5.1 show nothing, so a ready check counts those people as missing.
 
 The session timer and the team splitter of the first plan stay as they are, because they must
 survive a restart.
@@ -60,7 +61,7 @@ survive a restart.
 - **What it does:** someone in a voice channel presses "Ready check". Everyone there sees one
   button, and who has pressed it. When the last one is ready, a sound plays for all.
 - **It ends** by itself after 2 minutes and then says who was missing. People who come later are
-  asked too. Those who leave don't hold it up.
+  asked too. Those who leave don't hold it up. With fewer than two people left, it stops without a result.
 - **A hotkey** can answer it, so that nobody has to leave their game.
 - **Each person can turn the sound off.** It never plays into the call.
 - **Left out:** repeated asking, and marking people as away.
