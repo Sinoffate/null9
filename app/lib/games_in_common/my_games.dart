@@ -7,9 +7,10 @@ import '../activity/installed_games.dart';
 import '../api/null9_api.dart';
 import '../state/settings.dart';
 import 'models.dart';
+import 'steam_link.dart';
 
 /// Where a game in someone's list came from.
-enum GameSource { steam, epic, byHand, otherDevice }
+enum GameSource { steam, epic, steamAccount, byHand, elsewhere }
 
 /// One line of someone's list.
 typedef MyGame = ({
@@ -31,6 +32,7 @@ class MyGames extends ChangeNotifier {
     required this._settings,
     required this._accountId,
     this._findInstalled,
+    this.steam,
   });
 
   final Null9Api _api;
@@ -39,6 +41,8 @@ class MyGames extends ChangeNotifier {
 
   /// Null where the app can't find games, such as on a phone.
   final Future<List<Game>> Function()? _findInstalled;
+
+  final SteamLink? steam;
 
   bool get findsInstalled => _findInstalled != null;
 
@@ -60,7 +64,7 @@ class MyGames extends ChangeNotifier {
   /// What the server has, by folded name. Null until it has said so.
   Map<String, SharedGame>? _shared;
 
-  /// Shared from another device, and seen since the page opened. They stay in the list after
+  /// Shared, but not from what this device knows, and seen since the page opened. They stay in the list after
   /// the person takes them out, so that they can take that back.
   final _elsewhere = <String, SharedGame>{};
 
@@ -99,6 +103,9 @@ class MyGames extends ChangeNotifier {
     _update();
   }
 
+  /// Works out the list again, after Steam gave another one.
+  void refresh() => _update();
+
   void _update() {
     final shared = _shared;
     if (shared == null || _isDisposed) return;
@@ -115,6 +122,9 @@ class MyGames extends ChangeNotifier {
     for (final game in _installed) {
       add(game, game.steamApp == null ? GameSource.epic : GameSource.steam);
     }
+    for (final game in steam?.last?.games ?? const <SharedGame>[]) {
+      add(game, GameSource.steamAccount);
+    }
     for (final name in _readNames(_byHandOf(_accountId))) {
       add(SharedGame(name), GameSource.byHand);
     }
@@ -122,7 +132,7 @@ class MyGames extends ChangeNotifier {
       if (!found.containsKey(folded)) _elsewhere[folded] = game;
     }
     for (final MapEntry(key: folded, value: game) in _elsewhere.entries) {
-      if (!found.containsKey(folded)) add(game, GameSource.otherDevice);
+      if (!found.containsKey(folded)) add(game, GameSource.elsewhere);
     }
     final leftOut = _leftOut;
     _games = [

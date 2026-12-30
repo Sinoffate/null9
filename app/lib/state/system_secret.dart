@@ -33,6 +33,14 @@ class SystemSecret implements SecretStore {
         note: 'stream_password.saved',
       );
 
+  /// The key that someone made on Steam to read their list of games.
+  SystemSecret.steamKey(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('steam_key'),
+        note: 'steam_key.saved',
+      );
+
   final Settings _settings;
   final SystemKeyEntry _entry;
   final String _note;

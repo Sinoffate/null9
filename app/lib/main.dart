@@ -117,6 +117,7 @@ Future<void> main() async {
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
+    steamKey: SystemSecret.steamKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
     voice: voice,
     makeApi: HttpNull9Api.new,

@@ -1,17 +1,20 @@
 # Finding a game to play together
 
 How a group can see which games all of them have. Each person collects their games from the
-stores they use, and Null9 compares the lists. **The server part is built.
-The app does not have it yet** ([#539](https://github.com/Sinoffate/null9/issues/539)).
+stores they use, and Null9 compares the lists ([#539](https://github.com/Sinoffate/null9/issues/539)).
+**It is built, except the sign for games that several people can play.** Test versions of the app show
+it to people who turn on "Try what is coming in 0.5.0".
 
 ## What people get
 
-- **"Find a game"** in a voice channel, for the people in the call, or for people someone picks
-  from the server.
+- **"Games in common"** above the channels of a server. It starts with the people in one's own call,
+  and anyone else on the server can be picked. "Find a game" in the menu of a voice channel opens it
+  with the people in that call.
 - **Games that all of them have** come first, then those that only one of them lacks, with that
   person's name. People who don't share their games are named as "not sharing", and don't count
   as lacking a game.
-- **"My games"** in the settings, with every game, where it came from, and what others see.
+- **"My games"** on that page, and under "Games" in the settings, with every game, where it came
+  from, and which ones are shared.
 
 ## Where the games come from
 
@@ -62,9 +65,13 @@ The project owner chose on 30 December 2026 that everyone uses a key of their ow
 - **The app sends it only to Steam's documented address,** over an encrypted connection, and
   follows no redirects. Steam sees the person's own internet address, as it does when they use
   Steam.
-- **The list is read when the person asks for it:** on connecting, on "Sync now", and once a day
-  if they turn that on. Steam's [terms](https://steamcommunity.com/dev/apiterms) allow no other
+- **The list is read when the person asks for it:** on connecting, on "Sync now", and if they turn
+  that on, when they open "My games", at most once a day. Steam's [terms](https://steamcommunity.com/dev/apiterms) allow no other
   reading.
+- **Signing out of Null9** deletes the key and the list from Steam on that device. The key belongs to
+  the account that connected it, so someone else who signs in there can't use it.
+- **The list from Steam** is kept in the app's settings on the device, which are not encrypted. The
+  key never is.
 - **Each device needs the key** to sync. What someone already shared shows on all their devices
   without it.
 - If the list comes back empty, the app explains Steam's privacy setting "Game details". A trial
@@ -76,8 +83,8 @@ less work for each person, but the server would know everyone's Steam account an
 ## Sharing is each person's choice
 
 - **It starts turned off.** Collecting games shows them to nobody.
-- **Turning it on shows the list first.** The person can take games out, and nothing is shared
-  until they press "Share these games".
+- **The person sees the list first.** They can take games out, and nothing is shared until they press
+  the button to share them.
 - **A game that appears later waits** until the person picks it, as with
   [which game someone plays](security-model.md#which-game-someone-plays). The app says how many wait.
 - **Only people who share a server with them** can compare, and only if they share their own games.

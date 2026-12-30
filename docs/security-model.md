@@ -201,8 +201,8 @@ and so can everyone who can read the channel. The app says so each time someone 
 
 ## What the app contacts
 
-The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions. It asks when someone presses "Check for updates", and at most
+The app talks to the servers a person joins. The one other place that everyone's app
+contacts is GitHub, for the list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
@@ -217,6 +217,13 @@ so that strangers can't look for old ones.
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+Someone who [connects Steam](games-in-common.md#connecting-steam) makes their app ask
+`api.steampowered.com` for the list of their games, with a key of their own: when they connect it, when
+they press "Sync now", and at most once a day if they turn that on. Steam then sees their internet
+address. The key stays in the system's key store, goes to Steam in a header and never in an address,
+and follows no redirect. Null9's servers get neither the key nor the Steam account. Without a key store,
+the app asks for the key each time.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app

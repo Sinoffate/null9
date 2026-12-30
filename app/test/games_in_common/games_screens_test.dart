@@ -7,9 +7,11 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/games_in_common/my_games_window.dart';
+import 'package:null9/games_in_common/steam.dart';
 
 import '../activity/fake_games.dart';
 import '../permissions/open_app.dart';
+import 'fake_steam.dart';
 
 void main() {
   late OpenApp it;
@@ -130,6 +132,65 @@ void main() {
     await tapOn(tester, button('Share this game'));
     expect(it.api.gamesOf['ann'], [kart]);
     expect(tester.takeException(), isNull);
+  });
+
+  Future<void> connectSteam(WidgetTester tester) async {
+    await tapOn(tester, button('Connect Steam'));
+    await tester.enterText(field('Key'), steamKey);
+    await tester.enterText(
+      field('Address of your Steam profile'),
+      'https://steamcommunity.com/id/ann',
+    );
+    await tapOn(tester, button('Connect'));
+  }
+
+  testDesktop('connects Steam, and shares nothing of it by itself', (
+    tester,
+  ) async {
+    it.api.gamesOf['ann'] = [hills];
+    computer.installed = const [];
+    await openMyGames(tester);
+    it.steam.failure = SteamException.wrongKey;
+    await connectSteam(tester);
+    expect(find.text(SteamException.wrongKey.message), findsOneWidget);
+    it.steam.failure = null;
+    await tapOn(tester, button('Connect'));
+    expect(
+      find.textContaining('2 games on your Steam account'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('1 game turned up'), findsOneWidget);
+    expect(it.api.gamesOf['ann'], [hills]);
+    expect(it.api.log.join(), isNot(contains(steamKey)));
+
+    await tapOn(tester, button('Disconnect'));
+    expect(it.steamKey.saved, isNull);
+    expect(find.text('Deep Space'), findsNothing);
+    expect(it.api.gamesOf['ann'], [hills]);
+  });
+
+  testDesktop('asks for the key again when Steam wants another', (
+    tester,
+  ) async {
+    await openMyGames(tester);
+    await connectSteam(tester);
+    it.steam.failure = SteamException.wrongKey;
+    await tapOn(tester, button('Sync now'));
+    expect(find.text('Your Steam key'), findsOneWidget);
+    it.steam.failure = null;
+    final other = 'B' * 32;
+    await tester.enterText(field('Key'), other);
+    await tapOn(tester, button('Sync'));
+    expect(it.steam.keys.last, other);
+    expect(it.steamKey.saved, contains(other));
+  });
+
+  testDesktop('finds a game in a long list', (tester) async {
+    await openMyGames(tester);
+    await tester.enterText(find.byType(TextField), 'TINY');
+    await tester.pumpAndSettle();
+    expect(find.text('Tiny Trains'), findsOneWidget);
+    expect(find.text('Hollow Hills'), findsNothing);
   });
 
   testDesktop('finds games for the people in the call', (tester) async {

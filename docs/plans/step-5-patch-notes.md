@@ -20,3 +20,11 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Find a game that all of you have: "Games in common" above the channels compares your games with those
+  of the people in your call, or of anyone you pick. It also shows games that only one of you lacks.
+- Choose which games you share in "My games". Null9 finds what Steam and Epic Games installed on your
+  computer, and you can add others by name. Nothing is shared until you say so, and only people who
+  share theirs can compare. The person who runs the server has to update it first.
+- Connect Steam with a key of your own to find every game on your account. The key stays on your
+  device, and is sent only to Steam.
+- The settings page "Activity" is now called "Games".

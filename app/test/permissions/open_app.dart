@@ -23,8 +23,10 @@ import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_releases.dart';
+import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
+import '../games_in_common/fake_steam.dart';
 import '../notifications/fake_notices.dart';
 import '../recording/fake_recording_files.dart';
 import '../notifications/fake_phone.dart';
@@ -183,6 +185,8 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+  final steamKey = FakeSecretStore();
+  final steam = FakeSteam();
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -233,6 +237,8 @@ class OpenApp {
       idleTime: idleTime,
       askStillThere: askStillThere,
       games: games,
+      steamKey: steamKey,
+      steam: steam,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

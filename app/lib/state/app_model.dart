@@ -14,6 +14,8 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../games_in_common/my_games.dart';
+import '../games_in_common/steam.dart';
+import '../games_in_common/steam_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
@@ -47,15 +49,22 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.games,
+    this._steamKey,
+    SteamApi? steam,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
-  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
+  }) : _steam = steam ?? HttpSteam(),
+       _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
         _erase(_deviceKeys?.of(ServerAddress.parse(server), accountId));
   }
 
   final SessionStore store;
+
+  /// Null keeps no key for Steam.
+  final SecretStore? _steamKey;
+  final SteamApi _steam;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -237,6 +246,13 @@ class AppModel extends ChangeNotifier {
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
       games: games,
+      steam: SteamLink(
+        api: _steam,
+        settings: settings,
+        keys: _steamKey,
+        server: '$address',
+        accountId: account.id,
+      ),
       idleness: switch (idleTime) {
         final read? => (
           changes: settings,
@@ -257,6 +273,7 @@ class AppModel extends ChangeNotifier {
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);
         MyGames.forget(settings, session.account.id);
+        SteamLink.forget(settings, session.account.id);
       }
     }
     unawaited(
@@ -307,7 +324,13 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
+    // Nobody has to connect Steam to sign out, so that asks nothing of the key store.
+    final steamKey = _steamKey?.wasSaved ?? false ? _steamKey : null;
+    if (isByPerson) SteamLink.forget(settings, closing.account.id);
     final left = [
+      if (isByPerson && !await _erase(steamKey))
+        "Your Steam key could not be erased from the system's key store. Cancel it "
+            "on Steam's page for keys.",
       if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",
       if (isByPerson && !await knownDevices.delete())

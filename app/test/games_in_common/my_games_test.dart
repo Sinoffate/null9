@@ -108,7 +108,7 @@ void main() {
     expect(mine.waiting, 2);
     final game = mine.games!.first;
     expect(game.game, far);
-    expect(game.sources, {GameSource.otherDevice});
+    expect(game.sources, {GameSource.elsewhere});
     await mine.shareNew();
     await mine.setPicked(far, isPicked: false);
     expect(shared(), isNot(contains('Far Away')));

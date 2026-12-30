@@ -152,6 +152,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
+- `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
+  `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
+  Steam.
 - `lib/screens/` has the screens. To add a page to the settings, add it to
   `settingsPages` in `settings_view.dart`.
   `temporary_channel.dart` has all of what a temporary channel shows.

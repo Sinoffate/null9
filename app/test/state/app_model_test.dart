@@ -18,6 +18,7 @@ import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
+import '../games_in_common/fake_steam.dart';
 
 void main() {
   late FakeNull9Api api;
@@ -26,6 +27,7 @@ void main() {
   late FakeLive live;
   late Settings settings;
   late FakeSecretStore deviceKey;
+  late FakeSecretStore steam;
   late FakeSecretStore list;
   final address = ServerAddress.parse('voice.example.org');
 
@@ -35,10 +37,13 @@ void main() {
     live = FakeLive();
     settings = Settings(FakeSettingsStore());
     deviceKey = FakeSecretStore();
+    steam = FakeSecretStore();
     list = FakeSecretStore();
     app = AppModel(
       store: store,
       deviceKey: deviceKey,
+      steamKey: steam,
+      steam: FakeSteam(),
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
@@ -140,6 +145,38 @@ void main() {
     store.isBroken = true;
     await app.signOut();
     expect(app.notice, isNull);
+  });
+
+  group('the key for Steam', () {
+    Future<void> connect() async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await app.session!.steam!.connect(key: steamKey, profile: steamId);
+      expect(steam.saved, contains(steamKey));
+    }
+
+    test('goes when the person signs out', () async {
+      await connect();
+      await app.signOut();
+      expect(steam.saved, isNull);
+      expect(settings.choice<String>('my_games.steam.ann'), isNull);
+      expect(app.notice, isNull);
+    });
+
+    test('is named when it could not be erased', () async {
+      await connect();
+      steam.isBroken = true;
+      await app.signOut();
+      expect(app.notice, contains('Your Steam key could not be erased'));
+    });
+
+    test('asks nothing of the key store without Steam', () async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      steam.isBroken = true;
+      await app.signOut();
+      expect(app.notice, isNull);
+    });
   });
 
   group("this device's key", () {

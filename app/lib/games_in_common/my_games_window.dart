@@ -8,7 +8,9 @@ import '../permissions/parts.dart' show Muted;
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import 'models.dart';
 import 'my_games.dart';
+import 'steam_section.dart';
 
 String _count(int games) => games == 1 ? '1 game' : '$games games';
 
@@ -23,7 +25,7 @@ Future<void> showMyGames(
     title: const Text('My games'),
     content: SizedBox(
       width: 600,
-      height: 640,
+      height: 760,
       child: MyGamesList(session: session, settings: settings),
     ),
     actions: [
@@ -82,6 +84,7 @@ class _MyGamesListState extends State<MyGamesList> {
     settings: widget.settings,
     accountId: widget.session.account.id,
     findInstalled: widget.session.games?.findGames,
+    steam: widget.session.steam,
   );
   final _name = TextEditingController();
   bool _isBusy = false;
@@ -133,33 +136,43 @@ class _MyGamesListState extends State<MyGamesList> {
 
   Widget _content(BuildContext context, Widget? _) {
     final games = _mine.games;
+    final wanted = _name.text.trim();
+    final shown = wanted.isEmpty
+        ? games
+        : games?.where((one) {
+            return one.game.folded.contains(foldedName(wanted));
+          }).toList();
     return CustomScrollView(
       slivers: [
-        SliverList.list(
-          children: [
-            if (_problem case final problem?) ...[
-              Note(
-                text: problem,
-                action: games != null
-                    ? null
-                    : OutlinedButton(
-                        onPressed: () => unawaited(_do(_mine.load)),
-                        child: const Text('Try again'),
-                      ),
-              ),
-              const SizedBox(height: 16),
+        // All of it stays while someone scrolls, such as what Steam said.
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_problem case final problem?) ...[
+                Note(
+                  text: problem,
+                  action: games != null
+                      ? null
+                      : OutlinedButton(
+                          onPressed: () => unawaited(_do(_mine.load)),
+                          child: const Text('Try again'),
+                        ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (games != null)
+                ..._top(context, games)
+              else if (_problem == null)
+                const Text('Looking for games…'),
             ],
-            if (games != null)
-              ..._top(context, games)
-            else if (_problem == null)
-              const Text('Looking for games…'),
-          ],
+          ),
         ),
-        if (games != null)
+        if (shown != null)
           SliverList.builder(
-            itemCount: games.length,
+            itemCount: shown.length,
             itemBuilder: (_, index) {
-              final entry = games[index];
+              final entry = shown[index];
               return _GameRow(
                 entry: entry,
                 onPicked: _isBusy
@@ -230,7 +243,7 @@ class _MyGamesListState extends State<MyGamesList> {
           ),
         ),
       ],
-      const SizedBox(height: 28),
+      const SizedBox(height: 20),
       const PageHeading('Your games'),
       const SizedBox(height: 4),
       Muted(
@@ -246,6 +259,10 @@ class _MyGamesListState extends State<MyGamesList> {
         ].join(' '),
       ),
       const SizedBox(height: 12),
+      if (_mine.steam case final steam?) ...[
+        SteamSection(steam: steam, onChanged: _mine.refresh),
+        const SizedBox(height: 16),
+      ],
       Row(
         spacing: 12,
         children: [
@@ -254,9 +271,10 @@ class _MyGamesListState extends State<MyGamesList> {
               controller: _name,
               maxLength: 128,
               decoration: const InputDecoration(
-                labelText: 'Name of a game',
+                labelText: 'Find or add a game',
                 counterText: '',
               ),
+              onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _add(),
             ),
           ),
@@ -286,24 +304,24 @@ class _GameRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:game, :sources, :isPicked, :isNew) = entry;
+    final from = [
+      if (isNew) 'new',
+      for (final source in sources)
+        switch (source) {
+          GameSource.steam => 'installed with Steam',
+          GameSource.epic => 'installed with Epic Games',
+          GameSource.byHand => 'added by you',
+          GameSource.steamAccount => 'on your Steam account',
+          GameSource.elsewhere => 'shared, but not on this device',
+        },
+    ].join(', ');
     return Row(
       children: [
         Expanded(
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(game.name),
-            subtitle: Text(
-              [
-                if (isNew) 'New',
-                for (final source in sources)
-                  switch (source) {
-                    GameSource.steam => 'Installed with Steam',
-                    GameSource.epic => 'Installed with Epic Games',
-                    GameSource.byHand => 'Added by you',
-                    GameSource.otherDevice => 'From another device',
-                  },
-              ].join(', '),
-            ),
+            subtitle: Text('${from[0].toUpperCase()}${from.substring(1)}'),
             value: isPicked,
             onChanged: onPicked,
           ),

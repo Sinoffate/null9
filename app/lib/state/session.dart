@@ -18,6 +18,7 @@ import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
+import '../games_in_common/steam_link.dart';
 import '../permissions/models.dart';
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
@@ -116,6 +117,7 @@ class Session extends ChangeNotifier {
     bool Function()? triesNext,
     bool Function()? triesLater,
     this.games,
+    this.steam,
     Idleness? idleness,
     SecretStore? deviceKey,
   }) : _triesNext = triesNext ?? (() => false),
@@ -201,6 +203,9 @@ class Session extends ChangeNotifier {
 
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
+
+  /// This person's own connection to Steam.
+  final SteamLink? steam;
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
