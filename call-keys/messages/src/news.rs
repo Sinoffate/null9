@@ -156,7 +156,7 @@ impl Change<'_> {
         let mut found = self.db.prepare_cached(
             "SELECT kind, by_user, about FROM news
              WHERE conversation = ?1 AND kind IN ('added', 'taken_out', 'left')
-             ORDER BY seq DESC",
+             ORDER BY number DESC, seq DESC",
         )?;
         let mut all = found.query([id])?;
         while let Some(row) = all.next()? {
