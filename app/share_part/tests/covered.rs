@@ -1,0 +1,344 @@
+//! Covers a share, and looks for the screen in every picture that viewers get meanwhile.
+//!
+//! What a new way to cover a share has to change here is in the README.
+
+// Shares of a made-up screen run on Linux only, as in tests/calls.rs.
+#![cfg(target_os = "linux")]
+
+mod common;
+#[path = "covered/judge.rs"]
+mod judge;
+#[path = "covered/pattern.rs"]
+mod pattern;
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use livekit::webrtc::prelude::*;
+use serde_json::json;
+
+use common::{App, FIRST, SECOND, Viewer, example, hex, limits, room, share_token, to_server};
+use judge::{Covered, Given, Leak, Seen, delays, leaks, read};
+use pattern::draw;
+
+/// What encodes the pictures.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    Processor,
+    /// A made-up graphics card. It goes on giving pictures of the screen whatever happens.
+    Card,
+}
+
+const WAYS: [Way; 2] = [Way::Processor, Way::Card];
+
+/// On top of the longest time that a picture took before.
+const MARGIN: Duration = Duration::from_millis(50);
+
+/// How long a share stays covered, at least.
+const WHILE_COVERED: u32 = 3;
+
+/// The time that the made-up screen uses too, in microseconds.
+fn now() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_micros() as u64
+}
+
+/// Someone who keeps what they see.
+struct Watcher {
+    viewer: Viewer,
+    since: u64,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+impl Watcher {
+    async fn join(room: &str, name: &str) -> Self {
+        let seen = Arc::new(Mutex::new(vec![]));
+        let keeps = seen.clone();
+        let look = move |picture: &I420Buffer| {
+            let picture = Seen::new(picture, now());
+            keeps.lock().unwrap().push(picture);
+        };
+        let keys = [(0, FIRST), (1, SECOND)];
+        let since = now();
+        Self { viewer: Viewer::join_and_look(room, name, &keys, look).await, since, seen }
+    }
+
+    fn seen(&self) -> Vec<Seen> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+/// Someone who shares the made-up screen.
+struct Sharer {
+    app: App,
+    room: String,
+    /// Where the made-up screen writes down what it gave.
+    log: PathBuf,
+    /// The slot of the key in use.
+    slot: u8,
+}
+
+impl Sharer {
+    /// Shares, with someone who watches.
+    async fn start(way: Way) -> (Self, Watcher) {
+        Self::start_with(way, |part| part).await
+    }
+
+    async fn start_with(
+        way: Way,
+        set: impl FnOnce(&mut Command) -> &mut Command,
+    ) -> (Self, Watcher) {
+        let room = room();
+        let watcher = Watcher::join(&room, "watcher").await;
+        let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("given-{room}"));
+        let mut part = example("made_up_screen");
+        part.env("GIVEN", &log);
+        if way == Way::Card {
+            part.env("ENCODED_FOR", "600");
+        }
+        let mut app = App::run(set(&mut part));
+        match way {
+            Way::Processor => {
+                app.choose();
+                app.join(&room);
+            }
+            Way::Card => app.join_with_card(&room),
+        }
+        app.say(json!({ "use": { "slot": 0 } }));
+        app.expect(json!({ "is": "encrypted" }));
+        let mut sharer = Self { app, room, log, slot: 0 };
+        sharer.is_seen_by(&watcher).await;
+        (sharer, watcher)
+    }
+
+    fn given(&self) -> Vec<Given> {
+        read(&std::fs::read_to_string(&self.log).unwrap())
+    }
+
+    /// Makes sure that this test would find the screen, and lets the connection settle.
+    async fn is_seen_by(&mut self, watcher: &Watcher) {
+        watcher.viewer.sees_more().await;
+        let from = now();
+        self.app.wait(2).await;
+        let mut seen = watcher.seen();
+        seen.retain(|seen| seen.at >= from);
+        let found = seen.iter().filter(|seen| seen.shows_the_screen()).count();
+        assert!(found >= 20 && found == seen.len(), "found it in {found} of {}", seen.len());
+        let numbers = seen.iter().filter(|seen| seen.number.is_some()).count();
+        assert!(numbers * 10 >= found * 9, "read {numbers} of {found} numbers");
+    }
+
+    /// Covers the share. From the moment that this returns, nothing of the screen may go out.
+    ///
+    /// The share part has no card yet. So this takes the key out of use, as the app does while
+    /// it has no group, and then nothing is sent at all. The card changes this and `uncover`,
+    /// as the README says.
+    async fn cover(&mut self, watcher: &Watcher) -> Covered {
+        // How long the last pictures took. Measured now, because the machine can be busy.
+        let recent = now() - 2_000_000;
+        let mut seen = watcher.seen();
+        seen.retain(|seen| seen.at >= recent);
+        let longest = delays(&seen, &self.given()).into_iter().max().unwrap();
+
+        self.app.say(json!({ "use": { "slot": null } }));
+        let from = now();
+        Covered { from, to: u64::MAX, on_the_way: longest + MARGIN.as_micros() as u64 }
+    }
+
+    /// Lets the screen be seen again.
+    fn uncover(&mut self, covered: &mut Covered) {
+        covered.to = now();
+        self.app.say(json!({ "use": { "slot": self.slot } }));
+        self.app.expect(json!({ "is": "encrypted" }));
+    }
+
+    /// Stays covered for a while, and then shows the screen again. Gives what leaked, which the
+    /// caller has to look at.
+    async fn uncover_later(&mut self, mut covered: Covered, watchers: &[&Watcher]) -> Vec<Leak> {
+        self.app.wait(WHILE_COVERED).await;
+        self.uncover(&mut covered);
+        for watcher in watchers {
+            // Otherwise a viewer who gets nothing any more would find no leaks either.
+            self.is_seen_by(watcher).await;
+        }
+        let given = self.given();
+        let found = watchers.iter().flat_map(|watcher| {
+            // Nothing was on its way to someone who was not there.
+            let was_there = watcher.since < covered.from;
+            let on_the_way = if was_there { covered.on_the_way } else { 0 };
+            leaks(&watcher.seen(), &given, Covered { on_the_way, ..covered })
+        });
+        found.collect()
+    }
+}
+
+fn assert_none(leaks: &[Leak], way: Way) {
+    let first = &leaks[..leaks.len().min(5)];
+    assert!(leaks.is_empty(), "{way:?}: {} pictures of the screen, first {first:#?}", leaks.len());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_of_the_screen_while_covered() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        for _ in 0..2 {
+            let covered = sharer.cover(&watcher).await;
+            assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
+        }
+    }
+}
+
+/// A new viewer needs a whole picture, and it must not be the last one of the screen.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_to_someone_who_comes_while_covered() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        let covered = sharer.cover(&watcher).await;
+        sharer.app.wait(1).await;
+        let late = Watcher::join(&sharer.room, "late").await;
+        assert_none(&sharer.uncover_later(covered, &[&watcher, &late]).await, way);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_with_a_new_key() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        let covered = sharer.cover(&watcher).await;
+        sharer.app.say(json!({ "key": { "slot": 1, "key": hex(SECOND) } }));
+        // With a card, it has to be used here already. Now that would uncover the share.
+        sharer.slot = 1;
+        sharer.app.say(json!({ "forget": { "slot": 0 } }));
+        assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_after_connecting_again() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        let covered = sharer.cover(&watcher).await;
+        sharer.app.say(to_server(share_token(&sharer.room)));
+        sharer.app.expect(json!({ "is": "connected" }));
+        assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_in_another_size() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        let covered = sharer.cover(&watcher).await;
+        sharer.app.say(json!({ "limit": limits(90) }));
+        assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
+    }
+}
+
+/// Then the connection ends, and the processor goes on in a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_when_the_graphics_card_fails_while_covered() {
+    let (mut sharer, watcher) =
+        Sharer::start_with(Way::Card, |part| part.env("ENCODED_FOR", "12")).await;
+    let covered = sharer.cover(&watcher).await;
+    sharer.app.expect(json!({ "is": "encoded_by", "encoder": "processor" }));
+    sharer.app.expect(json!({ "is": "lost" }));
+    sharer.app.say(to_server(share_token(&sharer.room)));
+    sharer.app.expect(json!({ "is": "connected" }));
+    assert_none(&sharer.uncover_later(covered, &[&watcher]).await, Way::Card);
+}
+
+/// It gives pictures from a second ago, so those from before the share was covered come after.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_of_a_slow_capture() {
+    let (mut sharer, watcher) =
+        Sharer::start_with(Way::Processor, |part| part.env("BEHIND", "30")).await;
+    let covered = sharer.cover(&watcher).await;
+    assert_none(&sharer.uncover_later(covered, &[&watcher]).await, Way::Processor);
+}
+
+/// The tests above would be worth nothing if they missed this: a share that says it is covered,
+/// and shows the screen for a moment.
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_a_leak() {
+    for way in WAYS {
+        let (mut sharer, watcher) = Sharer::start(way).await;
+        let covered = sharer.cover(&watcher).await;
+        sharer.app.wait(1).await;
+        let mut fault = covered;
+        sharer.uncover(&mut fault);
+        watcher.viewer.sees_more().await;
+        sharer.cover(&watcher).await;
+        assert!(!sharer.uncover_later(covered, &[&watcher]).await.is_empty(), "{way:?}");
+    }
+}
+
+/// A card with one color.
+fn card(shade: u8) -> I420Buffer {
+    let mut picture = I420Buffer::new(pattern::WIDTH, pattern::HEIGHT);
+    let (y, u, v) = picture.data_mut();
+    y.fill(shade);
+    u.fill(shade);
+    v.fill(shade);
+    picture
+}
+
+#[test]
+fn reads_every_number() {
+    for number in (0..=u16::MAX).step_by(97) {
+        let mut picture = draw(number);
+        assert_eq!(Seen::new(&picture, 0).number, Some(number));
+        let smaller = Seen::new(&picture.scale(320, 180), 0);
+        assert_eq!(smaller.number, Some(number));
+        assert!((55.0..65.0).contains(&smaller.screen), "{smaller:?}");
+    }
+}
+
+#[test]
+fn finds_a_faint_rest_of_the_screen_in_a_part_of_a_card() {
+    for shade in [0, 16, 128, 200] {
+        let mut picture = card(shade);
+        assert!(!Seen::new(&picture, 0).shows_the_screen());
+        // One twentieth of the screen shines through, in the last quarter of the last lines.
+        let screen = draw(7);
+        let (width, height) = (pattern::WIDTH as usize / 2, pattern::HEIGHT as usize / 2);
+        let (_, from, _) = screen.data();
+        let (_, to, _) = picture.data_mut();
+        for at in (height * 2 / 3..height).flat_map(|y| (width * 3 / 4..width).map(move |x| (x, y)))
+        {
+            let at = at.1 * width + at.0;
+            to[at] = ((u32::from(to[at]) * 19 + u32::from(from[at])) as f64 / 20.0).round() as u8;
+        }
+        let seen = Seen::new(&picture, 0);
+        assert!(seen.shows_the_screen(), "{seen:?}");
+        assert_eq!(seen.number, None);
+    }
+}
+
+#[test]
+fn finds_one_leak_among_many_pictures() {
+    let given: Vec<_> = (0..20).map(|i| Given { number: i, at: 100 * u64::from(i) }).collect();
+    let on_the_way = 150;
+    let covered = Covered { from: 1000, to: 1700, on_the_way };
+    let screen = |number, at| Seen { at, screen: 60.0, number: Some(number) };
+    let mut seen: Vec<_> =
+        (0..20).map(|i| Seen { at: 100 * i, screen: 0.5, number: None }).collect();
+    // Before, still on the way, and after.
+    seen.extend([screen(8, 850), screen(9, 1050), screen(17, 1750)]);
+    assert!(leaks(&seen, &given, covered).is_empty());
+    let faint = Seen { at: 1400, screen: 3.0, number: None };
+    for leak in [
+        // Given while covered, at any time.
+        screen(10, 1050),
+        screen(12, 1800),
+        // From before, but late, or only shown again afterwards.
+        screen(9, 1200),
+        screen(9, 1800),
+        // Nobody can say from when it is.
+        faint,
+    ] {
+        let mut seen = seen.clone();
+        seen.push(leak);
+        assert_eq!(leaks(&seen, &given, covered).len(), 1, "{leak:?}");
+    }
+}
