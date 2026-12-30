@@ -261,11 +261,15 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _session.tasks.listed = widget.channel.id;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_session.tasks.listed == widget.channel.id) {
+      _session.tasks.listed = null;
+    }
     for (final timer in _leaving.values) {
       timer.cancel();
     }

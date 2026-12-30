@@ -14,6 +14,7 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../tasks/task_news.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
@@ -23,6 +24,7 @@ import 'notification_settings.dart';
 import 'notifier.dart';
 import 'phone.dart';
 import 'phone_notifications.dart';
+import 'quiet_connection.dart';
 import 'server_settings.dart';
 import 'system_notices.dart';
 
@@ -55,6 +57,7 @@ class AppNotifications {
         open: (arrival) => _opened.add(arrival.message),
         openHealth: () => _healthOpened.add(null),
         openDirect: _onDirectOpened,
+        openTask: _openedTasks.add,
         textOf: (arrival) => readMentions(
           arrival.message.words,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
@@ -82,13 +85,7 @@ class AppNotifications {
           phone: phone,
           device: _device,
           connect: connectQuiet,
-          onNotices: (notices, known) => unawaited(
-            _notifier!.replace(
-              notices.messages,
-              known,
-              direct: notices.direct.where(_wantsDirect).toList(),
-            ),
-          ),
+          onNotices: _onNotices,
           onEvents: _onQuietEvents,
           onTurnedOff: _onTurnedOff,
         );
@@ -111,6 +108,7 @@ class AppNotifications {
     _app.addListener(_onApp);
     _device.addListener(_useDirect);
     _app.streamerMode.addListener(_onStreamerMode);
+    _store.settings.addListener(_onSettings);
     _onApp();
   }
 
@@ -176,6 +174,12 @@ class AppNotifications {
   /// Clicked before the conversation was there.
   String? _unopenedChat;
 
+  late final ToldTasks _told = ToldTasks(_device);
+  final _openedTasks = _Clicks<GivenTask>();
+
+  /// The tasks that others give this person. Null while nobody is signed in.
+  TaskNews? taskNews;
+
   NotificationSettingsStore get store => _store;
 
   /// Whether the system shows notifications. Null where the app has none yet.
@@ -183,6 +187,9 @@ class AppNotifications {
 
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
+
+  /// Tasks whose notification was clicked.
+  Stream<GivenTask> get openedTasks => _openedTasks.stream;
 
   /// Events whose notification was clicked.
   Stream<EventNotice> get openedEvents => _openedEvents.stream;
@@ -218,6 +225,9 @@ class AppNotifications {
     _openedChats.forget();
     _openedEvents.forget();
     _openedMatches.forget();
+    _openedTasks.forget();
+    taskNews?.dispose();
+    taskNews = null;
     if (_session != null) {
       _events?.clearAll();
       _matches?.clearAll();
@@ -231,6 +241,16 @@ class AppNotifications {
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
     session.calls.watching.state.addListener(_onWatching);
+    taskNews = TaskNews(
+      session,
+      told: _told,
+      settings: _store.settings,
+      isReady: () => _store.current,
+      isHeldBack: () => _app.streamerMode.holdsBack,
+      isInFront: _isInFront,
+      notify: _onTask,
+      clear: (id) => unawaited(_notifier?.clearTask(id)),
+    );
     final notifier = _notifier;
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
@@ -325,7 +345,44 @@ class AppNotifications {
     }
   }
 
+  /// Tells someone who is looking at another app. The card about it waits in Null9.
+  void _onTask(GivenTask task) {
+    if (_isInFront() || phone?.isOn == false) return;
+    unawaited(_notifier?.taskGiven(task));
+  }
+
+  void _onNotices(Notices notices, Map<String, int> known) {
+    unawaited(
+      _notifier!.replace(
+        notices.messages,
+        known,
+        direct: notices.direct.where(_wantsDirect).toList(),
+      ),
+    );
+    if (!_device.triesLater) return;
+    unawaited(
+      _notifier!.replaceTasks(
+        notices.tasks,
+        isNews: (task) {
+          final isNews = !_told.contains(task.id);
+          if (isNews && !_app.streamerMode.holdsBack) _told.add(task.id);
+          return isNews;
+        },
+      ),
+    );
+  }
+
+  void _onSettings() {
+    final isQuiet = _store.settings.value.doNotDisturb;
+    if (isQuiet == _wasQuiet) return;
+    _wasQuiet = isQuiet;
+    if (!isQuiet) taskNews?.refresh();
+  }
+
+  bool _wasQuiet = false;
+
   void _onStreamerMode() {
+    taskNews?.refresh();
     if (!_app.streamerMode.holdsBack) return _events?.showHeld();
     _events?.hold();
     _matches?.clearAll();
@@ -484,6 +541,8 @@ class AppNotifications {
     }
     _app.streamerMode.removeListener(_onStreamerMode);
     _mayWarnNow?.removeListener(_warnings!.tell);
+    _store.settings.removeListener(_onSettings);
+    taskNews?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
@@ -496,6 +555,7 @@ class AppNotifications {
     _openedEvents.close();
     _openedMatches.close();
     _healthOpened.close();
+    _openedTasks.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
   }

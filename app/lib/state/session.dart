@@ -884,6 +884,16 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows a channel of any server. False if the person can't see it, or its server has not
+  /// loaded.
+  bool goToChannel(String channelId) {
+    final serverId = _serverOf(channelId);
+    if (serverId == null) return false;
+    if (serverId != _serverId) selectServer(serverId);
+    selectChannel(channelId);
+    return true;
+  }
+
   /// Whether a thread stands beside a channel. Otherwise it stands in its place.
   bool hasRoomForThread = true;
 
@@ -1149,8 +1159,9 @@ class Session extends ChangeNotifier {
       case LiveTyping():
         typing.onNews(update);
       case LivePoke(:final serverId, :final userId):
-        final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
-        if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+        if (_cursors.containsKey(serverId) && !hasBlocked(userId)) {
+          _pokes.add(update);
+        }
       case LiveMatchReady(:final channelId, :final tournamentId, :final number):
         unawaited(_onMatchReady(channelId, tournamentId, number));
       case LiveEventNotice(:final notice):
@@ -2204,6 +2215,10 @@ class Session extends ChangeNotifier {
       (_details[serverId]?.channels ?? const <Channel>[]).where(
         (channel) => channel.kind == ChannelKind.text,
       );
+
+  /// Whether this person blocked someone, so that they can't get their attention.
+  bool hasBlocked(String? userId) =>
+      _whisperChoices?.blocked.contains(userId) ?? false;
 
   /// A channel of any server that is loaded.
   Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);

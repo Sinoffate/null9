@@ -22,6 +22,11 @@ without the switch "Try what comes after 0.5.0", which
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+- **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
+  like. The open ones are under "Kept here" at the top of the channel.
+- Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
+  can be looked up.
+- When the message behind a task is deleted, its words go from the task too.
 
 ## Game nights
 

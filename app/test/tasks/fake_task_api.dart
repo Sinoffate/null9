@@ -113,7 +113,11 @@ class FakeTaskApi implements TaskApi {
       isMessageDeleted: old.isMessageDeleted,
       assignedTo: person,
       assignedToName: person == null ? null : _nameOf(person),
-      isNew: isNew ?? (old.isNew && !done && assignedTo == null),
+      isNew:
+          isNew ??
+          (assignedTo == null
+              ? old.isNew && !done
+              : person == _server.account.id && by != person),
       due: due == null ? old.due : due.$1,
       doneAt: done ? old.doneAt ?? DateTime.now() : null,
       doneSeq: done ? old.doneSeq ?? ++_doneSeq : null,

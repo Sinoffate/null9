@@ -42,6 +42,8 @@ import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
+import '../tasks/given_card.dart';
+import '../tasks/task_news.dart';
 import '../tasks/tasks_view.dart';
 import '../status/own_menu.dart';
 import '../sounds/tones.dart';
@@ -197,6 +199,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ReadyMatch? _shownMatch;
   Timer? _matchGoes;
   late final StreamSubscription<LivePoke> _fromPokes;
+  late final StreamSubscription<GivenTask> _fromTasks;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
@@ -279,6 +282,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromMatches = _session.readyMatches.listen(_onMatch);
     _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
     _fromMatchNotices = widget.notifications.openedMatches.listen(_openMatch);
+    _fromTasks = widget.notifications.openedTasks.listen((task) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openGiven(task);
+    });
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
@@ -530,6 +538,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromMatchNotices.cancel());
     _matchGoes?.cancel();
     unawaited(_fromPokes.cancel());
+    unawaited(_fromTasks.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
@@ -760,15 +769,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _showTask(taskId);
   }
 
+  /// Shows a task that someone gave this person, on whichever server it is.
+  void _openGiven(GivenTask task) {
+    widget.notifications.taskNews?.opened(task.id);
+    if (!_session.goToChannel(task.channelId)) return;
+    _showChannel();
+    _showTasks(_session.channel!, taskId: task.id);
+  }
+
   void _showTask(String? taskId) => setState(() => _task = taskId);
 
   void _openPinned(Message message) {
     final staysBeside = _session.hasRoomForThread;
     // The thread of a reply comes in front of the pins.
-    _pins = switch (_pins) {
-      final pins? when staysBeside => (channelId: pins.channelId, covers: null),
-      _ => null,
-    };
+    _pins = staysBeside ? (channelId: message.channelId, covers: null) : null;
     unawaited(_openMessage(message, keepsPins: staysBeside));
   }
 
@@ -1272,6 +1286,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ).openCamera(),
                 ),
               ),
+              if (widget.notifications.taskNews case final news?)
+                GivenCard(news: news, onOpen: _openGiven),
               MovedAwayNote(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.

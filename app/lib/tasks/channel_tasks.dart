@@ -47,6 +47,9 @@ class ChannelTasks extends ChangeNotifier {
 
   final Map<String, TaskList> _known = {};
 
+  /// The channel whose open tasks someone looks at, so that nothing has to tell them.
+  String? listed;
+
   /// How many places show the tasks of a channel.
   final Map<String, int> _shown = {};
   final Set<String> _failed = {};
@@ -227,7 +230,8 @@ class ChannelTasks extends ChangeNotifier {
 
   /// To call when the person saw a task on any of their devices. No task changes with that.
   void wasSeen(String taskId) {
-    for (final MapEntry(key: channelId, value: tasks) in [..._known.entries]) {
+    for (final MapEntry(key: channelId, value: tasks)
+        in _known.entries.toList()) {
       if (tasks.open.any((task) => task.id == taskId && task.isNew)) {
         _miss(channelId);
       }

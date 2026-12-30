@@ -400,6 +400,48 @@ void main() {
     expect(opened.api.tasks.all['t1']!.assignedTo, isNull);
   });
 
+  testDesktop('a card says that someone gave a task, until an answer', (
+    tester,
+  ) async {
+    await opened.open(tester);
+    Future<void> give(String title) async {
+      final task = opened.api.tasks.add(
+        title,
+        by: 'mako',
+        assignedTo: 'ann',
+        isNew: true,
+        channelId: 'roadmap',
+      );
+      opened.live.push({
+        'type': 'task_given',
+        'server_id': 's1',
+        'channel_id': task.channelId,
+        'task_id': task.id,
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await give('Try the fix');
+    expect(find.text('Mako gave you a task'), findsOneWidget);
+    expect(find.text('Try the fix'), findsOneWidget);
+    await tapOn(tester, find.text('Later'));
+    expect(find.text('Mako gave you a task'), findsNothing);
+    expect(opened.api.tasks.all['t1']!.isNew, isTrue);
+
+    await give('Order a cable');
+    await give('Check the log');
+    expect(find.text('You got one more.'), findsOneWidget);
+    await tapOn(tester, find.text('Open'));
+    expect(find.text('What happened'), findsOneWidget);
+    expect(opened.session.channel!.id, 'roadmap');
+    expect(opened.api.log, contains('seen task t3'));
+    expect(find.text('Order a cable'), findsOneWidget);
+    // Another device showed it.
+    opened.live.push({'type': 'task_seen', 'task_id': 't2'});
+    await tester.pumpAndSettle();
+    expect(find.text('Mako gave you a task'), findsNothing);
+  });
+
   testDesktop('the tasks load again after a problem', (tester) async {
     opened.api.tasks.add('Try the fix');
     await openList(tester);
