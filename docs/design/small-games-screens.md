@@ -45,6 +45,8 @@ gets a line here when it is built, and does not show before.
 
 ## Four in a row
 
+For [#707](https://github.com/Sinoffate/null9/issues/707), with the quiz.
+
 ![Four in a row, when it is one's own turn](desktop-four.png)
 
 - **Asking:** "Four in a row" asks everyone in the call at once. The first person to press "Play" gets the
@@ -120,6 +122,8 @@ interrupt it again and again. The sign and the call panel are enough.
 
 ## Secret roles
 
+For [#708](https://github.com/Sinoffate/null9/issues/708).
+
 ![Choosing the roles](desktop-secret-roles-start.png)
 
 - **Whoever starts it leads the game** and doesn't play. Null9 deals roles and collects what people pick at night. It
@@ -138,6 +142,8 @@ interrupt it again and again. The sign and the call panel are enough.
   folded away or turned off. Nobody can join without this page.
 - **On another page,** the call panel says "The game can mute you at night" and has "Read more", which
   leads here. It has no button to join.
+- **It also says who can see what:** whoever leads sees every role and every pick, and whoever runs the server
+  could.
 - **"Not now"** closes it for this person. The sign in the row stays, so that they can still join
   until the roles are dealt. Whoever leads sees only who has joined.
 - **Someone who comes into the call later** can join before the next game.
@@ -230,10 +236,11 @@ each of them.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` has not answered yet, and `security-engineer` has to agree to the
-first three.
+These points came up while drawing. `planner` agreed on 2026-12-30, and
+[pull request 684](https://github.com/Sinoffate/null9/pull/684) brings the plan in line.
+`security-engineer` still has to agree to the first three.
 
-1. **After a night, everyone stays muted until they unmute themselves.** The plan says both that nobody's
+1. **After a night, everyone stays muted until they unmute themselves.** The plan first said both that nobody's
    microphone opens by itself and that each person is as they were before. For someone whose microphone was open, only one
    of the two can hold. This page keeps the first, as after a mute by a moderator.
 2. **Whoever leads doesn't play, isn't muted, and sees every role and pick.** Null9 leaves out the rules of the games, so
