@@ -24,8 +24,8 @@ use crate::{
 
 type State = axum::extract::State<App>;
 
-const CHANNELS_PER_SERVER: i64 = 500;
-const GROUPS_PER_SERVER: i64 = 100;
+pub const CHANNELS_PER_SERVER: i64 = 500;
+pub const GROUPS_PER_SERVER: i64 = 100;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Group {
@@ -254,6 +254,51 @@ pub async fn insert_first(db: &mut PgConnection, server_id: Uuid) -> Result<()> 
     Ok(())
 }
 
+/// A channel to add. Its texts are checked already.
+pub struct New<'a> {
+    pub group_id: Option<Uuid>,
+    pub name: &'a str,
+    pub topic: &'a str,
+    pub position: i32,
+    pub kind: Kind,
+    pub sound: Sound,
+}
+
+impl New<'_> {
+    /// It follows its group, if it is in one.
+    pub async fn insert(&self, db: &mut PgConnection, server_id: Uuid) -> Result<Uuid> {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO channels
+                 (id, server_id, group_id, name, topic, position, kind, follows_group,
+                  sound_mode, sound_kbps)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(id)
+        .bind(server_id)
+        .bind(self.group_id)
+        .bind(self.name)
+        .bind(self.topic)
+        .bind(self.position)
+        .bind(self.kind)
+        .bind(self.group_id.is_some())
+        .bind(self.sound.mode())
+        .bind(self.sound.kbps())
+        .execute(db)
+        .await?;
+        Ok(id)
+    }
+
+    /// For the log.
+    pub fn entry(&self, id: Uuid) -> Entry {
+        Entry::new("channel_created")
+            .place(Place::Channel(id))
+            .detail("name", self.name)
+            .detail("kind", self.kind)
+            .detail_if("topic", (!self.topic.is_empty()).then_some(self.topic))
+    }
+}
+
 pub async fn create(
     app: State,
     caller: Caller,
@@ -321,28 +366,16 @@ pub async fn create(
         Some(_) => i32::MAX,
         None => order::last_channel(&mut tx, server_id, body.group_id).await?,
     };
-    let id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO channels
-             (id, server_id, group_id, name, topic, position, kind, follows_group,
-              sound_mode, sound_kbps)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-    )
-    .bind(id)
-    .bind(server_id)
-    .bind(body.group_id)
-    .bind(&name)
-    .bind(&topic)
-    .bind(position)
-    .bind(body.kind)
-    .bind(in_group)
-    .bind(sound.mode())
-    .bind(sound.kbps())
-    .execute(&mut *tx)
-    .await?;
-    let mut entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
-    entry =
-        entry.detail("kind", body.kind).detail_if("topic", (!topic.is_empty()).then_some(&topic));
+    let new = New {
+        group_id: body.group_id,
+        name: &name,
+        topic: &topic,
+        position,
+        kind: body.kind,
+        sound,
+    };
+    let id = new.insert(&mut tx, server_id).await?;
+    let mut entry = new.entry(id);
     let mut temporary = None;
     if let Some(wanted) = &body.temporary {
         temporary = Some(wanted.save(&mut tx, id, caller.user_id).await?);
@@ -576,7 +609,7 @@ pub async fn remove(
     Ok(())
 }
 
-fn require_voice(kind: Kind) -> Result<()> {
+pub fn require_voice(kind: Kind) -> Result<()> {
     if kind != Kind::Voice {
         return invalid("Only voice channels have sound.");
     }
@@ -623,23 +656,29 @@ pub async fn create_group(
     if count >= GROUPS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channel groups."));
     }
-    let position = order::last_group(&mut tx, server_id).await?;
+    let id = insert_group(&mut tx, &access, &name).await?;
+    events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
+    let group = one_group(&mut tx, server_id, id, caller).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(group)))
+}
+
+/// Adds a group after all others. The name is checked already.
+pub async fn insert_group(db: &mut PgConnection, access: &Access, name: &str) -> Result<Uuid> {
+    let position = order::last_group(&mut *db, access.server_id).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channel_groups (id, server_id, name, position) VALUES ($1, $2, $3, $4)",
     )
     .bind(id)
-    .bind(server_id)
-    .bind(&name)
+    .bind(access.server_id)
+    .bind(name)
     .bind(position)
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
     let entry = Entry::new("group_created").place(Place::Group(id));
-    entry.detail("name", &name).add(&mut tx, &access).await?;
-    events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
-    let group = one_group(&mut tx, server_id, id, caller).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(group)))
+    entry.detail("name", name).add(db, access).await?;
+    Ok(id)
 }
 
 pub async fn update_group(

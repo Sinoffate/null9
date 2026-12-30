@@ -26,7 +26,7 @@ use crate::{
 
 type State = axum::extract::State<App>;
 
-const SPACERS_PER_SERVER: i64 = 200;
+pub const SPACERS_PER_SERVER: i64 = 200;
 const TEXT_CHARS: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, sqlx::Type)]
@@ -61,14 +61,56 @@ pub struct Spacer {
     align: Align,
 }
 
+/// What a new one looks like.
 #[derive(Deserialize)]
-pub struct Create {
+pub struct Look {
     style: Style,
     kind: Kind,
     #[serde(default)]
     text: String,
     #[serde(default)]
     align: Align,
+}
+
+impl Look {
+    pub async fn insert(
+        &self,
+        db: &mut PgConnection,
+        server_id: Uuid,
+        group_id: Option<Uuid>,
+        position: i32,
+    ) -> Result<Spacer> {
+        let spacer = Spacer {
+            id: Uuid::now_v7(),
+            group_id,
+            position,
+            kind: self.kind,
+            style: self.style,
+            text: words(self.style, &self.text)?,
+            align: self.align,
+        };
+        sqlx::query(
+            "INSERT INTO spacers (id, server_id, group_id, position, kind, style, text, align)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(spacer.id)
+        .bind(server_id)
+        .bind(spacer.group_id)
+        .bind(spacer.position)
+        .bind(spacer.kind)
+        .bind(spacer.style)
+        .bind(&spacer.text)
+        .bind(spacer.align)
+        .execute(db)
+        .await?;
+        Ok(spacer)
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Create {
+    #[serde(flatten)]
+    look: Look,
     group_id: Option<Uuid>,
     /// The channel or spacer that this one should come right after. Null: first. Left out:
     /// last.
@@ -118,29 +160,8 @@ pub async fn create(
     if count >= SPACERS_PER_SERVER {
         return Err(Error::Conflict("This server has too many spacers."));
     }
-    let spacer = Spacer {
-        id: Uuid::now_v7(),
-        group_id: body.group_id,
-        position: order::last_channel(&mut tx, server_id, body.group_id).await?,
-        kind: body.kind,
-        style: body.style,
-        text: words(body.style, &body.text)?,
-        align: body.align,
-    };
-    sqlx::query(
-        "INSERT INTO spacers (id, server_id, group_id, position, kind, style, text, align)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-    )
-    .bind(spacer.id)
-    .bind(server_id)
-    .bind(spacer.group_id)
-    .bind(spacer.position)
-    .bind(spacer.kind)
-    .bind(spacer.style)
-    .bind(&spacer.text)
-    .bind(spacer.align)
-    .execute(&mut *tx)
-    .await?;
+    let position = order::last_channel(&mut tx, server_id, body.group_id).await?;
+    let spacer = body.look.insert(&mut tx, server_id, body.group_id, position).await?;
     if let Some(after) = body.after {
         order::place_channel(&mut tx, &access, spacer.group_id, spacer.id, after).await?;
     }
@@ -233,7 +254,7 @@ fn words(style: Style, value: &str) -> Result<String> {
 }
 
 /// Says which spacer it is about. Hidden from people who cannot view its group.
-fn entry(action: &'static str, spacer: &Spacer) -> Entry {
+pub fn entry(action: &'static str, spacer: &Spacer) -> Entry {
     let entry = Entry::new(action).place(spacer.group_id.map(Place::Group));
     entry.detail("style", spacer.style).detail("text", &spacer.text)
 }

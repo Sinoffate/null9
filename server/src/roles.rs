@@ -25,7 +25,7 @@ use crate::{
 
 type State = axum::extract::State<App>;
 
-const ROLES_PER_SERVER: i32 = 100;
+pub const ROLES_PER_SERVER: i32 = 100;
 
 #[derive(Clone, Serialize, sqlx::FromRow)]
 pub struct Role {
@@ -160,22 +160,59 @@ pub async fn create(
     if count >= ROLES_PER_SERVER {
         return Err(Error::Conflict("This server has too many roles."));
     }
-    sqlx::query("UPDATE roles SET position = position + 1 WHERE server_id = $1 AND position > 0")
-        .bind(server_id)
-        .execute(&mut *tx)
-        .await?;
+    make_room(&mut tx, server_id, 1).await?;
     let mut role = insert(&mut tx, server_id, &name, 1, permissions, body.color).await?;
     role.limits = limits;
     if !limits.is_empty() {
         limits.save(&mut tx, role.id).await?;
     }
-    let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
-    let entry = entry.detail("permissions", role.permissions).detail_if("color", role.color);
-    let entry = entry.detail_if("limits", role.limits.set());
-    entry.add(&mut tx, &access).await?;
+    created(&role).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(role)))
+}
+
+/// Leaves this many positions free just above "everyone".
+pub async fn make_room(db: &mut PgConnection, server_id: Uuid, count: i32) -> Result<()> {
+    sqlx::query("UPDATE roles SET position = position + $2 WHERE server_id = $1 AND position > 0")
+        .bind(server_id)
+        .bind(count)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// For the log.
+pub fn created(role: &Role) -> Entry {
+    let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
+    let entry = entry.detail("permissions", role.permissions).detail_if("color", role.color);
+    entry.detail_if("limits", role.limits.set())
+}
+
+/// Changes what every member may do, with the checks and the log of `update`.
+pub async fn set_everyone(
+    db: &mut PgConnection,
+    access: &Access,
+    permissions: Permissions,
+) -> Result<()> {
+    let id = everyone(db, access.server_id).await?;
+    let old = find(db, access.server_id, id).await?;
+    access.require_above(old.position)?;
+    require_grantable(access.server, old.permissions ^ permissions)?;
+    let limits = &old.limits;
+    require_settable(&access.limits, (old.permissions, limits), (permissions, limits))?;
+    let before = limited_holders(db, access, &old).await?;
+    sqlx::query("UPDATE roles SET permissions = $2 WHERE id = $1")
+        .bind(id)
+        .bind(permissions)
+        .execute(&mut *db)
+        .await?;
+    access.require_nobody_lifted(&before, &again(db, access.server_id, &before).await?)?;
+    Entry::new("role_updated")
+        .role(id)
+        .change("permissions", old.permissions, permissions)
+        .add_if_changed(db, access)
+        .await
 }
 
 pub async fn update(
@@ -541,7 +578,7 @@ async fn require_control(db: &mut PgConnection, access: &Access, role: &Role) ->
     Ok(())
 }
 
-async fn top_position(db: &mut PgConnection, server_id: Uuid) -> Result<i32> {
+pub async fn top_position(db: &mut PgConnection, server_id: Uuid) -> Result<i32> {
     let top = sqlx::query_scalar("SELECT max(position) FROM roles WHERE server_id = $1")
         .bind(server_id)
         .fetch_one(db)

@@ -72,6 +72,11 @@ pub struct Override {
 }
 
 impl Override {
+    /// From an app that knows the parts.
+    pub fn of_role(role_id: Uuid, Rules { allow, deny }: Rules) -> Self {
+        Self::new(Subject::Role(role_id), Body { allow, deny, knows_parts: true })
+    }
+
     fn new(subject: Subject, Body { allow, deny, knows_parts }: Body) -> Self {
         let (role_id, user_id) = match subject {
             Subject::Role(id) => (Some(id), None),

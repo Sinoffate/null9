@@ -17,6 +17,7 @@ mod limits;
 mod live;
 mod log;
 mod messages;
+mod move_in;
 mod notifications;
 mod order;
 mod overrides;
