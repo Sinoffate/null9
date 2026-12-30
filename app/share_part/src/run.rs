@@ -17,7 +17,7 @@ use crate::obs::receiver::{self, News};
 use crate::previews::{Previews, Small};
 use crate::process;
 use crate::protocol::{
-    Command, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
+    Command, Format, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
 };
 use crate::recorder::Recorder;
 use crate::share::{Ended, Share};
@@ -131,7 +131,11 @@ impl Session {
                     return Some(Why::Stopped);
                 }
                 (Command::Encoders, None) => {
-                    self.tell(&Report::Encoders { work: capture::encoders() });
+                    let (work, newer): (Vec<_>, Vec<_>) = capture::encoders()
+                        .into_iter()
+                        .partition(|(_, format)| *format == Format::H264);
+                    let work = work.into_iter().map(|(encoder, _)| encoder).collect();
+                    self.tell(&Report::Encoders { work, newer });
                     self.tell(&Report::Done { n });
                     return Some(Why::Stopped);
                 }
@@ -150,6 +154,9 @@ impl Session {
                     if !share.hold(is_held) {
                         return Some(Why::NotUnderstood);
                     }
+                }
+                (Command::Format(format), Some(share)) if !share.is_stream() => {
+                    share.encode_as(format);
                 }
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
@@ -210,7 +217,13 @@ impl Session {
 
     fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
         let with_sound = settings.sound_without.is_some();
-        let share = Share::new(settings.name.clone(), settings.limits, with_sound, self.reporter());
+        let share = Share::new(
+            settings.name.clone(),
+            settings.limits,
+            settings.format,
+            with_sound,
+            self.reporter(),
+        );
         let _ = self.share.set(share);
         let session = self.clone();
         thread::spawn(move || {

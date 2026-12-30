@@ -210,6 +210,27 @@ class HttpNull9Api implements Null9Api {
   };
 
   @override
+  Future<bool> hasInvitePage() async {
+    HttpClientRequest? request;
+    try {
+      return await () async {
+        final opened = request = await _client.getUrl(address.invitePage);
+        opened.followRedirects = false;
+        final response = await opened.close();
+        final isPage =
+            response.statusCode == HttpStatus.ok &&
+            response.headers.contentType?.mimeType == ContentType.html.mimeType;
+        // What it says does not matter.
+        await response.listen((_) {}).cancel();
+        return isPage;
+      }().timeout(timeout);
+    } on Exception {
+      request?.abort();
+      return false;
+    }
+  }
+
+  @override
   Future<HostInfo> about() async {
     final (status, text) = await _guard(
       (request) => () async {
@@ -1112,6 +1133,14 @@ class HttpNull9Api implements Null9Api {
         '/channels/$channelId/notifications',
         body: {'level': level?.name},
       );
+
+  @override
+  Future<void> muteServer(String serverId, bool on) =>
+      _ask('PUT', '/servers/$serverId/notifications/mute', body: {'on': on});
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) =>
+      _ask('PUT', '/channels/$channelId/notifications/mute', body: {'on': on});
 
   @override
   void close() => _client.close(force: true);

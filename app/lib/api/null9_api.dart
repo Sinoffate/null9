@@ -174,6 +174,9 @@ abstract interface class Null9Api {
     String? roleId,
   });
 
+  /// Whether the server has the page that the link of an invite opens. Older ones don't.
+  Future<bool> hasInvitePage();
+
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
 
@@ -342,6 +345,8 @@ abstract interface class Null9Api {
 
   /// A [level] of null makes the channel follow its server.
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
+  Future<void> muteServer(String serverId, bool on);
+  Future<void> muteChannel(String channelId, bool on);
 
   void close();
 }

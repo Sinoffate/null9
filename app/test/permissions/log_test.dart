@@ -6,6 +6,8 @@ import 'package:null9/permissions/log_text.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/palette.dart';
 
+import 'package:null9/streamer_mode/streamer_mode.dart';
+
 import 'open_app.dart';
 
 LogEntry entry(
@@ -340,6 +342,27 @@ void main() {
         label: value,
     };
   }
+
+  testDesktop('streamer mode hides the address of Seerr', (tester) async {
+    final changed = entry(
+      'server_updated',
+      details: {
+        'seerr_address': {'from': null, 'to': 'https://a.example'},
+      },
+    );
+    const label = 'Address of Seerr, for films and series';
+    var found = await details(tester, changed);
+    expect(found['$label, before'], 'None');
+    expect(found['$label, now'], 'https://a.example');
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(Scaffold).first);
+    found = {
+      for (final (label, value) in logDetails(context, it.session, changed))
+        label: value,
+    };
+    expect(found['$label, now'], 'Hidden by streamer mode');
+  });
 
   testDesktop('the details say who, when and what it was before', (
     tester,

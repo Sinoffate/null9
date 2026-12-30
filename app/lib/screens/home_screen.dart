@@ -58,6 +58,7 @@ import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
 import 'channel_settings.dart';
+import '../requests/requests_view.dart';
 import 'join_call.dart';
 import 'more_below.dart';
 import 'parts.dart';
@@ -83,7 +84,16 @@ import 'share_viewers.dart';
 import 'who_is_here.dart';
 
 /// What takes the place of the channel.
-enum _Pane { channel, streams, threads, search, settings, server, watching }
+enum _Pane {
+  channel,
+  streams,
+  requests,
+  threads,
+  search,
+  settings,
+  server,
+  watching,
+}
 
 /// Servers, channels and what is open in them.
 class HomeScreen extends StatefulWidget {
@@ -974,6 +984,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 store: widget.notifications.store,
                 serverId: server.id,
                 channelId: channel.id,
+                channelName: channel.name,
               ),
             if (channel.temporary != null)
               TemporaryChannelMenu(session: session, channel: channel)
@@ -1098,6 +1109,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  bool get _canRequest =>
+      _session.seerrAddress != null &&
+      widget.app.seerr != null &&
+      widget.app.plex != null;
+
   /// What is open instead of a channel. Null on a phone for the list of
   /// settings, which takes the place of the channels.
   Widget? _paneView({required bool isPhone}) {
@@ -1157,6 +1173,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _openStream(stream);
           },
           onWindow: _openStreamWindow,
+        ),
+      ),
+      _Pane.requests when _canRequest => (
+        'Requests on Plex',
+        'Films and series for the Plex server of $name',
+        RequestsView(
+          key: ValueKey((_session.serverId, _session.seerrAddress)),
+          serverId: _session.serverId!,
+          address: _session.seerrAddress!,
+          accounts: widget.app.seerr!,
+          plex: widget.app.plex!,
         ),
       ),
       _Pane.threads => (
@@ -1507,6 +1534,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.search => _show(_Pane.search),
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
+        InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
         InterfacePage.serverSettings => _openServerSettings(isPhone: isPhone),
         InterfacePage.people => _showPeople(of: _peopleChannel),
@@ -1577,22 +1605,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required bool hasRoomBeside,
     void Function(Channel channel)? onSelected,
     bool isPhone = false,
-  }) => ChannelList(
-    session: _session,
-    settings: widget.settings,
-    recordings: _recordings,
-    whispers: _whispers,
-    volumes: _volumes,
-    onSelected: onSelected ?? _choose,
-    onShown: _open,
-    onThreads: () => _show(_Pane.threads),
-    onBeside: hasRoomBeside ? _beside.show : null,
-    isInThreads: _pane == _Pane.threads,
-    onStreams: _showStreams,
-    isInStreams: _pane == _Pane.streams || _shownStream != null,
-    onSettings: () => _openServerSettings(isPhone: isPhone),
-    onPeople: isPhone ? _showPeople : null,
-    showSelection: !isPhone,
+  }) => ListenableBuilder(
+    listenable: Listenable.merge([
+      widget.notifications.store.settings,
+      widget.notifications.store.isLoaded,
+    ]),
+    builder: (context, _) => ChannelList(
+      session: _session,
+      settings: widget.settings,
+      recordings: _recordings,
+      whispers: _whispers,
+      volumes: _volumes,
+      notifications: widget.notifications.store,
+      onSelected: onSelected ?? _choose,
+      onShown: _open,
+      onThreads: () => _show(_Pane.threads),
+      onBeside: hasRoomBeside ? _beside.show : null,
+      isInThreads: _pane == _Pane.threads,
+      onStreams: _showStreams,
+      isInStreams: _pane == _Pane.streams || _shownStream != null,
+      onRequests: _canRequest ? () => _show(_Pane.requests) : null,
+      isInRequests: _pane == _Pane.requests,
+      onSettings: () => _openServerSettings(isPhone: isPhone),
+      onPeople: isPhone ? _showPeople : null,
+      showSelection: !isPhone,
+    ),
   );
 
   Widget _desktop(Palette palette, double width) {

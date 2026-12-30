@@ -755,6 +755,11 @@ class FakeNull9Api implements Null9Api {
     onUpdateServer?.call();
   }
 
+  bool invitePage = true;
+
+  @override
+  Future<bool> hasInvitePage() async => invitePage;
+
   @override
   Future<HostInfo> about() async {
     _check('about');
@@ -1406,6 +1411,18 @@ class FakeNull9Api implements Null9Api {
   ) async {
     _check('notify $channelId ${level?.name}');
     notifications = notifications.withChannel(channelId, level);
+  }
+
+  @override
+  Future<void> muteServer(String serverId, bool on) async {
+    _check('mute $serverId $on');
+    notifications = notifications.withServerMuted(serverId, on);
+  }
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) async {
+    _check('mute $channelId $on');
+    notifications = notifications.withChannelMuted(channelId, on);
   }
 
   @override
