@@ -43,6 +43,14 @@ compose() { docker compose --project-directory "$dir" "$@"; }
 in_database() { compose exec -T database "$@"; }
 setting() { sed -n "s/^$1=//p" "$dir/.env" | tail -n 1; }
 label() { docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1"; }
+# Docker's time in seconds since 1970. It can be in the machine's own time zone, such as
+# 2026-12-30T01:48:00.51-08:00.
+seconds() {
+    jq -ern --arg time "$1" '$time
+        | capture("^(?<date>[0-9-]+T[0-9:]+)([.][0-9]+)?(Z|(?<sign>[+-])(?<h>[0-9]{2}):(?<m>[0-9]{2}))$")
+        | (.date + "Z" | fromdateiso8601)
+            - (if .sign then (.sign + "1" | tonumber) * ((.h | tonumber) * 3600 + (.m | tonumber) * 60) else 0 end)'
+}
 postgres_version() { sed -n 's/^ *image: postgres:\([0-9]*\).*/\1/p' "$1/compose.yaml"; }
 
 # Address, file and the most bytes. What arrives counts for nothing until it is checked.
@@ -93,8 +101,7 @@ fetch() {
     [ "$(uname -m)" = x86_64 ] || return 1
     problem=failed
     now=$(label "$1") || return 1
-    made=$(docker inspect --format '{{.Created}}' "$1" | cut -c 1-19) || return 1
-    made=$(date -u -D '%Y-%m-%dT%H:%M:%S' -d "$made" +%s) || return 1
+    made=$(seconds "$(docker inspect --format '{{.Created}}' "$1")") || return 1
     problem=download
     get "$api" "$work/releases" 20000000 || return 1
     tags=$(newer "$now" < "$work/releases") || return 1
@@ -267,6 +274,9 @@ finish() {
 # Puts back what was there. Nobody could reach the server in between, so nothing gets lost.
 undo() {
     tell working going-back
+    # Going back removes the containers of the new version, and their logs with them.
+    log "the last lines of what did not work:"
+    compose logs --no-color --tail 40 server livekit database >&2
     stop_all_but_database
     if [ "$(cat "$work/phase")" != stopped ]; then
         tar -xf "$work/before.tar" -C "$dir" || return 1

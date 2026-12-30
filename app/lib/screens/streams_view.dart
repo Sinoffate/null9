@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart';
+import '../share_check/share_picks.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
@@ -54,6 +55,7 @@ Future<Message?> startStream(
           limitsInWords: limitsInWords(server.screenLimits),
           sendTest: session.api.testUpload,
           startsWithEncoder: encoderIn(settings),
+          startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),
           maySpeak: channel.may('speak'),
           maySendSound: channel.may('share_sound'),
@@ -73,6 +75,7 @@ Future<Message?> startStream(
     );
     if (choice == null || !context.mounted) return null;
     keepEncoder(settings, choice.encoder);
+    choice.picks?.save(settings);
     rememberSound(settings, withSound: choice.withSound);
     Message? made;
     await attemptCall(context, () async {

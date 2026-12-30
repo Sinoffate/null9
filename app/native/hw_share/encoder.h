@@ -1,4 +1,4 @@
-// Encodes the pictures of a share on the graphics card, as H.264 or H.265.
+// Encodes the pictures of a share on the graphics card, as H.264, H.265 or AV1.
 //
 // There are two ways. NVENC is NVIDIA's own, and has presets that trade speed for quality.
 // Media Foundation is a part of Windows. The makers' drivers add their encoders to it, so it
