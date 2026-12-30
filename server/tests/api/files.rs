@@ -9,7 +9,7 @@ use tokio::io::AsyncWriteExt;
 use crate::common::{TestServer, text};
 
 /// Every file on the server's disk.
-fn on_disk(dir: &Path) -> Vec<String> {
+pub fn on_disk(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
         if entry.file_type().unwrap().is_dir() {

@@ -309,10 +309,22 @@ restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "
 echo "ok: shared files are restored too"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
+kept_leftover=files/kept/00000000-0000-4000-8000-0000000000fe
+reported=files/kept/00000000-0000-4000-8000-0000000000fd
 stray=files/zz/$file
-mkdir -p files/ff files/zz files/partial
+mkdir -p files/ff files/zz files/partial files/kept
 echo stray > "$stray"
 echo left > "$leftover"
+echo left > "$kept_leftover"
+echo reported > "$reported"
+docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev/null <<EOF
+INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
+    VALUES ('00000000-0000-4000-8000-000000000001', 'TEST', true, 'file', 'someone',
+        now() + interval '1 day', '', '{}');
+INSERT INTO report_files (report_id, file_id, position, name, size)
+    VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000fd', 0,
+        'reported.txt', 9);
+EOF
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
     echo "FAIL: clear-files.sh went on without a yes" >&2
@@ -330,11 +342,14 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ -e "$kept_leftover" ] || [ ! -e "$reported" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi
 expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
+copy=$(docker compose exec -T server /null9-server report TEST file 1)
+[ "$copy" = reported ] || { echo "FAIL: a reported file could not be read, got '$copy'" >&2; exit 1; }
+echo "ok: whoever runs the machine can read a reported file"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {

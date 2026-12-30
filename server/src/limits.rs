@@ -68,6 +68,9 @@ pub struct Limits {
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
+    reports: Bucket<Uuid>,
+    /// Apart from the others, so that nothing stands in the way of a serious one.
+    host_reports: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
@@ -104,6 +107,8 @@ impl Default for Limits {
             typing: Bucket::new(10.0, 1.0),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
+            reports: Bucket::new(10.0, 1.0 / 300.0),
+            host_reports: Bucket::new(10.0, 1.0 / 300.0),
             activity: Bucket::new(5.0, 0.25),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
@@ -205,6 +210,10 @@ impl Limits {
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
         self.pokes_of_one.take((user, target))?;
         self.pokes.take(user)
+    }
+
+    pub fn report(&self, user: Uuid, is_for_host: bool) -> Result<()> {
+        if is_for_host { self.host_reports.take(user) } else { self.reports.take(user) }
     }
 
     /// Every app that shares a server with this person hears of it.

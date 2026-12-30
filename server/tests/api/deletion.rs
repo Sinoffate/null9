@@ -36,6 +36,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("certificates.name", "goes with the row"),
     ("certificates.user_id", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("hidden_messages.body", "goes with the row"),
+    ("hidden_messages.files", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("log.actor_id", "emptied"),
@@ -52,6 +54,15 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
+    ("report_files.name", "goes with the row, and the file with it"),
+    ("report_senders.user_id", "emptied"),
+    ("report_senders.words", "emptied, also when someone else wrote it about them"),
+    ("reports.body", "emptied"),
+    ("reports.closed_by", "emptied"),
+    ("reports.excerpt", "emptied"),
+    ("reports.note", "emptied"),
+    ("reports.taken_by", "emptied"),
+    ("reports.user_id", "emptied"),
     ("security_keys.name", "goes with the row"),
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
@@ -76,7 +87,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// Columns that say nothing about a person, or nothing without one from the list above in
 /// the same row. `call_groups.state` names the people in a call, in a form that this test
 /// cannot search. It has a test of its own in `keys.rs`. `servers.owner_id` is never
-/// theirs, because someone who owns a server cannot go.
+/// theirs, because someone who owns a server cannot go. `reports.username` is only there in a
+/// report to the host, which stays whole until its end date. That has a test in `reports.rs`.
 const OTHERS: &str = "
     bans: server_id created_at
     call_groups: channel_id state
@@ -88,10 +100,11 @@ const OTHERS: &str = "
         emoji color sound_mode sound_kbps
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
+    hidden_messages: message_id report_id
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
-        role_name place_name
+        report_id role_name place_name
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify join_sound_off
     mentions: message_id channel_id seq
@@ -102,6 +115,11 @@ const OTHERS: &str = "
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
+    report_files: report_id file_id position size
+    report_openings: report_id opened_at what
+    report_senders: report_id reason created_at
+    reports: id code server_id for_host kind username rank_role_id channel_id message_id file_id
+        sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
     roles: id server_id name position permissions color
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
@@ -219,10 +237,30 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
         files.push(file);
     }
-    zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);
+    let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
+    let shared = text(&zan.post_message(channel, shared).await.ok(201)["id"]);
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
+
+    // A report about them, about a message that is hidden now, one from private messages, and
+    // one that they sent and one that they dealt with.
+    let reports = format!("/servers/{id}/reports");
+    let words = "zanzibar again";
+    let body = json!({ "message_id": shared, "reason": "spam", "words": words });
+    let code = text(&bob.post(&reports, body).await.ok(201)["code"]);
+    let close = json!({ "outcome": "acted", "note": "zanzibar did it" });
+    ann.post(&format!("{reports}/{code}/close"), close.clone()).await.ok(204);
+    ann.post(&format!("{reports}/{code}/reopen"), json!({})).await.ok(204);
+    ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
+    let body = json!({ "user_id": zan.id, "reason": "threats", "from_private_messages": true,
+        "excerpt": ["zanzibar is coming"] });
+    bob.post(&reports, body).await.ok(201);
+    let body = json!({ "user_id": bob.id, "reason": "other", "words": "zanzibar saw it" });
+    let code = text(&zan.post(&reports, body).await.ok(201)["code"]);
+    zan.put(&format!("{reports}/{code}/taken"), json!({})).await.ok(204);
+    let close = json!({ "outcome": "acted" });
+    zan.post(&format!("{reports}/{code}/close"), close).await.ok(204);
     let why = json!({ "minutes": 5, "reason": "spam" });
     zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
     let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);

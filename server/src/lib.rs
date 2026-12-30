@@ -18,6 +18,8 @@ use tokio::{
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
+use reports::handling;
+
 pub mod about;
 mod access;
 pub mod accounts;
@@ -58,6 +60,7 @@ mod previews;
 mod priority;
 mod profiles;
 mod reactions;
+pub mod reports;
 mod roles;
 mod security_keys;
 mod servers;
@@ -253,6 +256,20 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/reports", get(handling::list).post(reports::send))
+        .route("/servers/{server}/reports/sent", get(reports::list_sent))
+        .route("/servers/{server}/reports/readers", get(reports::readers))
+        .route(
+            "/servers/{server}/reports/{code}/taken",
+            put(handling::take).delete(handling::let_go),
+        )
+        .route(
+            "/servers/{server}/reports/{code}/hidden",
+            put(handling::hide).delete(handling::show_again),
+        )
+        .route("/servers/{server}/reports/{code}/pass-on", post(handling::pass_on))
+        .route("/servers/{server}/reports/{code}/close", post(handling::close))
+        .route("/servers/{server}/reports/{code}/reopen", post(handling::reopen))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
             "/servers/{server}/members/{user}/join-sound/off",

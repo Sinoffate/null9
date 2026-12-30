@@ -65,6 +65,7 @@ permissions! {
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
     POKE = 45, "poke";
+    HANDLE_REPORTS = 49, "handle_reports";
 }
 
 impl Permissions {
@@ -134,6 +135,7 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
+            | Self::HANDLE_REPORTS.0
             | Self::VIEW_LOG.0,
     );
 
@@ -220,9 +222,10 @@ impl Rules {
     /// given, so the names don't say what the person meant. Only a broad permission that they
     /// changed says something about its parts, and everything else stays as it is in `stored`.
     pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
-        // `poke` came later and is no part of anything. An app that doesn't know it sends it
-        // back as it was, so for that one the names do say what the person meant.
-        let unknown = !(Permissions((1 << 22) - 1) | Permissions::POKE);
+        // These came later and are no part of anything. An app that doesn't know them sends them
+        // back as they were, so for these the names do say what the person meant.
+        let later = Permissions::POKE | Permissions::HANDLE_REPORTS;
+        let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
             deny: self.deny & !unknown | stored.deny & unknown,
@@ -297,9 +300,12 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 46);
+        assert_eq!(Permissions::ALL.each().count(), 47);
         let everyone = Permissions::RECORD_CALLS | Permissions::USE_JOIN_SOUND | Permissions::POKE;
-        for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
+        // Nobody gets this one until someone decides that they may read reports.
+        let nobody = Permissions::HANDLE_REPORTS;
+        let new = Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && *p != nobody);
+        for (permission, name) in new {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
             assert_eq!(origins + usize::from(everyone.contains(permission)), 1, "{name}");

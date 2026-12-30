@@ -417,40 +417,52 @@ pub async fn delete(
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
-    let deleted = sqlx::query(
-        "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(message_id)
-    .execute(&mut *tx)
-    .await?;
-    if deleted.rows_affected() > 0 {
-        set_mentions(&mut tx, access.server_id, message_id, "").await?;
-        sqlx::query("DELETE FROM files WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
+    // If it was hidden because of a report, nobody can show it again.
+    sqlx::query("DELETE FROM hidden_messages WHERE message_id = $1")
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await?;
+    let deleted = erase(&mut tx, access.server_id, &message).await?;
+    if deleted && message.author_id != caller.user_id {
+        // About the message, never what it said or what its files were called.
+        Entry::new("message_deleted")
+            .place(Place::Channel(message.channel_id))
+            .person(message.author_id)
+            .detail("message_id", message_id)
+            .moment("sent_at", message.created_at)
+            .detail("files", message.files.len())
+            .detail("is_reply", message.thread_root_id.is_some())
+            .add(&mut tx, &access)
             .await?;
-        sqlx::query("DELETE FROM reactions WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await?;
-        let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
-        events::emit(&mut tx, access.server_id, event).await?;
-        if message.author_id != caller.user_id {
-            // About the message, never what it said or what its files were called.
-            Entry::new("message_deleted")
-                .place(Place::Channel(message.channel_id))
-                .person(message.author_id)
-                .detail("message_id", message_id)
-                .moment("sent_at", message.created_at)
-                .detail("files", message.files.len())
-                .detail("is_reply", message.thread_root_id.is_some())
-                .add(&mut tx, &access)
-                .await?;
-        }
-        tx.commit().await?;
+    }
+    tx.commit().await?;
+    if deleted {
         app.wake_file_removal();
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lock the server first, and call `App::wake_file_removal` after committing. False if the
+/// message was already deleted.
+pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) -> Result<bool> {
+    let deleted = sqlx::query(
+        "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(message.id)
+    .execute(&mut *db)
+    .await?;
+    if deleted.rows_affected() == 0 {
+        return Ok(false);
+    }
+    set_mentions(db, server_id, message.id, "").await?;
+    for query in
+        ["DELETE FROM files WHERE message_id = $1", "DELETE FROM reactions WHERE message_id = $1"]
+    {
+        sqlx::query(query).bind(message.id).execute(&mut *db).await?;
+    }
+    let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
+    events::emit(db, server_id, event).await?;
+    Ok(true)
 }
 
 /// Marks everything up to `seq` as read. Never moves backwards, so that a slow
@@ -518,7 +530,7 @@ pub async fn search(
 
 /// Records who a message mentions, and returns those it did not mention before. Ids of
 /// people outside the server are ignored.
-async fn set_mentions(
+pub async fn set_mentions(
     db: &mut PgConnection,
     server_id: Uuid,
     message_id: Uuid,

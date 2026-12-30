@@ -242,7 +242,9 @@ impl Phone {
             | Personal::CallRemoved { .. }
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
-            | Personal::WhispersChanged => false,
+            | Personal::WhispersChanged
+            | Personal::ReportsChanged { .. }
+            | Personal::ReportHandled { .. } => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true

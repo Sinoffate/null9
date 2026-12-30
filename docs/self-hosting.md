@@ -442,6 +442,61 @@ name, messages, files and reactions for everyone, and can't be undone.
 - Backups you made before still hold everything. Delete old ones when you no longer need
   them. If you restore one, the account is back, so delete it again.
 
+### Reports that only you can read
+
+People can report messages, files and other people. Moderators of the server handle most
+reports in the app. These come only to you, and no moderator, administrator or owner learns of
+them:
+
+- sexual abuse or other harm to a child
+- intimate images shared without consent
+- anything about the owner of a server
+
+When one comes in, and at each start while one is open, the server writes "there is a report
+that only you can read" to its output. It can't send you a message yet, so look at least
+once a week, and more often on a server with strangers:
+
+```sh
+docker compose exec -T server /null9-server reports
+```
+
+Each report has a code such as `K7QM`. To read it, and then to act on it:
+
+```sh
+docker compose exec -T server /null9-server report K7QM
+docker compose exec -T server /null9-server report K7QM hide
+docker compose exec -T server /null9-server report K7QM close
+```
+
+- `hide` takes the message away from everyone at once, and `show-again` brings it back. The text
+  and files stay with the report.
+- `report K7QM file 1 > copy` writes a copy of a file. **Don't open or copy anything that may show
+  abuse of a child** unless the authority you report to asks for it. In many places that is a
+  crime even for you. The report says who, when, where and which file, without showing it.
+- The server notes each time that a report is read or a file is copied, and shows that in the report.
+- To remove the person, ban them in the app or [delete their account](#delete-an-account). The
+  report stays whole, with its files and their username, also if they delete the account
+  themselves or the owner deletes the server.
+
+**What the law may ask of you.** Learning of sexual abuse of a child can bring duties, and
+deleting everything can break them.
+
+1. Hide the message. Don't pass the material on to anyone else, also not to moderators.
+2. Report it. In the United States that is the [CyberTipline](https://report.cybertip.org/), and
+   providers have to. Elsewhere, contact the police or your national hotline.
+3. Keep the report for as long as the law or the authority asks. Null9 keeps it for a year from when it
+   came to you, which is our choice and no legal advice. Change the end date with `keep` and a number of days from now,
+   up to 730. You can repeat that. With `keep 0` it is erased within the hour, for good:
+
+   ```sh
+   docker compose exec -T server /null9-server report K7QM keep 400
+   ```
+
+4. Ask a lawyer where you live, before you need the answer.
+
+[Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
+them. Keep them as private as the server itself.
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with

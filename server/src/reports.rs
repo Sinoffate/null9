@@ -1,0 +1,558 @@
+//! Lets people report a message, a file or a person. Moderators work through the reports in
+//! `handling`. The most serious ones, and those about the owner, go only to whoever runs the
+//! machine, who reads them with the commands in `host`.
+//!
+//! Three rules hold everywhere:
+//! - Nobody learns who reported something, except the host.
+//! - `readable` alone decides which reports someone may know about. Everyone else gets the same
+//!   answer as if the report did not exist.
+//! - The words of a report never reach the log, a notification or the server's own output.
+
+pub(crate) mod handling;
+pub mod host;
+
+use axum::http::StatusCode;
+use rand::seq::IndexedRandom;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::Access,
+    auth::Caller,
+    error::{Error, Result, invalid, is_duplicate},
+    events::{self, Personal},
+    extract::{Json, Path, Query},
+    messages, overrides,
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+const WORDS_CHARS: usize = 1_000;
+const WORDS_LINES: usize = 20;
+/// Private messages that one report can hold, and how long they can be together.
+const EXCERPTS: usize = 20;
+const EXCERPT_CHARS: usize = 16_000;
+/// How long a report to the host is kept, unless they choose something else.
+const HOST_DAYS: i32 = 365;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Reason {
+    Spam,
+    Harassment,
+    Threats,
+    PrivateInformation,
+    IntimateImage,
+    HarmToChild,
+    Other,
+}
+
+impl Reason {
+    /// These go to whoever runs the machine, and not to moderators.
+    fn is_for_host(self) -> bool {
+        matches!(self, Self::IntimateImage | Self::HarmToChild)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum Kind {
+    Message,
+    File,
+    Person,
+    PrivateMessage,
+}
+
+/// Names exactly one of a message, a file and a person.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Send {
+    message_id: Option<Uuid>,
+    file_id: Option<Uuid>,
+    user_id: Option<Uuid>,
+    /// With `user_id`: the voice channel where something was said.
+    channel_id: Option<Uuid>,
+    /// With `user_id`: it is about what they wrote in private messages.
+    #[serde(default)]
+    from_private_messages: bool,
+    /// The private messages of that person that the reporter chose to show.
+    #[serde(default)]
+    excerpt: Vec<String>,
+    reason: Reason,
+    #[serde(default)]
+    words: String,
+}
+
+/// What a report is about, once that is checked.
+struct Target {
+    kind: Kind,
+    user_id: Uuid,
+    channel_id: Option<Uuid>,
+    message_id: Option<Uuid>,
+    file_id: Option<Uuid>,
+    body: String,
+    sent_at: Option<OffsetDateTime>,
+}
+
+/// A report as whoever sent it sees it.
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Sent {
+    code: String,
+    kind: Kind,
+    /// Empty if they can't see the channel any more.
+    channel_id: Option<Uuid>,
+    reason: Reason,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+    state: String,
+}
+
+/// Selects `Sent` for the person $1. If someone else reported the same thing before and it was
+/// already taken, saying so would give that away.
+macro_rules! select_sent {
+    ($rest:literal) => {
+        concat!(
+            "SELECT r.code, r.kind, r.channel_id, s.reason, s.created_at,
+                 CASE WHEN r.handled_at > s.created_at THEN 'done'
+                      WHEN r.taken_at > s.created_at THEN 'taken' ELSE 'sent' END AS state
+             FROM report_senders s JOIN reports r ON r.id = s.report_id
+             WHERE s.user_id = $1 AND ",
+            $rest
+        )
+    };
+}
+
+/// The answer is `201` for a new report, and `200` with the first one for a repeated one.
+pub async fn send(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<Send>,
+) -> Result<(StatusCode, Json<Sent>)> {
+    let words = text::lines("What you added", &body.words, WORDS_CHARS, WORDS_LINES)?;
+    check_excerpt(&body)?;
+    let must_explain = body.reason == Reason::Other
+        || body.channel_id.is_some()
+        || body.from_private_messages && body.excerpt.is_empty();
+    if words.is_empty() && must_explain {
+        return invalid("Say in your own words what happened.");
+    }
+    app.limits.report(caller.user_id, body.reason.is_for_host())?;
+
+    let mut tx = app.db.begin().await?;
+    // Checked before the lock as well, so that outsiders cannot make members wait.
+    Access::load(&mut tx, server_id, caller.user_id).await?;
+    let access = overrides::lock(&mut tx, server_id, caller).await?;
+    let target = find_target(&mut tx, &access, &body).await?;
+    if target.user_id == caller.user_id {
+        return invalid("You can't report yourself.");
+    }
+    let is_owner: bool = sqlx::query_scalar("SELECT owner_id = $2 FROM servers WHERE id = $1")
+        .bind(server_id)
+        .bind(target.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let for_host = body.reason.is_for_host() || is_owner;
+
+    let (id, is_new) = match find_same(&mut tx, &access, &target, for_host, &words).await? {
+        Same::Own(id) => return Ok((StatusCode::OK, Json(sent(&mut tx, caller, id).await?))),
+        Same::Others(id) => (id, false),
+        Same::None => (insert(&mut tx, &access, &target, for_host, &body.excerpt).await?, true),
+    };
+    sqlx::query(
+        "INSERT INTO report_senders (report_id, user_id, reason, words) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .bind(body.reason)
+    .bind(words)
+    .execute(&mut *tx)
+    .await?;
+    if !for_host {
+        tell_readers(&mut tx, server_id, id, is_new).await?;
+    }
+    let sent = sent(&mut tx, caller, id).await?;
+    tx.commit().await?;
+    if for_host && is_new {
+        host::announce();
+    }
+    Ok((StatusCode::CREATED, Json(sent)))
+}
+
+fn check_excerpt(body: &Send) -> Result<()> {
+    if body.user_id.is_none() && (body.channel_id.is_some() || body.from_private_messages)
+        || body.channel_id.is_some() && body.from_private_messages
+        || !body.from_private_messages && !body.excerpt.is_empty()
+    {
+        return invalid("Those parts of a report don't go together.");
+    }
+    if body.reason.is_for_host() && !body.excerpt.is_empty() {
+        return invalid("For this reason, describe what happened and don't send the messages.");
+    }
+    text::at_most("The number of messages", body.excerpt.len(), EXCERPTS)?;
+    for message in &body.excerpt {
+        text::message(message, false)?;
+    }
+    let chars = body.excerpt.iter().map(|message| message.chars().count()).sum();
+    text::at_most("The length of the messages together", chars, EXCERPT_CHARS)
+}
+
+/// Lock the server first. Fails with `NotFound` for what the caller can't see.
+async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Result<Target> {
+    let (message_id, kind) = match (body.message_id, body.file_id, body.user_id) {
+        (Some(id), None, None) => (id, Kind::Message),
+        (None, Some(id), None) => {
+            let holder: Option<Uuid> =
+                sqlx::query_scalar("SELECT message_id FROM files WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut *db)
+                    .await?;
+            (holder.ok_or(Error::NotFound)?, Kind::File)
+        }
+        (None, None, Some(user_id)) => {
+            Access::load(db, access.server_id, user_id).await?;
+            if let Some(channel_id) = body.channel_id {
+                let kind: Option<bool> = sqlx::query_scalar(
+                    "SELECT kind = 'voice' FROM channels WHERE id = $1 AND server_id = $2",
+                )
+                .bind(channel_id)
+                .bind(access.server_id)
+                .fetch_optional(&mut *db)
+                .await?;
+                if kind.is_none() || !access.can_view(channel_id) {
+                    return Err(Error::NotFound);
+                }
+                if kind == Some(false) {
+                    return invalid("That is not a voice channel.");
+                }
+            }
+            let private = body.from_private_messages;
+            return Ok(Target {
+                kind: if private { Kind::PrivateMessage } else { Kind::Person },
+                user_id,
+                channel_id: body.channel_id,
+                message_id: None,
+                file_id: None,
+                body: String::new(),
+                sent_at: None,
+            });
+        }
+        _ => return invalid("Report a message, a file or a person."),
+    };
+    let (message, there) = messages::find_visible(db, message_id, access.user_id).await?;
+    if there.server_id != access.server_id || message.deleted {
+        return Err(Error::NotFound);
+    }
+    Ok(Target {
+        kind,
+        user_id: message.author_id,
+        channel_id: Some(message.channel_id),
+        message_id: Some(message_id),
+        file_id: body.file_id,
+        body: message.body,
+        sent_at: Some(message.created_at),
+    })
+}
+
+enum Same {
+    /// The caller already reported this.
+    Own(Uuid),
+    /// Someone else did, and it is still open.
+    Others(Uuid),
+    None,
+}
+
+/// Counts several reports about the same thing as one. A message that was edited since is not the
+/// same thing, or a harmless report could cover for what it says now.
+async fn find_same(
+    db: &mut PgConnection,
+    access: &Access,
+    target: &Target,
+    for_host: bool,
+    words: &str,
+) -> Result<Same> {
+    // What someone says about private messages is theirs alone.
+    if target.kind == Kind::PrivateMessage {
+        return Ok(Same::None);
+    }
+    let same: Vec<(Uuid, bool, Option<String>)> = sqlx::query_as(
+        "SELECT r.id, r.closed_at IS NULL, s.words
+         FROM reports r LEFT JOIN report_senders s ON s.report_id = r.id AND s.user_id = $1
+         WHERE r.server_id = $2 AND r.user_id = $3 AND r.for_host = $4
+             AND r.message_id IS NOT DISTINCT FROM $5 AND r.body = $6
+             AND r.channel_id IS NOT DISTINCT FROM $7 AND r.kind <> 'private_message'
+         ORDER BY r.created_at DESC",
+    )
+    .bind(access.user_id)
+    .bind(access.server_id)
+    .bind(target.user_id)
+    .bind(for_host)
+    .bind(target.message_id)
+    .bind(&target.body)
+    .bind(target.channel_id)
+    .fetch_all(db)
+    .await?;
+    // A person can do something else later, so there new words make a new report.
+    let is_own = |(_, is_open, own): &&(Uuid, bool, Option<String>)| match own {
+        Some(own) => target.message_id.is_some() || *is_open && (words.is_empty() || own == words),
+        None => false,
+    };
+    if let Some((id, ..)) = same.iter().find(is_own) {
+        return Ok(Same::Own(*id));
+    }
+    let of_others = same.iter().find(|(_, is_open, own)| *is_open && own.is_none());
+    Ok(of_others.map_or(Same::None, |(id, ..)| Same::Others(*id)))
+}
+
+/// Saves a report with its own copy of a message, because the author can delete it a moment
+/// later.
+async fn insert(
+    db: &mut PgConnection,
+    access: &Access,
+    target: &Target,
+    for_host: bool,
+    excerpt: &[String],
+) -> Result<Uuid> {
+    let id = Uuid::new_v4();
+    let code = free_code(db).await?;
+    let inserted = sqlx::query(
+        "INSERT INTO reports (id, code, server_id, for_host, kind, user_id, username, rank_role_id,
+             channel_id, message_id, file_id, body, sent_at, excerpt, keep_until)
+         VALUES ($1, $2, $3, $4, $5, $6,
+             CASE WHEN $4 THEN (SELECT username FROM users WHERE id = $6) END,
+             (SELECT o.id FROM member_roles h JOIN roles o ON o.id = h.role_id
+              WHERE h.server_id = $3 AND h.user_id = $6 ORDER BY o.position DESC LIMIT 1),
+             $7, $8, $9, $10, $11, $12,
+             CASE WHEN $4 THEN now() + make_interval(days => $13) END)",
+    )
+    .bind(id)
+    .bind(code)
+    .bind(access.server_id)
+    .bind(for_host)
+    .bind(target.kind)
+    .bind(target.user_id)
+    .bind(target.channel_id)
+    .bind(target.message_id)
+    .bind(target.file_id)
+    .bind(&target.body)
+    .bind(target.sent_at)
+    .bind(excerpt)
+    .bind(HOST_DAYS)
+    .execute(&mut *db)
+    .await;
+    match inserted {
+        // Another server took the same code at this moment.
+        Err(e) if is_duplicate(&e) => return Err(Error::Unavailable("Try again.")),
+        other => other?,
+    };
+    sqlx::query(
+        "INSERT INTO report_files (report_id, file_id, position, name, size)
+         SELECT $1, id, position, name, size FROM files WHERE message_id = $2",
+    )
+    .bind(id)
+    .bind(target.message_id)
+    .execute(db)
+    .await?;
+    Ok(id)
+}
+
+/// Letters and digits that are hard to mix up. Someone who guesses a code learns nothing,
+/// because it only leads to reports that they can read anyway.
+async fn free_code(db: &mut PgConnection) -> Result<String> {
+    const SIGNS: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    for _ in 0..20 {
+        let code: String = {
+            let mut rng = rand::rng();
+            (0..4).filter_map(|_| SIGNS.choose(&mut rng)).map(|sign| char::from(*sign)).collect()
+        };
+        let is_taken: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM reports WHERE code = $1)")
+                .bind(&code)
+                .fetch_one(&mut *db)
+                .await?;
+        if !is_taken {
+            return Ok(code);
+        }
+    }
+    Err(Error::Unavailable("There are too many reports. Try again later."))
+}
+
+async fn sent(db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<Sent> {
+    let found = sqlx::query_as(select_sent!("r.id = $2"));
+    Ok(found.bind(caller.user_id).bind(id).fetch_one(db).await?)
+}
+
+/// The reports that the caller sent here, newest first. Says nothing about what was decided.
+pub async fn list_sent(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<Vec<Sent>>> {
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    let visible = access.visible_channels(&mut db).await?;
+    let mut all: Vec<Sent> =
+        sqlx::query_as(select_sent!("r.server_id = $2 ORDER BY s.created_at DESC LIMIT 100"))
+            .bind(caller.user_id)
+            .bind(server_id)
+            .fetch_all(&mut *db)
+            .await?;
+    for sent in &mut all {
+        sent.channel_id = sent.channel_id.filter(|id| visible.contains(id));
+    }
+    Ok(Json(all))
+}
+
+#[derive(Deserialize)]
+pub struct About {
+    user_id: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct Readers {
+    readers: &'static str,
+}
+
+/// Who would read an ordinary report about this person: "moderators", only those "above" them,
+/// or the "host". It follows from roles and the owner, which every member sees anyway.
+pub async fn readers(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Query(about): Query<About>,
+) -> Result<Json<Readers>> {
+    let mut db = app.db.acquire().await?;
+    Access::load(&mut db, server_id, caller.user_id).await?;
+    let person = Access::find(&mut db, server_id, about.user_id).await?;
+    let lowest: Option<i32> = sqlx::query_scalar(
+        "SELECT min(position) FROM roles WHERE server_id = $1 AND permissions & $2 <> 0",
+    )
+    .bind(server_id)
+    .bind(Permissions::HANDLE_REPORTS | Permissions::ADMINISTRATOR)
+    .fetch_one(&mut *db)
+    .await?;
+    let rank = person.as_ref().map_or(0, |person| person.highest_role);
+    let readers = if person.is_some_and(|person| person.is_owner) {
+        "host"
+    } else if lowest.is_some_and(|lowest| lowest > rank) {
+        "moderators"
+    } else {
+        "above"
+    };
+    Ok(Json(Readers { readers }))
+}
+
+/// The reports of a server that someone may know about, or only `one` if they may know about
+/// that. None at all without the permission.
+///
+/// Left out are those for the host, those about the person themselves or someone who ranks at or
+/// above them, and those from channels that they can't see. For the rank, the higher of what the
+/// reported person has now and had then counts, so that they can't leave to be judged by friends.
+pub async fn readable(
+    db: &mut PgConnection,
+    access: &Access,
+    one: Option<Uuid>,
+) -> Result<Vec<Uuid>> {
+    if !access.server.contains(Permissions::HANDLE_REPORTS) {
+        return Ok(Vec::new());
+    }
+    let channels = access.visible_channels(db).await?;
+    let ids = sqlx::query_scalar(
+        "SELECT r.id FROM reports r JOIN servers s ON s.id = r.server_id
+         WHERE r.server_id = $1 AND ($2::uuid IS NULL OR r.id = $2) AND NOT r.for_host
+             AND r.user_id IS DISTINCT FROM $3 AND r.user_id IS DISTINCT FROM s.owner_id
+             AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE o.id = r.rank_role_id
+                 OR o.id IN (SELECT h.role_id FROM member_roles h
+                     WHERE h.server_id = r.server_id AND h.user_id = r.user_id)), 0)
+             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6))",
+    )
+    .bind(access.server_id)
+    .bind(one)
+    .bind(access.user_id)
+    .bind(access.highest_role)
+    .bind(access.server.contains(Permissions::ADMINISTRATOR))
+    .bind(channels)
+    .fetch_all(db)
+    .await?;
+    Ok(ids)
+}
+
+/// Tells the apps of everyone who can read this report to load the list again. Nobody else hears
+/// that something happened.
+async fn tell_readers(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    report_id: Uuid,
+    is_new: bool,
+) -> Result<()> {
+    let candidates: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.user_id FROM members m JOIN servers s ON s.id = m.server_id
+         WHERE s.id = $1 AND (s.owner_id = m.user_id OR EXISTS (SELECT FROM roles r
+             WHERE r.server_id = s.id AND r.permissions & $2 <> 0
+                 AND (r.position = 0 OR EXISTS (SELECT FROM member_roles h
+                     WHERE h.server_id = s.id AND h.user_id = m.user_id AND h.role_id = r.id))))",
+    )
+    .bind(server_id)
+    .bind(Permissions::HANDLE_REPORTS | Permissions::ADMINISTRATOR)
+    .fetch_all(&mut *db)
+    .await?;
+    for access in Access::find_all(db, server_id, &candidates).await?.into_values() {
+        if !readable(db, &access, Some(report_id)).await?.is_empty() {
+            let change = Personal::ReportsChanged { server_id, is_new };
+            events::tell_person(db, access.user_id, change).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Erases what a person who deletes their account wrote, and what others wrote about them. A
+/// report to the host stays whole until its end date, because the law may ask for that.
+pub async fn forget(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    for query in [
+        "DELETE FROM report_files WHERE report_id IN (
+             SELECT id FROM reports WHERE user_id = $1 AND NOT for_host)",
+        "UPDATE report_senders SET words = '' FROM reports r
+         WHERE r.id = report_id AND NOT r.for_host AND $1 IN (r.user_id, report_senders.user_id)",
+        "UPDATE reports SET body = '', excerpt = '{}', note = ''
+         WHERE user_id = $1 AND NOT for_host",
+    ] {
+        sqlx::query(query).bind(user_id).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+
+/// For open reports about someone who becomes the owner, because nobody here ranks above them
+/// any more.
+pub async fn owner_changed(db: &mut PgConnection, server_id: Uuid, owner: Uuid) -> Result<()> {
+    let moved = sqlx::query(
+        "UPDATE reports SET for_host = true, taken_by = NULL, taken_at = NULL,
+             username = (SELECT username FROM users WHERE id = $2),
+             keep_until = now() + make_interval(days => $3)
+         WHERE server_id = $1 AND user_id = $2 AND NOT for_host AND closed_at IS NULL",
+    )
+    .bind(server_id)
+    .bind(owner)
+    .bind(HOST_DAYS)
+    .execute(db)
+    .await?;
+    if moved.rows_affected() > 0 {
+        host::announce();
+    }
+    Ok(())
+}
+
+/// Call before deleting a server. An owner must not be able to erase a report to the host.
+pub async fn before_deleting_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    sqlx::query("UPDATE reports SET server_id = NULL WHERE server_id = $1 AND for_host")
+        .bind(server_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}

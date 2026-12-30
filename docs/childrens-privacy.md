@@ -31,6 +31,9 @@ before opening a server to the public.
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| Reports that they sent, with what they wrote | The report is erased: 90 days after it was closed, or after a year if nobody closed it. If their account is deleted sooner, their name and words go at once |
+| Reports about them, with a copy of what was reported and a moderator's note | The same. If their account is deleted sooner, everything about them goes at once |
+| Reports to whoever runs the server, about harm to a child, intimate images or the server's owner, with copies, the username and who looked at them | One year, or the end date that the host chose. Deleting the account does **not** erase them, because the law may ask the host to keep them |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
 The server does not record calls. Backups hold copies of everything in the database, for as long as
@@ -46,7 +49,8 @@ the host keeps them. People's own devices keep what they saved, and a host canno
 - **No ads or tracking**, no guessing what someone is like from what they do, and no feed that picks what people see.
 - **No public list of servers or people.** Joining takes an invite.
 - **Store as little as possible.** A feature that stores something new about a person says
-  what, why and until when. Deleting the account must delete it too.
+  what, why and until when. Deleting the account must delete it too. The one exception is a
+  report to whoever runs the server, which has an end date instead.
 - **Safe settings first.** Whatever shares more about a person starts turned off. One
   exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
   who is typing there, unless that person turns it off. The server keeps nothing of it.
@@ -74,15 +78,18 @@ Before you open a server to strangers, also:
 
 - [Say who you are](self-hosting.md#say-who-runs-it), how to reach you and the youngest age you allow, in
   the server's settings.
-- Wait for [#170](https://github.com/Sinoffate/null9/issues/170) to
+- Wait for [#170](https://github.com/Sinoffate/null9/issues/170),
+  [#171](https://github.com/Sinoffate/null9/issues/171) and
   [#172](https://github.com/Sinoffate/null9/issues/172), which let you hand over a person's
-  data, take reports and limit how long messages stay.
+  data, let people report something in the app, and limit how long messages stay.
+- Read [the reports that only you can read](self-hosting.md#reports-that-only-you-can-read) often.
 - Write a privacy notice: who you are, how to reach you, what the server holds, why, and
   for how long. The table above is a starting point.
 - Ask a lawyer which laws apply where you and your members live. In the United Kingdom,
   the [Online Safety Act](https://www.ofcom.org.uk/online-safety) can ask for a written
   assessment of whether children are likely to use the server.
-- Know what to do if you learn of sexual abuse of a child. Do not copy or pass on the
+- Know what to do if you learn of sexual abuse of a child, for example from
+  [a report](self-hosting.md#reports-that-only-you-can-read). Do not copy or pass on the
   material. In the United States, providers must report it to the
   [CyberTipline](https://report.cybertip.org/) and preserve the report. Elsewhere, contact the
   police or your national hotline.
