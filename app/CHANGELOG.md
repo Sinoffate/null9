@@ -39,6 +39,10 @@ The first version of the app, for testing calls between a few people.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
+- Set each part of a permission on its own, such as making channels without deleting them.
+  Press a permission to see its parts, or look for one by name. Copy what another role says,
+  or the permissions of another channel or group. The person who runs the server has to
+  update it first. Nobody gains or loses anything with that.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow

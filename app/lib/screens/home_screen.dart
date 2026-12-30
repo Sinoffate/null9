@@ -20,6 +20,7 @@ import '../interfaces/interface_host.dart';
 import '../interfaces/scene_theme.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
+import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../pokes/poked_window.dart';
@@ -910,7 +911,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             if (channel.temporary != null)
               TemporaryChannelMenu(session: session, channel: channel)
-            else if (channel.may('manage_channels'))
+            else if (session.mayEdit(channel))
               IconButton(
                 tooltip: 'Channel settings',
                 onPressed: () => unawaited(

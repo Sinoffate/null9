@@ -544,7 +544,7 @@ class Session extends ChangeNotifier {
         ).wait;
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
-        _details[serverId] = details;
+        _details[serverId] = details.inParts;
         _watchTimeout(details);
         if (serverId == _callServerId) {
           _limitShare(details.screenLimits);
@@ -1631,7 +1631,8 @@ class Session extends ChangeNotifier {
 
   /// Whether the server of the call lets people record it.
   bool get mayRecordCall =>
-      _details[_callServerId]?.isRecordingAllowed ?? false;
+      (_details[_callServerId]?.isRecordingAllowed ?? false) &&
+      (callChannel?.may('record_calls') ?? false);
 
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;

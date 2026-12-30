@@ -76,14 +76,27 @@ extension Ranks on Session {
           : channelOf(place.id)?.permissions) ??
       const {};
 
-  /// Leaves out what the server does not know. Someone who may do everything
-  /// has every permission there is, so one that they lack does not exist.
-  List<PermissionInfo> known(Iterable<PermissionInfo> permissions) {
+  /// Whether someone may change the channel itself, apart from its place and who can do what.
+  bool mayEdit(Channel channel) =>
+      channel.temporary == null &&
+      (channel.may('manage_channels') ||
+          channel.kind == ChannelKind.voice &&
+              channel.may('change_channel_sound'));
+
+  /// The rows of permissions that the server knows. Someone who may do everything has every
+  /// permission there is, so one that they lack does not exist.
+  Iterable<PermissionGroup> get permissionRows {
+    final server = this.server;
     final held = server?.permissions ?? const {};
-    return [
-      for (final permission in permissions)
-        if (!held.contains('administrator') || held.contains(permission.name))
-          permission,
-    ];
+    final all = permissionGroups(hasParts: server?.hasPermissionParts ?? false);
+    return held.contains('administrator')
+        ? all.thatAre((permission) => held.contains(permission.name))
+        : all;
   }
+
+  /// What the permissions in [names] are called, for one place or for the whole server.
+  /// Several that make up a row have its name.
+  List<String> wordsFor(Set<String> names, {required bool isHere}) => [
+    for (final row in permissionRows) ...row.wordsFor(names, isHere: isHere),
+  ];
 }

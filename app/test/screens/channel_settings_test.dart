@@ -41,6 +41,25 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  testDesktop('someone who may only change the sound sees only that', (
+    tester,
+  ) async {
+    app.api.serverList = [
+      serverWith(
+        ownerId: 'mako',
+        hasParts: true,
+        held: {'view_channel', 'connect', 'change_channel_sound'},
+      ),
+    ];
+    await app.open(tester);
+    await openFor(tester, 'Staff room');
+    expect(field('Channel name'), findsNothing);
+    await tapOn(tester, find.byType(DropdownButtonFormField<SoundMode>));
+    await tapOn(tester, find.text('Opus for music').last);
+    await tapOn(tester, button('Save'));
+    expect(sent(), ['save null room {"sound":{"mode":"music","kbps":96}}']);
+  });
+
   testDesktop('has nothing to save once a change is taken back', (
     tester,
   ) async {
