@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../theme/half_of_day.dart';
 import '../theme/look.dart';
 import '../theme/theme_file.dart';
 import '../theme/theme_picture.dart';
@@ -119,13 +120,102 @@ class Settings extends ChangeNotifier {
   /// Whether the last change could not be kept.
   bool hasFailed = false;
 
-  /// How the app looks now.
+  /// How the app looks, unless the person has a theme for the day and one for the night.
+  /// What is on screen is [shownLook].
   Look get look => _look;
   set look(Look look) {
     if (look == _look) return;
     _look = look;
     _changed();
   }
+
+  final Map<HalfOfDay, Look> _dayThemes = {};
+  HalfOfDay _half = HalfOfDay.day;
+
+  static const _day = 'look.day';
+  static const _daySystem = 'look.day.with_system';
+  static const _dayFrom = 'look.day.from';
+  static const _nightFrom = 'look.night.from';
+
+  /// Whether the person has a theme for the day and one for the night. Turning it off brings
+  /// [look] back, and both are kept for the next time.
+  bool get followsDay => triesLater && (choice<bool>(_day) ?? false);
+  set followsDay(bool follows) {
+    if (follows && _dayThemes.isEmpty) {
+      final fits = _look.isLight ? HalfOfDay.day : HalfOfDay.night;
+      _dayThemes[fits] = _look;
+      _dayThemes[fits.other] = _standInFor(fits.other, _look);
+    }
+    setChoice(_day, follows ? true : null);
+  }
+
+  /// The theme for one half, whether or not it is on screen.
+  Look themeFor(HalfOfDay half) => _dayThemes[half] ?? _standInFor(half, _look);
+
+  void setThemeFor(HalfOfDay half, Look theme) {
+    if (_dayThemes[half] == theme) return;
+    _dayThemes[half] = theme;
+    _changed();
+  }
+
+  /// A ready-made theme with the layout of [layout], so that nothing jumps.
+  static Look _standInFor(HalfOfDay half, Look layout) =>
+      _withLayoutOf(layout, half == HalfOfDay.day ? Look.light : Look.standard);
+
+  static Look _withLayoutOf(Look layout, Look look) => look.copyWith(
+    side: layout.side,
+    spacing: layout.spacing,
+    textSize: layout.textSize,
+  );
+
+  /// Whether the theme changes with the system, and not at [dayFrom] and [nightFrom]. The
+  /// times also count if the system does not say whether it is light or dark.
+  bool get dayFollowsSystem => choice<bool>(_daySystem) ?? true;
+  set dayFollowsSystem(bool follows) =>
+      setChoice(_daySystem, follows ? null : false);
+
+  (int, int) get _dayTimes {
+    final day = choice<int>(_dayFrom) ?? 8 * 60;
+    final night = choice<int>(_nightFrom) ?? 20 * 60;
+    final areTimes = _isTime(day) && _isTime(night) && day != night;
+    return areTimes ? (day, night) : (8 * 60, 20 * 60);
+  }
+
+  static bool _isTime(int minutes) => minutes >= 0 && minutes < 24 * 60;
+
+  /// When the day starts, in minutes after midnight on the clock of this device.
+  int get dayFrom => _dayTimes.$1;
+
+  /// When the night starts, counted like [dayFrom].
+  int get nightFrom => _dayTimes.$2;
+
+  /// Answers whether these can be used. Two times that are the same change nothing.
+  bool setDayTimes({required int day, required int night}) {
+    if (!_isTime(day) || !_isTime(night) || day == night) return false;
+    _choices[_dayFrom] = day;
+    _choices[_nightFrom] = night;
+    _changed();
+    return true;
+  }
+
+  /// Which theme is on screen while the person has two. `DayChanger` sets it, because it can
+  /// come later than the time does. It is not saved.
+  HalfOfDay get half => _half;
+  set half(HalfOfDay half) {
+    if (half == _half) return;
+    _half = half;
+    notifyListeners();
+  }
+
+  /// The same for an interface that has a day and a night of its own. Null while it is up to
+  /// the person, who then needs a button for it.
+  HalfOfDay? get followedHalf => followsDay ? _half : null;
+
+  /// How the app looks now. The layout is that of the day at night too, so that nothing
+  /// jumps when it changes.
+  Look get shownLook => !followsDay
+      ? _look
+      : _withLayoutOf(themeFor(HalfOfDay.day), themeFor(_half));
 
   static const _interface = 'look.interface';
 
@@ -222,7 +312,13 @@ class Settings extends ChangeNotifier {
     return theme;
   }
 
+  /// If [theme] was for the day or the night, a ready-made one takes its place.
   void deleteTheme(Look theme) {
+    for (final half in HalfOfDay.values) {
+      if (_dayThemes[half] == theme) {
+        _dayThemes[half] = _standInFor(half, theme);
+      }
+    }
     _themes = [
       for (final old in _themes)
         if (old != theme) old,
@@ -279,6 +375,15 @@ class Settings extends ChangeNotifier {
         for (final (n, theme) in themes.indexed)
           ?await _theme(theme, pictureAt(n + 1)),
       ];
+    }
+    if (saved['day_themes'] case final Map<String, Object?> dayThemes) {
+      for (final half in HalfOfDay.values) {
+        final theme = await _theme(
+          dayThemes[half.name],
+          dayThemes['${half.name}_picture'],
+        );
+        if (theme != null) _dayThemes[half] = theme;
+      }
     }
     // Only at the start, or "Undo" could bring back a theme whose picture is gone.
     await _store.dropPicturesExcept({..._keptPictures, ..._unread.values});
@@ -345,6 +450,8 @@ class Settings extends ChangeNotifier {
     look.picture == null ? look : look.copyWith(scene: Scene.none),
   );
 
+  String? _pictureIdOf(Look look) => look.picture?.id ?? _unread[look];
+
   bool _isSaving = false;
   bool _saveAgain = false;
 
@@ -359,16 +466,24 @@ class Settings extends ChangeNotifier {
     while (_saveAgain) {
       _saveAgain = false;
       final looks = [_look, ..._themes];
+      final dayThemes = {..._dayThemes};
       final text = jsonEncode({
         'look': _withoutPicture(_look),
         'themes': [for (final theme in _themes) _withoutPicture(theme)],
         'choices': _choices,
-        'pictures': [
-          for (final look in looks) look.picture?.id ?? _unread[look],
-        ],
+        'pictures': [for (final look in looks) _pictureIdOf(look)],
+        if (dayThemes.isNotEmpty)
+          'day_themes': {
+            for (final MapEntry(key: half, value: look)
+                in dayThemes.entries) ...{
+              half.name: _withoutPicture(look),
+              '${half.name}_picture': _pictureIdOf(look),
+            },
+          },
       });
       final hasFailed =
-          !(await _savePictures(looks) && await _store.save(text));
+          !(await _savePictures([...looks, ...dayThemes.values]) &&
+              await _store.save(text));
       if (hasFailed != this.hasFailed) {
         this.hasFailed = hasFailed;
         notifyListeners();

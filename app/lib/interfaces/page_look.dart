@@ -31,7 +31,7 @@ class PageLook {
   final _kept = _Kept();
 
   Palette of(Settings settings) {
-    final Settings(look: Look(:side, :spacing, :textSize)) = settings;
+    final Settings(shownLook: Look(:side, :spacing, :textSize)) = settings;
     return _kept.of(
       settings,
       look(settings).copyWith(side: side, spacing: spacing, textSize: textSize),
@@ -80,8 +80,8 @@ class _Kept {
 
 final _own = _Kept();
 
-/// The colours of the person's own theme, whatever the interface.
-Palette ownPalette(Settings settings) => _own.of(settings, settings.look);
+/// The colours of the person's own theme of now, whatever the interface.
+Palette ownPalette(Settings settings) => _own.of(settings, settings.shownLook);
 
 /// The colours of the whole app, apart from what an interface draws itself.
 Palette appPalette(Settings settings) =>

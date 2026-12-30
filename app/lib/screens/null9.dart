@@ -10,6 +10,7 @@ import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
+import '../theme/day_changer.dart';
 import '../theme/palette.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -41,6 +42,20 @@ class Null9 extends StatefulWidget {
 }
 
 class _Null9State extends State<Null9> {
+  late final _dayChanger = DayChanger(widget.settings);
+
+  @override
+  void initState() {
+    super.initState();
+    _dayChanger.start();
+  }
+
+  @override
+  void dispose() {
+    _dayChanger.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,

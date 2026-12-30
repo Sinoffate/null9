@@ -143,6 +143,9 @@ first.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
   the palette made for it, and a test reads every dot of every scene. A picture of someone's
   own (`theme_picture.dart`) lies under the background colour, for the same reason.
+  A person can have a theme for the day and one for the night. `day_changer.dart` decides when
+  to go from one to the other, and never does it while they type or have a menu open. Draw with
+  `Settings.shownLook`, which is the theme of now. `Settings.look` is the one they had before.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.

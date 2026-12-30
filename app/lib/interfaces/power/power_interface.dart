@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/half_of_day.dart';
 import '../../api/models.dart';
 import '../../screens/call_bar.dart';
 import '../app_interface.dart';
@@ -60,9 +61,17 @@ class _PowerInterfaceState extends State<PowerInterface> {
 
   InterfaceHost get host => widget.host;
 
-  StreetLook get _look => host.settings.choice<bool>(_isDay) ?? false
-      ? StreetLook.day
-      : StreetLook.night;
+  StreetLook get _look => switch (host.settings.followedHalf) {
+    HalfOfDay.day => StreetLook.day,
+    HalfOfDay.night => StreetLook.night,
+    null =>
+      host.settings.choice<bool>(_isDay) ?? false
+          ? StreetLook.day
+          : StreetLook.night,
+  };
+
+  /// Not while it is day and night by itself.
+  bool get _hasSwitch => host.settings.followedHalf == null;
 
   void _flip() {
     final isDay = _look == StreetLook.day;
@@ -145,12 +154,13 @@ class _PowerInterfaceState extends State<PowerInterface> {
                       colour: PowerLook.paper,
                       style: PowerLook.label.copyWith(fontSize: 16),
                     ),
-                    LightSwitch(
-                      look: _look,
-                      onTap: _flip,
-                      isSmall: true,
-                      hasWord: !isLow,
-                    ),
+                    if (_hasSwitch)
+                      LightSwitch(
+                        look: _look,
+                        onTap: _flip,
+                        isSmall: true,
+                        hasWord: !isLow,
+                      ),
                   ],
                 ),
                 const SizedBox(width: 6),
@@ -260,7 +270,7 @@ class _PowerInterfaceState extends State<PowerInterface> {
                     spacing: 16,
                     children: [
                       _Machine(time),
-                      LightSwitch(look: _look, onTap: _flip),
+                      if (_hasSwitch) LightSwitch(look: _look, onTap: _flip),
                       Expanded(
                         child: ExcludeSemantics(
                           child: Text(
@@ -342,7 +352,7 @@ class _PowerInterfaceState extends State<PowerInterface> {
                 colour: PowerLook.paper,
                 style: PowerLook.label.copyWith(fontSize: 16),
               ),
-              if (isLow && !isTiny)
+              if (isLow && !isTiny && _hasSwitch)
                 LightSwitch(look: _look, onTap: _flip, isSmall: true),
             ],
           ),

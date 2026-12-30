@@ -1,5 +1,6 @@
 /// Tells the app whether the talk key is held and when a hotkey is pressed, also while
-/// another app is in front. Also tells how long nobody has used the computer.
+/// another app is in front. Also tells how long nobody has used the computer,
+/// and whether the desktop says if it is light or dark.
 ///
 /// Nothing here reads, keeps or logs any other key.
 library;

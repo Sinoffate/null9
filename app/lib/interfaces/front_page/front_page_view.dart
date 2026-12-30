@@ -234,6 +234,7 @@ class _Masthead extends StatelessWidget {
           child: Text(text, semanticsLabel: spoken),
         );
     void open(InterfacePage page) => host.openPage(page);
+    final hasEdition = host.settings.followedHalf == null;
     final edition = link(
       '${other.name} edition',
       () => other.choose(host.settings),
@@ -278,7 +279,7 @@ class _Masthead extends StatelessWidget {
                   colour: paper.ink,
                   style: labelText(15, paper.ink),
                 ),
-                edition,
+                if (hasEdition) edition,
               ],
             ),
           )
@@ -294,7 +295,7 @@ class _Masthead extends StatelessWidget {
               link('Streams', () => open(InterfacePage.streams)),
               link('People', () => open(InterfacePage.people)),
               link('Server settings', () => open(InterfacePage.serverSettings)),
-              edition,
+              if (hasEdition) edition,
             ],
           ),
       ],
