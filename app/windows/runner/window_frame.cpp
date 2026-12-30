@@ -108,12 +108,12 @@ bool WindowFrame::IsDrawn() const {
          (GetWindowLongPtr(window_, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
 }
 
-void WindowFrame::SetClientArea(RECT& area) const {
+void WindowFrame::SetClientArea(RECT& area, const RECT& window) const {
   if (!IsZoomed(window_)) return;
   // The rest of a maximized window is outside of the screen.
   area.top += EdgeOf(window_);
   MONITORINFO info = {sizeof(info)};
-  if (!GetMonitorInfo(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST),
+  if (!GetMonitorInfo(MonitorFromRect(&window, MONITOR_DEFAULTTONEAREST),
                       &info)) {
     return;
   }
@@ -125,6 +125,31 @@ void WindowFrame::SetClientArea(RECT& area) const {
   if (HasHiddenBar(ABE_BOTTOM, info.rcMonitor)) area.bottom -= kLine;
 }
 
+// DefWindowProc looks for a title bar itself before it opens the menu, and finds none.
+void WindowFrame::ShowMenu(LPARAM place) const {
+  const HWND window = window_;
+  HMENU menu = GetSystemMenu(window, FALSE);
+  if (!menu) return;
+  const bool is_maximized = IsZoomed(window) != 0;
+  const auto allow = [menu](UINT item, bool is_allowed) {
+    EnableMenuItem(menu, item,
+                   MF_BYCOMMAND | (is_allowed ? MF_ENABLED : MF_GRAYED));
+  };
+  allow(SC_RESTORE, is_maximized);
+  allow(SC_MOVE, !is_maximized);
+  allow(SC_SIZE, !is_maximized);
+  allow(SC_MINIMIZE, true);
+  allow(SC_MAXIMIZE, !is_maximized);
+  SetMenuDefaultItem(menu, SC_CLOSE, FALSE);
+  const UINT side =
+      GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+  const int chosen = TrackPopupMenuEx(
+      menu, side | TPM_RIGHTBUTTON | TPM_RETURNCMD, GET_X_LPARAM(place),
+      GET_Y_LPARAM(place), window, nullptr);
+  // As Windows does it, so that the tray hears of it too.
+  if (chosen != 0) PostMessage(window, WM_SYSCOMMAND, chosen, 0);
+}
+
 LRESULT WindowFrame::PartAt(LPARAM place) const {
   POINT point = {GET_X_LPARAM(place), GET_Y_LPARAM(place)};
   ScreenToClient(window_, &point);
@@ -134,14 +159,17 @@ LRESULT WindowFrame::PartAt(LPARAM place) const {
   if (!PtInRect(&client, point) || point.y >= MulDiv(height_, dpi, 96)) {
     return HTCLIENT;
   }
-  if (!IsZoomed(window_) && point.y < EdgeOf(window_)) {
+  const int width = MulDiv(button_width_, dpi, 96);
+  // Above the buttons it is thinner, because they need the place.
+  const int edge = point.x >= client.right - 3 * width ? MulDiv(3, dpi, 96)
+                                                       : EdgeOf(window_);
+  if (!IsZoomed(window_) && point.y < edge) {
     const int corner = 2 * EdgeOf(window_);
     if (point.x < corner) return HTTOPLEFT;
     if (point.x >= client.right - corner) return HTTOPRIGHT;
     return HTTOP;
   }
   // From the right: close, maximize, minimize.
-  const int width = MulDiv(button_width_, dpi, 96);
   switch ((client.right - 1 - point.x) / width) {
     case 0:
     case 2:
@@ -178,11 +206,11 @@ std::optional<LRESULT> WindowFrame::OnMessage(UINT message, WPARAM wparam,
     case WM_NCCALCSIZE: {
       // The first thing in the longer form is the same rectangle.
       RECT& area = *reinterpret_cast<RECT*>(lparam);
-      const LONG top = area.top;
+      const RECT window = area;
       // Leaves the edges at the sides and at the bottom, which resize the window.
       const LRESULT result = DefWindowProc(window_, message, wparam, lparam);
-      area.top = top;
-      SetClientArea(area);
+      area.top = window.top;
+      SetClientArea(area, window);
       return result;
     }
     case WM_NCHITTEST: {
@@ -202,6 +230,10 @@ std::optional<LRESULT> WindowFrame::OnMessage(UINT message, WPARAM wparam,
                     IsZoomed(window_) ? SC_RESTORE : SC_MAXIMIZE, 0);
       }
       SetButton(Button::kIdle);
+      return 0;
+    case WM_NCRBUTTONUP:
+      if (wparam != HTCAPTION) break;
+      ShowMenu(lparam);
       return 0;
     case WM_NCMOUSEMOVE:
       if (wparam != HTMAXBUTTON) {

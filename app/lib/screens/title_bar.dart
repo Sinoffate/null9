@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 
 import '../interfaces/app_interface.dart';
@@ -111,7 +112,9 @@ class _Edge extends StatelessWidget {
         cursor: edge.cursor,
         child: Listener(
           behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => frame.resize(edge),
+          onPointerDown: (press) {
+            if (press.buttons == kPrimaryButton) frame.resize(edge);
+          },
         ),
       ),
     );

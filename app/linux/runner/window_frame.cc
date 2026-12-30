@@ -16,6 +16,8 @@ struct WindowFrame {
   // The desktop wants to know about it before it moves the window.
   GdkEvent* press;
   GtkWidget* pressed;
+  // Whether that button is still down. A menu may open after it, but nothing can be dragged.
+  gboolean is_down;
 };
 
 WindowFrame* frame_of(GtkWindow* window) {
@@ -53,6 +55,17 @@ gboolean press_cb(GSignalInvocationHint*, guint count, const GValue* values,
   g_clear_pointer(&self->press, gdk_event_free);
   self->press = gdk_event_copy(event);
   self->pressed = widget;
+  self->is_down = TRUE;
+  return TRUE;
+}
+
+gboolean release_cb(GSignalInvocationHint*, guint, const GValue* values,
+                    gpointer data) {
+  auto* self = static_cast<WindowFrame*>(data);
+  auto* widget = GTK_WIDGET(g_value_get_object(&values[0]));
+  if (gtk_widget_get_toplevel(widget) == GTK_WIDGET(self->window)) {
+    self->is_down = FALSE;
+  }
   return TRUE;
 }
 
@@ -89,7 +102,7 @@ FlMethodResponse* answer(WindowFrame* self, FlMethodCall* call) {
     // As the desktop's own button, so it can go to the tray.
     gtk_window_close(self->window);
   } else if (strcmp(method, "move") == 0) {
-    if (self->press != nullptr) {
+    if (self->press != nullptr && self->is_down) {
       const GdkEventButton& press = self->press->button;
       gtk_window_begin_move_drag(self->window, static_cast<gint>(press.button),
                                  static_cast<gint>(press.x_root),
@@ -98,7 +111,8 @@ FlMethodResponse* answer(WindowFrame* self, FlMethodCall* call) {
     }
   } else if (strcmp(method, "resize") == 0) {
     const int64_t edge = fl_value_get_int(about);
-    if (self->press != nullptr && edge >= GDK_WINDOW_EDGE_NORTH_WEST &&
+    if (self->press != nullptr && self->is_down &&
+        edge >= GDK_WINDOW_EDGE_NORTH_WEST &&
         edge <= GDK_WINDOW_EDGE_SOUTH_EAST) {
       const GdkEventButton& press = self->press->button;
       gtk_window_begin_resize_drag(
@@ -149,6 +163,9 @@ void window_frame_start(GtkWindow* window, FlView* view) {
   g_signal_add_emission_hook(
       g_signal_lookup("button-press-event", GTK_TYPE_WIDGET), 0, press_cb, self,
       nullptr);
+  g_signal_add_emission_hook(
+      g_signal_lookup("button-release-event", GTK_TYPE_WIDGET), 0, release_cb,
+      self, nullptr);
 }
 
 gboolean window_frame_is_on(GtkWindow* window) {

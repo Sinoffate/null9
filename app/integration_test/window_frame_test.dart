@@ -89,6 +89,9 @@ Future<void> _checkMouse(
     (200.0, 1.0, top),
     (1.0, 1.0, topLeft),
     (width - 69, 16.0, maximize),
+    // The edge above the buttons is thinner.
+    (width - 69, 1.0, top),
+    (width - 69, 5.0, maximize),
     // These two are the app's.
     (width - 23, 16.0, client),
     (width - 115, 16.0, client),
@@ -118,13 +121,22 @@ Future<void> _checkMouse(
   await windows.release();
   await until(() => frame.isMaximized);
   expect(frame.isMaximized, isTrue);
+  expect(windows.partAt(200, 16), caption);
   // Twice on the title bar goes back.
-  for (var i = 0; i < 2; i++) {
-    await windows.press(200, 16);
-    await windows.release();
-  }
+  await windows.pressTwice(200, 16);
   await until(() => !frame.isMaximized);
   expect(frame.isMaximized, isFalse);
+
+  // The menu of the window, by the letters of its lines: Maximize, then Restore.
+  for (final (key, isMaximized) in [(0x58, true), (0x52, false)]) {
+    await windows.rightClick(200, 16);
+    await until(() => windows.hasMenu);
+    expect(windows.hasMenu, isTrue);
+    await windows.type(key);
+    await until(() => frame.isMaximized == isMaximized);
+    expect(frame.isMaximized, isMaximized);
+    expect(windows.hasMenu, isFalse);
+  }
 }
 
 /// What Windows says about the window, in pixels of a monitor without scaling from its top
@@ -169,15 +181,32 @@ class _Windows {
         Void Function(Uint32, Uint32, Uint32, Uint32, IntPtr),
         void Function(int, int, int, int, int)
       >('mouse_event');
+  static final _key = _user32
+      .lookupFunction<
+        Void Function(Uint8, Uint8, Uint32, IntPtr),
+        void Function(int, int, int, int)
+      >('keybd_event');
+  static final _isVisible = _user32
+      .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+        'IsWindowVisible',
+      );
 
-  late final int _window = () {
-    final name = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16();
+  late final int _window = _named('FLUTTER_RUNNER_WIN32_WINDOW');
+
+  static int _named(String kind) {
+    final name = kind.toNativeUtf16();
     try {
       return _find(name, nullptr);
     } finally {
       calloc.free(name);
     }
-  }();
+  }
+
+  /// Whether a menu of Windows is open.
+  bool get hasMenu {
+    final menu = _named('#32768');
+    return menu != 0 && _isVisible(menu) != 0;
+  }
 
   List<int> _numbers(int Function(int, Pointer<Int32>) read) {
     final numbers = calloc<Int32>(4);
@@ -237,6 +266,29 @@ class _Windows {
 
   Future<void> release() async {
     _mouse(0x4, 0, 0, 0, 0);
+    await _rest();
+  }
+
+  /// All at once, because Windows keeps this thread for a moment after a press on a title
+  /// bar, and the second one would come too late.
+  Future<void> pressTwice(double x, double y) async {
+    await moveTo(x, y);
+    for (final what in [0x2, 0x4, 0x2, 0x4]) {
+      _mouse(what, 0, 0, 0, 0);
+    }
+    await _rest();
+  }
+
+  Future<void> rightClick(double x, double y) async {
+    await moveTo(x, y);
+    _mouse(0x8, 0, 0, 0, 0);
+    _mouse(0x10, 0, 0, 0, 0);
+    await _rest();
+  }
+
+  Future<void> type(int key) async {
+    _key(key, 0, 0, 0);
+    _key(key, 0, 0x2, 0);
     await _rest();
   }
 }

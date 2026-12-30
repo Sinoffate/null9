@@ -10,8 +10,7 @@
 #include <optional>
 
 // Lets the app draw the title bar of its window itself. To Windows it stays a title bar, so
-// moving, snapping and the menu behind a right click work as in any window. The other half
-// is lib/ui/window_frame.dart.
+// moving and snapping work as in any window. The other half is lib/ui/window_frame.dart.
 class WindowFrame {
  public:
   ~WindowFrame() { Stop(); }
@@ -38,7 +37,11 @@ class WindowFrame {
               std::unique_ptr<flutter::MethodResult<Value>> result);
   // Whether the app draws the title bar now. The edge bar has none.
   bool IsDrawn() const;
-  void SetClientArea(RECT& area) const;
+  // |area| comes with the sides and the bottom already set. |window| is the whole window as
+  // it will be, which may not be where it is now.
+  void SetClientArea(RECT& area, const RECT& window) const;
+  // Opens the menu of the window at this place of the screen.
+  void ShowMenu(LPARAM place) const;
   // What is at this place of the screen, as in WM_NCHITTEST. HTCLIENT if it is Flutter's.
   LRESULT PartAt(LPARAM place) const;
   void SetButton(Button button);

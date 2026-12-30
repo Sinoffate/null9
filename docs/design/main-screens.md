@@ -784,7 +784,7 @@ theme, or in the look of the chosen interface. It has the app's name at the left
 buttons to minimize, maximize and close at the right, in their usual shapes.
 
 - It works as in any other window: drag it to move or snap the window, press it twice to
-  maximize, and right click it for the window's menu. The edges resize the window. "Minimize to
+  maximize, and right click it for the window's menu, if the desktop has one. The edges resize the window. "Minimize to
   tray" and "Close to tray" count for its buttons too.
 - On Windows, the system still treats it as the title bar. So it does the moving and snapping,
   and Windows 11 offers its layouts at the button to maximize. On Linux, the app hands the mouse
