@@ -304,6 +304,22 @@ async fn a_phone_that_asks_hears_who_is_in_the_channels_it_chose(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_phone_hears_who_is_in_a_call_also_while_nobody_is_online(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    media.set(json!({ (lounge.as_str()): [device(&ann, json!([])).await] }));
+    let wait = async {
+        while calls(&ann, &[&lounge], false).await == json!({}) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    time::timeout(Duration::from_secs(10), wait).await.unwrap();
+}
+
+#[sqlx::test]
 async fn asking_who_is_in_a_channel_makes_nobody_online(db: PgPool) {
     let Setup { server: _server, ann, bob, id, .. } = setup(db).await;
     let lounge = ann.voice_channel(&id).await;

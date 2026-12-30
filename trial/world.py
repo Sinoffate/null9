@@ -64,8 +64,11 @@ class World:
         token = self.people["Mako"]["token"]
         async with websockets.connect("ws://127.0.0.1:8080/api/v1/live", additional_headers={"Authorization": f"Bearer {token}"}, max_size=None, ping_interval=None) as ws:
             await ws.send(json.dumps({"type": "resume", "cursors": {}}))
-            async for _ in ws:
-                pass
+            try:
+                async for _ in ws:
+                    pass
+            except Exception:
+                print("nobody is online any more", flush=True)
 
     def device(self, name):
         person = self.people[name]

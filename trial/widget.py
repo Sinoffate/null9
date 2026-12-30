@@ -154,13 +154,13 @@ def main(code):
             sh(f"input draganddrop {at[0]} {at[2][1] + 150} 540 900 3000"); time.sleep(6)
     seen = say("choose")
     must("the page to choose shows the channels", any("Workshop" in t for t in seen))
-    tap("Workshop", 1); tap("Lounge", 1); say("chosen")
+    tap("Workshop", 1); tap("Match 2", 1); say("chosen")
     tap("Add", 5)
     must("the widget says who is there", widget_says("Join Workshop, 5 people, Mako, Orrin, Tess and 2 more", 15))
     say("widget")
-    world.put(Lounge=["Vee"])
+    world.put(**{"Match 2": ["Vee"]})
     start = time.time()
-    check("it is right within a minute", widget_says("Join Lounge, 1 person, Vee", 65))
+    check("it is right within a minute", widget_says("Join Match 2, 1 person, Vee", 65))
     print("took", round(time.time() - start), "seconds", flush=True)
     check("the room that emptied is empty", widget_says("Join Workshop, Nobody", 1))
     say("widget-later")
@@ -178,7 +178,7 @@ def main(code):
     subprocess.run(["pkill", "-CONT", "null9-server"])
     check("it recovers", widget_says("Join Workshop, 1 person, Tess", 90) and not find("As of", 1)); say("widget-back")
     # A stranger's intent joins nothing. A press does.
-    channel = world.channels["Lounge"]
+    channel = world.channels["Match 2"]
     sh(f"am start -n {APP}/.MainActivity -a {APP}.JOIN --es {APP}.SERVER {world.server} --es {APP}.CHANNEL {channel}"); time.sleep(6)
     seen = say("stranger")
     check("another app can't make it join", not any("Leave" in t or "Joining" in t or "Connecting" in t for t in seen))

@@ -202,8 +202,8 @@ pub async fn watch(app: App) {
         app.talking.set_devices(&rooms.in_calls);
         let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
         let online = app.connections.people();
-        if online.is_empty() {
-            // Nobody to tell, so leave the database alone.
+        if online.is_empty() && calls.is_empty() {
+            // Nothing to tell, so leave the database alone.
             app.presence.send_replace(Arc::default());
             continue;
         }

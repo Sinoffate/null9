@@ -350,7 +350,8 @@ object VoiceWidgets {
                 R.id.channel,
                 context.getColor(if (isOld) R.color.widget_muted else R.color.widget_text),
             )
-            val showsFaces = width >= 220
+            // How many more there are matters more than the faces.
+            val showsFaces = width >= if (call != null && call.count > people.size) 320 else 220
             for ((index, face) in FACES.withIndex()) {
                 val person = people.getOrNull(index).takeIf { showsFaces }
                 row.setViewVisibility(face[0], if (person == null) View.GONE else View.VISIBLE)
