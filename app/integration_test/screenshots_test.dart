@@ -67,6 +67,26 @@ class _Desktop {
     }
   }
 
+  static final _setting = _user
+      .lookupFunction<
+        Int32 Function(Uint32, Uint32, Pointer<Void>, Uint32),
+        int Function(int, int, Pointer<Void>, int)
+      >('SystemParametersInfoW');
+
+  /// How long after a press no other program can take the front, in milliseconds. This is
+  /// what Windows has at first, and test machines turn it off.
+  static int keepTheFront() {
+    const (read, write) = (0x2000, 0x2001);
+    _setting(write, 0, Pointer.fromAddress(200000), 0);
+    final place = calloc<Uint32>();
+    try {
+      _setting(read, 0, place.cast(), 0);
+      return place.value;
+    } finally {
+      calloc.free(place);
+    }
+  }
+
   static int get window => _front();
   static bool raise(int window) => _toFront(window) != 0;
 
@@ -185,25 +205,43 @@ void main() {
       await raiseWindow();
       await wait(1);
       final own = _Desktop.window;
+      debugPrint('Kept for ${_Desktop.keepTheFront()} ms');
       final other = await tester.runAsync(() => Process.start('notepad', []));
       addTearDown(other!.kill);
       for (var i = 0; i < 20 && _Desktop.inFront == pid; i++) {
         await wait(1);
       }
       expect(_Desktop.inFront, isNot(pid), reason: 'the other one is in front');
-      // Shift, which the other program gets, as with a key for a screenshot.
-      _Desktop.press(0x10);
-      await wait(1);
-      debugPrint(
-        'Windows lets just any window to the front: '
-        '${_Desktop.raise(own) && _Desktop.inFront == pid}',
-      );
-      if (_Desktop.inFront == pid) {
-        fail(
-          'This machine does not keep windows from the front, so this '
-          'test would show nothing.',
+      final others = _Desktop.window;
+      // As with a key for a screenshot, the other program gets the press. One that this
+      // process makes would count as its own, so another one makes it.
+      Future<void> pressElsewhere() async {
+        final made = await tester.runAsync(
+          () => Process.run('powershell', [
+            '-NoProfile',
+            '-Command',
+            r"(New-Object -ComObject WScript.Shell).SendKeys('a')",
+          ]),
         );
+        expect(made!.exitCode, 0, reason: '${made.stderr}');
+        await wait(1);
       }
+
+      var isKept = false;
+      for (var i = 0; i < 3 && !isKept; i++) {
+        await pressElsewhere();
+        expect(_Desktop.inFront, isNot(pid));
+        _Desktop.raise(own);
+        await wait(1);
+        isKept = _Desktop.inFront != pid;
+        debugPrint('Windows keeps other windows from the front: $isKept');
+        if (!isKept) {
+          _Desktop.raise(others);
+          await wait(1);
+        }
+      }
+      expect(isKept, isTrue, reason: 'this test would show nothing otherwise');
+      await pressElsewhere();
 
       var isRefused = false;
       final opened = await windows.openOther(
