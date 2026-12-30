@@ -74,9 +74,22 @@ void main() {
       expect(fast.length, lessThan(usual.length * 0.8));
     });
 
-    test('are not there yet on Linux', skip: !Platform.isLinux, () async {
-      expect(await maker.voices(), isEmpty);
-      await expectLater(maker.speak('Left'), throwsA(SpeechProblem.noVoice));
+    test('speaks on Linux', skip: !Platform.isLinux, () async {
+      final voices = await maker.voices();
+      expect(voices, const [
+        SpeechVoice(id: 'slt', name: 'Flite', language: 'en-US'),
+      ]);
+      const text = 'Watch the door on the left, über 9000 🎉';
+      final usual = await maker.speak(text);
+      expect(usual.length, inInclusiveRange(speechRate, speechRate * 10));
+      expect(_loudest(usual), greaterThan(1000));
+      expect(await maker.speak('Left', voiceId: 'gone'), isNotEmpty);
+
+      final fast = await maker.speak(text, speed: 2);
+      expect(fast.length, lessThan(usual.length * 0.8));
+
+      // It knows no other alphabet, and says nothing instead of failing.
+      expect(await maker.speak('привет 🎉'), isEmpty);
     });
   });
 

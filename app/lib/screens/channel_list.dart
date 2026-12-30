@@ -1396,6 +1396,7 @@ class _CallerRow extends StatelessWidget {
         if (sound != null) 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
+        if (caller.hasCameraOn && session.showsCameras) 'camera on',
         if (caller.isSharing) 'sharing a screen',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
@@ -1519,6 +1520,12 @@ class _CallerRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                if (caller.hasCameraOn && session.showsCameras)
+                  ClosedSign(
+                    Icons.videocam_outlined,
+                    'Camera on',
+                    colour: palette.listMuted,
+                  ),
                 if (badConnection case final words?)
                   Tooltip(
                     message: 'Bad connection: $words',

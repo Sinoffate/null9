@@ -14,6 +14,7 @@ import '../call/call_access.dart';
 import '../call/call_details.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../call/cameras.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
@@ -170,6 +171,8 @@ class Session extends ChangeNotifier {
       );
     }
     calls.state.addListener(_onCallState);
+    _cameraNews;
+    calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
@@ -1808,6 +1811,54 @@ class Session extends ChangeNotifier {
       (_details[_callServerId]?.isRecordingAllowed ?? false) &&
       (callChannel?.may('record_calls') ?? false);
 
+  /// Whether anything about cameras shows on the server on screen.
+  bool get showsCameras => triesNext && server?.cameraLimits != null;
+
+  /// What the server of the call allows for cameras. Null where nothing about them shows.
+  CameraLimits? get callCameraLimits =>
+      triesNext ? _details[_callServerId]?.cameraLimits : null;
+
+  /// The cameras in the call, as long as anything about them shows.
+  List<CallCamera> get camerasOfCall =>
+      callCameraLimits == null ? const [] : calls.cameras.all;
+
+  bool get isCameraOn => callCameraLimits != null && calls.cameras.isOn;
+
+  /// What the call panel and the buttons show of the cameras.
+  Object _newsOfCameras() {
+    final cameras = calls.cameras;
+    return (
+      cameras.isOn,
+      cameras.mayUse,
+      cameras.ended,
+      cameras.all
+          .where((camera) => camera.sign == CameraSign.problem)
+          .map((camera) => camera.personId)
+          .join(' '),
+    );
+  }
+
+  late Object _cameraNews = _newsOfCameras();
+
+  void _onCameras() {
+    final news = _newsOfCameras();
+    if (news == _cameraNews) return;
+    _cameraNews = news;
+    notifyListeners();
+  }
+
+  /// Why this person may not turn on a camera in their call. Null if they may, as long as
+  /// there is room for one more.
+  String? get cameraRefusal => switch (callChannel) {
+    null => 'You are not in a call',
+    Channel(isCameraStoppedHere: true) => 'A moderator stopped your camera',
+    final channel when !channel.may('use_camera') =>
+      'You may not use a camera here',
+    _ when callCameraLimits?.maxCameras == 0 =>
+      'This server allows no cameras in calls',
+    _ => null,
+  };
+
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;
 
@@ -2359,6 +2410,16 @@ class Session extends ChangeNotifier {
         _mutedBy.remove(channelId);
         _sayOfCall('$by ended your mute in $name. Unmute when you are ready.');
         if (isInIt) unawaited(_mute());
+      case CallModeration.cameraStopped:
+        if (isInIt) await calls.cameras.turnOff();
+        if (triesNext) _sayOfCall('$by stopped your camera in $name.');
+      case CallModeration.cameraAllowed:
+        if (triesNext) {
+          _sayOfCall(
+            '$by allowed your camera again in $name. It stays off until you '
+            'turn it on.',
+          );
+        }
       case CallModeration.takenOut:
         if (isInIt) unawaited(leaveCall());
         _sayOfCall(
@@ -2440,6 +2501,7 @@ class Session extends ChangeNotifier {
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    calls.cameras.removeListener(_onCameras);
     calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();

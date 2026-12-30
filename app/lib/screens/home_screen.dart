@@ -49,7 +49,11 @@ import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
+import '../ui/phone_sheet.dart';
 import '../ui/tray.dart';
+import '../call/cameras.dart';
+import '../cameras/camera_choices.dart';
+import '../cameras/camera_signs.dart';
 import '../updates/update_checks.dart';
 import '../voice_input/voice_settings.dart';
 import '../voice_messages/voice_player.dart';
@@ -163,6 +167,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
+  late final CallCameraChoices _cameraChoices;
   late final PrioritySpeakers _priority;
   late final Recordings _recordings;
   late final Beside _beside;
@@ -223,6 +228,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
+    _cameraChoices = CallCameraChoices(_session, widget.settings);
+    _session.addListener(_onSession);
     _priority = PrioritySpeakers(_session, widget.settings);
     _recordings = Recordings(
       _session,
@@ -268,6 +275,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         askStillThere: widget.app.askStillThere,
       )..addListener(_onAway);
     }
+  }
+
+  /// Whether this person's camera was on when we last looked.
+  bool _wasSeen = false;
+
+  void _onSession() {
+    final isSeen = _session.isCameraOn;
+    if (isSeen == _wasSeen) return;
+    _wasSeen = isSeen;
+    _say(isSeen ? 'Your camera is on' : 'Your camera is off');
   }
 
   /// For a screen reader.
@@ -347,11 +364,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Below [CallPlaces], which the windows about a call need.
   final _inside = GlobalKey();
 
+  final _sheet = PhoneSheet();
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
+    _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
@@ -362,6 +382,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
+    _session.removeListener(_onSession);
+    _cameraChoices.dispose();
     _priority.dispose();
     _recordings.dispose();
     _whispers?.dispose();
@@ -436,6 +458,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           unawaited(stop());
         } else if (call.share case final share?) {
           unawaited(_pick(share));
+        }
+      case HotkeyAction.camera:
+        if (call.stopCamera case final stop?) {
+          unawaited(stop());
+        } else if (call.camera case final camera?) {
+          unawaited(_pick(camera));
         }
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
@@ -909,6 +937,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   padding: context.palette.notice,
                   child: CallEnded(session: _session, onGoBack: _goBackToCall),
                 ),
+              CameraNote(
+                session: _session,
+                onAgain: () => unawaited(
+                  CallActions(
+                    _inside.currentContext!,
+                    _session,
+                    widget.settings,
+                    _priority,
+                  ).openCamera(),
+                ),
+              ),
               MovedAwayNote(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.
@@ -1060,6 +1099,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onPressed: () => _showPeople(of: channel),
                 icon: const Icon(Icons.people_outline),
               ),
+            if (channel.id == session.callChannel?.id &&
+                session.callCameraLimits != null)
+              _CamerasButton(
+                session: session,
+                settings: widget.settings,
+                onShow: _cameraChoices.show,
+                isPhone: isPhone,
+              ),
             if (channel.kind == ChannelKind.text)
               ChannelLevelPicker(
                 store: widget.notifications.store,
@@ -1093,6 +1140,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   volumes: _volumes,
                   priority: _priority,
                   recordings: _recordings,
+                  onShowCameras: _cameraChoices.show,
                   isPhone: isPhone,
                 )
               : TimelineView(
@@ -1376,29 +1424,40 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           !hasThread &&
           _session.channel?.id == _session.callChannel?.id,
     );
-    return PopScope(
-      canPop: isList,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
+    return ListenableBuilder(
+      listenable: _sheet,
+      builder: (context, child) => PopScope(
+        canPop: isList && !_sheet.isOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _sheet.isOpen ? _sheet.close() : _back();
+        },
+        child: child!,
+      ),
       child: Column(
         children: [
           if ((scene != null || hasStrip) && isList)
-            InterfaceBar(
-              session: _session,
-              onSettings: () => _openSettings(isPhone: true),
-              onNormal: () => widget.settings.interface = null,
-              onDirect: _hasDirect ? _openAllChats : null,
-              isPhone: true,
+            BehindPhoneSheet(
+              sheet: _sheet,
+              child: InterfaceBar(
+                session: _session,
+                onSettings: () => _openSettings(isPhone: true),
+                onNormal: () => widget.settings.interface = null,
+                onDirect: _hasDirect ? _openAllChats : null,
+                isPhone: true,
+              ),
             )
           else if (isList)
-            _TopBar(
-              app: widget.app,
-              session: _session,
-              onSettings: () => _openSettings(isPhone: true),
-              onStreamerMode: () => _showSettings(streamerPage),
-              onSearch: () => _show(_Pane.search),
-              isPhone: true,
+            BehindPhoneSheet(
+              sheet: _sheet,
+              child: _TopBar(
+                app: widget.app,
+                session: _session,
+                onSettings: () => _openSettings(isPhone: true),
+                onStreamerMode: () => _showSettings(streamerPage),
+                onSearch: () => _show(_Pane.search),
+                isPhone: true,
+              ),
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
@@ -1419,23 +1478,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Column(
                     children: [
                       Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, box) => Column(
-                            children: [
-                              // They scroll rather than push the buttons of the call off the screen.
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight: box.maxHeight,
+                        child: PhoneSheetPlace(
+                          sheet: _sheet,
+                          child: LayoutBuilder(
+                            builder: (context, box) => Column(
+                              children: [
+                                // They scroll rather than push the buttons of the call off the screen.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: box.maxHeight,
+                                  ),
+                                  child: _notices(),
                                 ),
-                                child: _notices(),
-                              ),
-                              Expanded(
-                                // The other pages have the look of the app's theme already.
-                                child: phone == null || _pane != _Pane.channel
-                                    ? Backdrop(child: page)
-                                    : page,
-                              ),
-                            ],
+                                Expanded(
+                                  // The other pages have the look of the app's theme already.
+                                  child: phone == null || _pane != _Pane.channel
+                                      ? Backdrop(child: page)
+                                      : page,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1569,7 +1631,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       recordings: _recordings,
       whispers: _whispers,
       beside: _beside,
-      call: CallActions(context, _session, widget.settings, _priority),
+      call: CallActions(
+        _inside.currentContext!,
+        _session,
+        widget.settings,
+        _priority,
+      ),
       textChannel: _textChannel(),
       join: join,
       open: (channel) => channel.kind == ChannelKind.voice
@@ -1877,6 +1944,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   recordings: _recordings,
                   whispers: _whispers,
                   settings: widget.settings,
+                  sheet: _sheet,
                   openCall: _openCall,
                   openVerified: _openVerified,
                   watch: _watch,
@@ -1948,6 +2016,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// Hides the cameras of the others in the call, or shows them again. Nothing while there are
+/// none.
+class _CamerasButton extends StatelessWidget {
+  const _CamerasButton({
+    required this.session,
+    required this.settings,
+    required this.onShow,
+    required this.isPhone,
+  });
+
+  final Session session;
+  final Settings settings;
+  final VoidCallback onShow;
+  final bool isPhone;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session.calls.cameras,
+    builder: (context, _) {
+      final others = session.camerasOfCall.where((camera) => !camera.isMine);
+      if (others.isEmpty) return const SizedBox.shrink();
+      final areAway =
+          settings.hidesCameras ||
+          others.every((camera) => camera.sign == CameraSign.notLoaded);
+      final words = areAway ? 'Show cameras' : 'Hide cameras';
+      final icon = Icon(
+        areAway ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+      );
+      final press = areAway ? onShow : () => settings.hidesCameras = true;
+      return isPhone || hasLargeText(context)
+          ? IconButton(tooltip: words, onPressed: press, icon: icon)
+          : OutlinedButton.icon(
+              onPressed: press,
+              icon: icon,
+              label: Text(words),
+            );
+    },
+  );
 }
 
 /// The servers as tabs, the app's settings, and the person's own menu.

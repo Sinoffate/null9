@@ -5,13 +5,7 @@ use std::sync::LazyLock;
 
 use serde::Serialize;
 
-use crate::{
-    App,
-    auth::Caller,
-    error::{Error, Result},
-    extract::Json,
-    updates,
-};
+use crate::{App, accounts, auth::Caller, error::Result, extract::Json, updates};
 
 /// The app and the server share their versions, and a release is refused if this file does
 /// not fit its tag.
@@ -50,19 +44,8 @@ pub struct Shown {
 }
 
 pub async fn show(app: axum::extract::State<App>, caller: Caller) -> Result<Json<Shown>> {
-    require_admin(&app, caller).await?;
+    accounts::require_admin(&app.db, caller.user_id).await?;
     Ok(Json(Shown { version: &VERSION, update: updates::status(&app).await }))
-}
-
-pub async fn require_admin(app: &App, caller: Caller) -> Result<()> {
-    let is_admin: bool = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1")
-        .bind(caller.user_id)
-        .fetch_one(&app.db)
-        .await?;
-    if !is_admin {
-        return Err(Error::Forbidden("Only the people who run this server can see its version."));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

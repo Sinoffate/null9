@@ -91,9 +91,11 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
 }) => ServerDetails(
+  cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasPermissionParts: hasParts,
