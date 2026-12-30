@@ -4,8 +4,10 @@ import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/channel_list.dart' show channelSections;
 import '../../theme/palette.dart';
+import 'breakable.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
+import 'grim_state.dart';
 import 'parts.dart';
 import 'still.dart';
 
@@ -61,10 +63,11 @@ class RiteOfPassage extends StatelessWidget {
                         .where((one) => one.id == state.destination)
                         .firstOrNull ??
                     others.firstOrNull;
-                return Still(child: _steps(context, room, others, own));
+                return _steps(context, room, others, own);
               },
             ),
           ),
+          const RepairTape(GrimModule.rite),
         ],
       ),
     );
@@ -297,27 +300,34 @@ class RiteOfPassage extends StatelessWidget {
         title,
         const SizedBox(height: 6),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 8,
-            children: [
-              Expanded(
-                // The plain button below says the same in the full size of the text.
-                child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.15,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 5,
-                    children: [
-                      SizedBox(height: 48, child: wheel),
-                      Expanded(child: writ),
-                      SizedBox(height: 38, child: seal),
-                    ],
+          // The plain button below works all the same.
+          child: Breakable(
+            GrimModule.rite,
+            hasTape: false,
+            child: Still(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Expanded(
+                    // The plain button below says the same in the full size of the text.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.15,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 5,
+                        children: [
+                          SizedBox(height: 48, child: wheel),
+                          Expanded(child: writ),
+                          SizedBox(height: 38, child: seal),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                  SizedBox(width: 72, child: femur),
+                ],
               ),
-              SizedBox(width: 72, child: femur),
-            ],
+            ),
           ),
         ),
         const SizedBox(height: 6),

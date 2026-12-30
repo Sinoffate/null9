@@ -29,6 +29,10 @@ class FakeStore implements NotificationSettingsStore {
       _save(settings.value.copyWith(doNotDisturb: on));
 
   @override
+  Future<void> setAcceptsPokes(bool on) =>
+      _save(settings.value.copyWith(acceptsPokes: on));
+
+  @override
   Future<void> setHideText(bool on) =>
       _save(settings.value.copyWith(hideText: on));
 
@@ -72,6 +76,16 @@ void main() {
     expect(store.settings.value.doNotDisturb, isTrue);
     expect(store.settings.value.hideText, isTrue);
     expect(store.settings.value.serverLevel('home'), NotifyLevel.nothing);
+  });
+
+  testWidgets('turns pokes off, on a server that knows them', (tester) async {
+    await openPage(tester);
+    expect(find.text('Let people poke you'), findsNothing);
+    store.settings.value = store.settings.value.copyWith(acceptsPokes: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Let people poke you'));
+    await tester.pumpAndSettle();
+    expect(store.settings.value.acceptsPokes, isFalse);
   });
 
   testWidgets('a channel follows its server until it is set', (tester) async {

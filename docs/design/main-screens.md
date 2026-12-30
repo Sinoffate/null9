@@ -1,8 +1,8 @@
 # Main screens and call controls
 
 **Status:** The project owner approved the look on 2026-12-26, with dark as the
-default and room for people to make it their own. The theme maker and the open
-questions at the end are still proposals.
+default and room for people to make it their own. The theme maker is
+still a proposal.
 
 This says what each screen shows and what it needs from the
 [Null9 server and media server](../architecture.md). It names needs, not an
@@ -316,6 +316,28 @@ under voice channels and in the call. The role's name stands beside the person's
 here, so that the colour is never the only sign. The app changes the shade where it would
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.
+
+A right click on a person, or a long press on a phone, opens the same menu about them as in
+a call.
+
+### Pokes
+
+**Asked for by the project owner, 2026-12-29:** "Add the ability to poke people. When poked a
+user will get a popup and Null9 will flash on the taskbar."
+
+- "Poke" is in the menu about a person and in their profile, while they are online and the role
+  allows it. It asks for a few words first, which can be left empty. Enter sends it.
+- The window that opens for the other person says who it was, when, and what they wrote. A click
+  beside it does not close it, because it can open while someone is clicking.
+- There is one window for all pokes. More from the same person count up in it, with the last
+  five messages.
+- While another app is in front, Null9 flashes on the taskbar until it is opened, and the
+  system shows a notification. That also reaches someone who hid the window in the tray. On
+  Linux the desktop decides how the flashing looks. Wayland has none, so only the notification
+  comes.
+- During do not disturb, the window waits in Null9 and nothing flashes.
+- "Let people poke you" is in the settings, under Notifications. "Block pokes and whispers" in
+  the window stops one person, who is not told. The menu about them undoes it.
 
 ## Text channel
 
@@ -857,6 +879,23 @@ shows only those who talk or want to be noticed.
 
 ![The dive on a phone, during a call](android-dive.png)
 
+### Campfire
+
+![People in cloaks around a fire at night, lanterns on a branch, and an open letter](desktop-campfire.png)
+
+- The people in the call sit around the fire, up to three on each side and the rest behind them
+  where there is room. "and 19 more" opens the usual page of the call. Whoever records or has a
+  warning always has a place. This person is the one who looks, so they have no figure.
+- The fire leans to whoever talks. With several it stands straight, so that it says nothing
+  wrong. Whoever talks also has a sign of sound waves and an open mouth.
+- A click on someone opens the usual menu. Whoever is quieter for this person sits further back.
+- Other voice channels are fires far away. Only "Walk over" joins one, with who records above it.
+  The menu with all fires opens their usual page and joins nothing.
+- Text channels are lanterns on the branch. Those with something new are lit and come first.
+- The usual panel about the call and the four buttons stand below the scene.
+- The fire flickers only while someone in the call talks, as the fish of the dive. Out of a call
+  it is embers.
+
 ### Role-playing game
 
 ![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
@@ -918,12 +957,30 @@ people.
   silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
   messages upside down, never what you write.
 - **The sending machine** starts its show after a message has left, and holds nothing up.
+- **Breakdowns:** five toys break now and then: the organ, the wheel of the rite, the
+  sending machine, the gauges and the switches. The first goes after about three minutes, then
+  one every five, and never more than three by themselves. "Sabotage" breaks one at once, and
+  "Blessing" stops the wear. Nothing breaks while the window is not in use or something else
+  is open in front of it.
+- **Never broken:** the people, the messages, the signs, the plain buttons and every warning.
+  With the wheel seized, "Just join" works. With the cannon full of rats, messages leave as
+  always.
+- **Repairs:** a broken toy has a button that opens a hatch over the messages, with a small
+  game behind it: repeat a tune, connect pipes, bonk rats, turn a valve in time or match
+  cords. None has a time limit or can be lost, and all work with the keyboard. "Let the duck
+  fix it" skips the game, and Escape closes the hatch.
+- **Messages behind the hatch** are not marked as read, and the hatch says how many are new.
+  It falls shut by itself when someone starts to record, the encryption has a problem, or a
+  moderator mutes the person.
 - **Under the grate** is a button that leads back to the normal view after five seconds.
-- With reduced motion in the system, nothing swings, flies or drifts. Without a call and
+- With reduced motion in the system, nothing swings, flies or drifts, the rats sit still and
+  the needle waits on the green. Without a call and
   without a toy in use, everything stands still, as it does while the window is not in use.
 - What stands still is kept as a picture, and a computer that draws slowly gets fewer
   movements, so that it takes little from a game beside it.
 - In a small window, the candles, the organ and other toys give way first.
+
+![A hatch over the messages, with cords to put into sockets](desktop-grim-repair.png)
 
 It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
 it does not follow the person's theme. A test checks that its text can be read. All drawings
@@ -1019,8 +1076,3 @@ window, in every view, have a button "More below" while there is more to read.
 - **No permission:** names the channel or action, and says to ask someone who manages the
   server. A channel that someone may not see is never named.
 - **Loading:** keep the last known list on screen and mark it as updating.
-
-## Open question
-
-- **Sharing a screen from Android.** The roadmap covers desktop only, so the phone's
-  Share button stays out of the first version unless that changes.
