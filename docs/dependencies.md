@@ -25,7 +25,7 @@ would warn us.
 | Opus | 1.6.1 | BSD 3-Clause | Not in a database we could reach | In [our build of WebRTC](../app/native/webrtc/README.md) for Windows and Linux, from Chromium's copy. Android and the share part have the copy from March 2025 that comes with their WebRTC. All of them understand each other |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
-| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
+| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it. Also the only part of the [gamepad trial](../tests/gamepad/README.md) |
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
 | cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part. LiveKit's kit already uses it. It runs only while building |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |

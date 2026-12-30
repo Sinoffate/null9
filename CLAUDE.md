@@ -40,6 +40,9 @@ python3 -I deploy/test_updates.py
 python3 -I release/test_release.py <folder with the files>
 # After a change in tests/noise/. Set up first, as its README says.
 (cd tests/noise && .venv/bin/python -m unittest)
+# After a change in tests/gamepad/. Needs no gamepad. The whole trial is in its README.
+(cd tests/gamepad && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
+  && cargo test --locked && cargo deny check)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 ```
