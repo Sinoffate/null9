@@ -283,6 +283,7 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
             | Personal::BadgesChanged { .. } => false,

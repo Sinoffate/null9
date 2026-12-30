@@ -25,7 +25,7 @@ use crate::{
     access::Access,
     activity,
     auth::Caller,
-    batches::{Batch, Row},
+    batches::Batch,
     counters,
     direct::{self, News},
     error::{Error, Result},
@@ -86,6 +86,8 @@ enum ToApp {
         user_id: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
+        #[serde(flatten)]
+        tournament: Option<ChangedTournament>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -122,6 +124,13 @@ enum ToApp {
         #[serde(flatten)]
         notice: planned::Notice,
     },
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedTournament {
+    channel_id: Uuid,
+    tournament_id: Uuid,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -679,13 +688,12 @@ impl Feed {
                 self.cursors.insert(server_id, last.seq);
             }
 
-            // Rows about a channel that are not a message. A deleted channel took along the
-            // rules for who sees it. Asked after `access`, so that no channel goes in between.
-            let is_message = |row: &Row| row.kind.starts_with("message_");
+            // The rules for who sees a channel go with it. Asked after `access`, so that no
+            // channel goes in between. The messages of a deleted channel are gone as well.
             let places: Vec<Uuid> = batch
                 .rows
                 .iter()
-                .filter(|row| !is_message(row))
+                .filter(|row| !row.is_message())
                 .filter_map(|row| row.channel_id)
                 .collect();
             let still_there: Vec<Uuid> = if places.is_empty() {
@@ -698,11 +706,10 @@ impl Feed {
             };
 
             for row in &batch.rows {
-                let is_message = is_message(row);
-                if !is_message && row.channel_id.is_some_and(|id| !still_there.contains(&id)) {
-                    continue;
-                }
-                if row.channel_id.is_some_and(|id| !access.can_view(id)) {
+                let is_message = row.is_message();
+                if row.channel_id.is_some_and(|id| {
+                    !access.can_view(id) || !is_message && !still_there.contains(&id)
+                }) {
                     continue;
                 }
                 if row.kind == events::ACCOUNT_DELETED {
@@ -710,6 +717,14 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
+                let tournament = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::TOURNAMENT_CHANGED)
+                    .map(|(channel_id, tournament_id)| ChangedTournament {
+                        channel_id,
+                        tournament_id,
+                    });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
@@ -726,6 +741,7 @@ impl Feed {
                         kind: row.kind.clone(),
                         user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
+                        tournament,
                     })
                     .await?;
             }

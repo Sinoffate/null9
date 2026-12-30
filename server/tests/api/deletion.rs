@@ -98,6 +98,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
+    ("tournament_entrants.name", "goes with the tournament"),
+    ("tournament_players.user_id", "goes with the row"),
+    ("tournaments.made_by", "goes with the row, and all of the tournament with it"),
+    ("tournaments.title", "goes with the row"),
     ("two_factor.user_id", "goes with the row"),
     ("users.about", "goes with the row"),
     ("users.display_name", "goes with the row"),
@@ -181,6 +185,10 @@ const OTHERS: &str = "
     themes: id server_id created_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
+    tournament_entrants: tournament_id number
+    tournament_players: tournament_id server_id number
+    tournament_results: tournament_id number version is_decided winner score_first score_second
+    tournaments: id channel_id kind players_report created_at
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes event_reminders who_may_write name_effect frame
@@ -353,6 +361,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.post(&format!("/servers/{id}/channels"), made).await.ok(201);
     let cat = server.join(ann, id, "cat").await;
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
+
+    // One tournament of their own, and one of someone else that they play in.
+    for (maker, title) in [(zan, "Zanzibar's cup"), (ann, "Cup")] {
+        let team = if maker.id == zan.id { "Zanzibar's team" } else { "Team" };
+        let entrants = json!([{ "user_ids": [zan.id] }, { "name": team }]);
+        let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
+        maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
+    }
 
     // What was done to them, in a server that they are not in any more.
     let (other, slow) = ann.create_server().await;

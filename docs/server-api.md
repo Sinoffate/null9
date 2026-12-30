@@ -383,7 +383,7 @@ see it, in the account, the profile and the list of members:
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - Their answers to [events](#events) go with the memberships.
-- The server then erases messages, files, reactions and the events they planned, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -425,7 +425,7 @@ see it, in the account, the profile and the list of members:
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
-`null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
+`null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages, `has_events`, for servers with [events](#events), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
@@ -572,6 +572,7 @@ or name of a person.
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `tournament_deleted` | None. Only when someone deletes another person's tournament |
 | `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
@@ -1189,6 +1190,70 @@ To share a file:
 
 Files in [private messages](#private-messages) work the same, with a few
 [differences](direct-message-interface.md#files).
+
+## Tournaments
+
+A bracket or a table in a channel, for 2 to 32 people or teams. Whoever can see the channel can
+see it. The server works out who meets whom, and stores only the entrants and the results.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/tournaments` | | Membership |
+| `GET /channels/{channel}/tournaments` | | `view_channel` |
+| `POST /channels/{channel}/tournaments` | `title`, `kind`, `entrants` | `send_messages` |
+| `GET /tournaments/{tournament}` | | `view_channel` |
+| `PATCH /tournaments/{tournament}` | `players_report` | Running it, and `send_messages` |
+| `PUT /tournaments/{tournament}/matches/{number}` | `version`, `result` | Running it, or playing in the match if `players_report` is `true`. Also `send_messages` |
+| `DELETE /tournaments/{tournament}/me` | | `view_channel` |
+| `DELETE /tournaments/{tournament}` | | Running it |
+
+- **Whoever made it runs it,** and so does anyone with `manage_messages` in the channel.
+- `kind` is `knockout`, where the loser is out, or `everyone`, where everyone plays everyone.
+- **Entrants** each have a `name`, `user_ids`, or both. One person needs no name, and is shown with
+  their own. Teams have up to 20 people. A name without people is a guest without an account.
+  Everyone has to be able to see the channel, and can be in it only once.
+- **The order of `entrants`** counts in a knockout. If their number is not 2, 4, 8, 16 or 32, the
+  first ones skip the first round. The first two can only meet in the final. An app that wants a
+  draw by chance shuffles them first.
+- **The lists** are of one channel, or of every channel that the person can see. They hold up to 100:
+  first those that still go on, then the finished ones, each with the newest first. An entry says how many
+  `entrants` and `matches` there are, how many were `played`, and whether it `is_over`. `winners` has
+  the entrants who won, once it is over. In a table that is who has the most wins, then the most draws, and
+  several can share it. `own_next` is the match that the person can play now, with its `number`
+  and the `opponent`, or `null`.
+  Every other answer with a body has the whole tournament, with its `entrants` and `matches`:
+
+```json
+{
+  "number": 1, "round": 1, "place": 0, "version": 1, "is_next": true,
+  "sides": [{ "entrant": 0, "winner_of": null }, { "entrant": 2, "winner_of": 0 }],
+  "result": { "winner": 2, "scores": [1, 3] }
+}
+```
+
+- Everything counts from 0. `number` is the match's place in the list, and `entrant` one in
+  `entrants`. `round` and `place` say where to draw it. The winner at a place goes on to half that
+  place, rounded down, in the next round. A round leaves out the places of those who skip it.
+- `winner_of` is the match that decides who plays here. Until then, `entrant` is `null`.
+- `is_next` means that the match can be played now: both sides are known, and neither has an
+  earlier one left. Results can also be entered in another order.
+- **`result`** has the `winner`, one of the two entrants, or `null` for a draw. A knockout has no
+  draws. `scores` holds two numbers from 0 to 1,000,000 in the order of the sides, or `null`. The
+  server does not compare them with the winner, because in some games the lower one wins.
+- **Correcting.** Another `result` replaces the old one, and `null` takes it back. In a knockout that
+  answers `409` once the next match has a result. In a table no match hangs on another, so it
+  always works. Players can only enter a result where there is none.
+- **`version`** is the one that the person saw. If the result or the players have changed since, the
+  answer is `409`: load the tournament and ask again. Of two different results at the same moment, only the
+  first counts. Sending the same result again changes nothing and answers `200`.
+- **Taking oneself out** leaves the matches and results as they are. The entrant stays, without the
+  person. Leaving the server does the same, so also load tournaments again after `member_left`.
+  Without a `name` and `user_ids`, show an entrant as someone who left.
+- A channel holds up to 50 tournaments. Creating one, changing it and entering results
+  count as [messages](#limits).
+- **Live,** everyone who can see the channel gets `tournament_changed`, and the players of a match that
+  can now be played get `match_ready`. Phones with only the quiet connection hear of neither.
+- `has_tournaments` in the server's details is missing on servers that don't know them.
 
 ## Private messages
 
@@ -1823,13 +1888,15 @@ start from now. The server then sends:
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 | `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
-| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) again: the person comes to none of them any more |
+| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) and [tournaments](#tournaments) again: the person is in none of them any more |
+| `tournament_changed` | `channel_id`, `tournament_id` | It was made, changed or deleted. Load it again if it shows |
 | `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
 | `planned_events_changed` | | Load the [events](#events) again |
@@ -2069,7 +2136,7 @@ nobody else, not even the person themselves:
 | Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person, private ones too | 20, then 2 a second |
+| Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

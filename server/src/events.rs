@@ -14,6 +14,7 @@ use crate::{
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
+pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,6 +95,12 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// A match of the person's can be played now.
+    MatchReady {
+        channel_id: Uuid,
+        tournament_id: Uuid,
+        number: usize,
+    },
     /// The person turned the reminder of one event on or off.
     EventReminderChanged {
         event_id: Uuid,
@@ -141,6 +148,11 @@ pub enum Event {
         channel: Uuid,
         message: Uuid,
     },
+    /// Made, changed or deleted.
+    TournamentChanged {
+        channel: Uuid,
+        tournament: Uuid,
+    },
     /// Something about the events that people planned for this channel. Says no more, so apps
     /// load them again.
     PlansChanged {
@@ -164,6 +176,9 @@ impl Event {
             }
             Event::MessageUpdated { channel, message } => {
                 ("message_updated", Some(channel), Some(message))
+            }
+            Event::TournamentChanged { channel, tournament } => {
+                (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
             Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
         }
