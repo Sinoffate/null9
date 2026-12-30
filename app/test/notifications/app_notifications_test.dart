@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -13,6 +14,7 @@ import 'package:null9/notifications/server_settings.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -226,6 +228,78 @@ void main() {
     expect(app.session, isNull);
     expect(system.visible, isEmpty);
     expect(notifications.store.isLoaded.value, isFalse);
+  });
+
+  group('a poke', () {
+    late List<String> window;
+    setUp(() {
+      window = [];
+      const channel = MethodChannel('null9/window');
+      final messenger =
+          TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+            ..setMockMethodCallHandler(channel, (call) async {
+              window.add(call.method);
+              return null;
+            });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    });
+
+    Future<void> hear(String message) async {
+      live.push({
+        'type': 'poke',
+        'server_id': 's1',
+        'user_id': 'bob',
+        'user_name': 'Bob',
+        'message': message,
+      });
+      await pumpEventQueue();
+    }
+
+    test('flashes the window of an app that is not in front', () async {
+      await connect();
+      await hear('in front');
+      expect(window, isEmpty);
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await hear('Raid time');
+      expect(window, ['flash']);
+      expect(system.visible.values.single.title, 'Bob poked you');
+      expect(system.visible.values.single.body, 'Raid time');
+      notifications.pokesSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('does neither during do not disturb', () async {
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await hear('Raid time');
+      expect(window, isEmpty);
+      expect(system.visible, isEmpty);
+    });
+
+    test('does neither in streamer mode, which also clears it', () async {
+      isInFront = false;
+      await connect();
+      await hear('before');
+      expect(system.visible, isNotEmpty);
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      window.clear();
+      await hear('during');
+      expect(window, isEmpty);
+      expect(system.visible, isEmpty);
+    });
+
+    test('hides its message with the text of other notifications', () async {
+      await connect();
+      await notifications.store.setHideText(true);
+      isInFront = false;
+      await hear('secret');
+      expect(system.visible.values.single.body, 'Open Null9 to answer.');
+    });
   });
 
   group('settings', () {

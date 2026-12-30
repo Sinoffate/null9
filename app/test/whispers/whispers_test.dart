@@ -357,7 +357,7 @@ void main() {
       await open(tester);
       await show(tester, CallWhispers(toMe: [_from('mako:1')]));
       await tapOn(tester, find.text('Options'));
-      await tapOn(tester, find.text('Block whispers from Mako'));
+      await tapOn(tester, find.text('Block whispers and pokes from Mako'));
       expect(it.session.whisperChoices!.blocked, {'mako'});
       await show(tester, const CallWhispers());
       await tester.pump(const Duration(seconds: 5));
@@ -375,7 +375,7 @@ void main() {
       it.api.failure = const ApiException(ApiProblem.notFound, 'Down.');
       await show(tester, CallWhispers(toMe: [_from('mako:1')]));
       await tapOn(tester, find.text('Options'));
-      await tapOn(tester, find.text('Block whispers from Mako'));
+      await tapOn(tester, find.text('Block whispers and pokes from Mako'));
       expect(it.session.whisperChoices!.accepts('mako'), isFalse);
       expect(said('Only this device keeps to that'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));

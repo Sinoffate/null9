@@ -215,6 +215,23 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
+  static const _pokeId = -3;
+
+  /// Says that [name] poked this person. The newest poke replaces the one before.
+  Future<void> poked(String name, String message) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _pokeId,
+        title: '${noticeText(name)} poked you',
+        body: message.isEmpty || _settings.value.hideText
+            ? 'Open Null9 to answer.'
+            : noticeText(message),
+      ),
+    ),
+  );
+
+  Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
+
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.

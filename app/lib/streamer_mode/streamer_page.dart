@@ -87,9 +87,9 @@ class StreamerPage extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Hold back notifications'),
                   subtitle: Text(
-                    'Messages wait as unread. You are still told when someone asks '
-                    'to watch your screen, or when Null9 takes you out of a call. '
-                    'Those name nobody.',
+                    'Messages wait as unread, and pokes until streamer mode is off. '
+                    'You are still told when someone asks to watch your screen, or '
+                    'when Null9 takes you out of a call. Those name nobody.',
                     style: muted,
                   ),
                   value: StreamerMode.wantsHolding(settings),

@@ -22,6 +22,8 @@ import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../pokes/poked_window.dart';
+import '../pokes/received_pokes.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -123,6 +125,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
+  late final StreamSubscription<LivePoke> _fromPokes;
+  final _pokes = ReceivedPokes();
+  bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
   late final PrioritySpeakers _priority;
@@ -169,6 +174,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
     });
+    _fromPokes = _session.pokes.listen(_onPoke);
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -226,6 +234,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _onPoke(LivePoke poke) {
+    if (!mounted) return;
+    _pokes.add(poke);
+    // Others may hear a screen reader too.
+    if (_pokes.isHeldBack) return;
+    _say(
+      [
+        '${poke.name} poked you',
+        if (poke.message.isNotEmpty) poke.message,
+      ].join(': '),
+    );
+    _showPokes();
+  }
+
+  /// The window closes by itself when streamer mode turns on, and comes back after it.
+  void _onStreamerMode() {
+    _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
+    if (mounted) _showPokes();
+  }
+
+  void _showPokes() {
+    if (_isPokedOpen || _pokes.people.isEmpty) return;
+    _isPokedOpen = true;
+    unawaited(
+      showPokedWindow(context, _session, _pokes).whenComplete(() {
+        _isPokedOpen = false;
+        if (!mounted || _pokes.isHeldBack) return;
+        _pokes.clear();
+        widget.notifications.pokesSeen();
+      }),
+    );
+  }
+
   Future<void> _playNews(WhisperNews news) async {
     final choices = _session.voice.settings;
     if (!choices.sounds) return;
@@ -266,6 +307,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    unawaited(_fromPokes.cancel());
+    widget.app.streamerMode.removeListener(_onStreamerMode);
+    _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
     _priority.dispose();

@@ -16,6 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 
 ## Who we defend against
@@ -201,7 +202,7 @@ window closes. It is not saved, logged or sent anywhere.
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages. A person can also keep this on, for
+could misuse, and shows no notifications of messages and no pokes. A person can also keep this on, for
 streaming with another program, or turn it off.
 
 - **Hidden:** the server's address and the host's contact, the person's own username in their
