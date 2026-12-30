@@ -76,6 +76,7 @@ pub struct Limits {
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
     talking: Bucket<Uuid>,
+    quality: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -113,6 +114,7 @@ impl Default for Limits {
             watch_changes: Bucket::new(30.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
+            quality: Bucket::new(5.0, 0.5),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -244,6 +246,10 @@ impl Limits {
 
     pub fn talking(&self, session: Uuid) -> Result<()> {
         self.talking.take(session)
+    }
+
+    pub fn quality(&self, session: Uuid) -> Result<()> {
+        self.quality.take(session)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

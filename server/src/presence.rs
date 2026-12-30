@@ -95,6 +95,10 @@ impl Present {
         }
     }
 
+    pub fn channels_with_calls(&self) -> impl Iterator<Item = &Uuid> {
+        self.calls.keys()
+    }
+
     /// Those in `talking`, by channel and user, whom the others in a call can hear.
     pub fn talkers(&self, talking: &HashSet<(Uuid, Uuid)>) -> Talkers {
         let mut talkers = Talkers::new();

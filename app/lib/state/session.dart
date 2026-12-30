@@ -11,6 +11,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
+import '../call/call_details.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
@@ -24,6 +25,7 @@ import '../sounds/join_sounds.dart';
 import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
 import 'closed.dart';
+import 'connection_news.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
 import 'streams.dart';
@@ -153,6 +155,7 @@ class Session extends ChangeNotifier {
     typing = Typing(send: _live.send, isShared: sharesTyping ?? () => true);
     if (games case final games?) _activity = ActivityNews(games, _live.send);
     calls.state.addListener(_onCallState);
+    calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
   }
@@ -184,6 +187,7 @@ class Session extends ChangeNotifier {
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
+  late final _connections = ConnectionNews(_live.send);
   late final pictures = ProfilePictures(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
@@ -819,6 +823,7 @@ class Session extends ChangeNotifier {
         _onReady(cursors);
         _talking.reconnected();
         _closedNews.reconnected();
+        _connections.reconnected();
         _activity?.reconnected();
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
@@ -880,6 +885,10 @@ class Session extends ChangeNotifier {
         notifyListeners();
       case LiveTalking(:final serverId, :final channels):
         if (_cursors.containsKey(serverId)) _talking.hear(serverId, channels);
+      case LiveConnections(:final serverId, :final channels):
+        if (_cursors.containsKey(serverId)) {
+          _connections.hear(serverId, channels);
+        }
       case LiveTyping():
         typing.onNews(update);
       case LiveCallModeration():
@@ -1092,6 +1101,29 @@ class Session extends ChangeNotifier {
     }
     if (!isMuted) return Closed.nothing;
     return isDeafened ? Closed.everything : Closed.microphone;
+  }
+
+  /// Changes with [connectionOf].
+  Listenable get connections => _connections;
+
+  /// Whether this person sees how the connections of others do, on the server on screen.
+  bool get seesConnections =>
+      server?.permissions.contains('administrator') ?? false;
+
+  /// How the connection of someone in the call in [channelId] does, on the server on screen.
+  /// It is the word of their own app. Null if it says nothing, or this person may not know.
+  CallDetails? connectionOf(String channelId, String userId) {
+    final serverId = _serverId;
+    if (serverId == null || !seesConnections) return null;
+    return _connections.of(serverId, channelId, userId);
+  }
+
+  /// Lets the owner and administrators see how this device's connection to its call does.
+  void _sayHowConnectionDoes() {
+    final details = calls.connection.value;
+    final channelId = _callChannelId;
+    if (details == null || channelId == null || !_isIn(channelId)) return;
+    _connections.measured(channelId, details);
   }
 
   /// Lets others see what this person closed in their call.
@@ -1336,6 +1368,7 @@ class Session extends ChangeNotifier {
     _activities.remove(serverId);
     streams.forget(serverId);
     _talking.hear(serverId, const {});
+    _connections.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -2178,11 +2211,13 @@ class Session extends ChangeNotifier {
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
     _talking.dispose();
+    _connections.dispose();
     pictures.dispose();
     typing.dispose();
     _startAgain?.cancel();

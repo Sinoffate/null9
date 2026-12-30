@@ -56,6 +56,7 @@ mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod quality;
 mod reactions;
 mod roles;
 mod security_keys;
@@ -109,6 +110,8 @@ pub struct Shared {
     activities: activity::Said,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
+    said_qualities: quality::Said,
+    qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
     started: Instant,
@@ -134,6 +137,8 @@ impl App {
             activities: activity::Said::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
+            said_qualities: quality::Said::default(),
+            qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
@@ -175,6 +180,7 @@ pub async fn serve(
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
         tokio::spawn(talking::watch(app.clone())),
+        tokio::spawn(quality::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),

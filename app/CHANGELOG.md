@@ -208,6 +208,10 @@ The first version of the app, for testing calls between a few people.
   person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
+- As the owner or an administrator of a server, see the ping and packet loss of everyone in a
+  call: below their name in the call, and behind a right click in the list of channels. A sign
+  there marks a bad connection. Their app has to be new enough too, and the person who runs the
+  server has to update it first.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
