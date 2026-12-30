@@ -35,6 +35,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
     ("certificates.user_id", "goes with the row"),
+    ("friend_requests.from_id", "goes with the row"),
+    ("friend_requests.to_id", "goes with the row"),
+    ("friends.high", "goes with the row"),
+    ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
     ("hidden_messages.body", "goes with the row"),
     ("hidden_messages.files", "goes with the row"),
@@ -103,6 +107,8 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     hidden_messages: message_id report_id
+    friend_requests: created_at declined withdrawn
+    friends: since
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
@@ -274,6 +280,19 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let block = format!("/me/whispers/blocked/{}", blocked.id);
         person.put(&block, Value::Null).await.ok(204);
     }
+    // A friend with an older account and one with a newer one, and requests in both directions.
+    sqlx::query(
+        "INSERT INTO friends (low, high) SELECT least(id, $1), greatest(id, $1) FROM users
+         WHERE id <> $1",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
+    let eve = server.join(ann, id, "eve").await;
+    let fay = server.join(ann, id, "fay").await;
+    zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
+    fay.put(&format!("/me/friends/{}", zan.id), Value::Null).await.ok(204);
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);

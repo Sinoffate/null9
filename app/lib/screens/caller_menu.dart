@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../permissions/person_menu.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
+import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import 'menu_gestures.dart';
 
@@ -67,6 +68,12 @@ class _CallerMenuState extends State<CallerMenu> {
       call: widget.channel,
       controller: _controller,
       before: [
+        if (widget.session.seesConnections)
+          PersonConnection(
+            session: widget.session,
+            channelId: widget.channel.id,
+            userId: widget.userId,
+          ),
         ...widget.before,
         PersonVolume(
           volumes: widget.volumes,

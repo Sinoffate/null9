@@ -245,6 +245,7 @@ impl Phone {
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
+            | Personal::FriendsChanged
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. } => false,
             Personal::NotificationsChanged => {

@@ -7,6 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, video, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
@@ -16,7 +17,9 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
@@ -178,6 +181,29 @@ the disk. A test fails when a new column in the database is not accounted for. T
 
 [Decision 0007](decisions/0007-deleted-accounts-leave-no-stand-in.md) says why messages lose
 their author.
+
+## Voice messages
+
+A voice message in a channel is a file, unlike a call. Whoever runs the server can listen to it,
+and so can everyone who can read the channel. The app says so each time someone records one.
+
+- The microphone opens only when someone presses the button, and only while the app shows that it
+  records. It closes when they stop, send, leave the channel or join a call, and on a phone when
+  the app is out of sight.
+- What was recorded stays in memory until it is sent. Nothing of it is written to the disk, so
+  throwing it away or closing the app leaves nothing.
+- It goes through no call and no media server. To record, the app opens a connection to itself,
+  which only knows this device's own addresses and drops what it gets. The app sends the message
+  as [any other file](server-api.md#files), with the same limits, and the permission to attach
+  files covers it.
+- What others send can be anything. The app loads at most 6 MB of it, and only when someone
+  presses play. It plays only a file that has exactly the form that Null9 records: Opus in Ogg,
+  one voice, at most ten minutes. It reads the container with safe Rust, checks every packet
+  before Opus gets it, and refuses a file that asks to be played louder.
+- Playing goes to the person's own speaker and never into a call. During a call with
+  loudspeakers, the microphone can still pick it up, as it does any sound in the room.
+- **The file says only its length and what was said,** not the device or the system. Its name has
+  the length, so that an older app shows it too.
 
 ## What the app contacts
 

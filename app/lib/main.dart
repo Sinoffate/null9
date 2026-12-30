@@ -15,6 +15,7 @@ import 'call/share_part.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
+import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
@@ -81,10 +82,12 @@ Future<void> main() async {
       final use => use?.title ?? id,
     },
   );
+  final calls = LiveKitCallService(sharePart: SharePart.installed());
   final voice = VoiceInput(
-    calls: LiveKitCallService(sharePart: SharePart.installed()),
+    calls: calls,
     watcher: keys?.talk,
     test: LoopbackMicrophoneTest(),
+    recorder: MicrophoneRecorder(calls),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );

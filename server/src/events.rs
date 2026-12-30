@@ -89,6 +89,8 @@ pub enum Personal {
     ReportHandled {
         server_id: Uuid,
     },
+    /// Someone became a friend or stopped being one, or a request came, went or was answered.
+    FriendsChanged,
 }
 
 #[derive(Clone, Copy)]

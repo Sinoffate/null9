@@ -1,9 +1,12 @@
 // Reading and playing are tested in rust/. This tests that Dart can use them.
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:soundboard/soundboard.dart';
+import 'package:soundboard/src/library.dart' as rust;
 
 /// A WAV file with one channel of [samples] at [rate].
 Uint8List _wav(List<int> samples, {int rate = 48000}) {
@@ -76,5 +79,22 @@ void main() {
       readSound(_wav(List.filled(16 * 48000, 5000))),
       _fails(SoundProblem.tooLong),
     );
+  });
+
+  // Phones have no Rust half. Leaving a call stops the soundboard there too.
+  test('leaves the Rust half alone on phones', () async {
+    // Takes the sound in place of WebRTC. It only reads, on any thread.
+    final rust.Capture capture = DynamicLibrary.process().lookup('strnlen');
+    using((arena) {
+      final sound = arena<Int16>(soundRate);
+      rust.play(sound, soundRate, capture);
+    });
+    const SoundboardOutput(system: 'android').stop();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(const SoundboardOutput().position, isNotNull);
+
+    const SoundboardOutput().stop();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(const SoundboardOutput().position, isNull);
   });
 }

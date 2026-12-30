@@ -22,9 +22,10 @@ before opening a server to the public.
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
-| Messages, files and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Messages, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
+| Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
@@ -37,7 +38,10 @@ before opening a server to the public.
 | Reports to whoever runs the server, about harm to a child, intimate images or the server's owner, with copies, the username and who looked at them | One year, or the end date that the host chose. Deleting the account does **not** erase them, because the law may ask the host to keep them |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
-The server does not record calls. Backups hold copies of everything in the database, for as long as
+The server does not record calls. A [voice message](security-model.md#voice-messages) in a channel
+is different: it is a recording that the host keeps and can listen to, until someone deletes it.
+COPPA counts a recording of a child's voice as personal information. The app says who can listen
+each time someone records one. Backups hold copies of everything in the database, for as long as
 the host keeps them. People's own devices keep what they saved, and a host cannot delete that.
 
 ## Rules for every feature
@@ -55,6 +59,11 @@ the host keeps them. People's own devices keep what they saved, and a host canno
 - **Safe settings first.** Whatever shares more about a person starts turned off. One
   exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
   who is typing there, unless that person turns it off. The server keeps nothing of it.
+  Another, asked for by the project owner on 2026-12-30: the owner and administrators of a
+  server see the [ping and packet loss](server-api.md#connections) of people in its calls, to
+  find out why someone sounds bad. The numbers are rounded, and come without a network address.
+  The app says so where it shows people their own numbers. The server holds them in memory
+  during the call, and never stores or logs them.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
   starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
   [being shown as away](security-model.md#a-status) when someone uses none of their devices.
