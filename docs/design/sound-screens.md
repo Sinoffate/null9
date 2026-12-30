@@ -185,6 +185,9 @@ It has no issue yet. It waits for the server's record and the Plex part of
 | | Whether this person may start music, and take out songs of others |
 | Plex | Covers and search, straight to the app |
 
+By the rules of `security-engineer`, the app sends a Plex server only the token that Plex gives for that one
+server, never the one for the whole account. It does so only over HTTPS, and follows no redirects.
+
 ## For whoever builds it
 
 - **The mood and the music must not go into the call,** also not through a shared sound of the computer
@@ -199,8 +202,8 @@ beside a name. The command line gets `/effect robot`, `/effect none` and `/music
 
 ## Beyond the plan
 
-These points came up while drawing and are proposals. `planner` and `security-engineer` have not answered
-yet.
+These points came up while drawing. `planner` agreed to 1 to 7 on 2026-12-30, and the plan says the
+same. `security-engineer` has not answered on 3 yet, and 8 is for the map of places.
 
 1. **The test mutes the person,** and they stay muted afterwards.
 2. **An effect ends with the call.**
