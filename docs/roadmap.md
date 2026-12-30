@@ -95,6 +95,8 @@ The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which orde
 - Recording a call on a person's own device, with a sign that everyone in the call sees
   ([#226](https://github.com/Sinoffate/null9/issues/226)). A changed app could hide that sign,
   and the app says so.
+- Permissions as fine as TeamSpeak's, with [a plan of their own](plans/finer-permissions.md).
+  They don't hold up the release.
 
 **Done when:** the group runs a full game night using whisper keys and the overlay.
 
