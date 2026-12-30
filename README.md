@@ -40,6 +40,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
+| How game servers and "New on Plex" look | [Screens for the home server](docs/design/home-server-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |

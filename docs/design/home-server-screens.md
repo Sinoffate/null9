@@ -1,0 +1,194 @@
+# Screens for the home server
+
+**Status:** Proposals for release 0.5.2
+([#599](https://github.com/Sinoffate/null9/issues/599)). The project owner has not seen them
+yet. What each part does comes from the plan in
+[pull request 549](https://github.com/Sinoffate/null9/pull/549), and how a restart works from the
+record in [pull request 636](https://github.com/Sinoffate/null9/pull/636). Both are still in
+review. What the screens added is listed under [beyond the plan](#beyond-the-plan).
+
+The rules from [main screens](main-screens.md) and
+[messages and cameras](social-screens.md) hold here too.
+
+## Rules for these screens
+
+- **Say only what is known.** "Stopped", "does not answer" and "not known" are three different
+  things, and a number that may be old is not shown.
+- **State is always in words** beside its sign, never only a color.
+- **An address is never on the screen by itself,** because someone may be sharing it.
+- **What a person may not see leaves no trace:** no gap, no number and no "hidden".
+- **On an older server,** or where the host set up neither part, none of this is there.
+
+## Where to find them
+
+| What | On a computer | On Android |
+| --- | --- | --- |
+| Game servers | "Game servers" above the channels, below "Events" | The same |
+| New on Plex | "New on Plex", below that | The same |
+| Which game servers a server shows | The server's settings, "Game servers" | The same |
+
+- **"Game servers"** is there if the person can see at least one. The number beside it counts
+  who plays on those, and is left out at zero or if none of them says so.
+- **"New on Plex"** is there if the host
+  [named the group's Plex server](https://github.com/Sinoffate/null9/pull/530). The number beside it is
+  what was added since the person last opened the page. It is quiet, not yellow, because it is
+  not a message to them. "Requests", where people [ask for films](../media-requests.md), stands below it.
+
+## Game servers
+
+For [#602](https://github.com/Sinoffate/null9/issues/602).
+
+![The game servers, for someone who may restart them](desktop-game-servers.png)
+
+- **The order** is that of the host's list. It never changes by itself, so nothing moves
+  away under the pointer.
+- **Each one** has its name, the game, its state, and the map if the game tells it.
+- **What a game can't tell** is said once: "This game does not say how many are playing". It never
+  shows as 0.
+- **"Join"** opens Steam at that game server, for games where that works. For the others, the
+  button is "Copy address". If the host gave no address, there is neither.
+- **On Android** it is always "Copy address", because the games are on another device.
+- **"Asked 12 seconds ago"** counts up, and starts again with each answer. There is no button to ask
+  sooner, because the game servers are asked every 30 seconds.
+
+![A game server in all its states](desktop-game-servers-states.png)
+
+| What is known | What it says | Buttons |
+| --- | --- | --- |
+| It answers, with a number | "3 of 20 are playing", or "Nobody is playing" | Join, Restart |
+| It runs, and the game tells no number | "It runs" | Join, Restart |
+| Its container runs, but it does not answer | "It runs, but does not answer" | Restart |
+| Its container is stopped, or not found | "Stopped" | None |
+| It does not answer, and is not in Docker | "No answer since 13:47" | None |
+| It is restarting | "Restarting", with who and when | None |
+| It is still stopped 5 minutes after a restart | "It did not start again" | None |
+| No new answers for 2 minutes | "Not known", and one line above all of them | None |
+
+- **"Restart…"** needs the permission and a container in the host's list. If either is missing,
+  the button and its line in the menu are not there.
+- **"Show address"** in the menu opens a small window. In
+  [streamer mode](../security-model.md#streamer-mode) it stays covered until "Show anyway", and
+  copying still works.
+- **"Who is playing"** is there only if the host shows names. They are names in the game, so they
+  link to nobody's profile.
+- **Text from a game server** is plain text on one line, cut with "…" when it is too long. The name and the
+  game come from the host's list, never from the game server.
+
+### Restarting
+
+For the app part of [#601](https://github.com/Sinoffate/null9/issues/601).
+
+![The question before a restart](desktop-game-server-restart.png)
+
+- **The question starts with who is playing,** and keeps that up to date while it is open. The names are there
+  only if the host shows them.
+- **If nobody plays,** it says "Nobody is playing now", without the warning sign. If the game does not
+  tell, it says that Null9 can't see it.
+- **The keyboard starts on "Cancel".** Escape cancels too.
+- **After the press** the window closes, and the state is "Restarting". The person can go elsewhere.
+- **10 minutes** have to pass before the next restart, whoever did the last one. Until then the button is off,
+  with the time beside it.
+- **If the restart does not begin** within a minute, the line says so and the button is back.
+- **During a call** mute, deafen and leave stay in reach on a computer. On Android the question covers them,
+  and "Back" closes it.
+- A screen reader reads "Friends' world, Minecraft, 3 of 20 are playing". A new number is
+  not read out. "Restarting" and how it ended are, for the person who asked.
+
+![The list, the question, during a call, and without the permission on Android](android-game-servers.png)
+
+### What a server shows
+
+![The host picks which game servers a server shows](desktop-game-servers-settings.png)
+
+- **Every switch starts off.** A press on it counts at once.
+- **It needs two things:** an account that runs the installation, and the permission to manage this
+  server.
+- **The note says who sees them.** For a game server that is linked to a closed section of the
+  [game shelf](https://github.com/Sinoffate/null9/issues/580), its line says "Only people who can open its
+  section see it".
+- **The permission "Restart game servers"** is on the page of a role, with the words "They can end a
+  running game for everyone in it".
+
+![Nothing set up, without the right to choose, and one that is gone from the list](desktop-game-servers-settings-states.png)
+
+- **For someone who can't choose,** the page gives no names and no number. Otherwise it would tell them of
+  game servers that are hidden from them.
+
+| From | What |
+| --- | --- |
+| The server | For each game server that this person may see: id, name, game, state, players, places, map, address, and names if shown |
+| | When the last answer came, as a time by the server's clock |
+| | Whether it can be restarted, whether this person may, and from when |
+| | Who restarted it last, when, and whether it began and ended well |
+| | For the host: the whole list, with what each entry can do |
+| The device | Whether Steam can open an address |
+
+## New on Plex
+
+It gets its issue once the Plex sign-in is built. The button "Watch together…" waits for
+[#529](https://github.com/Sinoffate/null9/issues/529) too, and is left out until then.
+
+![What is new on Plex](desktop-plex-new.png)
+
+- **It shows the last 30 days,** the newest first, from the group's Plex server only. Other Plex servers of the person
+  never show here, so nobody shares a private library by accident.
+- **New episodes** of a series are one entry, with their number.
+- **"New"** marks what was added since the last visit. It goes away at the next one.
+- **While it loads,** gray shapes stand in the places of the pictures. A picture that does not load is
+  a plain box with the title.
+- **All titles and pictures in these drawings** are made up.
+
+![One title](desktop-plex-title.png)
+
+- **"Watch together…"** opens the window for watching a video, with this one picked. Nothing starts before the
+  person chose a voice channel there.
+- **For a series,** the window lists the new episodes, and each has its own "Watch together…".
+
+![Telling a channel about a title](desktop-plex-tell.png)
+
+- **Nothing is posted by itself.** Only channels in which the person may write are offered.
+- **The window says who reads the title,** because that includes people who can't open the Plex server.
+- **The message holds words only:** title, year, length, and the ids at Plex. Each app gets the picture from
+  Plex by itself, so no picture goes to the Null9 server.
+
+![Signing in, no access, no answer, nothing new, in a channel, and the notification](desktop-plex-states.png)
+
+- **"Tell me about new ones"** starts turned off, and is a choice for each device. The device can only
+  look while Null9 runs on it. On Android that includes the background, as far as the phone allows it.
+- **One notification an hour at most,** for everything since the last. None comes in "Do not
+  disturb" or in streamer mode. On a locked phone it says only "New on Plex".
+- **If the Plex server stops answering** while titles are on the page, they stay, with the line "The Plex server does not
+  answer" above them.
+- A screen reader reads a title as "Last Light Harbor, film, 2025, 1 hour 52 minutes, new".
+
+![The shelf, one title, telling a channel, and the message on Android](android-plex.png)
+
+![Choosing game servers, nothing set up, no news, and not signed in to Plex on Android](android-home-server.png)
+
+| From | What |
+| --- | --- |
+| Plex, to the person's device | What was added, with pictures, only from libraries that they can open |
+| The server | The id of the group's Plex server |
+| | A message with a title and its ids, and a text for older apps |
+| The device | The last visit, and whether to tell the person |
+
+## In the other interfaces
+
+They need a way in and nothing new to look at. Both pages open in the normal view, with the usual
+way back. The command line gets `/servers` and `/plex`. There is no command that restarts, because it
+would go around the question.
+
+## Beyond the plan
+
+These points came up while drawing, and nobody has agreed to them yet.
+
+1. **Every member who sees a game server sees who restarted it last.** The plan has the name only in the
+   log. People who were thrown out of a game would otherwise ask around.
+2. **The host's list needs a way to say "this number is wrong".** Valheim with crossplay always
+   reports 0, and "Nobody is playing" would lead someone to end a running game.
+3. **"Join" needs a numeric address,** but the host may write a name. The app would look the name up on the
+   person's own device, and open Steam only with an address and port that it has checked itself.
+4. **Someone who manages the server but can't choose** learns nothing about hidden game servers from
+   the settings.
+5. **A title posted to a channel** is readable for people who can't open that Plex server. The plan says
+   that nobody sees such titles, which holds for the shelf. Here a person decides it, and is told.
