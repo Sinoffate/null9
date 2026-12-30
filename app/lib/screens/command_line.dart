@@ -27,6 +27,7 @@ class CommandLine extends StatefulWidget {
     required this.writer,
     required this.commands,
     required this.onSent,
+    this.isPhone = false,
   });
 
   final Session session;
@@ -38,6 +39,9 @@ class CommandLine extends StatefulWidget {
 
   /// Called after a message, which may have gone to a channel that is not on screen.
   final VoidCallback onSent;
+
+  /// Leaves the keyboard on the screen closed at first, and offers a button for "/".
+  final bool isPhone;
 
   @override
   State<CommandLine> createState() => _CommandLineState();
@@ -81,17 +85,17 @@ class _CommandLineState extends State<CommandLine> {
   List<Suggestion> get _suggestions =>
       suggestionsFor(_text.text, widget.commands());
 
-  void _fill(Suggestion suggestion) {
+  void _write(String line) {
     _text.value = TextEditingValue(
-      text: suggestion.line,
-      selection: TextSelection.collapsed(offset: suggestion.line.length),
+      text: line,
+      selection: TextSelection.collapsed(offset: line.length),
     );
     _focus.requestFocus();
   }
 
   Future<void> _take(Suggestion suggestion) async {
     final run = suggestion.run;
-    if (run == null) return _fill(suggestion);
+    if (run == null) return _write(suggestion.line);
     // First, because the command can lead to another channel with a text of its own.
     _text.clear();
     final said = await run();
@@ -137,7 +141,7 @@ class _CommandLineState extends State<CommandLine> {
     final shown = min(all.length, _most);
     if (shown == 0) return KeyEventResult.ignored;
     if (isFor(LogicalKeyboardKey.tab)) {
-      _fill(all[min(_chosen, shown - 1)]);
+      _write(all[min(_chosen, shown - 1)].line);
     } else if (isFor(LogicalKeyboardKey.arrowDown)) {
       _move((_chosen + 1) % shown);
     } else if (isFor(LogicalKeyboardKey.arrowUp)) {
@@ -202,6 +206,7 @@ class _CommandLineState extends State<CommandLine> {
                                 suggestion: one,
                                 isChosen: at == chosen,
                                 onTap: () => unawaited(_take(one)),
+                                isPhone: widget.isPhone,
                               ),
                           ],
                         ),
@@ -256,7 +261,9 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     return Text(
-      'Tab completes a command. /normal brings the normal view back.',
+      widget.isPhone
+          ? '/normal brings the normal view back.'
+          : 'Tab completes a command. /normal brings the normal view back.',
       style: style,
     );
   }
@@ -302,12 +309,16 @@ class _CommandLineState extends State<CommandLine> {
                     ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 16, 0),
+            padding: widget.isPhone
+                ? const EdgeInsets.fromLTRB(14, 6, 4, 0)
+                : const EdgeInsets.fromLTRB(24, 8, 16, 0),
             child: Row(
-              spacing: 12,
+              spacing: widget.isPhone ? 6 : 12,
               children: [
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
+                  constraints: BoxConstraints(
+                    maxWidth: widget.isPhone ? 96 : 220,
+                  ),
                   child: ExcludeSemantics(
                     child: Text(
                       '${mayWrite ? channel.name : ''}>',
@@ -323,6 +334,13 @@ class _CommandLineState extends State<CommandLine> {
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
                   ),
+                // On the keyboard of a phone it is hard to find.
+                if (widget.isPhone && _text.text.isEmpty)
+                  IconButton(
+                    tooltip: 'Commands',
+                    icon: Text('/', style: prompt),
+                    onPressed: () => _write('/'),
+                  ),
                 IconButton(
                   tooltip: 'Send',
                   icon: const Icon(Icons.keyboard_return),
@@ -332,7 +350,9 @@ class _CommandLineState extends State<CommandLine> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+            padding: widget.isPhone
+                ? const EdgeInsets.fromLTRB(14, 0, 14, 8)
+                : const EdgeInsets.fromLTRB(24, 0, 24, 10),
             child: Semantics(
               container: true,
               liveRegion: true,
@@ -362,7 +382,7 @@ class _CommandLineState extends State<CommandLine> {
           child: TextField(
             controller: _text,
             focusNode: _focus,
-            autofocus: true,
+            autofocus: !widget.isPhone,
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
@@ -404,16 +424,32 @@ class _Hint extends StatelessWidget {
     required this.suggestion,
     required this.isChosen,
     required this.onTap,
+    required this.isPhone,
   });
 
   final Suggestion suggestion;
   final bool isChosen;
   final VoidCallback onTap;
 
+  /// Puts what it does below it, large enough for a finger.
+  final bool isPhone;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final ink = isChosen ? palette.onAccent : palette.text;
+    final what = Text(
+      suggestion.shown,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: ink),
+    );
+    final about = Text(
+      suggestion.about,
+      maxLines: isPhone ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 15, color: ink),
+    );
     return MergeSemantics(
       child: Semantics(
         button: true,
@@ -426,34 +462,21 @@ class _Hint extends StatelessWidget {
             canRequestFocus: false,
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-              child: Row(
-                spacing: 16,
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      suggestion.shown,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: ink,
-                      ),
+              padding: isPhone
+                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
+                  : const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              child: isPhone
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [what, about],
+                    )
+                  : Row(
+                      spacing: 16,
+                      children: [
+                        Expanded(flex: 2, child: what),
+                        Expanded(flex: 3, child: about),
+                      ],
                     ),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Text(
-                      suggestion.about,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15, color: ink),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         ),

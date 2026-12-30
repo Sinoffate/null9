@@ -61,16 +61,21 @@ class PhoneInterface {
     required this.build,
     required this.call,
     required this.page,
+    this.showsText = false,
   });
 
   /// It gets as much height as there is, which can be very little, so it has to scroll.
   final Widget Function(BuildContext context, InterfaceHost host) build;
 
   /// The colours of the panel about the call.
-  final Palette Function() call;
+  final Palette Function(Settings settings) call;
 
   /// The colours of an open channel.
-  final Palette Function() page;
+  final Palette Function(Settings settings) page;
+
+  /// Whether it shows an open text channel itself, from [InterfaceHost.middle]. Then
+  /// [InterfaceHost.isChannelOpen] says when, and "Back" closes the channel.
+  final bool showsText;
 }
 
 /// Every interface besides the normal view, in the order of the settings. Add one here to

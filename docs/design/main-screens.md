@@ -726,7 +726,8 @@ read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts
 On Android, an interface takes the place of the list of channels.
 
 - A text channel opens over it as the usual page, in colours that go with the interface. "Back"
-  leads back to it. So do the other pages, which keep the person's own theme.
+  leads back to it. So do the other pages, which keep the person's own theme. The command line
+  shows the channel itself, because its line belongs to both.
 - The usual panel about the call stays at the bottom, in the interface's colours, with the
   encryption and the buttons to mute, deafen and leave. The app draws it below the interface, not
   as a part of it, so nothing in an interface can hide it. The warnings stand above.
@@ -758,6 +759,11 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
 - Everything can also be done with a press, on the same channels, menus and call buttons as in
   the normal view.
 - It uses the colours of the person's theme.
+- On a phone the list of channels or the open one stands above the line, and "Back" goes from one
+  to the other. The keyboard stays closed until someone wants to write, and a "/" beside the line
+  opens the commands. A message sent beside the list opens the channel that it went to.
+
+![The command line on a phone, with a channel open](android-command-line.png)
 
 ### Old radio
 
@@ -791,8 +797,12 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
 - Text channels are bottles on the surface. Those with something new shine and come first. A
   press opens the letter, and another one puts it back.
 - The usual panel about the call and the four buttons stand below the water. "Surface" leaves.
+- On a phone everything is one long scroll, from the sky to the deepest channel. A bottle opens
+  its letter as a page of its own.
 - The fish move only while someone in the call talks, the window is in front and the system
   does not ask for less motion.
+
+![The dive on a phone, during a call](android-dive.png)
 
 ## When something is missing or wrong
 

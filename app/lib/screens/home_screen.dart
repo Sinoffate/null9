@@ -1058,8 +1058,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final hasThread = _session.thread != null;
     final isList = !_isChannelOpen && _pane == _Pane.channel;
     final scene =
-        isList &&
-            phone != null &&
+        phone != null &&
+            (isList ||
+                phone.showsText &&
+                    _pane == _Pane.channel &&
+                    !hasThread &&
+                    _session.channel?.kind == ChannelKind.text) &&
             _session.server != null &&
             _session.problem == null
         ? phone
@@ -1113,19 +1117,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 color: palette.main,
                 child: _channelView(isPhone: true),
               )
-            : ChannelList(
-                session: _session,
-                recordings: _recordings,
-                whispers: _whispers,
-                volumes: _volumes,
-                onSelected: _choose,
-                onShown: _open,
-                onThreads: () => _show(_Pane.threads),
-                onStreams: _showStreams,
-                onSettings: () => _openServerSettings(isPhone: true),
-                onPeople: _showPeople,
-                showSelection: false,
-              ),
+            : _channels(hasRoomBeside: false, isPhone: true),
       );
     } else {
       page = hasThread
@@ -1133,8 +1125,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : _channelView(isPhone: true);
       if (phone != null) {
         page = SceneTheme(
-          palette: phone.page(),
-          child: ColoredBox(color: phone.page().main, child: page),
+          palette: phone.page(widget.settings),
+          child: ColoredBox(
+            color: phone.page(widget.settings).main,
+            child: page,
+          ),
         );
       }
     }
@@ -1154,7 +1149,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       child: Column(
         children: [
-          if (scene != null)
+          if (scene != null && isList)
             InterfaceBar(
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
@@ -1210,7 +1205,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (phone == null)
             callBar
           else
-            SceneTheme(palette: phone.call(), child: callBar),
+            SceneTheme(palette: phone.call(widget.settings), child: callBar),
           ColoredBox(
             color: palette.main,
             child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
@@ -1307,6 +1302,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       closePage: _closePane,
       toggleSoundboard: _board == null ? null : _toggleBoard,
       pick: _pick,
+      isChannelOpen: !isPhone || _isChannelOpen,
       middle: ({writer}) =>
           _paneView(isPhone: isPhone) ??
           (_session.thread != null && !_session.hasRoomForThread
@@ -1318,7 +1314,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               _paneView(isPhone: isPhone) == null
           ? _threadView(isPhone: isPhone)
           : null,
-      channels: _channels,
+      channels: ({required onSelected, required hasRoomBeside}) => _channels(
+        onSelected: onSelected,
+        hasRoomBeside: hasRoomBeside,
+        isPhone: isPhone,
+      ),
       channelPart: (channel, {onClose, hasTopic = true}) => _channelPart(
         _session.server!,
         channel,
@@ -1360,6 +1360,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _channels({
     required bool hasRoomBeside,
     void Function(Channel channel)? onSelected,
+    bool isPhone = false,
   }) => ChannelList(
     session: _session,
     recordings: _recordings,
@@ -1372,7 +1373,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     isInThreads: _pane == _Pane.threads,
     onStreams: _showStreams,
     isInStreams: _pane == _Pane.streams || _shownStream != null,
-    onSettings: () => _openServerSettings(isPhone: false),
+    onSettings: () => _openServerSettings(isPhone: isPhone),
+    onPeople: isPhone ? _showPeople : null,
+    showSelection: !isPhone,
   );
 
   Widget _desktop(Palette palette, double width) {

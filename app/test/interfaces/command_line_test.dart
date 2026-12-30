@@ -5,6 +5,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/command_line.dart';
 import 'package:null9/screens/timeline_view.dart';
 
@@ -320,11 +321,33 @@ void main() {
     }
   });
 
-  testWidgets('A phone keeps its own layout, and offers no other', (
+  testWidgets('On a phone it has the list or a channel, and one line', (
     tester,
   ) async {
     await it.open(tester, size: phone);
-    expect(find.byType(CommandLine), findsNothing);
+    expect(find.byType(ChannelList), findsOne);
+    // The keyboard stays closed until someone wants to write.
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tapOn(tester, find.byTooltip('Commands'));
+    await tapOn(tester, find.text('/open channel'));
+    await tapOn(tester, find.text('/open roadmap'));
+    expect(find.byType(ChannelList), findsNothing);
+    expect(it.session.channel!.id, 'roadmap');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelList), findsOne);
+
+    // What is written beside the list is shown where it went.
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(CommandLine),
+        matching: find.byType(EditableText),
+      ),
+      'hello from the list',
+    );
+    await tapOn(tester, find.byTooltip('Send'));
+    expect(find.byType(ChannelList), findsNothing);
+    expect(find.text('hello from the list'), findsOne);
   });
 }
 

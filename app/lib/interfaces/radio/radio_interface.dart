@@ -27,8 +27,8 @@ final radioInterface = AppInterface(
   build: (_, host) => _withFonts(RadioInterface(host: host)),
   phone: PhoneInterface(
     build: (_, host) => _withFonts(RadioInterface(host: host, isPhone: true)),
-    call: () => RadioLook.plate,
-    page: () => RadioLook.paper,
+    call: (_) => RadioLook.plate,
+    page: (_) => RadioLook.paper,
   ),
 );
 

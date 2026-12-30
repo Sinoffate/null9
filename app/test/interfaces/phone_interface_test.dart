@@ -52,8 +52,8 @@ void main() {
           if (isBroken) throw StateError('no picture');
           return const Center(child: Text('The scene'));
         },
-        call: () => RadioLook.plate,
-        page: () => RadioLook.paper,
+        call: (_) => RadioLook.plate,
+        page: (_) => RadioLook.paper,
       ),
     );
 
