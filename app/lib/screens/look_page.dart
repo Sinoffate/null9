@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../files/file_picker.dart';
 import '../files/image_check.dart';
+import '../interfaces/app_interface.dart';
+import '../interfaces/interface_picker.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
@@ -467,6 +469,11 @@ class _LookPageState extends State<LookPage> {
   );
 
   List<Widget> _editor() => [
+    if (hasInterfaces) ...[
+      _heading('Interface'),
+      InterfacePicker(settings: _settings),
+      _heading('Theme'),
+    ],
     if (widget.session case final session?) _serverThemes(session),
     _themes(),
     _heading('Colors'),

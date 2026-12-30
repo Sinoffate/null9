@@ -127,6 +127,13 @@ class Settings extends ChangeNotifier {
     _changed();
   }
 
+  static const _interface = 'look.interface';
+
+  /// The id of the interface that the person chose. Null for the normal view, and possibly
+  /// one that this version does not have. No theme holds it, because people share those.
+  String? get interface => choice<String>(_interface);
+  set interface(String? id) => setChoice(_interface, id);
+
   static const _roleColours = 'look.role_colors';
 
   /// Whether names have the colour of the person's role.

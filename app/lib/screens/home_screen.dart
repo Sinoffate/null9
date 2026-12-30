@@ -14,6 +14,9 @@ import '../call/card_decoding.dart';
 import '../call/watching.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
+import '../interfaces/app_interface.dart';
+import '../interfaces/interface_frame.dart';
+import '../interfaces/interface_host.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
@@ -133,6 +136,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   AwayWatch? _away;
   var _isAsking = false;
 
+  /// Whether the normal view is open for a moment, over the interface that the person chose.
+  bool _isNormalForNow = false;
+
+  /// The interface that could not be drawn. It is tried again once it is chosen again, and
+  /// at the next start.
+  AppInterface? _broken;
+
+  /// The text channel that was open last, by server.
+  final Map<String, String> _lastText = {};
+
   /// Whether the window to pick a share is open.
   var _isPicking = false;
 
@@ -140,6 +153,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _interfaceBefore = widget.settings.interface;
+    widget.settings.addListener(_onSettings);
     _fromNotifications = widget.notifications.opened.listen((message) {
       if (!mounted) return;
       // A dialog would cover it.
@@ -238,6 +253,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
@@ -250,6 +266,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _board?.dispose();
     _beside.dispose();
     super.dispose();
+  }
+
+  String? _interfaceBefore;
+
+  void _onSettings() {
+    final chosen = widget.settings.interface;
+    if (chosen == _interfaceBefore) return;
+    _interfaceBefore = chosen;
+    _broken = null;
+    _isNormalForNow = false;
   }
 
   /// The last share is closed, so there is something else to look at again.
@@ -380,6 +406,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openCall() {
+    _isNormalForNow = true;
     _session.showCall();
     _showChannel();
   }
@@ -1118,6 +1145,125 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// The interface to show in a window of [size], and the one that the person chose for
+  /// this computer. The first is null while the normal view is on screen.
+  (AppInterface?, AppInterface?) _interfaceFor(Size size) {
+    final chosen = chosenInterface(widget.settings);
+    if (chosen == null || size.width < phoneWidth) return (null, null);
+    final isNormalNow =
+        chosen == _broken ||
+        size.width < chosen.leastSize.width ||
+        size.height < chosen.leastSize.height ||
+        _session.server == null ||
+        _session.problem != null ||
+        _pane == _Pane.settings ||
+        _pane == _Pane.server ||
+        !chosen.showsPages &&
+            (_isNormalForNow ||
+                _pane != _Pane.channel ||
+                _session.thread != null);
+    return (isNormalNow ? null : chosen, chosen);
+  }
+
+  /// Leaves whatever was open in the normal view.
+  void _backToInterface() {
+    if (_session.thread != null) _session.closeThread();
+    setState(() {
+      _isNormalForNow = false;
+      _pane = _Pane.channel;
+    });
+  }
+
+  /// The open text channel, or the one before if a voice channel is open.
+  Channel? _textChannel() {
+    final server = _session.server;
+    if (server == null) return null;
+    final open = _session.channel;
+    if (open != null && open.kind == ChannelKind.text) {
+      _lastText[server.id] = open.id;
+      return open;
+    }
+    return _session.channelHere(_lastText[server.id]) ??
+        server.channels
+            .where((one) => one.kind == ChannelKind.text)
+            .firstOrNull;
+  }
+
+  Widget _interface(Palette palette, AppInterface interface, Size size) {
+    void normally(VoidCallback open) {
+      _isNormalForNow = !interface.showsPages;
+      open();
+    }
+
+    Future<bool> join(Channel channel) async {
+      if (!await joinCall(context, _session, channel)) return false;
+      final voice = _session.voice;
+      if (mounted &&
+          voice.usesButton &&
+          voice.settings.mode == VoiceMode.pushToTalk) {
+        normally(() => _open(channel));
+      }
+      return true;
+    }
+
+    final host = InterfaceHost(
+      session: _session,
+      settings: widget.settings,
+      volumes: _volumes,
+      priority: _priority,
+      recordings: _recordings,
+      whispers: _whispers,
+      beside: _beside,
+      call: CallActions(context, _session, widget.settings, _priority),
+      textChannel: _textChannel(),
+      join: join,
+      open: (channel) => channel.kind == ChannelKind.voice
+          ? normally(() => _open(channel))
+          : _open(channel),
+      openCall: _openCall,
+      openPage: (page) => switch (page) {
+        InterfacePage.search => _show(_Pane.search),
+        InterfacePage.threads => _show(_Pane.threads),
+        InterfacePage.streams => _showStreams(),
+        InterfacePage.settings => _openSettings(isPhone: false),
+        InterfacePage.serverSettings => _openServerSettings(isPhone: false),
+        InterfacePage.people => _showPeople(of: _peopleChannel),
+      },
+      closePage: _closePane,
+      toggleSoundboard: _board == null ? null : _toggleBoard,
+      pick: _pick,
+      page: () => _paneView(isPhone: false),
+      isThreadBeside: _session.hasRoomForThread,
+      thread: () => _threadView(isPhone: false),
+      channelPart: (channel, {onClose}) =>
+          _channelPart(_session.server!, channel, onClose: onClose),
+      callBar: _callBar,
+    );
+    return Column(
+      children: [
+        InterfaceBar(
+          session: _session,
+          onSettings: () => host.openPage(InterfacePage.settings),
+          onNormal: () => widget.settings.interface = null,
+        ),
+        _notices(),
+        Expanded(
+          child: _withBoard(
+            palette,
+            size.width,
+            InterfaceGuard(
+              key: ValueKey(interface.id),
+              onBroken: () => setState(() => _broken = interface),
+              child: Builder(
+                builder: (context) => interface.build(context, host),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _desktop(Palette palette, double width) {
     final pane = _paneView(isPhone: false);
     final hasThread = _session.thread != null && pane == null;
@@ -1337,9 +1483,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     key: _inside,
                     builder: (context, box) {
                       _session.hasRoomForThread = box.maxWidth >= 1040;
-                      return box.maxWidth < phoneWidth
-                          ? _phone(palette)
-                          : _desktop(palette, box.maxWidth);
+                      if (box.maxWidth < phoneWidth) return _phone(palette);
+                      final (shown, chosen) = _interfaceFor(box.biggest);
+                      if (shown != null) {
+                        return _interface(palette, shown, box.biggest);
+                      }
+                      final normal = _desktop(palette, box.maxWidth);
+                      if (chosen == null) return normal;
+                      return Column(
+                        children: [
+                          NormalForNow(
+                            interface: chosen,
+                            isBroken: chosen == _broken,
+                            fits:
+                                box.maxWidth >= chosen.leastSize.width &&
+                                box.maxHeight >= chosen.leastSize.height,
+                            onBack: _backToInterface,
+                          ),
+                          Expanded(child: normal),
+                        ],
+                      );
                     },
                   ),
                 ),

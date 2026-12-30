@@ -1,0 +1,171 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/settings.dart';
+import '../theme/palette.dart';
+import 'app_interface.dart';
+
+/// Cards to choose an interface from.
+class InterfacePicker extends StatelessWidget {
+  const InterfacePicker({super.key, required this.settings});
+
+  final Settings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final chosen = chosenInterface(settings);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _Card(
+              name: 'Normal view',
+              about: 'Channels, messages and people beside each other.',
+              picture: (_) => const _NormalPicture(),
+              isChosen: chosen == null,
+              onTap: () => settings.interface = null,
+            ),
+            for (final one in interfaces)
+              _Card(
+                name: one.name,
+                about: one.about,
+                picture: one.picture,
+                isChosen: one == chosen,
+                onTap: () => settings.interface = one.id,
+              ),
+          ],
+        ),
+        Text(
+          'You see it once you close the settings. "Normal view" at the top '
+          'brings you back.',
+          style: TextStyle(fontSize: 14, color: context.palette.muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.name,
+    required this.about,
+    required this.picture,
+    required this.isChosen,
+    required this.onTap,
+  });
+
+  final String name;
+  final String about;
+  final WidgetBuilder picture;
+  final bool isChosen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      selected: isChosen,
+      label: '$name, interface. $about',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: SizedBox(
+        width: 200,
+        child: Material(
+          color: palette.panel,
+          shape: RoundedRectangleBorder(
+            borderRadius: palette.corners,
+            side: BorderSide(
+              width: 2,
+              color: isChosen ? palette.warning : palette.line,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 110,
+                  width: double.infinity,
+                  child: ExcludeFocus(
+                    child: IgnorePointer(child: picture(context)),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: palette.text,
+                        ),
+                      ),
+                      Text(
+                        about,
+                        style: TextStyle(fontSize: 14, color: palette.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The list of channels, and messages beside it.
+class _NormalPicture extends StatelessWidget {
+  const _NormalPicture();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    Widget bar(Color colour, double width) => FractionallySizedBox(
+      widthFactor: width,
+      child: Container(
+        height: 6,
+        decoration: BoxDecoration(
+          color: colour,
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+    );
+    Widget lines(Color back, Color ink, List<double> widths) => ColoredBox(
+      color: back,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 9,
+          children: [for (final width in widths) bar(ink, width)],
+        ),
+      ),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 2,
+          child: lines(palette.list, palette.listMuted, [0.7, 0.9, 0.6, 0.8]),
+        ),
+        Expanded(
+          flex: 4,
+          child: lines(palette.main, palette.muted, [0.4, 0.9, 0.7, 0.3, 0.8]),
+        ),
+      ],
+    );
+  }
+}

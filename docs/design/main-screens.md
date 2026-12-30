@@ -691,6 +691,31 @@ corners, which are square and give buttons a light and a dark edge, as if they s
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
 
+## Other interfaces
+
+An interface is another way to lay out the whole app. The normal view, which the rest of this
+page describes, stays the default. On a computer, people choose one under Look in the
+settings, from cards with a small picture and one line each. The choice is kept on the device
+and is not part of a theme. While there is none besides the normal view, the settings do not
+show the choice. A phone keeps its own layout.
+
+These rules hold for every interface, and the app keeps the first five itself:
+
+- "Normal view" stands above every interface, so the way back never depends on one.
+- Every notice and warning shows above it, such as a failed encryption check or a recording.
+- Settings, and pages that an interface does not draw itself, open in the normal view, with a
+  way back above them.
+- If an interface can't be drawn, or the window is too small for it, the normal view takes its
+  place and says why.
+- Changing the interface never touches the call. It joins nothing and opens no microphone.
+- Mute, deafen and leave are one action away in every state of it. Someone who talks has a
+  shape or a word as a sign, not only a colour.
+- It draws only what the app already has, and calls the same actions as the normal view.
+
+To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the list in
+`app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
+`app/test/interfaces/every_interface_test.dart` then run for it too.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)
