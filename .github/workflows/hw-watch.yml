@@ -8,6 +8,7 @@ on:
       - "app/native/webrtc/built.json"
       - "app/native/fix_flutter_webrtc.cmake"
       - "app/integration_test/card_decoding_test.dart"
+      - "scripts/scan_for_viruses.ps1"
       - ".github/workflows/hw-watch.yml"
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - "app/native/webrtc/built.json"
       - "app/native/fix_flutter_webrtc.cmake"
       - "app/integration_test/card_decoding_test.dart"
+      - "scripts/scan_for_viruses.ps1"
       - ".github/workflows/hw-watch.yml"
   workflow_dispatch:
 
@@ -57,6 +59,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build out --config Release
           exit $LASTEXITCODE
+      - name: Scan for viruses
+        run: scripts/scan_for_viruses.ps1 out/Release/null9-decode.exe, out/Release/hw-watch-test.exe
+      # For one run only: what people have now.
+      - name: Scan the newest test version
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release list -R $env:GITHUB_REPOSITORY --limit 40 --json tagName --jq '[.[]|select(.tagName|startswith("webrtc-")|not)][0].tagName'
+          gh release download $tag -R $env:GITHUB_REPOSITORY -p '*windows*.exe' -D newest
+          $setup = (Get-ChildItem newest -Filter *.exe)[0].FullName
+          Write-Host $tag $setup
+          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/DIR=$PWD\app-now" -Wait
+          scripts/scan_for_viruses.ps1 newest, app-now
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hw-watch-test
