@@ -117,6 +117,8 @@ The first version of the app, for testing calls between a few people.
   reading. "Normal view" at the top brings you back.
 - Or read your server as a newspaper, in the same place. The newest message is the headline,
   and other channels are the stories beside it. It comes as a light and a dark edition.
+- All of these also come to Android, drawn for a phone. "Edge bar" is a strip at the right there:
+  the people in the call, how much is new, and mute, deafen and leave, beside whatever you read.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
