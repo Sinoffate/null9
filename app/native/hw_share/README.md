@@ -1,9 +1,13 @@
 # Encoding shares on the graphics card
 
-Encodes H.264 with the graphics card, so that a share leaves the processor to the game or work
+Encodes H.264 or H.265 with the graphics card, so that a share leaves the processor to the game or work
 that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
 [share part](../../share_part/README.md) uses it, on Linux only under Wayland so far. Under
 X11, shares are encoded as VP8 on the processor.
+
+**Nothing asks for H.265 yet.** Not every viewer can play it, so the rest of
+[#508](https://github.com/Sinoffate/null9/issues/508) comes first. NVENC and Media Foundation can
+make it. VA-API can't yet, because we have no card of AMD or Intel to try it on.
 
 ## On Windows
 
@@ -17,6 +21,7 @@ makers ships with Null9, and the picture stays on the card until it is encoded.
 | File | What is in it |
 | --- | --- |
 | `encoder.h` | What both ways have in common |
+| `format.h` | The formats, also for Linux |
 | `nvenc.cc` | NVENC |
 | `media_foundation.cc` | Media Foundation |
 | `to_nv12.cc` | Turns a picture into the form that encoders take |
@@ -87,6 +92,10 @@ bitrate follow what is asked, and that Windows sees the card's video part at wor
 the processor time for 1080p and 4K at 60 frames a second, and for the same 1080p on
 the processor. It also prints how good text and a moving landscape look at the same bitrate, for every
 preset of NVENC that we offer.
+
+It does the same with H.265, for the fastest and the best preset, and prints which parts the
+frames have. To look at the pictures it needs Microsoft's HEVC Video Extensions. Without them it
+says that nobody looked, and checks the rest.
 
 ### Linux
 

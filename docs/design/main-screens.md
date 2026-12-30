@@ -497,7 +497,26 @@ is on the page of the call, because the panel has no room for it.
   get lost.
 - What others say can also get lost on their own way to the server. This device can't tell
   that apart, and the sentence says so.
-- The app measures on this device and tells nobody. The panel shows no network addresses.
+- The app measures on this device. The panel shows no network addresses.
+- The owner and administrators of the server get the ping and packet loss too, as the last line
+  of the panel says.
+
+### The connections of others
+
+**Asked for by the project owner, 2026-12-30:** administrators see the ping and packet loss of
+other people. Only the owner of the server and people with the administrator permission do.
+
+- In a call, a line below each person's name has their ping and the larger one of their two
+  losses. It turns into a warning with another icon and color at the same limits as one's own.
+- The list of channels has only the warning icon, because there is no room for more. Its
+  numbers are in the hint of the icon.
+- The menu behind a right click or a long press on someone, in both places, has the ping and the
+  loss in each direction. This works without joining the call.
+- The ping is rounded to 10 ms and the loss to whole percents, so that they say little about
+  where someone is.
+- The numbers come from each person's own app, about every 5 seconds. Someone whose app is too
+  old has none, and the menu says so.
+- A bad ping or loss is about the way between that person and the server.
 
 ### The details of a stream
 
