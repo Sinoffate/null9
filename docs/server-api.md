@@ -10,7 +10,8 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).
+  [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), [testing the upload](#testing-the-upload), or
+  [moving in](#moving-in) with `POST /servers` or `move-in`.
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:

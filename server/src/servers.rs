@@ -171,6 +171,7 @@ pub async fn create(
     if body.move_in.is_some() {
         app.limits.move_in(caller.user_id)?;
     }
+    let move_in = body.move_in.map(MoveIn::check).transpose()?;
     let mut tx = app.db.begin().await?;
     // Waits if the account is being deleted at this moment.
     let is_admin: bool =
@@ -198,7 +199,7 @@ pub async fn create(
         .await?;
     events::wake_user(&mut tx, caller.user_id).await?;
     Entry::new("server_created").add_by(&mut tx, id, Some(caller.user_id)).await?;
-    match &body.move_in {
+    match move_in {
         Some(wanted) => {
             let access = Access::load(&mut tx, id, caller.user_id).await?;
             wanted.make(&mut tx, access).await?;

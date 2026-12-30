@@ -656,7 +656,8 @@ pub async fn create_group(
     if count >= GROUPS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channel groups."));
     }
-    let id = insert_group(&mut tx, &access, &name).await?;
+    let id = insert_group(&mut tx, server_id, &name).await?;
+    group_created(id, &name).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     let group = one_group(&mut tx, server_id, id, caller).await?;
     tx.commit().await?;
@@ -664,21 +665,24 @@ pub async fn create_group(
 }
 
 /// Adds a group after all others. The name is checked already.
-pub async fn insert_group(db: &mut PgConnection, access: &Access, name: &str) -> Result<Uuid> {
-    let position = order::last_group(&mut *db, access.server_id).await?;
+pub async fn insert_group(db: &mut PgConnection, server_id: Uuid, name: &str) -> Result<Uuid> {
+    let position = order::last_group(&mut *db, server_id).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channel_groups (id, server_id, name, position) VALUES ($1, $2, $3, $4)",
     )
     .bind(id)
-    .bind(access.server_id)
+    .bind(server_id)
     .bind(name)
     .bind(position)
-    .execute(&mut *db)
+    .execute(db)
     .await?;
-    let entry = Entry::new("group_created").place(Place::Group(id));
-    entry.detail("name", name).add(db, access).await?;
     Ok(id)
+}
+
+/// For the log.
+pub fn group_created(id: Uuid, name: &str) -> Entry {
+    Entry::new("group_created").place(Place::Group(id)).detail("name", name)
 }
 
 pub async fn update_group(

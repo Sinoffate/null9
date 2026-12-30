@@ -217,4 +217,146 @@ async fn it_takes_the_permissions_for_all_of_it(db: PgPool) {
 
     let stranger = server.admin("cat").await;
     stranger.post(&path, json!({ "from": "teamspeak" })).await.ok(404);
+    // A mistake is found before the server is looked up and locked.
+    let wrong = json!({ "from": "teamspeak", "groups": [{ "name": "" }] });
+    stranger.post(&path, wrong).await.ok(400);
+}
+
+/// Someone with every permission that the request needs but one.
+#[sqlx::test]
+async fn it_takes_each_permission_by_itself(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let path = format!("/servers/{id}/move-in");
+    let text_with = |overrides: Value| {
+        json!({ "from": "discord", "rows": [
+            { "channel": { "name": "x", "kind": "text", "overrides": overrides } },
+        ] })
+    };
+    let sound = json!({ "from": "discord", "rows": [{ "channel": {
+        "name": "x", "kind": "voice", "sound": { "mode": "music", "kbps": 96 },
+    } }] });
+    let spacer = json!({ "from": "discord", "rows": [
+        { "spacer": { "style": "line", "kind": "text" } },
+    ] });
+    let inside = json!({ "from": "discord", "groups": [{ "name": "G", "rows": [
+        { "channel": { "name": "x", "kind": "text", "overrides": [] } },
+    ] }] });
+    let overrides = |rules: Value| {
+        let mut rules = rules;
+        rules["to"] = json!("everyone");
+        text_with(json!([rules]))
+    };
+    let role = |permissions: Value| json!({ "from": "discord", "roles": [{ "name": "R", "permissions": permissions }] });
+    let everyone = |permissions: Value| json!({ "from": "discord", "everyone": permissions });
+    let basics = ["view_channel", "send_messages", "connect"];
+    let mut people = 0;
+    for (missing, others, body) in [
+        (
+            "make_channels",
+            vec![],
+            json!({ "from": "discord", "rows": [
+            { "channel": { "name": "x", "kind": "text" } },
+        ] }),
+        ),
+        ("arrange_channels", vec![], spacer),
+        ("arrange_channels", vec![], json!({ "from": "discord", "groups": [{ "name": "G" }] })),
+        ("change_channel_sound", vec!["make_channels"], sound),
+        (
+            "change_channel_permissions",
+            vec!["make_channels"],
+            overrides(json!({ "deny": ["send_messages"] })),
+        ),
+        // A channel that does not follow its group, even without settings of its own.
+        ("change_channel_permissions", vec!["make_channels", "arrange_channels"], inside),
+        ("manage_roles", vec![], role(json!([]))),
+        ("manage_roles", vec![], everyone(json!(basics))),
+        // Giving something takes having it.
+        ("ban_members", vec!["manage_roles"], role(json!(["ban_members"]))),
+        (
+            "ban_members",
+            vec!["manage_roles"],
+            everyone(json!(["view_channel", "send_messages", "connect", "ban_members"])),
+        ),
+        (
+            "manage_messages",
+            vec!["make_channels", "change_channel_permissions"],
+            overrides(json!({ "allow": ["manage_messages"] })),
+        ),
+        (
+            "manage_messages",
+            vec!["make_channels", "change_channel_permissions"],
+            overrides(json!({ "deny": ["manage_messages"] })),
+        ),
+    ] {
+        people += 1;
+        let bob = server.join(&ann, &id, &format!("bob{people}")).await;
+        // Ann sets this each time, because one of these replaces it.
+        let give = async |permissions: Vec<&str>| {
+            let body = json!({ "name": "Role", "permissions": permissions, "knows_parts": true });
+            let role = ann.post(&format!("/servers/{id}/roles"), body).await.ok(201);
+            let path = format!("/servers/{id}/members/{}/roles/{}", bob.id, text(&role["id"]));
+            ann.put(&path, Value::Null).await.ok(204);
+        };
+        give([others.clone(), basics.to_vec()].concat()).await;
+        let before = everything(&db).await;
+        let refused = bob.post(&path, body.clone()).await;
+        assert_eq!(refused.status, 403, "without {missing}: {body}");
+        assert_eq!(everything(&db).await, before);
+        give(vec![missing]).await;
+        let made = bob.post(&path, body.clone()).await;
+        assert_eq!(made.status, 201, "with {missing}: {body}");
+    }
+}
+
+/// As much of everything as fits.
+fn largest(overrides: usize) -> Value {
+    let roles: Vec<_> = (0..99)
+        .map(|n| json!({ "name": format!("Role {n}"), "permissions": ["view_channel"] }))
+        .collect();
+    let mut left = overrides;
+    let mut some = |most: usize| -> Vec<Value> {
+        let count = left.min(most);
+        left -= count;
+        (0..count)
+            .map(|n| json!({ "to": { "role": n }, "allow": ["view_channel"], "deny": ["speak"] }))
+            .collect()
+    };
+    let groups: Vec<_> = (0..100)
+        .map(|n| {
+            let mut rows: Vec<_> = (0..5)
+                .map(|m| {
+                    json!({ "channel": {
+                        "name": format!("Channel {n} {m}"), "kind": "voice",
+                        "topic": "x".repeat(250), "overrides": some(4),
+                    } })
+                })
+                .collect();
+            rows.extend(vec![json!({ "spacer": { "style": "line", "kind": "voice" } }); 2]);
+            json!({ "name": format!("Group {n}"), "rows": rows })
+        })
+        .collect();
+    json!({ "from": "teamspeak", "roles": roles, "groups": groups })
+}
+
+#[sqlx::test]
+async fn the_largest_one_fits_and_a_larger_one_does_not(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let path = format!("/servers/{id}/move-in");
+    let mut more = largest(2_000);
+    more["groups"][0]["overrides"] = json!([{ "to": "everyone", "deny": ["speak"] }]);
+    let before = everything(&db).await;
+    ann.post(&path, more).await.ok(400);
+    assert_eq!(everything(&db).await, before);
+
+    let body = json!({ "name": "Large", "move_in": largest(2_000) });
+    let made = ann.post("/servers", body).await.ok(201);
+    assert_eq!(names(&made, "channels").len(), 500);
+    let count = "SELECT count(*) FROM overrides WHERE server_id = $1::uuid";
+    let count: i64 =
+        sqlx::query_scalar(count).bind(text(&made["id"])).fetch_one(&db).await.unwrap();
+    assert_eq!(count, 2_000);
 }

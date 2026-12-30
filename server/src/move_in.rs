@@ -5,6 +5,8 @@
 //! address or key of the old one, and everything here is checked like something that a
 //! person typed.
 
+use std::collections::HashSet;
+
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -19,9 +21,9 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
-    log::Entry,
+    log::{self, Entry},
     order,
-    overrides::{self, Override, Place},
+    overrides::{self, Fresh, Place},
     permissions::{Permissions, Rules},
     role_limits::{Limits, require_settable},
     roles,
@@ -111,7 +113,7 @@ struct Exception {
     deny: Permissions,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum To {
     Everyone,
@@ -132,39 +134,85 @@ pub async fn create(
     Json(body): Json<MoveIn>,
 ) -> Result<(StatusCode, Json<Made>)> {
     app.limits.move_in(caller.user_id)?;
+    let wanted = body.check()?;
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
-    let made = body.make(&mut tx, access).await?;
+    let made = wanted.make(&mut tx, access).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-impl MoveIn {
+/// With clean names, and without anything that is wrong for everyone.
+pub struct Checked(MoveIn);
+
+impl Checked {
     /// Lock the server first, unless it is new. Whoever calls this undoes everything when it
     /// fails.
-    pub async fn make(&self, db: &mut PgConnection, access: Access) -> Result<Made> {
-        self.require_allowed(&access)?;
-        self.require_room(db, access.server_id).await?;
+    pub async fn make(self, db: &mut PgConnection, access: Access) -> Result<Made> {
+        let Self(wanted) = self;
+        wanted.require_allowed(&access)?;
+        wanted.require_room(db, access.server_id).await?;
         // First, so that it comes before what it made in the log.
-        Entry::new("moved_in").detail("from", self.from).add(db, &access).await?;
-        if let Some(permissions) = self.everyone {
+        Entry::new("moved_in").detail("from", wanted.from).add(db, &access).await?;
+        if let Some(permissions) = wanted.everyone {
             roles::set_everyone(db, &access, permissions).await?;
         }
-        let roles = self.make_roles(db, &access).await?;
+        let (roles, entries) = wanted.make_roles(db, &access).await?;
         // The new roles moved the others up, also those of the caller.
         let access = Access::load(db, access.server_id, access.user_id).await?;
-        let maker = Maker { everyone: roles::everyone(db, access.server_id).await?, access, roles };
-        maker.rows(db, None, &self.rows).await?;
-        for group in &self.groups {
-            let name = text::name("The group name", &group.name, 60)?;
-            let id = channels::insert_group(db, &maker.access, &name).await?;
-            maker.overrides(db, Place::Group(id), &group.overrides).await?;
+        let everyone = roles::everyone(db, access.server_id).await?;
+        let server_id = access.server_id;
+        let mut maker =
+            Maker { server_id, everyone, roles, entries, apart: vec![], overrides: vec![] };
+        maker.rows(db, None, &wanted.rows).await?;
+        for group in &wanted.groups {
+            let id = channels::insert_group(db, server_id, &group.name).await?;
+            maker.entries.push(channels::group_created(id, &group.name));
+            maker.plan(Place::Group(id), &group.overrides);
             maker.rows(db, Some(id), &group.rows).await?;
         }
-        let server_id = maker.access.server_id;
+        let roles = maker.finish(db, &access).await?;
         events::emit(db, server_id, Event::AccessChanged).await?;
         events::emit(db, server_id, Event::ChannelsChanged).await?;
-        Ok(Made { roles: maker.roles })
+        Ok(Made { roles })
+    }
+}
+
+impl MoveIn {
+    /// Everything that can be checked without the database, so that a mistake never makes
+    /// anyone wait for the server.
+    pub fn check(mut self) -> Result<Checked> {
+        // Nobody becomes an administrator without someone choosing them here.
+        let administers = |p: &Permissions| p.contains(Permissions::ADMINISTRATOR);
+        if self.everyone.iter().chain(self.roles.iter().map(|r| &r.permissions)).any(administers) {
+            return invalid("Administrator rights cannot be moved in.");
+        }
+        if self.all_overrides().count() > MOST_OVERRIDES {
+            return invalid("These channels have too many settings for roles.");
+        }
+        for role in &mut self.roles {
+            role.name = text::name("The role name", &role.name, 40)?;
+        }
+        for group in &mut self.groups {
+            group.name = text::name("The group name", &group.name, 60)?;
+            check_overrides(&group.overrides, self.roles.len())?;
+        }
+        let in_groups = self.groups.iter_mut().flat_map(|group| &mut group.rows);
+        for row in self.rows.iter_mut().chain(in_groups) {
+            match row {
+                Row::Spacer(look) => look.check()?,
+                Row::Channel(channel) => {
+                    channel.name = text::name("The channel name", &channel.name, 60)?;
+                    channel.topic = text::line("The topic", &channel.topic, 250)?;
+                    if let Some(sound) = channel.sound {
+                        channels::require_voice(channel.kind)?;
+                        sound.check()?;
+                    }
+                    check_overrides(channel.overrides.iter().flatten(), self.roles.len())?;
+                }
+            }
+        }
+        Ok(Checked(self))
     }
 
     fn channels(&self) -> impl Iterator<Item = &Channel> {
@@ -186,11 +234,6 @@ impl MoveIn {
     /// Everything is new, so what counts is what the person may do in the server as a whole.
     /// What a role or override allows is checked where it is made.
     fn require_allowed(&self, access: &Access) -> Result<()> {
-        // Nobody becomes an administrator without someone choosing them here.
-        let administers = |p: &Permissions| p.contains(Permissions::ADMINISTRATOR);
-        if self.everyone.iter().chain(self.roles.iter().map(|r| &r.permissions)).any(administers) {
-            return invalid("Administrator rights cannot be moved in.");
-        }
         let has_channels = self.channels().next().is_some();
         let has_spacers = self.all_rows().any(|row| matches!(row, Row::Spacer(_)));
         let changes_sound =
@@ -213,9 +256,6 @@ impl MoveIn {
     }
 
     async fn require_room(&self, db: &mut PgConnection, server_id: Uuid) -> Result<()> {
-        if self.all_overrides().count() > MOST_OVERRIDES {
-            return invalid("These channels have too many settings for roles.");
-        }
         let (channels, groups, spacers): (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM channels WHERE server_id = $1),
                  (SELECT count(*) FROM channel_groups WHERE server_id = $1),
@@ -261,51 +301,80 @@ impl MoveIn {
         Ok(())
     }
 
-    async fn make_roles(&self, db: &mut PgConnection, access: &Access) -> Result<Vec<Uuid>> {
+    /// Their ids, and what to put in the log.
+    async fn make_roles(
+        &self,
+        db: &mut PgConnection,
+        access: &Access,
+    ) -> Result<(Vec<Uuid>, Vec<Entry>)> {
         if self.roles.is_empty() {
-            return Ok(vec![]);
+            return Ok((vec![], vec![]));
         }
         access.require_above(0)?;
         let count = self.roles.len() as i32;
         roles::make_room(db, access.server_id, count).await?;
-        let mut ids = Vec::new();
+        let (mut ids, mut entries) = (Vec::new(), Vec::new());
         for (role, position) in self.roles.iter().zip((1..=count).rev()) {
-            let name = text::name("The role name", &role.name, 40)?;
             require_grantable(access.server, role.permissions)?;
             let nothing = (Permissions::NONE, &Limits::NONE);
             require_settable(&access.limits, nothing, (role.permissions, &Limits::NONE))?;
-            let role =
-                roles::insert(db, access.server_id, &name, position, role.permissions, role.color)
-                    .await?;
-            roles::created(&role).add(db, access).await?;
+            let role = roles::insert(
+                db,
+                access.server_id,
+                &role.name,
+                position,
+                role.permissions,
+                role.color,
+            )
+            .await?;
+            entries.push(roles::created(&role));
             ids.push(role.id);
         }
-        Ok(ids)
+        Ok((ids, entries))
     }
 }
 
-/// Makes channels once the roles are there.
+fn check_overrides<'a>(all: impl IntoIterator<Item = &'a Exception>, roles: usize) -> Result<()> {
+    let mut done = HashSet::new();
+    for Exception { to, allow, deny } in all {
+        if matches!(to, To::Role(index) if *index >= roles) {
+            return invalid("There is no role with that number.");
+        }
+        // The second one would replace the first, and could open what that one closed.
+        if !done.insert(*to) {
+            return invalid("A role has two settings in the same place.");
+        }
+        overrides::require_possible(Rules { allow: *allow, deny: *deny })?;
+    }
+    Ok(())
+}
+
+/// Makes channels once the roles are there. What is written many times is kept for
+/// `finish`, because the server is locked meanwhile.
 struct Maker {
-    access: Access,
+    server_id: Uuid,
     everyone: Uuid,
     roles: Vec<Uuid>,
+    entries: Vec<Entry>,
+    /// Channels that don't follow their group.
+    apart: Vec<Uuid>,
+    overrides: Vec<Fresh>,
 }
 
 impl Maker {
     async fn rows(
-        &self,
+        &mut self,
         db: &mut PgConnection,
         group_id: Option<Uuid>,
         rows: &[Row],
     ) -> Result<()> {
-        let server_id = self.access.server_id;
-        let first = order::last_channel(db, server_id, group_id).await?;
+        let first = order::last_channel(db, self.server_id, group_id).await?;
         for (position, row) in (first..).zip(rows) {
             match row {
                 Row::Channel(channel) => self.channel(db, group_id, position, channel).await?,
                 Row::Spacer(look) => {
-                    let spacer = look.insert(db, server_id, group_id, position).await?;
-                    spacers::entry("spacer_created", &spacer).add(db, &self.access).await?;
+                    let spacer = look.insert(db, self.server_id, group_id, position).await?;
+                    self.entries.push(spacers::entry("spacer_created", &spacer));
                 }
             }
         }
@@ -313,57 +382,48 @@ impl Maker {
     }
 
     async fn channel(
-        &self,
+        &mut self,
         db: &mut PgConnection,
         group_id: Option<Uuid>,
         position: i32,
         channel: &Channel,
     ) -> Result<()> {
-        if channel.sound.is_some() {
-            channels::require_voice(channel.kind)?;
-        }
         let new = New {
             group_id,
-            name: &text::name("The channel name", &channel.name, 60)?,
-            topic: &text::line("The topic", &channel.topic, 250)?,
+            name: &channel.name,
+            topic: &channel.topic,
             position,
             kind: channel.kind,
-            sound: channel.sound.unwrap_or_default().check()?,
+            sound: channel.sound.unwrap_or_default(),
         };
-        let id = new.insert(db, self.access.server_id).await?;
-        new.entry(id).add(db, &self.access).await?;
-        let Some(own) = &channel.overrides else { return Ok(()) };
-        sqlx::query("UPDATE channels SET follows_group = false WHERE id = $1")
-            .bind(id)
-            .execute(&mut *db)
-            .await?;
-        self.overrides(db, Place::Channel(id), own).await
-    }
-
-    async fn overrides(
-        &self,
-        db: &mut PgConnection,
-        place: Place,
-        exceptions: &[Exception],
-    ) -> Result<()> {
-        let mut done = Vec::new();
-        for Exception { to, allow, deny } in exceptions {
-            let role_id = match to {
-                To::Everyone => self.everyone,
-                To::Role(index) => match self.roles.get(*index) {
-                    Some(id) => *id,
-                    None => return invalid("There is no role with that number."),
-                },
-            };
-            // The second one would replace the first, and could open what that one closed.
-            if done.contains(&role_id) {
-                return invalid("A role has two settings in the same place.");
-            }
-            done.push(role_id);
-            let change = Override::of_role(role_id, Rules { allow: *allow, deny: *deny });
-            // Nothing is in force here yet, so it takes having the permission in the server.
-            overrides::write(db, &self.access, place, self.access.server, &change).await?;
+        let id = new.insert(db, self.server_id).await?;
+        self.entries.push(new.entry(id));
+        if let Some(own) = &channel.overrides {
+            self.apart.push(id);
+            self.plan(Place::Channel(id), own);
         }
         Ok(())
+    }
+
+    fn plan(&mut self, place: Place, exceptions: &[Exception]) {
+        self.overrides.extend(exceptions.iter().map(|Exception { to, allow, deny }| {
+            let role_id = match to {
+                To::Everyone => self.everyone,
+                // `check_overrides` saw that it is there.
+                To::Role(index) => self.roles[*index],
+            };
+            Fresh { place, role_id, rules: Rules { allow: *allow, deny: *deny } }
+        }));
+    }
+
+    /// Returns the ids of the roles.
+    async fn finish(mut self, db: &mut PgConnection, access: &Access) -> Result<Vec<Uuid>> {
+        sqlx::query("UPDATE channels SET follows_group = false WHERE id = ANY($1)")
+            .bind(&self.apart)
+            .execute(&mut *db)
+            .await?;
+        self.entries.extend(overrides::insert_fresh(db, access, self.overrides).await?);
+        log::add_all(self.entries, db, self.server_id, Some(access.user_id)).await?;
+        Ok(self.roles)
     }
 }

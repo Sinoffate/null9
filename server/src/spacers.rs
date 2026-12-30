@@ -73,6 +73,11 @@ pub struct Look {
 }
 
 impl Look {
+    /// Whether its words are allowed. `insert` checks them too.
+    pub fn check(&self) -> Result<()> {
+        words(self.style, &self.text).map(|_| ())
+    }
+
     pub async fn insert(
         &self,
         db: &mut PgConnection,
