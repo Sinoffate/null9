@@ -16,7 +16,10 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
+| That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
 ## Who we defend against
 
@@ -221,6 +224,26 @@ picked.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
+
+## A status
+
+People can say that they are away or do not want to be disturbed, and add a few words. Only people
+who share a server with them see it.
+
+- The server stores only the newest one. It keeps no history, and the log does not mention it.
+- Words with an end are shown to nobody from that moment, and the server then erases them. The app
+  does not have to run. Until a backup is deleted, they are still in there.
+- The words are cleaned like a display name and shown as plain text, without links or mentions.
+- "Do not disturb" chosen in the menu tells others. The switch under "Notifications" does not.
+- **Being away by itself** is off on each device until the person turns it on. While it is off, the
+  app does not read whether the device is used. While it is on, it asks the system how long nobody
+  used the computer, or how long the phone's screen has been off. It never sees keys, clicks or
+  what is on the screen.
+- The app sends only "used" or "not used for 10 minutes". Others see "away" once every connected
+  device says so, but not since when. The server keeps it in memory for as long as the device is
+  connected, and never stores or logs it.
+- The server can note such times all the same if its host changes it, as with who is online.
+- There is no way to seem offline while connected, because calls and typing would show it anyway.
 
 ## Notifications
 

@@ -116,6 +116,8 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
+    // No server without the parts knows poking.
+    if (parts.first.name == _poke) return const [];
     if (!hasParts) return [this];
     final first = parts.first;
     return [
@@ -166,6 +168,7 @@ class PermissionGroup {
 
 /// Permissions that everyone had before there was a name for them.
 const _new = {'record_calls', 'use_join_sound'};
+const _poke = 'poke';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -351,6 +354,15 @@ const _groups = [
       'Use a join sound',
       detail: 'Others hear it when they join',
       alsoFor: 'soundboard',
+    ),
+  ]),
+  PermissionGroup._(_people, 'Poke people', [
+    PermissionInfo._(
+      _poke,
+      _Reach.serverOnly,
+      'Poke people',
+      detail: 'Opens a window for them and asks for their attention',
+      alsoFor: 'nudge attention',
     ),
   ]),
   PermissionGroup._(_people, 'Invite people', [

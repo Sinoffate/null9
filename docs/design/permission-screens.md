@@ -202,7 +202,7 @@ The parts, the search and copying are in the app since
 
 ![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
 
-There are 45 permissions, and the closed page still has 21 rows, as many as before. All but
+There are 46 permissions, and the closed page has 22 rows, one more than before. All but
 "Extras in calls" can be ticked without opening them. Opening one shows, in this order: its
 parts if it has any, or else the choices, the limits and who may hand it on.
 

@@ -13,6 +13,7 @@ import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../status/person_status.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -860,6 +861,12 @@ class HttpNull9Api implements Null9Api {
       _readAll('/pictures/$pictureId', maxPictureBytes);
 
   @override
+  Future<Account> setStatus(PersonStatus status) => readAnswer(
+    _ask('PUT', '/me/status', body: status.toJson()),
+    Account.fromJson,
+  );
+
+  @override
   Future<Account> setJoinSound(Uint8List sound) =>
       readAnswer(_send('PUT', '/me/join-sound', sound), Account.fromJson);
 
@@ -936,6 +943,18 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
+
+  @override
+  Future<void> poke(String serverId, String userId, {String message = ''}) =>
+      _ask(
+        'POST',
+        '/servers/$serverId/members/$userId/poke',
+        body: {'message': message},
+      );
+
+  @override
+  Future<void> setAcceptsPokes(bool on) =>
+      _ask('PUT', '/me/pokes', body: {'on': on});
 
   @override
   Future<WhisperChoices> whisperChoices() =>

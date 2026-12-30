@@ -61,6 +61,7 @@ const _onServer = {
   'switch_recording',
   'set_away_channel',
   'manage_invites',
+  'poke',
 };
 
 void main() {
@@ -184,6 +185,7 @@ void main() {
           'switch_recording',
           'set_away_channel',
           'manage_invites',
+          'poke',
         }),
       );
       expect(
