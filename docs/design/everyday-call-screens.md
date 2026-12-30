@@ -27,8 +27,9 @@ too. The app parts are [#631](https://github.com/Sinoffate/null9/issues/631) (ha
 - **On an older server,** what needs the server isn't there: hands, breaks, knocking, live alerts, the line on a channel
   and the widget. The sleep timer, even voices and microphone alerts work with any server.
 - **On a locked phone,** a notification has no names and no text, as the [security model](../security-model.md#notifications)
-  says. It has only "Open", which asks to unlock the phone. The last minute of the sleep timer has "Stay" and "Leave now". Someone who turned on "Show names on the lock screen" reads the same as in
-  the notification of an unlocked phone.
+  says. It has only "Open", which asks to unlock the phone. The last minute of the sleep timer has "Stay" and "Leave now". Someone who turned
+  on "Show names on the lock screen" reads the name of the person and the channel, but never what someone wrote, such as the words of
+  a knock or the title of a stream.
 - **On a phone, too,** mute, deafen and leave stay in view on every page opened from the call, and above the keyboard.
 
 ## Where to find them
@@ -82,7 +83,7 @@ in the call panel, raise hand, be right back and the sleep timer come first. Typ
   has all of them.
 - **When the row is full,** the pictures go first, and then the last signs are behind "2 more". The numbers beside the names stay.
 - **With the permission to mute people,** there is a cross at each hand in the list. The menu of a person has "Lower
-  their hand" too. The person reads who lowered it.
+  their hand" too, under "Moderate". The person reads who lowered it.
 
 ![After talking, muted by a moderator, lowered by someone else, and when it fails](desktop-hand-states.png)
 
@@ -118,8 +119,8 @@ in the call panel, raise hand, be right back and the sleep timer come first. Typ
 
 ![Hands, the question after talking, a break, and the channel list on Android](android-hands.png)
 
-On Android the five buttons share one row. With large text they take two. The four at the bottom
-of the screen are not touched.
+On Android the five buttons share one row. With large text they take two. Mute, deafen and leave at
+the bottom of the screen are not touched.
 
 | From | What |
 | --- | --- |
