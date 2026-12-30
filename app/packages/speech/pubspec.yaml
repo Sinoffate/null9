@@ -1,0 +1,24 @@
+name: speech
+description: Turns text into speech on the device, with voices that need no network.
+publish_to: 'none'
+
+version: 0.5.0
+
+environment:
+  sdk: ^3.14.4
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: 2.2.0
+  flutter_rust_bridge_hooks: 2.13.0
+  code_assets: ^2.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  fake_async: ^1.3.3
+  flutter_lints: ^6.0.0

@@ -26,6 +26,10 @@ pub enum Error {
     /// The person has not approved this device, or not the one to add.
     NotApproved,
     TooLarge,
+    /// A sealed file was changed or cut short, or this is not its key.
+    Damaged,
+    /// The server may have this message already, so it can't be dropped any more.
+    OnItsWay,
     /// The file can't be read or written, such as when the disk is full. Nothing changed.
     Storage,
     /// The keys could not be made or used. Nothing changed.
