@@ -13,11 +13,11 @@ use uuid::Uuid;
 use super::{
     Calls, Line,
     call::Device,
-    lock,
+    find_rights, lock,
     whisper::Place,
     wire::{Code, Say, Sign},
 };
-use crate::{App, error::Result};
+use crate::{App, error::Result, permissions::Permissions};
 
 /// The app that records says so every few seconds. Without that, the sign would stay for
 /// long after its connection broke.
@@ -49,8 +49,13 @@ impl Recordings {
         self.all().iter().map(|one| (one.channel_id, one.by.user)).collect()
     }
 
-    fn channels(&self) -> Vec<Uuid> {
-        self.all().iter().map(|one| one.channel_id).collect()
+    /// Which devices record in each channel.
+    fn devices(&self) -> HashMap<Uuid, Vec<Device>> {
+        let mut found = HashMap::<_, Vec<_>>::new();
+        for one in self.all().iter() {
+            found.entry(one.channel_id).or_default().push(one.by);
+        }
+        found
     }
 }
 
@@ -220,8 +225,27 @@ impl Calls {
     }
 }
 
-/// Whether the owner lets people record.
-pub async fn is_allowed(app: &App, channel_id: Uuid) -> Result<bool> {
+/// Whether this device may record.
+pub async fn is_allowed(app: &App, channel_id: Uuid, device: Device) -> Result<bool> {
+    Ok(allowed(app, channel_id, &[device]).await?.contains(&device))
+}
+
+/// Those that may record: the server lets people do it, and they have the permission.
+async fn allowed(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<HashSet<Device>> {
+    if !is_on(app, channel_id).await? {
+        return Ok(HashSet::new());
+    }
+    let Some(rights) = find_rights(app, channel_id, devices).await? else {
+        return Ok(HashSet::new());
+    };
+    let may = |device: &Device| {
+        rights.of(*device).is_some_and(|own| own.contains(Permissions::RECORD_CALLS))
+    };
+    Ok(devices.iter().copied().filter(may).collect())
+}
+
+/// Whether the server lets people record at all.
+async fn is_on(app: &App, channel_id: Uuid) -> Result<bool> {
     let allowed = sqlx::query_scalar(
         "SELECT s.recording_allowed FROM servers s JOIN channels c ON c.server_id = s.id
          WHERE c.id = $1",
@@ -235,10 +259,12 @@ pub async fn is_allowed(app: &App, channel_id: Uuid) -> Result<bool> {
 /// Ends what is not allowed any more, or whose app has gone quiet.
 pub async fn check(app: &App) -> Result<()> {
     app.keys.end_recordings(|one| one.heard.elapsed() > SILENCE_LIMIT);
-    for channel_id in app.keys.recordings.channels() {
-        if !is_allowed(app, channel_id).await? {
-            app.keys.end_recordings(|one| one.channel_id == channel_id);
-        }
+    for (channel_id, devices) in app.keys.recordings.devices() {
+        let allowed = allowed(app, channel_id, &devices).await?;
+        // One that started since then is looked at the next time.
+        app.keys.end_recordings(|one| {
+            one.channel_id == channel_id && devices.contains(&one.by) && !allowed.contains(&one.by)
+        });
     }
     Ok(())
 }

@@ -122,7 +122,7 @@ pub async fn set(
     if body.reacted {
         access.require_in(message.channel_id, Permissions::ADD_REACTIONS)?;
     } else if !is_own {
-        access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
+        access.require_in(message.channel_id, Permissions::REMOVE_REACTIONS)?;
     }
     let custom_id = match (body.custom_id, standard) {
         (Some(id), _) => Some(id),

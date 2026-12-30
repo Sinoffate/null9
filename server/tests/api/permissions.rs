@@ -352,8 +352,11 @@ async fn a_role_is_not_saved_over_a_change_by_someone_else(db: PgPool) {
     let body = json!({ "name": "Helper", "permissions": ["kick_members", "ban_members"] });
     let role = ann.post(&format!("/servers/{id}/roles"), body).await.ok(201);
     let path = format!("/servers/{id}/roles/{}", text(&role["id"]));
-    // Both have loaded the role. The order of the names does not matter.
-    let loaded = json!(["ban_members", "kick_members"]);
+    // Both have loaded the role, with the parts of `ban_members`. The order of the names does
+    // not matter.
+    let mut loaded = role["permissions"].clone();
+    loaded.as_array_mut().unwrap().reverse();
+    assert_eq!(loaded, json!(["undo_bans", "view_bans", "ban_members", "kick_members"]));
 
     let without_bans =
         json!({ "permissions": ["kick_members"], "expected_permissions": loaded.clone() });
