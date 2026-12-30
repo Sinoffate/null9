@@ -42,6 +42,9 @@ type State = axum::extract::State<App>;
 const CONNECTIONS_PER_USER: usize = 20;
 /// A call's commit and welcome have to fit, in base64.
 const MESSAGE_BYTES: usize = 192 * 1024;
+/// Every open connection holds this much all the time. Apps mostly send a line or two, and
+/// longer messages are read in parts.
+const READ_BYTES: usize = 4 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
 const PING_EVERY: Duration = Duration::from_secs(30);
@@ -154,12 +157,11 @@ pub fn accept<F: Future<Output = ()> + Send + 'static>(
     run: impl FnOnce(WebSocket) -> F + Send + 'static,
 ) -> Result<Response> {
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
-    Ok(upgrade.max_message_size(most_bytes).max_frame_size(most_bytes).on_upgrade(
-        move |socket| async move {
-            let _slot = slot;
-            run(socket).await;
-        },
-    ))
+    let upgrade = upgrade.max_message_size(most_bytes).max_frame_size(most_bytes);
+    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| async move {
+        let _slot = slot;
+        run(socket).await;
+    }))
 }
 
 /// Why a connection ended.
@@ -351,11 +353,8 @@ impl Feed {
             if self.present.get(&id).is_some_and(|shown| Arc::ptr_eq(&shown.all, &all)) {
                 continue;
             }
-            let mut db = self.app.db.acquire().await?;
-            let access = Access::find(&mut db, id, self.wire.caller.user_id).await?;
-            drop(db);
             // Someone who just left hears about that from `update`.
-            if let Some(access) = access {
+            if let Some(access) = self.current_access(id).await? {
                 self.show_presence(all, &access).await?;
             }
         }
@@ -530,6 +529,23 @@ impl Feed {
                 return Ok(());
             }
         }
+    }
+
+    /// What the person may do at this moment. The one in `access` still counts as long as
+    /// nothing has happened since the event in `cursors`: see `update`.
+    async fn current_access(&self, server_id: Uuid) -> Result<Option<Arc<Access>>, End> {
+        let newest: Option<i64> =
+            sqlx::query_scalar("SELECT last_event FROM servers WHERE id = $1")
+                .bind(server_id)
+                .fetch_optional(&self.app.db)
+                .await?;
+        if newest.is_some()
+            && newest.as_ref() == self.cursors.get(&server_id)
+            && let Some(access) = self.access.get(&server_id)
+        {
+            return Ok(Some(Arc::clone(access)));
+        }
+        Ok(self.find_access(server_id).await?.map(Arc::new))
     }
 
     async fn find_access(&self, server_id: Uuid) -> Result<Option<Access>, End> {

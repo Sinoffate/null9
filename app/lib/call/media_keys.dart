@@ -15,6 +15,19 @@ abstract interface class KeyHolder {
   Future<void> useSlot(int? slot);
 }
 
+const _soundOf = 'sound:';
+
+/// The name of the key for the sounds that [person] plays from a soundboard. No person has
+/// such a name.
+String soundKeyOf(String person) => '$_soundOf$person';
+
+/// Whether [name] is the name of such a key.
+bool isSoundKey(String name) => name.startsWith(_soundOf);
+
+/// The person whose key has this name, for their voice or for their sounds.
+String personOfKey(String name) =>
+    isSoundKey(name) ? name.substring(_soundOf.length) : name;
+
 /// Gives the media library the keys of a call at the right moments, and overwrites them
 /// when they are no longer needed. See "Media keys" in `docs/call-keys.md`.
 ///
@@ -23,6 +36,7 @@ abstract interface class KeyHolder {
 class MediaKeys {
   MediaKeys({
     required this.me,
+    this.sound,
     required this._write,
     required this._use,
     required this._onFailed,
@@ -39,6 +53,10 @@ class MediaKeys {
   static const _forgetAfter = Duration(seconds: 10);
 
   final String me;
+
+  /// The name of our other key, for the sounds from our soundboard, if there is one. We
+  /// send with both at the same time.
+  final String? sound;
   final Future<void> Function(String place, int slot, Uint8List key) _write;
   final Future<void> Function(int slot) _use;
   final void Function() _onFailed;
@@ -50,9 +68,9 @@ class MediaKeys {
   final _epochs = <int, Map<String, Uint8List>>{};
   final _timers = <Timer>[];
 
-  /// Whose keys each place in the library holds. We encrypt with the one named after us.
+  /// Whose keys each place in the library holds. We encrypt with those named after us.
   /// Each receiver has its own, because it can carry someone else later.
-  late final _places = <String, String>{me: me};
+  late final _places = <String, String>{me: me, ?sound: ?sound};
 
   /// The slots of each place that hold a real key.
   final _filled = <String, Set<int>>{};
@@ -222,7 +240,10 @@ class MediaKeys {
   /// key we send with has to be written last.
   void _rewriteCurrent() {
     final epoch = _sending;
-    if (epoch != null) _run(() => _fill(me, epoch));
+    if (epoch == null) return;
+    for (final own in [me, ?sound]) {
+      _run(() => _fill(own, epoch));
+    }
   }
 
   Future<void> _writeAll(int epoch, Map<String, Uint8List> keys) async {

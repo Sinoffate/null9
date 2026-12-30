@@ -112,53 +112,71 @@ class _PersonVolumeState extends State<PersonVolume> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final volume = widget.volumes.of(widget.userId);
+    final style = TextStyle(fontSize: 15, color: palette.muted);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+      padding: const EdgeInsets.fromLTRB(10, 4, 4, 0),
       child: SizedBox(
-        width: 260,
+        width: 240,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // The slider says both.
             ExcludeSemantics(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Volume for you',
-                        style: TextStyle(fontSize: 14, color: palette.text),
-                      ),
+              child: Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Volume for you',
+                      style: style.copyWith(color: palette.text),
                     ),
-                    Text(
-                      _inWords(volume),
-                      style: TextStyle(fontSize: 14, color: palette.muted),
-                    ),
-                  ],
-                ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(_inWords(volume), style: style),
+                  ),
+                ],
               ),
             ),
             Row(
+              spacing: 8,
               children: [
                 Expanded(
                   child: MergeSemantics(
                     child: Semantics(
                       label: 'Volume of ${widget.name}, for you',
-                      child: Slider(
-                        value: volume,
-                        max: CallVolumes.loudest,
-                        divisions: 20,
-                        semanticFormatterCallback: _inWords,
-                        onChanged: _change,
-                        onChangeEnd: (_) => _keep(),
+                      child: SliderTheme(
+                        data: const SliderThemeData(
+                          trackHeight: 4,
+                          thumbShape: RoundSliderThumbShape(
+                            enabledThumbRadius: 8,
+                          ),
+                          overlayShape: RoundSliderOverlayShape(
+                            overlayRadius: 16,
+                          ),
+                          // Dots for its steps would only be noise.
+                          tickMarkShape: RoundSliderTickMarkShape(
+                            tickMarkRadius: 0,
+                          ),
+                          // In line with the words above.
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        child: Slider(
+                          value: volume,
+                          max: CallVolumes.loudest,
+                          divisions: 20,
+                          semanticFormatterCallback: _inWords,
+                          onChanged: _change,
+                          onChangeEnd: (_) => _keep(),
+                        ),
                       ),
                     ),
                   ),
                 ),
                 IconButton(
                   tooltip: 'Back to normal volume',
+                  iconSize: 20,
+                  color: palette.muted,
                   onPressed: volume == 1
                       ? null
                       : () {

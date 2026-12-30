@@ -3,33 +3,30 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
-import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
 import '../state/call_volumes.dart';
-import '../state/closed.dart';
-import '../state/code_checks.dart';
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart' show MicrophoneSign, canShare;
+import 'call_bar.dart' show canShare;
 import 'call_errors.dart';
 import 'caller_menu.dart';
-import 'closed_sign.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
 import 'parts.dart';
-import 'trust_sign.dart';
+import 'person_in_call.dart';
 import 'watch_parts.dart';
-import 'who_is_here.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
 class VoiceView extends StatelessWidget {
@@ -38,25 +35,31 @@ class VoiceView extends StatelessWidget {
     required this.session,
     required this.channel,
     required this.volumes,
+    required this.priority,
+    required this.recordings,
     this.isPhone = false,
   });
 
   final Session session;
   final Channel channel;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
+  final Recordings recordings;
 
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: session.calls.state,
-    builder: (context, state, _) => session.callChannel?.id == channel.id
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session.calls.state, recordings]),
+    builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
             session: session,
-            state: state,
+            state: session.calls.state.value,
             channel: channel,
             volumes: volumes,
+            priority: priority,
+            recordings: recordings,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -69,6 +72,12 @@ class _Join extends StatelessWidget {
 
   final Session session;
   final Channel channel;
+
+  List<String> get _recorders => [
+    for (final MapEntry(key: id, value: caller)
+        in session.callers(channel.id).entries)
+      if (caller.isRecording) session.nameOf(id),
+  ];
 
   /// Whether a message above says that the encryption of this call did not work.
   bool get _hasError =>
@@ -114,6 +123,13 @@ class _Join extends StatelessWidget {
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
                 ),
+                if (_recorders case final names when names.isNotEmpty)
+                  Note(
+                    icon: Icons.radio_button_checked,
+                    title:
+                        '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
+                    text: 'You join muted.',
+                  ),
                 FilledButton(
                   onPressed: isBusy
                       ? null
@@ -171,6 +187,8 @@ class _InCall extends StatelessWidget {
     required this.state,
     required this.channel,
     required this.volumes,
+    required this.priority,
+    required this.recordings,
     required this.isPhone,
   });
 
@@ -178,6 +196,8 @@ class _InCall extends StatelessWidget {
   final Channel channel;
   final CallState state;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
+  final Recordings recordings;
   final bool isPhone;
 
   /// Everyone whom the server lists, because nothing else is known yet.
@@ -236,7 +256,8 @@ class _InCall extends StatelessWidget {
     person: person,
     state: state,
     volumes: volumes,
-    checks: session.codeChecks,
+    priority: priority,
+    recordings: recordings,
     isTile: isTile,
   );
 
@@ -530,7 +551,8 @@ class _Person extends StatelessWidget {
     required this.person,
     required this.state,
     required this.volumes,
-    required this.checks,
+    required this.priority,
+    required this.recordings,
     this.isTile = false,
   });
 
@@ -541,62 +563,26 @@ class _Person extends StatelessWidget {
   final CallPerson person;
   final CallState state;
   final CallVolumes volumes;
-  final CodeChecks checks;
+  final PrioritySpeakers priority;
+  final Recordings recordings;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final isTalking = person.isTalking && !person.isMuted;
-    final volume = (person.volume * 100).round();
-    final caller = session.callers(channel.id)[person.userId];
-    final isMutedByModerator = caller?.isMuted ?? false;
-    // This is about one device, and its microphone is what the app sees by itself.
-    final isMuted = person.isMuted && person.isConnected;
-    final isDeafened = person.isMe
-        ? state.isDeafened
-        : isMuted && (caller?.isDeafened ?? false);
-    final maySpeak = state.maySpeak && !channel.isMutedHere;
-    final hasKeys =
-        !person.isMe && checks.code != null && person.deviceKey != null;
-    final trust = checks.trustOf(person);
-    // The rest is in the window behind "Encrypted".
-    final hasSign = hasKeys && standsOut(trust);
-    final isSilent = person.isSilent && !person.isMuted;
-    final isClosed = !person.isEncrypted && !person.isMuted;
-    final isBlocked = isClosed && state.overdue.contains(person.id);
-    final about = [
-      if (isTalking) 'Talking',
-      if (isDeafened) 'Deafened',
-      if (person.isMe && !maySpeak)
-        session.muteReason(channel)
-      else if (isMutedByModerator)
-        'Muted by a moderator'
-      else if (state.microphoneProblem case final problem? when person.isMe)
-        problem.short
-      else if (isMuted && !isDeafened)
-        'Muted',
-      if (CallLimits.isFor(channel) && (caller?.isBeingRemoved ?? false))
-        'Not yet removed',
-      if (!person.isConnected) 'Can listen, but is not connected',
-      if (checks.code != null && person.deviceKey == null)
-        'Cannot listen yet, no keys',
-      if (hasSign) trustWords(checks, person),
-      if (isSilent)
-        person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
-      else if (isClosed && !isBlocked)
-        'Checking encryption',
-      if (state.heardByViewers.contains(person.id))
-        person.isMe ? 'Viewers hear you' : 'Viewers hear their microphone',
-      if (volume != 100) 'Volume $volume%',
-    ].join('. ');
-    final along = isTile ? MainAxisAlignment.center : MainAxisAlignment.start;
-    final align = isTile ? TextAlign.center : TextAlign.start;
+    final facts = PersonInCall(
+      session: session,
+      channel: channel,
+      person: person,
+      state: state,
+      priority: priority,
+      recordings: recordings,
+    );
     // The ring takes its room all the time, so that nothing moves.
     final picture = DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(
           width: 3,
-          color: isTalking ? palette.accent : Colors.transparent,
+          color: facts.isTalking ? palette.accent : Colors.transparent,
         ),
         borderRadius: BorderRadius.circular(isTile ? 22 : 14),
       ),
@@ -610,71 +596,7 @@ class _Person extends StatelessWidget {
         ),
       ),
     );
-    final words = [
-      Row(
-        mainAxisAlignment: along,
-        spacing: 6,
-        children: [
-          Flexible(
-            child: Text(
-              person.isMe ? '${person.name} (you)' : checks.nameOf(person),
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: palette.roleOnMain(
-                  session.colourRoleOf(person.userId)?.color,
-                ),
-              ),
-            ),
-          ),
-          if (hasSign) TrustIcon(trust, place: SignPlace.window),
-          ...closedSigns(
-            isDeafened
-                ? Closed.everything
-                : isMuted
-                ? Closed.microphone
-                : Closed.nothing,
-            isMutedByModerator: isMutedByModerator,
-            colour: palette.muted,
-            moderatorColour: palette.danger,
-          ),
-        ],
-      ),
-      if (isBlocked)
-        Row(
-          mainAxisAlignment: along,
-          spacing: 6,
-          children: [
-            Icon(Icons.warning_amber_rounded, size: 16, color: palette.danger),
-            Flexible(
-              child: Text(
-                soundBlocked,
-                style: TextStyle(fontSize: 14, color: palette.danger),
-              ),
-            ),
-          ],
-        ),
-      if (about.isNotEmpty || !isBlocked)
-        Text(
-          about.isNotEmpty
-              ? about
-              : person.isMe && state.isMicrophoneOpen
-              ? 'Mic on'
-              : 'Listening',
-          textAlign: align,
-          style: TextStyle(fontSize: 14, color: palette.muted),
-        ),
-    ];
-    final before = [
-      if (hasKeys && trust != DeviceTrust.verified)
-        MenuItemButton(
-          leadingIcon: TrustIcon(trust, place: SignPlace.window, size: 24),
-          onPressed: trust.isWarning || checks.checkOf(person) != null
-              ? () => lookAt(context, person)
-              : null,
-          child: Text(trust.isWarning ? 'Look closer' : 'Compare codes'),
-        ),
-    ];
+    final words = facts.words(context, isCentered: isTile);
     Widget place(Widget? menu) => isTile
         ? _tile(context, picture, words, menu)
         : _row(picture, words, menu);
@@ -684,7 +606,7 @@ class _Person extends StatelessWidget {
       userId: person.userId,
       channel: channel,
       volumes: volumes,
-      before: before,
+      before: facts.deviceEntries(context),
       builder: place,
     );
   }

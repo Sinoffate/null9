@@ -1129,6 +1129,101 @@ void main() {
     );
   });
 
+  test('makes, renames and limits a temporary channel', () async {
+    answer = (request, _) => request.method == 'POST'
+        ? reply(request, 201, {'id': 'c9', 'name': 'Match 3'})
+        : reply(request, 204, null);
+    expect(
+      await api.makeTemporaryChannel(
+        's1',
+        groupId: 'g1',
+        name: 'Match 3',
+        maxPeople: 5,
+      ),
+      'c9',
+    );
+    await api.makeTemporaryChannel('s1', groupId: 'g1', name: 'Match 4');
+    await api.renameTemporaryChannel('c9', 'Final');
+    await api.limitTemporaryChannel('c9', 8);
+    await api.limitTemporaryChannel('c9', null);
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        (
+          'POST',
+          '/api/v1/servers/s1/channels',
+          '{name: Match 3, kind: voice, group_id: g1, temporary: {max_people: 5}}',
+        ),
+        (
+          'POST',
+          '/api/v1/servers/s1/channels',
+          '{name: Match 4, kind: voice, group_id: g1, temporary: {max_people: null}}',
+        ),
+        ('PATCH', '/api/v1/channels/c9/temporary', '{name: Final}'),
+        ('PATCH', '/api/v1/channels/c9/temporary', '{max_people: 8}'),
+        ('PATCH', '/api/v1/channels/c9/temporary', '{max_people: null}'),
+      ],
+    );
+  });
+
+  test('knows a temporary channel, also from an older server', () {
+    Channel read(Json more) => Channel.fromJson({
+      'id': 'c1',
+      'name': 'Match 2',
+      'kind': 'voice',
+      'topic': '',
+      'group_id': 'g1',
+      'follows_group': true,
+      'read_seq': 0,
+      'unread': 0,
+      'mentions': 0,
+      'permissions': <String>[],
+      ...more,
+    });
+    expect(read({}).temporary, isNull);
+    expect(read({'temporary': null}).temporary, isNull);
+    final limited = read({
+      'temporary': {'made_by': 'u1', 'max_people': 5},
+    });
+    expect(limited.temporary, const Temporary(madeBy: 'u1', maxPeople: 5));
+    expect(limited.withRead().temporary, limited.temporary);
+    expect(
+      read({
+        'temporary': {'made_by': null, 'max_people': null},
+      }).temporary,
+      const Temporary(),
+    );
+  });
+
+  test('knows an away channel, also from an older server', () {
+    ServerDetails read(Json more) => ServerDetails.fromJson({
+      'id': 's1',
+      'name': 'nullHybrid',
+      'seq': 1,
+      'owner_id': 'u1',
+      'permissions': <String>[],
+      'roles': <Json>[],
+      'groups': <Json>[],
+      'channels': <Json>[],
+      'threads': {'unread': 0, 'mentioned': 0},
+      'screen_limits': <String, Object?>{},
+      ...more,
+    });
+    expect(read({}).knowsAway, isFalse);
+    expect(read({'away': null}).knowsAway, isTrue);
+    expect(read({'away': null}).away, isNull);
+    final away = read({
+      'away': {'channel_id': 'c1', 'minutes': 20},
+    }).withChannels(const []);
+    expect(away.away, const Away(channelId: 'c1', minutes: 20));
+    expect(
+      read({
+        'away': {'channel_id': null, 'minutes': 20},
+      }).away!.channelId,
+      isNull,
+    );
+  });
+
   group('a profile', () {
     const me = {
       'id': 'u1',

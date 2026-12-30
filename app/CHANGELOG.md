@@ -1,6 +1,6 @@
 # Patch notes
 
-## 0.3.0 - Not released yet
+## 0.4.0 - Not released yet
 
 The first version of the app, for testing calls between a few people.
 
@@ -40,6 +40,8 @@ The first version of the app, for testing calls between a few people.
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
+- Find your way in menus faster: they are smaller, say at the top who or what they are about,
+  and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
@@ -47,6 +49,12 @@ The first version of the app, for testing calls between a few people.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
   in the advanced settings of a new channel, and you can change it later.
+- Make a temporary voice channel, for example for one match, and choose how many people fit
+  in it. It goes away 5 minutes after the last person leaves. Only the owner and
+  administrators can make them until you give a role that permission in a group.
+- Move people who have been away for a while to a voice channel of your choice, muted. Turn it
+  on in the server's settings, under "Away channel". Each person's own app notices it and asks
+  first, and tells the server nothing but that they moved. Whoever shares a screen stays.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
@@ -122,6 +130,20 @@ The first version of the app, for testing calls between a few people.
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
   on them on a phone.
+- Be a priority speaker: in a call, choose "Priority speaker" under "More", and everyone else is
+  quieter for a moment whenever you talk. Your role has to allow it. How much quieter others
+  get for you is in Null9 settings, under Voice and sound. This needs the newest server.
+- Play short sounds into a call from your own soundboard, on Windows and Linux. Add WAV, OGG or
+  MP3 files of up to 15 seconds in Null9 settings, under Soundboard, and give each a key if you
+  like. You see who plays a sound, and can turn soundboards down or off without losing voices.
+  Everyone in the call needs this version. An older one plays no sounds, and warns of a problem
+  with that person's sound, although their voice is fine.
+- Record a call to a file on your own computer, on Windows and Linux, under "More" in the call.
+  Everyone sees who records, and hears a sound when it starts. Someone's voice is only in the
+  file once their app shows that. A server can ask people not to record.
+- Whisper to some people or channels while you hold a key, on Windows and Linux. Choose who
+  hears it, and the key, in Null9 settings, under Whispers. You see who hears you, and who
+  whispers to you. You can turn whispers off, or block them from one person.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
@@ -144,8 +166,9 @@ The first version of the app, for testing calls between a few people.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
-- On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
-  Intel graphics. Choose the encoder and the NVENC preset in the share window.
+- On Windows, and on Linux with Wayland, your graphics card can encode what you share, with
+  NVIDIA NVENC or on AMD and Intel graphics. Choose the encoder and the NVENC preset in the
+  share window.
   Null9 then recommends 1080 lines at 60 frames per second for games, on ultrawide screens too.
 - On Windows, a window that you share stays on the same graphics card when you move it to a
   screen that is connected to another one.
@@ -179,6 +202,9 @@ The first version of the app, for testing calls between a few people.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
+  do when messages arrive, people come online or you move a slider, and themes with a scene
+  behind the messages cost much less. The app for Android is less than half as large.
 
 ### For people who run a server
 
@@ -187,6 +213,8 @@ The first version of the app, for testing calls between a few people.
 - Update the server from there with one button, once you turned that on. It backs up the
   database first, and goes back by itself if the new version does not start. "Update from
   the app" in the guide for running your own server says how.
+- The server needs less memory, and gives the machine it runs on less to do, above all while
+  people are in calls and while they join or leave.
 
 ### Known problems
 

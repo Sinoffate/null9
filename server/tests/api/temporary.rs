@@ -225,7 +225,11 @@ async fn a_full_one_lets_nobody_else_in(db: PgPool) {
     let mut live = s.bob.live(json!({})).await;
     live.next_of("ready").await;
     set(json!([bobs, phone]));
-    let present = |sharing: bool| json!({ "sharing_screen": sharing, "muted": false, "being_removed": false });
+    let present = |sharing: bool| {
+        json!({
+            "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false, "recording": false,
+        })
+    };
     let calls = json!({
         (channel.as_str()): { (s.bob.id.as_str()): present(false) },
         (lounge.as_str()): { (s.cat.id.as_str()): present(false) },
@@ -279,6 +283,7 @@ async fn there_can_only_be_so_many(db: PgPool) {
              SELECT gen_random_uuid(), server_id, id, 'x', '', 0, 'voice', true
              FROM channel_groups, generate_series(12, 50) RETURNING id)
          INSERT INTO temporary_channels (channel_id) SELECT id FROM made";
+    s.server.allow_changes_without_event("channels").await;
     sqlx::query(more).execute(&s.server.db).await.unwrap();
     s.try_make(&s.ann, json!({})).await.ok(409);
     // Other channels do not count.

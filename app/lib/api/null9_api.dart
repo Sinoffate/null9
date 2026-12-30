@@ -176,6 +176,19 @@ abstract interface class Null9Api {
     bool addsToGroup = false,
   });
 
+  /// Makes a voice channel that goes away by itself. Answers with its id.
+  Future<String> makeTemporaryChannel(
+    String serverId, {
+    required String groupId,
+    required String name,
+    int? maxPeople,
+  });
+
+  Future<void> renameTemporaryChannel(String channelId, String name);
+
+  /// Null takes the limit away.
+  Future<void> limitTemporaryChannel(String channelId, int? maxPeople);
+
   Future<Message> message(String messageId);
 
   /// The newest messages, or those before or after a `seq`.
@@ -258,6 +271,18 @@ abstract interface class Null9Api {
   });
 
   Future<CallGrant> joinCall(String channelId);
+
+  Future<WhisperChoices> whisperChoices();
+  Future<void> setWhispersOn({required bool on});
+
+  /// Nobody tells the other person.
+  Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
+  /// Lets a call whisper to people in another voice channel, and do nothing else there.
+  Future<WhisperGrant> whisperTo(String channelId);
+
+  /// Makes this person a priority speaker in the call that this device is in, or ends it.
+  Future<void> setPrioritySpeaker(String channelId, {required bool on});
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.

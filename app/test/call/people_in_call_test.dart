@@ -10,6 +10,7 @@ Sender _sender(
   bool isOpen = true,
   bool isTalking = false,
   bool isMuted = false,
+  bool isSoundboard = false,
   bool isSilent = false,
 }) => Sender(
   identity: identity,
@@ -20,6 +21,7 @@ Sender _sender(
     (
       owner: keys ?? identity,
       isAudio: true,
+      isSoundboard: isSoundboard,
       isOpen: isOpen,
       isTalking: isTalking,
       isSilent: isSilent,
@@ -71,6 +73,18 @@ void main() {
     expect(all[1].isEncrypted, isTrue);
   });
 
+  test('a soundboard says nothing about a silent microphone', () {
+    final all = people([
+      me,
+      _sender('2:b', isOpen: false, isSilent: true),
+      _sender('2:b:share', keys: '2:b', isSoundboard: true),
+      _sender('3:c', isSoundboard: true, isOpen: false, isSilent: true),
+    ]);
+    expect(all[1].isSilent, isTrue);
+    expect(all[1].isEncrypted, isFalse);
+    expect(all[2].isSilent, isFalse);
+  });
+
   test('a share part is never someone in the call', () {
     final all = people([me, _sender('2:b'), _sender('2:b:share')]);
     expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);
@@ -103,6 +117,7 @@ void main() {
     SentTrack picture(String owner) => (
       owner: owner,
       isAudio: false,
+      isSoundboard: false,
       isOpen: false,
       isTalking: false,
       isSilent: false,
@@ -174,6 +189,26 @@ void main() {
   test('sound that may not be played is not talking', () {
     final ann = people([me, _sender('2:b', isOpen: false, isTalking: true)])[1];
     expect((ann.isTalking, ann.isEncrypted), (false, false));
+  });
+
+  test('a soundboard is not a voice', () {
+    final ann = people([
+      me,
+      _sender('2:b', isTalking: true, isSoundboard: true),
+    ])[1];
+    expect(
+      (ann.isPlayingSound, ann.isTalking, ann.isEncrypted),
+      (true, false, false),
+    );
+  });
+
+  test('a soundboard belongs to the person whose keys it uses', () {
+    final all = people([
+      me,
+      _sender('2:b'),
+      _sender('3:c', keys: '2:b', isTalking: true, isSoundboard: true),
+    ]);
+    expect([for (final one in all) one.isPlayingSound], [false, true, false]);
   });
 
   test('shows those who only have keys, and those who have none', () {

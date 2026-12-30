@@ -127,6 +127,13 @@ class Settings extends ChangeNotifier {
     _changed();
   }
 
+  static const _interface = 'look.interface';
+
+  /// The id of the interface that the person chose. Null for the normal view, and possibly
+  /// one that this version does not have. No theme holds it, because people share those.
+  String? get interface => choice<String>(_interface);
+  set interface(String? id) => setChoice(_interface, id);
+
   static const _roleColours = 'look.role_colors';
 
   /// Whether names have the colour of the person's role.
@@ -202,6 +209,10 @@ class Settings extends ChangeNotifier {
     final value = _choices[name];
     return value is T ? value : null;
   }
+
+  /// The names of all choices that start with [prefix].
+  Iterable<String> choicesWith(String prefix) =>
+      _choices.keys.where((name) => name.startsWith(prefix));
 
   void setChoice(String name, Object? value) {
     assert(value == null || value is bool || value is num || value is String);

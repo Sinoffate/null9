@@ -99,6 +99,33 @@ class ServerSummary {
   final int seq;
 }
 
+/// Where a server moves people who are away. Each person's own app does the moving.
+@immutable
+class Away {
+  const Away({required this.channelId, required this.minutes});
+
+  /// Apps wait at least this long whatever the server says. A server that sent less could
+  /// see from the moves, almost at once, who is at their computer.
+  static const leastMinutes = 5;
+
+  Away.fromJson(Json json)
+    : channelId = json['channel_id'] as String?,
+      minutes = json['minutes'] as int;
+
+  /// Null when the channel was deleted, which turned this off.
+  final String? channelId;
+  final int minutes;
+
+  Json toJson() => {'channel_id': channelId, 'minutes': minutes};
+
+  @override
+  bool operator ==(Object other) =>
+      other is Away && other.channelId == channelId && other.minutes == minutes;
+
+  @override
+  int get hashCode => Object.hash(channelId, minutes);
+}
+
 @immutable
 class ServerDetails extends ServerSummary {
   const ServerDetails({
@@ -116,6 +143,9 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.isRecordingAllowed = true,
+    this.away,
+    this.knowsAway = true,
     this.maxViewers,
   });
 
@@ -134,6 +164,13 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      // An older server has no such choice.
+      isRecordingAllowed = json['recording_allowed'] as bool? ?? true,
+      away = switch (json['away']) {
+        final Json away => Away.fromJson(away),
+        _ => null,
+      },
+      knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       super.fromJson();
 
@@ -170,10 +207,25 @@ class ServerDetails extends ServerSummary {
     return rows;
   }
 
+  /// The same without temporary channels, which take no part in the order and stay last.
+  List<ListRow> lastingRowsOf(ChannelKind kind, String? groupId) => [
+    for (final row in rowsOf(kind, groupId))
+      if (row is! Channel || row.temporary == null) row,
+  ];
+
   /// How many followed threads have unread replies, and unread mentions.
   final int unreadThreads;
   final int mentionedThreads;
   final ScreenLimits screenLimits;
+
+  /// Whether the owner lets people record calls on their own devices.
+  final bool isRecordingAllowed;
+
+  /// Null when this is off, and for people who can't see the channel.
+  final Away? away;
+
+  /// Whether the server is new enough to have an away channel.
+  final bool knowsAway;
 
   /// How many devices outside the call may watch one shared screen. Null if this server is
   /// too old for that.
@@ -194,6 +246,9 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    isRecordingAllowed: isRecordingAllowed,
+    away: away,
+    knowsAway: knowsAway,
     maxViewers: maxViewers,
   );
 }
@@ -251,6 +306,34 @@ class Group {
 }
 
 enum ChannelKind { text, voice }
+
+/// What a channel has that goes away by itself, 5 minutes after the last person leaves.
+@immutable
+class Temporary {
+  const Temporary({this.madeBy, this.maxPeople});
+
+  Temporary.fromJson(Json json)
+    : madeBy = json['made_by'] as String?,
+      maxPeople = json['max_people'] as int?;
+
+  /// Null once they have deleted their account.
+  final String? madeBy;
+
+  /// Null without a limit.
+  final int? maxPeople;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Temporary &&
+      other.madeBy == madeBy &&
+      other.maxPeople == maxPeople;
+
+  @override
+  int get hashCode => Object.hash(madeBy, maxPeople);
+
+  @override
+  String toString() => 'Temporary($madeBy, $maxPeople)';
+}
 
 /// Something in the list of channels, below a heading.
 abstract interface class ListRow {
@@ -319,6 +402,7 @@ class Channel implements ListRow {
     this.groupId,
     this.position = 0,
     this.followsGroup = false,
+    this.temporary,
     this.isMutedHere = false,
     this.isTakenOut = false,
     this.readSeq = 0,
@@ -341,6 +425,10 @@ class Channel implements ListRow {
       groupId = json['group_id'] as String?,
       position = json['position'] as int? ?? 0,
       followsGroup = json['follows_group'] as bool,
+      temporary = switch (json['temporary']) {
+        final Json about => Temporary.fromJson(about),
+        _ => null,
+      },
       isMutedHere = json['muted'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
@@ -371,6 +459,9 @@ class Channel implements ListRow {
   /// Whether it uses its group's permissions instead of its own.
   final bool followsGroup;
 
+  /// Null for a channel that stays.
+  final Temporary? temporary;
+
   /// Whether a moderator muted this person in calls here.
   final bool isMutedHere;
 
@@ -396,6 +487,7 @@ class Channel implements ListRow {
     groupId: groupId,
     position: position,
     followsGroup: followsGroup,
+    temporary: temporary,
     isMutedHere: isMutedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
@@ -415,6 +507,8 @@ class Caller {
     this.isDeafened = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
+    this.isPriority = false,
+    this.isRecording = false,
     this.watchGroups = const [],
   });
 
@@ -424,6 +518,9 @@ class Caller {
       isDeafened = json['deafened'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
       isSharing = json['sharing_screen'] as bool? ?? false,
+      // An older server has none.
+      isPriority = json['priority'] as bool? ?? false,
+      isRecording = json['recording'] as bool? ?? false,
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
@@ -444,6 +541,12 @@ class Caller {
   /// Whether any of their devices is sharing a screen.
   final bool isSharing;
 
+  /// Whether they turned on "priority speaker", and may.
+  final bool isPriority;
+
+  /// Whether any of their devices records the call, as its app says.
+  final bool isRecording;
+
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
@@ -455,6 +558,8 @@ class Caller {
       other.isDeafened == isDeafened &&
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
+      other.isPriority == isPriority &&
+      other.isRecording == isRecording &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -464,13 +569,15 @@ class Caller {
     isDeafened,
     isBeingRemoved,
     isSharing,
+    isPriority,
+    isRecording,
     Object.hashAll(watchGroups),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$watchGroups)';
+      '$isPriority, $isRecording, $watchGroups)';
 }
 
 @immutable
@@ -847,4 +954,31 @@ class CallGrant {
   final String url;
   final String token;
   final ScreenLimits screenLimits;
+}
+
+/// Whose whispers this person accepts, on every server and device of theirs.
+class WhisperChoices {
+  const WhisperChoices({this.areOn = true, this.blocked = const {}});
+
+  WhisperChoices.fromJson(Json json)
+    : areOn = json['on'] as bool,
+      blocked = {for (final id in json['blocked'] as List) id as String};
+
+  final bool areOn;
+
+  /// User ids.
+  final Set<String> blocked;
+
+  bool accepts(String userId) => areOn && !blocked.contains(userId);
+}
+
+class WhisperGrant {
+  const WhisperGrant({required this.url, required this.token});
+
+  WhisperGrant.fromJson(Json json)
+    : url = json['url'] as String,
+      token = json['token'] as String;
+
+  final String url;
+  final String token;
 }

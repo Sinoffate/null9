@@ -4,10 +4,12 @@ import '../activity/activity_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
+import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
+import '../whispers/whispers_page.dart';
 import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
@@ -70,6 +72,26 @@ final updatesPage = SettingsPage(
   (_, _, _) => const UpdatesView(),
 );
 
+final soundPage = SettingsPage(
+  'Voice and sound',
+  Icons.mic_none,
+  (settings, _, _) => SoundPage(settings: settings),
+);
+
+/// Only where the app can play sounds into a call.
+final soundboardPage = SettingsPage(
+  'Soundboard',
+  Icons.play_circle_outline,
+  (_, _, _) => const SoundboardPage(),
+);
+
+/// Only where a key can be held.
+final whispersPage = SettingsPage(
+  'Whispers',
+  Icons.sms_outlined,
+  (_, session, _) => WhispersPage(session: session),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -97,13 +119,11 @@ final settingsPages = [
     Icons.image_outlined,
     (settings, _, _) => FilesPage(settings: settings),
   ),
-  SettingsPage(
-    'Voice and sound',
-    Icons.mic_none,
-    (_, _, _) => const SoundPage(),
-  ),
+  soundPage,
+  soundboardPage,
   streamsPage,
   hotkeysPage,
+  whispersPage,
   activityPage,
   windowPage,
   verifiedPage,
@@ -116,6 +136,8 @@ class SettingsList extends StatelessWidget {
     super.key,
     required this.onSelected,
     required this.hasHotkeys,
+    required this.hasSoundboard,
+    required this.hasWhispers,
     required this.hasGames,
     required this.hasCardDecoding,
     required this.hasTray,
@@ -123,6 +145,8 @@ class SettingsList extends StatelessWidget {
   });
 
   final bool hasHotkeys;
+  final bool hasSoundboard;
+  final bool hasWhispers;
   final bool hasGames;
   final bool hasCardDecoding;
   final bool hasTray;
@@ -151,6 +175,8 @@ class SettingsList extends StatelessWidget {
         ),
         for (final page in settingsPages)
           if ((page != hotkeysPage || hasHotkeys) &&
+              (page != whispersPage || hasWhispers) &&
+              (page != soundboardPage || hasSoundboard) &&
               (page != activityPage || hasGames) &&
               (page != streamsPage || hasCardDecoding) &&
               (page != windowPage || hasTray))

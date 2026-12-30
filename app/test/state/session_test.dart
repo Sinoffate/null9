@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -884,6 +885,179 @@ void main() {
     });
   });
 
+  group('temporary channels', () {
+    const match = Channel(
+      id: 'match',
+      name: 'Match 2',
+      kind: ChannelKind.voice,
+      temporary: Temporary(madeBy: benId, maxPeople: 2),
+      permissions: FakeNull9Api.everything,
+    );
+    const full = ApiException(ApiProblem.conflict, 'That channel is full.');
+    const takenOut = CallState(
+      notice: 'You were removed from the call.',
+      wasTakenOut: true,
+    );
+    int asked() => api.log.where((line) => line == 'call match').length;
+
+    setUp(() {
+      final server = api.serverList.first;
+      api.serverList = [
+        server.withChannels([...server.channels, match]),
+        ...api.serverList.skip(1),
+      ];
+    });
+
+    /// Everything that waits has to start on the same clock.
+    void onFakeClock(void Function(void Function([int seconds]) wait) body) =>
+        fakeAsync((time) {
+          session.dispose();
+          live = FakeLive();
+          calls = FakeCallService();
+          session = make();
+          void wait([int seconds = 0]) =>
+              time.elapse(Duration(seconds: seconds, milliseconds: 1));
+          session.start();
+          wait();
+          live.ready({'s1': 100});
+          wait();
+          body(wait);
+        });
+
+    void join(void Function([int seconds]) wait) {
+      session.joinCall(channel('match'));
+      wait();
+      expect(session.callChannel!.id, 'match');
+    }
+
+    test('are made without leaving what is on screen', () async {
+      await start();
+      final made = await session.makeTemporaryChannel(
+        'Match 3',
+        groupId: 'games',
+        maxPeople: 5,
+      );
+      expect(api.log, contains('make temporary Match 3 in games for 5'));
+      expect(made!.name, 'Match 3');
+      expect(session.channel!.id, 'netcode');
+    });
+
+    test('say by name that they are full, with nothing to try', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      api.callFailure = full;
+      await session.joinCall(channel('match'));
+      expect(session.callNotice, 'Match 2 is full.');
+      expect(session.callToRetry, isNull);
+      expect(session.failedCall, isNull);
+      expect(session.callChannel!.id, 'workshop');
+    });
+
+    test('are asked for once more when someone else got the last place', () {
+      onFakeClock((wait) {
+        join(wait);
+        calls.setMuted(true);
+        calls.state.value = takenOut;
+        wait();
+        expect(session.callNotice, contains('Asking once more'));
+        expect(session.callToRetry, isNull);
+        wait(2);
+        expect(asked(), 2);
+        expect(session.callChannel!.id, 'match');
+        expect(calls.state.value.isMuted, isTrue);
+        expect(session.callNotice, isNull);
+        // Never a third time.
+        calls.state.value = takenOut;
+        wait(5);
+        expect(asked(), 2);
+        expect(session.callNotice, takenOut.notice);
+      });
+    });
+
+    test('say that they are full after asking once more', () {
+      onFakeClock((wait) {
+        join(wait);
+        api.callFailure = full;
+        calls.state.value = takenOut;
+        wait(2);
+        expect(session.callNotice, 'Match 2 is full.');
+        expect(session.callToRetry, isNull);
+        // How that call ended says nothing about this one.
+        session.joinCall(channel('match'));
+        wait(2);
+        expect(asked(), 3);
+      });
+    });
+
+    test('are not joined again after joining another call', () {
+      onFakeClock((wait) {
+        join(wait);
+        calls.state.value = takenOut;
+        wait();
+        session.joinCall(channel('workshop'));
+        wait(2);
+        expect(asked(), 1);
+        expect(session.callChannel!.id, 'workshop');
+      });
+    });
+
+    test('are not joined again after signing out', () {
+      onFakeClock((wait) {
+        join(wait);
+        calls.state.value = takenOut;
+        wait();
+        final leaves = calls.leaveCount;
+        session.dispose();
+        wait(2);
+        expect(asked(), 1);
+        expect(calls.leaveCount, leaves);
+      });
+    });
+
+    test('are asked for once more when that happened while joining', () {
+      onFakeClock((wait) {
+        final hold = calls.holdJoin = Completer();
+        session.joinCall(channel('match'));
+        wait();
+        calls
+          ..state.value = takenOut
+          ..holdJoin = null;
+        hold.completeError(CallException(takenOut.notice!));
+        wait(2);
+        expect(asked(), 2);
+        expect(session.callChannel!.id, 'match');
+      });
+    });
+
+    test('stay closed to someone whom a moderator took out', () {
+      onFakeClock((wait) {
+        join(wait);
+        calls.state.value = takenOut;
+        wait();
+        final server = api.serverList.first;
+        api.serverList = [
+          server.withChannels([
+            for (final channel in server.channels)
+              if (channel.id != 'match')
+                channel
+              else
+                const Channel(
+                  id: 'match',
+                  name: 'Match 2',
+                  kind: ChannelKind.voice,
+                  isTakenOut: true,
+                  temporary: Temporary(maxPeople: 2),
+                ),
+          ]),
+        ];
+        live.push({'type': 'call_removed', 'channel_id': 'match', 'by': benId});
+        wait(2);
+        expect(asked(), 1);
+        expect(session.callNotice, contains('Ben took you out'));
+      });
+    });
+  });
+
   group('calls', () {
     test('join with an access token from the server', () async {
       await start();
@@ -973,6 +1147,38 @@ void main() {
       live.ready();
       await pumpEventQueue();
       expect(got, ['call_wait', 'connected']);
+    });
+
+    test('hear at once that the live connection is gone', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final keys = calls.joined!.keys!;
+      final got = <String>[];
+      keys.disconnections.listen((_) => got.add('gone ${keys.isConnected}'));
+      keys.reconnections.listen((_) => got.add('back ${keys.isConnected}'));
+      expect(keys.isConnected, isTrue);
+      session.pause();
+      expect(got, ['gone false']);
+      session.resume();
+      await pumpEventQueue();
+      live.ready();
+      await pumpEventQueue();
+      expect(got.last, 'back true');
+      got.clear();
+      live.drop();
+      await pumpEventQueue();
+      expect(got, ['gone false']);
+    });
+
+    test('ask for access to whisper, and refuse to listen for now', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final keys = calls.joined!.keys!;
+      final access = await keys.whisperAccess('attic');
+      expect(api.log, contains('whisper attic'));
+      expect(access.server, api.grant.url);
+      // Until the app shows who whispers.
+      expect(keys.acceptsWhispersFrom(benId), isFalse);
     });
 
     test('keep the names of their server while another is open', () async {

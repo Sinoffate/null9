@@ -40,6 +40,9 @@ class FakeKeyReader implements KeyReader {
   void fail(KeyProblem problem, {int? triesLeft}) =>
       _take().completeError(KeyException(problem, triesLeft: triesLeft));
 
+  /// Something that no reader should do.
+  void crash() => _take().completeError(ArgumentError());
+
   @override
   void cancel() {
     if (isWaiting) fail(KeyProblem.cancelled);

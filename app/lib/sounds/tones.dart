@@ -23,7 +23,10 @@ enum Tone {
   arrive('Someone joins', [784, 587, 784], minVolume: 0),
 
   /// The same upside down.
-  depart('Someone leaves', [587, 784, 587], minVolume: 0);
+  depart('Someone leaves', [587, 784, 587], minVolume: 0),
+
+  /// Asks whether someone is still there. It knocks twice first, unlike all others.
+  stillThere('Still there?', [523, 523, 659]);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 
@@ -40,29 +43,40 @@ enum Tone {
 
   /// One channel of 16-bit samples. Made once, so that later presses don't wait for it.
   Int16List samples(ToneStyle style) =>
-      _made[(this, style)] ??= _make(style).asUnmodifiableView();
+      _made[(this, style)] ??= _make(_notes, style).asUnmodifiableView();
+}
 
-  Int16List _make(ToneStyle style) {
-    final spacing = (style.spacing * toneRate).round();
-    final sound = Float64List(
-      spacing * (_notes.length - 1) + (style.ring * toneRate).round(),
+/// Someone records the call. Three equal notes, unlike all the others. It is not a [Tone],
+/// because nobody can choose another sound for it, turn it off or make it quieter.
+Int16List recordingSound() =>
+    _make(const [1100, 1100, 1100], ToneStyle.original);
+
+/// Someone starts to whisper to this person.
+Int16List whisperSound() => _make(const [1235, 1649], ToneStyle.original);
+
+/// The person holds the key of a whisper, and nobody hears them.
+Int16List nobodyHearsSound() => _make(const [294, 294], ToneStyle.retro);
+
+Int16List _make(List<double> notes, ToneStyle style) {
+  final spacing = (style.spacing * toneRate).round();
+  final sound = Float64List(
+    spacing * (notes.length - 1) + (style.ring * toneRate).round(),
+  );
+  for (final (i, note) in notes.indexed) {
+    final isLast = i == notes.length - 1;
+    style._strike(
+      sound,
+      start: spacing * i,
+      pitch: note * style.pitch,
+      held: isLast ? sound.length : spacing,
     );
-    for (final (i, note) in _notes.indexed) {
-      final isLast = i == _notes.length - 1;
-      style._strike(
-        sound,
-        start: spacing * i,
-        pitch: note * style.pitch,
-        held: isLast ? sound.length : spacing,
-      );
-    }
-    _addRoom(sound, style.room);
-    _fadeOut(sound, style.ring / 2);
-    final strength = style.loudness / _loudestMoment(sound);
-    return Int16List.fromList([
-      for (final value in sound) (value * strength * 32767).round(),
-    ]);
   }
+  _addRoom(sound, style.room);
+  _fadeOut(sound, style.ring / 2);
+  final strength = style.loudness / _loudestMoment(sound);
+  return Int16List.fromList([
+    for (final value in sound) (value * strength * 32767).round(),
+  ]);
 }
 
 /// One of the tones that a struck note is made of.

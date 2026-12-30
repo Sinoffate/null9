@@ -12,7 +12,7 @@ fn says(channel: &str, muted: bool, deafened: bool) -> Value {
 
 /// Ann in the call, with what else is known about her.
 fn in_call(channel: &str, person: &Client, more: Value) -> Value {
-    let mut caller = json!({ "sharing_screen": false, "muted": false, "being_removed": false });
+    let mut caller = json!({ "sharing_screen": false, "muted": false, "being_removed": false, "priority": false, "recording": false });
     caller.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     json!({ (channel): { (person.id.as_str()): caller } })
 }

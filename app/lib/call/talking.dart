@@ -40,10 +40,14 @@ class Talking {
   /// started, stopped or turned silent. Call this several times a second. [volumeOf] is
   /// how loud a received track is played, where 0 is silent. The library says nothing about
   /// a track in [received] until something arrives on it.
+  ///
+  /// The library measures our own microphone also while it is closed. What it hears then
+  /// never counts, not even just after it opens. So it has to be in [closed].
   bool hear(
     List<StatsReport> reports, {
     required double Function(String track) volumeOf,
     Iterable<String?> received = const [],
+    Iterable<String?> closed = const [],
   }) {
     final before = _tracks;
     final now = <String, _Heard>{};
@@ -71,7 +75,11 @@ class Talking {
       } else if (type == 'media-source') {
         final given = values['totalSamplesDuration'] as num?;
         heard = _Heard(given: given, stalledFor: _stalledFor(last, given))
-          ..update(last, isSound: level >= _loudEnough);
+          ..update(
+            last,
+            isSound: level >= _loudEnough,
+            isClosed: closed.contains(track),
+          );
       } else {
         continue;
       }
@@ -127,6 +135,10 @@ class _Heard {
   int quietFor = Talking._pause;
   bool get isTalking => quietFor < Talking._pause;
 
-  void update(_Heard? last, {required bool isSound}) =>
-      quietFor = isSound ? 0 : (last?.quietFor ?? Talking._pause) + 1;
+  void update(_Heard? last, {required bool isSound, bool isClosed = false}) =>
+      quietFor = isClosed
+      ? Talking._pause
+      : isSound
+      ? 0
+      : (last?.quietFor ?? Talking._pause) + 1;
 }

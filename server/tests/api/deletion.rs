@@ -104,7 +104,7 @@ const OTHERS: &str = "
     roles: id server_id name position permissions color
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
-        screen_max_kbps away_channel_id away_minutes max_viewers
+        screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
     streams: message_id channel_id session_id ended_at

@@ -20,6 +20,7 @@ use crate::{
     error::Result,
     keys,
     media::{Media, Rooms},
+    priority,
     talking::Talkers,
     temporary, voice_state,
 };
@@ -49,6 +50,10 @@ pub struct InCall {
     deafened: bool,
     /// They may not be in the call any more, but may still hear it.
     being_removed: bool,
+    /// They turned on "priority speaker", and may.
+    priority: bool,
+    /// They record the call on their own device, as their app says.
+    recording: bool,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     watch_groups: BTreeSet<Uuid>,
@@ -299,6 +304,8 @@ async fn find(
         .await?
         .into_iter()
         .collect();
+        let priority = priority::find(app).await?;
+        let recording = app.keys.recordings.people();
         for (server, channel) in channels {
             let present = found.entry(server).or_default();
             if let Some(running) = streams.get(&channel) {
@@ -307,6 +314,8 @@ async fn find(
             let Some(mut people) = calls.get(&channel).cloned() else { continue };
             for (user, in_call) in &mut people {
                 in_call.muted = muted.contains(&(channel, *user));
+                in_call.priority = priority.contains(&(channel, *user));
+                in_call.recording = recording.contains(&(channel, *user));
             }
             present.calls.insert(channel, people);
         }

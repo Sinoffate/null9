@@ -87,7 +87,9 @@ fn share_with_sound_of(device: &Value) -> Value {
 }
 
 fn person(sharing: bool, being_removed: bool) -> Value {
-    json!({ "sharing_screen": sharing, "muted": false, "being_removed": being_removed })
+    json!({
+        "sharing_screen": sharing, "muted": false, "being_removed": being_removed, "priority": false, "recording": false,
+    })
 }
 
 #[sqlx::test]

@@ -608,6 +608,37 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<String> makeTemporaryChannel(
+    String serverId, {
+    required String groupId,
+    required String name,
+    int? maxPeople,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/channels',
+      body: {
+        'name': name,
+        'kind': ChannelKind.voice.name,
+        'group_id': groupId,
+        'temporary': {'max_people': maxPeople},
+      },
+    ),
+    (json) => json['id'] as String,
+  );
+
+  @override
+  Future<void> renameTemporaryChannel(String channelId, String name) =>
+      _ask('PATCH', '/channels/$channelId/temporary', body: {'name': name});
+
+  @override
+  Future<void> limitTemporaryChannel(String channelId, int? maxPeople) => _ask(
+    'PATCH',
+    '/channels/$channelId/temporary',
+    body: {'max_people': maxPeople},
+  );
+
+  @override
   Future<Message> message(String messageId) =>
       readAnswer(_ask('GET', '/messages/$messageId'), Message.fromJson);
 
@@ -898,6 +929,28 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<CallGrant> joinCall(String channelId) =>
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+
+  @override
+  Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
+      _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
+
+  @override
+  Future<WhisperChoices> whisperChoices() =>
+      readAnswer(_ask('GET', '/me/whispers'), WhisperChoices.fromJson);
+
+  @override
+  Future<void> setWhispersOn({required bool on}) =>
+      _ask('PUT', '/me/whispers', body: {'on': on});
+
+  @override
+  Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
+      _ask(blocked ? 'PUT' : 'DELETE', '/me/whispers/blocked/$userId');
+
+  @override
+  Future<WhisperGrant> whisperTo(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/whisper'),
+    WhisperGrant.fromJson,
+  );
 
   @override
   Future<ShareGrant> shareInCall(String channelId, {bool withSound = false}) =>

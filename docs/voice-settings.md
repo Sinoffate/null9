@@ -64,9 +64,9 @@ Measured on 2026-12-27 as described at the top, at a constant bitrate:
 
 ## The version of Opus
 
-WebRTC still comes with a copy of Opus from March 2025, between versions 1.5.2 and 1.6. From the
-next build of [our media library](../app/native/webrtc/README.md), the apps for Windows and Linux
-have Opus 1.6.1, the newest release. It is for its fixes. **It sounds the same.** Scores of Opus
+WebRTC still comes with a copy of Opus from March 2025, between versions 1.5.2 and 1.6. Since
+2026-12-29, [our media library](../app/native/webrtc/README.md) gives the apps for Windows and
+Linux Opus 1.6.1, the newest release. It is for its fixes. **It sounds the same.** Scores of Opus
 alone on 2026-12-29, one channel at a constant bitrate:
 
 | Sound | Bitrate | Loss | March 2025 | 1.6.1 |
@@ -255,6 +255,23 @@ so asking it for less is unlikely to help. That has not been tried.
 
 10 ms packets send about 11% more data and twice as many packets. They are the first
 thing to try if real devices push the delay over the target.
+
+## Sounds from a soundboard
+
+A sound goes on a track of its own, so it never passes the microphone, its silence
+detection or its noise removal.
+
+- The track has the same settings as a voice, but with silence detection off. All packets
+  of a sound have one size.
+- After a sound the track sends silence for up to 5 seconds, and then nothing. The server
+  can see when someone plays a sound and about how long it is, but not which one.
+- WebRTC applies the sound options of the newest track to all of them, the microphone too.
+  So this track asks for the same options as the microphone, and starts again when those
+  change. With other options, the microphone's noise came through.
+- In real encrypted calls on Linux, between two copies of the app on one computer, the
+  voice arrived after 27 to 30 ms before a sound and 29 to 30 ms during one. The first
+  sound of a call was heard after about 0.75 seconds, because its track has to start. Later
+  ones took about 0.16 seconds.
 
 ## Lost packets
 

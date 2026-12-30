@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:global_keys/src/polling_held_keys.dart';
 import 'package:global_keys/src/polling_hotkeys.dart';
 import 'package:global_keys/src/polling_watcher.dart';
 import 'package:global_keys/src/windows_reader.dart';
@@ -103,6 +104,16 @@ void main() {
       expect(changes, [true, false]);
 
       await watcher.stop();
+
+      final held = PollingHeldKeys(WindowsReader.open);
+      final signs = <HeldSign>[];
+      held.changes.listen((change) => signs.add(change.$2));
+      await held.start({'whisper': HoldKey.f9});
+      await settle();
+      await key(f9, down: true);
+      await key(f9, down: false);
+      expect(signs, [HeldSign.down, HeldSign.up]);
+      await held.stop();
 
       final hotkeys = PollingHotkeys(WindowsReader.open);
       final presses = <String>[];

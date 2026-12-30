@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart'
     show MediaStreamTrack, StatsReport;
 import 'package:flutter_webrtc/src/native/rtc_rtp_receiver_impl.dart';
+import 'package:flutter_webrtc/src/native/rtc_rtp_sender_impl.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/media_keys.dart';
@@ -39,6 +40,41 @@ class _Sound extends Fake implements MediaStreamTrack {
   bool enabled = false;
 }
 
+class _OwnSound extends _Sound {
+  _OwnSound(this.id);
+  @override
+  final String id;
+  @override
+  String get kind => 'audio';
+}
+
+class _Sender extends Fake implements RTCRtpSenderNative {
+  _Sender(this.track);
+  @override
+  final MediaStreamTrack track;
+  @override
+  String get peerConnectionId => 'connection';
+  @override
+  String get senderId => 'sender of ${track.id}';
+}
+
+class _OwnTrack extends Fake implements LocalAudioTrack {
+  _OwnTrack(this.mediaStreamTrack) : sender = _Sender(mediaStreamTrack);
+  @override
+  final MediaStreamTrack mediaStreamTrack;
+  @override
+  final RTCRtpSenderNative sender;
+  @override
+  TrackSource get source => TrackSource.microphone;
+}
+
+class _OwnPublication extends Fake
+    implements LocalTrackPublication<LocalAudioTrack> {
+  _OwnPublication(this.track);
+  @override
+  final LocalAudioTrack track;
+}
+
 class _Track extends Fake implements RemoteAudioTrack {
   _Track(this.receiver);
   @override
@@ -52,6 +88,8 @@ class _Person extends Fake implements RemoteParticipant {
   @override
   String identity;
 }
+
+class _Me extends Fake implements LocalParticipant {}
 
 class _Picture extends Fake implements RemoteVideoTrack {
   _Picture(this.receiver);
@@ -154,8 +192,9 @@ void main() {
     /// Runs a test on a clock that only moves when told to.
     void testReceiver(
       String name,
-      Future<void> Function(WidgetTester) body,
-    ) => testWidgets(name, (tester) async {
+      Future<void> Function(WidgetTester) body, {
+      bool hasSounds = false,
+    }) => testWidgets(name, (tester) async {
       library = FakeLibrary(tester);
       ended = 0;
       room = _Room();
@@ -165,7 +204,15 @@ void main() {
         ..readCodec = ((_) async => 'audio/opus')
         ..onSendingFailed = () => ended++;
       await encryption.setup(room);
-      encryption.keys!.load(3, {'me': _key(1), 'ann': _key(2), 'ben': _key(3)});
+      encryption.keys!.load(3, {
+        'me': _key(1),
+        'ann': _key(2),
+        'ben': _key(3),
+        if (hasSounds) ...{
+          soundKeyOf('me'): _key(11),
+          soundKeyOf('ann'): _key(12),
+        },
+      });
       await encryption.decrypt(receiver);
       await body(tester);
       // Its last part waits for the real clock, which this test does not have.
@@ -358,6 +405,72 @@ void main() {
       await tester.pump();
       expect(library.keys[('receiver', 3)], isNot(_key(7)));
     });
+
+    testReceiver('gives a whisper its own key, but only as a voice', (
+      tester,
+    ) async {
+      encryption
+          .receiveWith(
+            'whisper:g',
+            sender: 'ann',
+            source: TrackSource.microphone,
+          )
+          .load(3, {'whisper:g': _key(7)});
+      expect(encryption.isReceiving('whisper:g', sender: 'ann'), isTrue);
+      expect(encryption.isReceiving('whisper:g', sender: 'ben'), isFalse);
+      await start(tester, 'ben', name: 'whisper:g');
+      expect(library.keys[('receiver', 3)], isNull);
+      final whisper = await start(tester, 'ann', name: 'whisper:g');
+      expect(library.keys[('receiver', 3)], _key(7));
+      expect(encryption.ownerOf(whisper), 'whisper:g');
+    });
+
+    testReceiver('opens sounds from a soundboard only with their own key', (
+      tester,
+    ) async {
+      final sound = await start(tester, 'ann', name: 'sound');
+      expect(library.keys[('receiver', 3)], _key(12));
+      expect(encryption.ownerOf(sound), soundKeyOf('ann'));
+      expect(personOfKey(encryption.ownerOf(sound)!), 'ann');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(sound), isTrue);
+      // Whatever the server calls it, the voice only opens with the key for the voice.
+      await stop(tester, sound, 'ann');
+      for (final name in ['microphone', 'sounds', soundKeyOf('ann')]) {
+        await start(tester, 'ann', name: name);
+        expect(library.keys[('receiver', 3)], _key(2));
+      }
+    }, hasSounds: true);
+
+    testReceiver('sends sounds with another key than the voice', (
+      tester,
+    ) async {
+      final voice = _OwnTrack(_OwnSound('voice'));
+      final sound = _OwnTrack(_OwnSound('sound'));
+      encryption.useForSounds(sound);
+      for (final track in [voice, sound]) {
+        await encryption.encrypt(track.sender, track.mediaStreamTrack);
+      }
+      expect(library.names, ['receiver', 'me', 'sound:me']);
+      expect(library.keys, {('me', 3): _key(1), ('sound:me', 3): _key(11)});
+
+      final sent = [_OwnPublication(voice), _OwnPublication(sound)];
+      for (final (index, publication) in sent.indexed) {
+        room.events.emit(
+          LocalTrackPublishedEvent(
+            participant: _Me(),
+            publication: publication,
+          ),
+        );
+        await tester.pump();
+        await library.report('ok', from: index + 2);
+        expect(encryption.isWorkingOn(publication), isTrue);
+      }
+      // It has the wrong key for a voice.
+      encryption.forgetTrack(sound);
+      expect(encryption.isWorkingOn(sent.last), isFalse);
+      expect(encryption.isWorkingOn(sent.first), isTrue);
+    }, hasSounds: true);
 
     testReceiver('gives a share part the key of its group', (tester) async {
       watchAnn(sender: 'ann:share');

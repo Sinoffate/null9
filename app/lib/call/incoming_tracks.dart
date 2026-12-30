@@ -52,6 +52,9 @@ class CallConnections {
   /// What we send in stereo and without pauses, by the media library's names.
   final ownStereoTracks = <String>{};
 
+  /// What else we send without pauses.
+  final ownSteadyTracks = <String>{};
+
   final _ownTracks = <String>{};
 
   /// Apart from the above and [anyAddress], it does what the kit's own function does.
@@ -118,12 +121,12 @@ class _Connection extends RTCPeerConnectionNative {
     final named = withOwnNames(withAllowedCodecs(description.sdp ?? ''), _id);
     if (description.type != 'offer') {
       final own = (await getLocalDescription())?.sdp ?? '';
-      final isOurs = _call.ownStereoTracks.contains;
       return apply(
-        // Pauses would tell the media server whether anything is played.
-        withoutPauses(
-          withStereo(named, partsOfTracks(own, isOurs).contains),
-          placesOfTracks(own, isOurs),
+        withOwnSettings(
+          named,
+          own,
+          stereo: _call.ownStereoTracks,
+          steady: _call.ownSteadyTracks,
         ),
       );
     }

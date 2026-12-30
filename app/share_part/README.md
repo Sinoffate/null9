@@ -18,8 +18,9 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/checks.rs` | What must be true before a picture may leave |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
-| `src/previews.rs` | Small ones for the person who shares, only while the app asks. They never hold up the share |
-| `src/capture/windows/` | The same on Windows, encoded on the graphics card if it can |
+| `src/capture/linux/` | The same under Wayland, encoded on the graphics card if it can |
+| `src/capture/windows/` | The same on Windows |
+| `src/previews.rs` | Small pictures for the person who shares, only while the app asks. They never hold up the share |
 | `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
 | `src/obs/receiver.rs` | Takes the stream from OBS |
@@ -28,6 +29,21 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/obs/measure.rs` | Finds out whether a stream is more than the server allows |
 | `patches/` | Our small changes to LiveKit's Rust kit and to `str0m-rust-crypto` |
 | `prepare_kit.py` | Gets both and WebRTC, checks their hashes, and applies the changes |
+
+## Look for new versions
+
+Dependabot can't read this folder, because `Cargo.toml` points at the patched copies in `kit/`,
+which are not in the repo. The "Share part" workflow still looks for known vulnerabilities every
+Monday and on every change here. Look for newer versions before each release:
+
+```sh
+python3 -I prepare_kit.py
+cargo update --dry-run --verbose
+```
+
+"Updating" lines are new versions that fit, and `cargo update` takes them. "Unchanged" lines with
+"available" need a change in `Cargo.toml`, or in a part that uses them. The two patched crates
+are not in the list. See their entries in [docs/dependencies.md](../../docs/dependencies.md).
 
 ## Build and test it
 
@@ -74,7 +90,8 @@ export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 
 On Windows, a picture stays on the graphics card from the capture until it is encoded
 ([hdr_share](../native/hdr_share/README.md) captures, [hw_share](../native/hw_share/README.md)
-encodes). The app can ask for NVENC, for the encoder of an AMD or Intel card, or for the
+encodes). On Linux, the desktop gives it in the computer's memory, and we hand it to the card
+from there. The app can ask for NVENC, for the encoder of an AMD or Intel card, or for the
 processor. Without a wish, NVENC comes first. The program says what it really uses.
 
 - If the chosen encoder does not work, the other one is tried, and then the processor, which
@@ -87,14 +104,16 @@ processor. Without a wish, NVENC comes first. The program says what it really us
   until the next key frame.
 - The media library encrypts each frame after the encoder. As with OBS, only the parts go on
   that it encrypts, and the parameter sets.
-- On a computer with two graphics cards, it uses the one that the shared screen is connected
-  to. If that one lacks the chosen encoder, the next best does it. A shared window stays on the
-  card where it began, also when it moves to a screen of the other one.
+- On a Windows computer with two graphics cards, it uses the one that the shared screen is
+  connected to. If that one lacks the chosen encoder, the next best does it. A shared window
+  stays on the card where it began, also when it moves to a screen of the other one. On Linux,
+  it uses the first card that can encode.
 - Pictures with more than 4096 pixels on a side, or more than 4096 x 2304 in all, are made
   smaller, because not every H.264 encoder takes more.
 
 GitHub's machines have no graphics card. `tests/windows.rs` runs there with Windows' own
-encoder in its place: `cargo test --features test_encoder`. Never build the app with that.
+encoder in its place: `cargo test --features test_encoder`. Never build the app with that. On
+Linux, a unit test encodes on the card if there is one.
 
 ## Put it into the app
 

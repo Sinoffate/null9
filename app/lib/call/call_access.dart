@@ -42,7 +42,7 @@ class CallAccess {
     Future<SharePlace?> Function({required bool withSound})? askToShare,
     Future<CallStream?> Function()? beginStream,
   }) => CallAccess._(
-    server: _address(server),
+    server: addressOf(server),
     token: token.trim(),
     keys: keys,
     beginStream: beginStream,
@@ -57,7 +57,7 @@ class CallAccess {
 
   /// The same place, if we may connect to it. Otherwise throws a [CallAccessException].
   static SharePlace checked(SharePlace place) =>
-      (server: _address(place.server), token: place.token.trim());
+      (server: addressOf(place.server), token: place.token.trim());
 
   /// Checks what was typed, and throws a [CallAccessException] if it is unusable.
   factory CallAccess.parse({
@@ -65,7 +65,7 @@ class CallAccess {
     required String token,
     required String testKey,
   }) {
-    final address = _address(server);
+    final address = addressOf(server);
     if (token.trim().isEmpty) {
       throw const CallAccessException('Enter a call token.');
     }
@@ -82,7 +82,8 @@ class CallAccess {
     );
   }
 
-  static String _address(String server) {
+  /// Checks the address of a media server.
+  static String addressOf(String server) {
     final address = Uri.tryParse(server.trim());
     if (address == null || address.host.isEmpty || address.userInfo != '') {
       throw const CallAccessException(

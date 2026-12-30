@@ -77,6 +77,19 @@ String withoutPauses(String sdp, Set<int> parts) {
   return edited.toString();
 }
 
+/// Our own settings in the server's [answer] to our [offer], for the tracks in it with
+/// these names. Those in [stereo] and [steady] never pause, because that would tell the
+/// media server when something is played, or even what.
+String withOwnSettings(
+  String answer,
+  String offer, {
+  required Set<String> stereo,
+  required Set<String> steady,
+}) => withoutPauses(
+  withStereo(answer, partsOfTracks(offer, stereo.contains).contains),
+  placesOfTracks(offer, {...stereo, ...steady}.contains),
+);
+
 /// Which parts of our offer [sdp] send a track that [isWanted], counted from 0.
 Set<int> placesOfTracks(String sdp, bool Function(String track) isWanted) {
   final places = <int>{};

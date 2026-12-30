@@ -2,7 +2,8 @@
 
 **Status:** Proposals for release 0.4.0
 ([#217](https://github.com/Sinoffate/null9/issues/217)). The project owner has not seen
-them yet, and nothing here is built.
+them yet. Built, but not released: [whispers](#whispers),
+[priority speaker](#priority-speaker), [soundboard](#soundboard) and [recording](#recording).
 
 This says what each screen shows and what it needs. The rules from
 [main screens](main-screens.md) hold here too. How whispers stay private is decided in
@@ -114,6 +115,16 @@ overlay, and a short sound plays, because the person is looking at a game.
 - "Compare the whisper code" is there because both sides need it.
 - The app does not show whether the whisper reaches other channels too.
 
+### What is different in the app
+
+- The person's whispers belong to one server, so the settings show those for the server that
+  is open. Only whispers with a key take part in a call.
+- The app does not show what kind of device someone has, because it does not know.
+- A key for a whisper has no Ctrl, Shift or Alt, and works while they are down. A second
+  whisper key does nothing until the first is released.
+- "Let go of F9" becomes a button on desktops that can't say for sure when a key is
+  released, as [whisper keys](../whisper-keys.md#when-the-app-cant-see-the-key) explains.
+
 ## Priority speaker
 
 ![The More menu with priority speaker turned on, and Mako talking as one](desktop-priority-speaker.png)
@@ -133,6 +144,12 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Two leaders talking at once are both at full volume.
 - It turns itself off when the person leaves the call, so that nobody forgets it.
 - A whisper is not made quieter by a priority speaker, and does not make others quieter.
+- The others come back about a second after the leader stops, so that they do not get louder
+  between two sentences.
+- A leader's own app does not make anyone quieter because the leader talks. They have to hear
+  the answers.
+- Whoever has turned a leader's volume down to nothing hears the others as always.
+- On a phone, "More" is below the title, because there is no room beside it.
 
 ## Overlay
 
@@ -178,14 +195,21 @@ overlay, and a short sound plays, because the person is looking at a game.
 | Volume for all soundboards | Kept on the device |
 | Why a file was refused | Length, size and format, checked on the device |
 
-- Pressing a playing sound again stops it. "Stop all sounds" stops the person's own.
+- One sound plays at a time, so that several can't add up to more than the loudness of a
+  voice. Another one takes its place.
+- Pressing a playing sound again stops it, and so does "Stop the sound". The pictures still
+  say "Stop all sounds".
 - The play button on the settings page plays to that person alone.
 - Without permission to speak, or while muted by a moderator, the sounds are disabled and
   the reason is above them. After muting themselves, people can still play sounds.
 - Names of sounds are not sent to others.
-- The media server could change the mark for a sound, so only the sign and the volume
+- The media server could change the mark for a sound, so only the signs and the volume
   depend on it.
-- 15 seconds for each sound is a proposal.
+- A sound can last 15 seconds, and its file can have 5 MB. WAV, OGG Vorbis and MP3 work.
+- Loud sounds are turned down to about the loudness of a voice when they are added.
+- Each sound can have a key that works during a call, and so can stopping a sound. The key
+  that opens the soundboard works while Null9 is in front.
+- The volume for all soundboards says that a changed app could get around it.
 - On Android, people hear soundboards and can turn them down, but can't play sounds.
 
 ## Temporary channels
@@ -223,14 +247,19 @@ overlay, and a short sound plays, because the person is looking at a game.
 | "Go back to Workshop" | The channel before, if the person may still join it |
 
 - The warning also plays a short sound and shows in the overlay. On Android it is a
-  notification with "I'm here", unless Null9 is on screen.
-- The person arrives muted. Going back leaves them muted too, as after any move.
+  notification, unless Null9 is on screen. Turning on the screen answers it, so it has no
+  button. It names no channel, so that a locked phone can show it.
+- The question says that speaking is an answer only to someone whom others would hear, and not
+  to someone who is muted.
+- The person arrives muted. Going back leaves them as muted as they are, like any move.
 - If the away channel is deleted, the setting turns off and its page says why.
-- **To settle in [#225](https://github.com/Sinoffate/null9/issues/225):** someone who plays
-  without talking uses neither Null9 nor their microphone, and would be moved out of their
-  own match. Suggestion: where the system says how long the whole computer has been idle,
-  count that too. It gives a length of time and not which keys were used, and it would
-  stay on the device. `security-engineer` agrees, as long as only that length is read.
+- Someone who plays without talking uses neither Null9 nor their microphone, so the app also
+  counts how long the whole computer has been idle. It reads only a length of time, which
+  stays on the device. `security-engineer` agreed in
+  [#225](https://github.com/Sinoffate/null9/issues/225). Where the system does not say,
+  nobody is moved.
+- On Android the app counts how long the screen has been off instead. Nobody is moved while it
+  is on, or if Null9 may not show the notification that asks them first.
 
 ## Recording
 
@@ -267,6 +296,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Several people can record at once. The sign then names them all.
 - The sound can't be turned off. It plays for someone who is deafened too.
 - On Android, people see and hear the sign, but can't record.
+- FLAC files differ in size: 30 to 90 MB for each hour of speech. The window says about 60.
 
 ## New permissions
 

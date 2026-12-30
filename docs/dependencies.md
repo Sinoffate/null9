@@ -27,7 +27,7 @@ would warn us.
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
 | libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
-| cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part on Windows. LiveKit's kit already uses it. It runs only while building |
+| cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part. LiveKit's kit already uses it. It runs only while building |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
 | rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in |
 | socket2 | 0.6 | MIT or Apache 2.0 | None found | On Windows, keeps other programs off the port for OBS. The Rust kit already uses it |
@@ -38,15 +38,16 @@ would warn us.
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
-| unicode-security | 0.1.3 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |
+| unicode-security | 0.1.4 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |
 | unicode-normalization | 0.1.26 | MIT or Apache 2.0, and Unicode 3.0 | None found | Turns wide or decorated letters into plain ones for the same check |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
 | flutter_rust_bridge_hooks | 2.13.0 | MIT | Not in a database we could reach | Builds the Rust library as part of the app, with native_toolchain_rust 1.2.0 (MIT). Both run only while building |
 | flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session, the device key and the list of verified people in the system's key store. Linux needs `libsecret` |
 | file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
+| path | 1.9.1 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Puts the names of folders together for recordings. The Flutter kit already uses it |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
-| nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the Windows share part |
+| nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
 | libfido2 | The system's own, `libfido2.so.1` | BSD 2-Clause | Not in a database we could reach | Talks to security keys under Linux. By Yubico, for keys of any maker. Not shipped: it is loaded only where it is installed. OpenSSH brings it to Ubuntu |
 | p11-kit or OpenSC | The system's own, `p11-kit-proxy.so` or `opensc-pkcs11.so` | BSD 3-Clause, LGPL 2.1 or later | Not in a database we could reach | Talk to smart cards under Linux, through the standard PKCS #11. Not shipped: they are loaded only where they are installed |
@@ -62,6 +63,9 @@ would warn us.
 | apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
+| symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
+| flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
+| fs4 | 1.1.1 | MIT or Apache 2.0 | None found | Says how much room a disk has, before a recording starts |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
@@ -95,8 +99,9 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   microphone closes while another one records. The Windows and Linux builds compile
   changed copies of some of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
-  sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again), and
-  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share). On Windows
+  sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again),
+  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share), and hands the
+  sound of a track to a [recording](call-keys.md#recording-a-call). On Windows
   it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
   [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
   when a new version changes those files. Then check whether each fix is still needed.
@@ -109,6 +114,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the
   share part makes the certificate itself with `rcgen`.
+- **New versions for the share part.** Dependabot can't follow them, so
+  [look by hand](../app/share_part/README.md#look-for-new-versions).
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.

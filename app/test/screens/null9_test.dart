@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
@@ -32,6 +32,7 @@ import 'package:null9/screens/parts.dart';
 import 'package:null9/certificates/card_order.dart';
 import 'package:null9/certificates/card_reader.dart';
 import 'package:null9/security_keys/key_reader.dart';
+import 'package:null9/soundboard/board_sound.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -43,6 +44,7 @@ import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
+import 'package:soundboard/soundboard.dart';
 
 import '../fake_call_service.dart';
 import '../certificates/examples.dart';
@@ -54,6 +56,7 @@ import '../fake_session_store.dart';
 import '../fake_releases.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
+import '../soundboard/fake_sounds.dart';
 import '../stream_windows/fake_windows.dart';
 import '../voice_input/fake_watcher.dart';
 import '../notifications/fake_notices.dart';
@@ -88,6 +91,14 @@ OutgoingFile _file(String name, {int size = 1}) => OutgoingFile(
   ),
 );
 
+/// The usual font of tests is much wider than any real one.
+Future<void> _useRealFont(WidgetTester tester) => tester.runAsync(() async {
+  final bytes = File('fonts/AtkinsonHyperlegibleNext.ttf').readAsBytesSync();
+  final font = FontLoader('Atkinson Hyperlegible Next')
+    ..addFont(Future.value(ByteData.sublistView(bytes)));
+  await font.load();
+});
+
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
@@ -100,11 +111,15 @@ void main() {
   late FakeReleases releases;
   late UpdateChecks updates;
   late FakeNotices notices;
+  late FakeSoundFiles sounds;
+  late FakeSoundPlayer ears;
 
   setUp(() {
     api = FakeNull9Api();
     live = FakeLive();
     calls = FakeCallService();
+    sounds = FakeSoundFiles();
+    ears = FakeSoundPlayer();
     store = FakeSessionStore();
     settings = Settings(FakeSettingsStore());
     watcher = FakeWatcher();
@@ -141,6 +156,8 @@ void main() {
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
+      soundFiles: sounds,
+      soundPlayer: ears,
     );
     notices = FakeNotices();
     final notifications = AppNotifications(
@@ -1661,14 +1678,7 @@ void main() {
     ]) {
       testWidgets('keep the button to talk under the finger, on $width wide '
           'at $scale', (tester) async {
-        // The usual font of tests is much wider than any real one.
-        await tester.runAsync(() async {
-          final font = File('fonts/AtkinsonHyperlegibleNext.ttf');
-          final bytes = font.readAsBytesSync();
-          await (FontLoader(
-            'Atkinson Hyperlegible Next',
-          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-        });
+        await _useRealFont(tester);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         voice = voiceFor(
@@ -1847,6 +1857,71 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    group('The name of the call', () {
+      const long = 'The big room for everyone who plays tonight';
+
+      Future<void> show(
+        WidgetTester tester, {
+        required Duration ping,
+        String channel = 'Workshop',
+      }) async {
+        await _useRealFont(tester);
+        api.serverList = [
+          api.serverList.first.withChannels([
+            Channel(
+              id: 'workshop',
+              name: channel,
+              kind: ChannelKind.voice,
+              permissions: FakeNull9Api.everything,
+            ),
+          ]),
+        ];
+        await open(tester);
+        await tapOn(tester, find.text(channel));
+        showBen();
+        calls.connection.value = CallDetails(ping: ping);
+        await tester.pumpAndSettle();
+        expect(find.text('More'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+
+      RenderParagraph title(WidgetTester tester, String channel) =>
+          tester.renderObject(find.text('In $channel'));
+
+      double lines(RenderParagraph text) =>
+          text.size.height /
+          text.getFullHeightForCaret(const TextPosition(offset: 0));
+
+      for (final ping in const [Duration.zero, Duration(milliseconds: 12345)]) {
+        _testDesktop('is whole beside a ping of $ping', (tester) async {
+          await show(tester, ping: ping);
+          final name = title(tester, 'Workshop');
+          expect(lines(name), closeTo(1, 0.1));
+          expect(name.didExceedMaxLines, isFalse);
+        });
+      }
+
+      _testDesktop('is shortened when it is long, and a tip has all of it', (
+        tester,
+      ) async {
+        await show(tester, ping: Duration.zero, channel: long);
+        final name = title(tester, long);
+        expect(lines(name), closeTo(1, 0.1));
+        expect(name.didExceedMaxLines, isTrue);
+        expect(name.size.width, greaterThan(100));
+        expect(tip('In $long'), findsOneWidget);
+      });
+
+      _testDesktop('keeps its room with large text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await show(tester, ping: Duration.zero);
+        final name = title(tester, 'Workshop');
+        expect(lines(name), closeTo(1, 0.1));
+        expect(name.didExceedMaxLines, isFalse);
+      });
+    });
 
     _testDesktop('change how loud one person is', (tester) async {
       await open(tester);
@@ -2034,6 +2109,366 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Encrypted'), findsNothing);
+    });
+  });
+
+  group('the soundboard', () {
+    const names = ['Air horn', 'Ta-da', 'A rather long name for one sound'];
+
+    /// Opens the app with sounds that were added earlier.
+    Future<void> openWith(
+      WidgetTester tester, {
+      Size size = _desktop,
+      int count = 3,
+    }) async {
+      final all = [
+        for (var i = 0; i < count; i++)
+          BoardSound(
+            id: '$i' * 16,
+            name: names[i],
+            fileName: 'file $i.wav',
+            length: Duration(seconds: i + 2),
+          ),
+      ];
+      saveSounds(settings, all);
+      for (final sound in all) {
+        sounds.saved[sound.id] = sounds.sound;
+      }
+      await open(tester, size: size);
+    }
+
+    Future<void> openBoard(WidgetTester tester) async {
+      await tapOn(tester, find.text('Workshop'));
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Soundboard'));
+    }
+
+    Finder sound(String name, {bool isPlaying = false}) => find
+        .bySemanticsLabel(RegExp('^${isPlaying ? 'Stop' : 'Play'} $name, '));
+
+    _testDesktop('plays a sound into the call and stops it', (tester) async {
+      await openWith(tester);
+      await openBoard(tester);
+      expect(find.textContaining('Everyone in Workshop hears'), findsOneWidget);
+      expect(
+        tester.widget<ButtonStyleButton>(button('Stop the sound')).enabled,
+        isFalse,
+      );
+      await tester.tap(find.text('Ta-da'));
+      await tester.pump();
+      expect(calls.playedSound, isNotNull);
+      expect(ears.played, hasLength(1));
+      calls.soundPosition = const Duration(seconds: 1);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Playing, 1 of 3 seconds'), findsOneWidget);
+      expect(sound('Ta-da', isPlaying: true), findsOneWidget);
+      await tapOn(tester, find.text('Stop the sound'));
+      expect(calls.soundPosition, isNull);
+      expect(sound('Ta-da'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Stop the sound'), findsNothing);
+    });
+
+    _testDesktop('says why a sound did not play', (tester) async {
+      await openWith(tester);
+      await openBoard(tester);
+      calls.soundError = const CallException('Sounds do not work now.');
+      await tapOn(tester, find.text('Ta-da'));
+      expect(find.text('Sounds do not work now.'), findsOneWidget);
+      expect(sound('Ta-da'), findsOneWidget);
+    });
+
+    _testDesktop('is off for someone who may not speak', (tester) async {
+      await openWith(tester);
+      await openBoard(tester);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+        people: [FakeCallService.me],
+        notPrivate: null,
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Ta-da'));
+      expect(calls.playedSound, isNull);
+      expect(find.textContaining('Everyone in Workshop hears'), findsNothing);
+    });
+
+    _testDesktop('is empty at first, and leads to its settings', (
+      tester,
+    ) async {
+      await openWith(tester, count: 0);
+      await openBoard(tester);
+      expect(find.textContaining('You have no sounds yet'), findsOneWidget);
+      await tapOn(tester, find.text('Add or change sounds'));
+      sounds.pickNext('Drum roll.mp3');
+      await tapOn(tester, find.text('Add a sound'));
+      expect(find.text('Drum roll'), findsOneWidget);
+      expect(find.text('Drum roll.mp3, 3 seconds'), findsOneWidget);
+      sounds
+        ..pickNext('Broken.mp3')
+        ..failure = const SoundException(SoundProblem.unreadable);
+      await tapOn(tester, find.text('Add a sound'));
+      expect(
+        find.textContaining('Broken.mp3 was not added. It is damaged'),
+        findsOneWidget,
+      );
+    });
+
+    _testDesktop('settings try, name and remove a sound', (tester) async {
+      await openWith(tester, count: 1);
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.text('Soundboard'));
+      await tapOn(tester, find.byTooltip('Play Air horn to yourself'));
+      expect(ears.played, hasLength(1));
+      expect(calls.playedSound, isNull);
+      await tapOn(tester, find.byTooltip('Stop Air horn'));
+      expect(ears.played.single.isOver, isTrue);
+      await tapOn(tester, find.text('Edit'));
+      await tester.enterText(find.byType(TextField).last, 'Fog horn');
+      await tapOn(tester, find.text('Done'));
+      expect(find.text('Fog horn'), findsOneWidget);
+      await tapOn(tester, find.text('Edit'));
+      await tapOn(tester, find.text('Remove this sound'));
+      expect(find.text('Fog horn'), findsNothing);
+      expect(sounds.saved, isEmpty);
+    });
+
+    _testDesktop('shows who plays a sound, also when it is me', (tester) async {
+      await openWith(tester);
+      await openBoard(tester);
+      await tester.tap(find.text('Ta-da'));
+      await tester.pump();
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [
+          FakeCallService.me,
+          CallPerson(
+            id: '$benId:1',
+            name: 'Ben',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            isPlayingSound: true,
+          ),
+        ],
+        notPrivate: null,
+      );
+      await tester.pump();
+      expect(find.text('Playing a sound'), findsWidgets);
+      await calls.stopSound();
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('fits on a phone with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await openWith(tester, size: _phone);
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tester.ensureVisible(find.text('Soundboard'));
+      await tapOn(tester, find.text('Soundboard'));
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Edit').first);
+      await tapOn(tester, find.text('Edit').first);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('a priority speaker', () {
+    void tell({bool ann = false, bool ben = false}) => live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': const <String>[],
+      'calls': {
+        'workshop': {
+          'ann': {'priority': ann},
+          benId: {'priority': ben},
+          'cleo': {'priority': false},
+        },
+      },
+    });
+
+    void talk({required bool isHeard}) {
+      CallPerson someone(String id, String name, {bool isTalking = false}) =>
+          CallPerson(
+            id: '$id:1',
+            name: name,
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            isTalking: isTalking,
+          );
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [
+          FakeCallService.me,
+          someone(benId, 'Ben', isTalking: isHeard),
+          someone('cleo', 'Cleo'),
+        ],
+        notPrivate: null,
+        isPriorityHeard: isHeard,
+      );
+    }
+
+    Future<void> join(WidgetTester tester, {bool mayBeOne = true}) async {
+      api.serverList = [
+        ServerDetails(
+          id: 's1',
+          name: 'nullHybrid',
+          seq: 100,
+          channels: [
+            Channel(
+              id: 'workshop',
+              name: 'Workshop',
+              kind: ChannelKind.voice,
+              permissions: {
+                ...FakeNull9Api.everything,
+                if (mayBeOne) 'priority_speaker',
+              },
+            ),
+          ],
+        ),
+      ];
+      await open(tester);
+      await tapOn(tester, find.text('Workshop'));
+    }
+
+    _testDesktop('is turned on behind "More", and says so', (tester) async {
+      await join(tester);
+      expect(find.text('You are a priority speaker'), findsNothing);
+      await tapOn(tester, find.text('More'));
+      expect(find.text('Off'), findsOneWidget);
+      await tapOn(tester, find.text('Priority speaker'));
+      expect(api.log.last, 'priority workshop true');
+      tell(ann: true);
+      await tester.pumpAndSettle();
+      expect(find.text('You are a priority speaker'), findsOneWidget);
+      // Nobody has to explain it to them.
+      expect(find.text('Change how much'), findsNothing);
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('On'));
+      expect(api.log.last, 'priority workshop false');
+      api.failure = ApiException.offline;
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Priority speaker').last);
+      expect(find.text(ApiException.offline.message), findsWidgets);
+      api.failure = null;
+    });
+
+    _testDesktop('needs the permission', (tester) async {
+      await join(tester, mayBeOne: false);
+      await tapOn(tester, find.text('More'));
+      expect(find.text('Soundboard'), findsOneWidget);
+      expect(find.text('Priority speaker'), findsNothing);
+    });
+
+    _testDesktop('leaves out "More" when there is nothing in it', (
+      tester,
+    ) async {
+      calls
+        ..canPlaySounds = false
+        ..canRecord = false;
+      await join(tester, mayBeOne: false);
+      expect(find.text('More'), findsNothing);
+    });
+
+    _testDesktop('shows to everyone, and who is quieter', (tester) async {
+      await join(tester);
+      tell(ben: true);
+      talk(isHeard: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Priority speaker'), findsOneWidget);
+      expect(find.text('Priority'), findsOneWidget);
+      expect(find.textContaining('Quieter'), findsNothing);
+      talk(isHeard: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Quieter while Ben talks'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('in Workshop, priority speaker')),
+        findsOneWidget,
+      );
+    });
+
+    _testDesktop('leaves room for the name beside a shared screen', (
+      tester,
+    ) async {
+      await _useRealFont(tester);
+      await join(tester);
+      live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': const <String>[],
+        'calls': {
+          'workshop': {
+            benId: {
+              'priority': true,
+              'self_muted': true,
+              'sharing_screen': true,
+              'watch_groups': ['ben:1'],
+            },
+          },
+        },
+      });
+      talk(isHeard: false);
+      await tester.pumpAndSettle();
+      Finder inList(Finder what) =>
+          find.descendant(of: find.byType(ChannelList), matching: what);
+      expect(tester.getSize(inList(find.text('Ben'))).width, greaterThan(20));
+      expect(inList(find.byIcon(Icons.star_outline)), findsOneWidget);
+    });
+
+    _testDesktop('is explained once, with the way to change it', (
+      tester,
+    ) async {
+      await join(tester);
+      tell(ben: true);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('While Ben talks, the others are quieter for you'),
+        findsOneWidget,
+      );
+      await tapOn(tester, find.text('Change how much'));
+      expect(find.textContaining('the others are quieter'), findsNothing);
+      await tester.ensureVisible(find.text('Follow priority speakers'));
+      expect(calls.othersDuringPriority, closeTo(0.4, 1e-9));
+      await tapOn(tester, find.text('Follow priority speakers'));
+      expect(calls.othersDuringPriority, 1);
+      expect(find.textContaining('Quieter while a priority'), findsNothing);
+    });
+
+    testWidgets('fits on a phone with very large text', (tester) async {
+      await _useRealFont(tester);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      store.saved = null;
+      await open(tester, size: _phone);
+      api.serverList = [
+        for (final server in api.serverList)
+          ServerDetails(
+            id: server.id,
+            name: server.name,
+            seq: server.seq,
+            channels: [
+              for (final channel in server.channels)
+                Channel(
+                  id: channel.id,
+                  name: channel.name,
+                  kind: channel.kind,
+                  permissions: {...channel.permissions, 'priority_speaker'},
+                ),
+            ],
+          ),
+      ];
+      live.event('channels_changed', 101);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Workshop'));
+      tell(ann: true, ben: true);
+      talk(isHeard: true);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('More'), findsOneWidget);
     });
   });
 
@@ -3274,6 +3709,23 @@ void main() {
         expect(find.textContaining('only one security key'), findsOneWidget);
       });
 
+      testWidgets('never leaves the person waiting for a key that crashed', (
+        tester,
+      ) async {
+        await openPage(tester);
+        await press(tester, 'Add a security key');
+        await tester.enterText(field('Password'), 'long enough');
+        await tester.enterText(field('Name for this key'), 'Blue');
+        await pressAndWait(tester, 'Continue');
+        reader.crash();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('did not answer'), findsOneWidget);
+        await pressAndWait(tester, 'Try again');
+        expect(reader.isWaiting, isTrue);
+        await touch(tester);
+        expect(api.log.last, 'add the key Blue, others out: false');
+      });
+
       testWidgets('asks for the PIN until it is right', (tester) async {
         api.securityKeys.add(ownKey('k1', 'Blue'));
         await openPage(tester);
@@ -3434,6 +3886,22 @@ void main() {
         await tester.tap(button('Continue').last);
         await pumpSome(tester);
       }
+
+      testWidgets('never leaves the person waiting for a card that crashed', (
+        tester,
+      ) async {
+        await openPage(tester);
+        await press(tester, 'Add a smart card');
+        await tester.enterText(field('Password'), 'long enough');
+        await tester.enterText(field('Name for this card'), 'Work');
+        await pressAndWait(tester, 'Continue');
+        reader.crash();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('did not answer'), findsOneWidget);
+        await pressAndWait(tester, 'Try again');
+        expect(reader.isWaiting, isTrue);
+        await sign(tester);
+      });
 
       testWidgets('is turned on with a card', (tester) async {
         await openPage(tester);

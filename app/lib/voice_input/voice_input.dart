@@ -104,6 +104,12 @@ class VoiceInput extends ChangeNotifier {
     );
   }
 
+  /// Whether the microphone would open now without the person doing anything more, once
+  /// nothing else keeps it closed.
+  bool get opensByItself =>
+      !calls.state.value.isMuted &&
+      (_settings.mode == VoiceMode.voiceActivation || _gate.isOpen);
+
   /// Says whether the person holds the button on the screen.
   void hold(bool held) => _gate.hold(held);
 

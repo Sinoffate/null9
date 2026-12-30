@@ -47,6 +47,8 @@ class _Group extends Fake implements CallGroup {
   @override
   Uint8List mediaKey({required String sender}) => Uint8List(32)..[0] = 1;
   @override
+  Uint8List soundKey({required String sender}) => Uint8List(32)..[0] = 2;
+  @override
   void stop() => isStopped = true;
   @override
   NewCommit commit() => NewCommit(commit: Uint8List(5));
@@ -88,6 +90,7 @@ void main() {
         placed = {};
         mediaKeys = MediaKeys(
           me: _me,
+          sound: soundKeyOf(_me),
           write: (place, _, key) async => placed[place] = key.first,
           use: (_) async {},
           onFailed: () {},

@@ -146,7 +146,7 @@ pub enum Encoder {
     Automatic,
     /// NVIDIA's own.
     Nvenc,
-    /// The one that the card's maker added to Windows.
+    /// The one that Windows or VA-API has for the card of another maker.
     Card,
     Processor,
 }

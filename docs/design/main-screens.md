@@ -147,6 +147,9 @@ Screen readers have the same actions on each channel and heading.
   have the same rules, nothing is asked.
 - **After a move** a message says the new place and offers "Undo" for 10 seconds. It is
   missing when a channel gave up its own permissions, because they cannot be brought back.
+- **Each menu** has the name of what it is about at the top, an icon for every entry and a
+  line between groups of entries. The entries leave the name out. Screen readers, which offer
+  them without the menu, still say it, as in "Rename netcode".
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
@@ -156,7 +159,7 @@ Screen readers have the same actions on each channel and heading.
 
 Whoever manages a channel changes everything about it in one window: its name, what it is
 for, its [look](#the-look-of-a-channel), its group and, for a voice channel, its sound. It
-opens with "Settings for" in the channel's menu, with the button at the top of the open
+opens with "Settings" in the channel's menu, with the button at the top of the open
 channel, and from "Channel permissions" in the server's settings.
 
 - **Save** saves the name, topic, look and sound together, and is off until something
@@ -455,9 +458,10 @@ text channel can stay open beside it, and people choose which one.
 
 ![The ping of a call and what is behind it](desktop-voice-details.png)
 
-The call panel shows the ping. It opens a panel with packet loss, jitter and data in both
-directions, how long sound is held back, and the codec. On a phone it is on the page of the
-call, because the panel has no room for it.
+The call panel shows the ping, beside "Encrypted" and no longer beside the name as in the
+picture, so that the name has room next to "More". The ping opens a panel with packet loss,
+jitter and data in both directions, how long sound is held back, and the codec. On a phone it
+is on the page of the call, because the panel has no room for it.
 
 - It opens and closes like the details of a stream, below.
 - The first sentence says what is wrong, or that the connection looks fine. The ping then
@@ -686,6 +690,31 @@ Nostalgia looks like the green game launchers of the early 2000s. It uses the "R
 corners, which are square and give buttons a light and a dark edge, as if they stand out.
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
+
+## Other interfaces
+
+An interface is another way to lay out the whole app. The normal view, which the rest of this
+page describes, stays the default. On a computer, people choose one under Look in the
+settings, from cards with a small picture and one line each. The choice is kept on the device
+and is not part of a theme. While there is none besides the normal view, the settings do not
+show the choice. A phone keeps its own layout.
+
+These rules hold for every interface, and the app keeps the first five itself:
+
+- "Normal view" stands above every interface, so the way back never depends on one.
+- Every notice and warning shows above it, such as a failed encryption check or a recording.
+- Settings, and pages that an interface does not draw itself, open in the normal view, with a
+  way back above them.
+- If an interface can't be drawn, or the window is too small for it, the normal view takes its
+  place and says why.
+- Changing the interface never touches the call. It joins nothing and opens no microphone.
+- Mute, deafen and leave are one action away in every state of it. Someone who talks has a
+  shape or a word as a sign, not only a colour.
+- It draws only what the app already has, and calls the same actions as the normal view.
+
+To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the list in
+`app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
+`app/test/interfaces/every_interface_test.dart` then run for it too.
 
 ## When something is missing or wrong
 

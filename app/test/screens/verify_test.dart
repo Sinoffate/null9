@@ -491,8 +491,16 @@ void main() {
         await tester.scrollUntilVisible(
           button('Codes match'),
           100,
-          scrollable: find.byType(Scrollable).last,
+          // The one of the window, and not that of the call below it.
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .last,
         );
+        await tester.ensureVisible(button('Codes match'));
+        await tester.pumpAndSettle();
         await tapOn(tester, button('Codes match'));
         expect(tester.takeException(), isNull);
         expect(known.verified.map((one) => one.userId), ['vee', 'tess']);

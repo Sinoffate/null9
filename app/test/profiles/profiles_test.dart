@@ -113,6 +113,32 @@ void main() {
       );
     });
 
+    testDesktop('is as sharp as its place needs, and no larger', (
+      tester,
+    ) async {
+      it.api.memberList = [
+        people[0],
+        _tess(picture: 'still'),
+        ...people.skip(2),
+      ];
+      await it.open(tester);
+      await letPicturesLoad(tester);
+      int width(Finder inside) =>
+          shownIn(tester, pictureOf('tess', inside))!.image!.width;
+      expect(width(sidebar), 64);
+      await tester.tap(pictureOf('tess', sidebar));
+      await letPicturesLoad(tester);
+      expect(width(window), 128);
+
+      // A screen with twice the dots.
+      tester.view
+        ..physicalSize = desktop * 2
+        ..devicePixelRatio = 2;
+      await letPicturesLoad(tester);
+      expect(width(sidebar), 64);
+      expect(width(window), stillSide);
+    });
+
     testDesktop('from a server that lies is never opened', (tester) async {
       it.api.pictures['moving'] = File('test/files/pictures/moving.gif')
           .readAsBytesSync();
@@ -441,6 +467,36 @@ void main() {
       await tester.enterText(field('Display name'), ' ');
       await tester.pumpAndSettle();
       expect(isEnabled(tester, 'Save'), isFalse);
+    });
+
+    testDesktop('words typed while it saves stay', (tester) async {
+      await openEditor(tester);
+      it.api.holdMembers = Completer();
+      await tester.enterText(field('Display name'), 'Annie');
+      await tester.enterText(field('About you'), 'Hi');
+      await tester.pump();
+      await tester.tap(button('Save'));
+      await tester.pump();
+      await tester.enterText(field('About you'), 'Hi there');
+      it.api.holdMembers!.complete();
+      await tester.pumpAndSettle();
+      expect(it.session.account.about, 'Hi');
+      expect(find.text('Annie'), findsOneWidget);
+      expect(find.text('Hi there'), findsOneWidget);
+      expect(find.text('Saved'), findsNothing);
+      expect(isEnabled(tester, 'Save'), isTrue);
+    });
+
+    testDesktop('can be closed while it saves', (tester) async {
+      await openEditor(tester);
+      it.api.holdMembers = Completer();
+      await tester.enterText(field('Display name'), 'Annie');
+      await tester.pump();
+      await tester.tap(button('Save'));
+      await tester.pumpWidget(const SizedBox());
+      it.api.holdMembers!.complete();
+      await tester.pumpAndSettle();
+      expect(it.session.account.displayName, 'Annie');
     });
 
     testDesktop('words stay when saving fails', (tester) async {

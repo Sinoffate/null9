@@ -170,6 +170,10 @@ impl Whispers {
         call.and_then(|call| call.get(&device)).is_some_and(|place| place.member)
     }
 
+    pub fn places(&self, channel_id: Uuid) -> HashMap<Device, Place> {
+        self.calls.get(&channel_id).cloned().unwrap_or_default()
+    }
+
     /// Checks that this connection speaks for the device in a call.
     pub fn require_call(&self, line: u64, device: Device) -> Result<(), Code> {
         let speaks = |call: &HashMap<Device, Place>| {

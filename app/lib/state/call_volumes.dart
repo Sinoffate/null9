@@ -3,11 +3,23 @@ import 'dart:async';
 import '../call/call_service.dart';
 import 'settings.dart';
 
-/// How loud each person is on this device, in every call.
+/// How loud this person hears the sounds that others play, from 0 to 1. It stays on this
+/// device.
+extension SoundboardVolume on Settings {
+  static const _name = 'soundboard.heard';
+
+  double get soundboardVolume =>
+      (choice<num>(_name)?.toDouble() ?? 1).clamp(0, 1);
+  set soundboardVolume(double volume) => setChoice(_name, volume);
+}
+
+/// How loud each person and all soundboards are on this device, in every call.
 class CallVolumes {
   CallVolumes(this._calls, this._settings) {
     _calls.state.addListener(_apply);
+    _settings.addListener(_applySoundboards);
     _apply();
+    _applySoundboards();
   }
 
   /// Twice as loud as normal.
@@ -50,5 +62,17 @@ class CallVolumes {
     }
   }
 
-  void dispose() => _calls.state.removeListener(_apply);
+  double? _soundboards;
+
+  void _applySoundboards() {
+    final volume = _settings.soundboardVolume;
+    if (volume == _soundboards) return;
+    _soundboards = volume;
+    unawaited(_calls.setSoundboardVolume(volume));
+  }
+
+  void dispose() {
+    _calls.state.removeListener(_apply);
+    _settings.removeListener(_applySoundboards);
+  }
 }

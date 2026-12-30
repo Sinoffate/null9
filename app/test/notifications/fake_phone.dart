@@ -9,6 +9,7 @@ class FakePhone implements Phone {
   int questions = 0;
   bool? hidesWhenLocked;
   Duration? wakesIn;
+  Duration? offTime;
   List<Duration> awake = [];
   PhoneState allows = const PhoneState(mayNotify: true, mayUseBattery: true);
 
@@ -50,4 +51,7 @@ class FakePhone implements Phone {
 
   @override
   Future<void> hideWhenLocked(bool hide) async => hidesWhenLocked = hide;
+
+  @override
+  Future<Duration?> screenOffTime() async => offTime;
 }
