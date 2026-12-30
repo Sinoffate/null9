@@ -209,7 +209,9 @@ Deleting an account erases what its server holds about the person, in the databa
 the disk. A test fails when a new column in the database is not accounted for. These remain:
 
 - What other people wrote, even about the person.
-- Backups that the owner of the server made before, until they delete them.
+- Backups that the owner of the server made before, until they delete them. If the
+  [nightly backups](self-hosting.md#back-up-every-night) are on, they hold deleted things for up to
+  4 weeks, or as long as the owner set. That goes for deleted messages and files too.
 - The server's own log files, with random ids and network addresses, until newer lines
   replace them.
 - What other people's devices saved or remember.

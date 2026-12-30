@@ -204,7 +204,14 @@ start_database() {
     return 1
 }
 start_all_but_proxy() { start_database && start livekit server; }
-stop_all_but_database() { compose stop caddy livekit server >&2; }
+# The parts that backups.sh turned on, if it did. A backup must not be in the way of an update.
+backups() { compose config --services 2> /dev/null | grep -Ex 'backup|backup-check'; }
+# shellcheck disable=SC2046 # One name for each.
+stop_all_but_database() { compose stop caddy livekit server $(backups) >&2; }
+# The server is well without them, so this never makes an update fail.
+start_backups() {
+    for part in $(backups); do start "$part" || log "cannot start $part"; done
+}
 
 # Remembers how far an update got, also when the machine stops. No file means that none is
 # on its way.
@@ -261,6 +268,7 @@ install() {
 }
 
 finish() {
+    start_backups
     if start caddy; then
         clear_work
         docker image rm "null9-server:$version" > /dev/null 2>&1
@@ -293,6 +301,7 @@ undo() {
     fi
     start_all_but_proxy && is_well || return 1
     phase undone && start caddy || return 1
+    start_backups
     in_database psql -qU postgres -c "DROP DATABASE IF EXISTS null9_replaced" < /dev/null >&2
     return 0
 }
@@ -346,6 +355,7 @@ if [ -e "$work/phase" ]; then
         open) finish ;;
         undone)
             start caddy
+            start_backups
             clear_work
             tell failed interrupted
             ;;

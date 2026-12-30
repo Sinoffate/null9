@@ -54,7 +54,8 @@ The server does not record calls. A [voice message](security-model.md#voice-mess
 is different: it is a recording that the host keeps and can listen to, until someone deletes it.
 COPPA counts a recording of a child's voice as personal information. The app says who can listen
 each time someone records one. Backups hold copies of everything in the database, for as long as
-the host keeps them. People's own devices keep what they saved, and a host cannot delete that.
+the host keeps them. [Nightly backups](self-hosting.md#back-up-every-night), if the host turned them on, are
+deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that.
 
 ## Rules for every feature
 
@@ -91,7 +92,8 @@ For a private server among people you know:
 - If you learn that someone is younger than you allow, or a parent asks you to remove
   their child, [delete the account](self-hosting.md#delete-an-account) at once. That signs
   out every device and erases what they wrote on every server on the machine, but not in your
-  backups, so delete old ones too. Then delete any invite they could use to come back.
+  backups, so delete old ones too, also in `deploy/nightly` and the second folder. Then make a new one with
+  `./backups.sh now`. Then delete any invite they could use to come back.
 - If the reason is sexual abuse of a child, delete nothing yet. Follow the last point of
   this page's next list first, because the law may say what to keep.
 - Never write an age, or that someone is a child, as the reason for a ban or a timeout. It
