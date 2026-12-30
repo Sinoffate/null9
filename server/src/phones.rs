@@ -122,6 +122,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
+                    Ok(Wake::Counters(..)) => false,
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
                         return Err(End::Close(RESTARTING));

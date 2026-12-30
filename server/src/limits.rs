@@ -65,6 +65,7 @@ pub struct Limits {
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
+    counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
@@ -108,6 +109,7 @@ impl Default for Limits {
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
+            counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -211,6 +213,11 @@ impl Limits {
 
     pub fn reaction(&self, user: Uuid) -> Result<()> {
         self.reactions.take(user)
+    }
+
+    /// Every app that can see the channel hears of each change.
+    pub fn count(&self, user: Uuid) -> Result<()> {
+        self.counters.take(user)
     }
 
     pub fn typing(&self, session: Uuid) -> Result<()> {

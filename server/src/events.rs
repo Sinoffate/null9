@@ -20,6 +20,8 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// The counters of a channel changed: its server, and the channel.
+    Counters(Uuid, Uuid),
     /// This server now listens for changes. Look for any from just before.
     Everyone,
     /// The database connection was lost, and with it any changes sent meanwhile.
@@ -179,6 +181,16 @@ pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal)
     notify(db, format!("personal:{user_id}:{change}")).await
 }
 
+/// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,
+/// because it would be a record of when people counted.
+pub async fn counters_changed(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+) -> Result<()> {
+    notify(db, format!("counters:{server_id}:{channel_id}")).await
+}
+
 /// PostgreSQL sends this only once the transaction commits.
 async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
     sqlx::query("SELECT pg_notify($1, $2)").bind(CHANNEL).bind(payload).execute(db).await?;
@@ -190,6 +202,9 @@ fn parse(payload: &str) -> Option<Wake> {
         ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
         ["personal", id, change] => {
             Some(Wake::Personal(id.parse().ok()?, serde_json::from_str(change).ok()?))
+        }
+        ["counters", server, channel] => {
+            Some(Wake::Counters(server.parse().ok()?, channel.parse().ok()?))
         }
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,

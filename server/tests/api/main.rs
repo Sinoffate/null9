@@ -6,6 +6,7 @@ mod away;
 mod cameras;
 mod certificates;
 mod common;
+mod counters;
 mod deletion;
 mod emoji;
 mod files;

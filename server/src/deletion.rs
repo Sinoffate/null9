@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
+    counters,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -137,6 +138,7 @@ pub async fn close(
         members::remove_member(&mut tx, server_id, user_id).await?;
     }
     friends::erase(&mut tx, user_id).await?;
+    counters::forget_person(&mut tx, user_id).await?;
     for query in [
         "DELETE FROM invites WHERE created_by = $1",
         "DELETE FROM sessions WHERE user_id = $1",

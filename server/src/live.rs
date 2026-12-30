@@ -26,6 +26,7 @@ use crate::{
     activity,
     auth::Caller,
     batches::Batch,
+    counters,
     error::{Error, Result},
     events::{self, Wake},
     keys,
@@ -106,6 +107,8 @@ enum ToApp {
         #[serde(flatten)]
         news: News,
     },
+    /// All counters of a channel, replacing what was sent before.
+    Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
     /// Someone wants this person's attention.
     Poke {
         #[serde(flatten)]
@@ -208,6 +211,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut counters = app.counters.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -251,6 +255,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         }
                     }
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
+                    // These come by themselves, below.
+                    Ok(Wake::Counters(..)) => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
                     // Events are still in the database. What only this person's devices
@@ -284,6 +290,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             keys::receive(&app, &mut line, &text).await;
                         }
                     }
+                },
+                news = counters.recv() => match news {
+                    Ok(news) => feed.show_counters(news).await?,
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
@@ -485,6 +496,28 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Typing { user_id, news }).await
+    }
+
+    async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {
+        let counters::News { server_id, channel_id, counters } = news;
+        if !self.cursors.contains_key(&server_id) {
+            return Ok(());
+        }
+        let Some(access) = self.current_access(server_id).await? else { return Ok(()) };
+        if !access.can_view(channel_id) {
+            return Ok(());
+        }
+        // What closed a channel to someone goes with the channel. So if it is still there now,
+        // that counted above.
+        let is_there: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM channels WHERE id = $1)")
+                .bind(channel_id)
+                .fetch_one(&self.app.db)
+                .await?;
+        if !is_there {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.

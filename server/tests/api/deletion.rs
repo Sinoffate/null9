@@ -32,6 +32,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("counters.changed_by", "emptied"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
@@ -95,6 +96,7 @@ const OTHERS: &str = "
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps
+    counters: id channel_id name number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     friend_requests: created_at declined withdrawn
@@ -126,6 +128,7 @@ const OTHERS: &str = "
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
+    stream_counters: message_id counter_id corner
     streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
@@ -231,6 +234,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
