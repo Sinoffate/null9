@@ -86,6 +86,7 @@ pub struct Limits {
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    call_signs: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
     direct_commits: Bucket<Uuid>,
@@ -143,6 +144,7 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            call_signs: Bucket::new(10.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
             conversations: Bucket::new(20.0, 1.0 / 300.0),
@@ -322,6 +324,11 @@ impl Limits {
     /// For a change to the turns, or becoming the game master.
     pub fn table_change(&self, user: Uuid) -> Result<()> {
         self.table_changes.take(user)
+    }
+
+    /// For raising a hand or taking a break. Others may hear a sound.
+    pub fn call_sign(&self, user: Uuid) -> Result<()> {
+        self.call_signs.take(user)
     }
 
     pub fn talking(&self, session: Uuid) -> Result<()> {
