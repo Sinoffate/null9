@@ -20,6 +20,7 @@ import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/screens/trust_sign.dart' show soundBlocked;
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/day_themes.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -157,6 +158,36 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('keeps the call below the look settings', (tester) async {
+      it.settings
+        ..interface = null
+        ..isTestVersion = true
+        ..triesLater = true
+        ..followsDay = true;
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tapOn(tester, find.text('Look'));
+      await tester.scrollUntilVisible(
+        find.byType(DayThemes),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(LookPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Mute').hitTestable(), findsOne);
+      expect(find.bySemanticsLabel('Leave call').hitTestable(), findsOne);
+      expect(
+        tester.getRect(find.byType(LookPage)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(CallBar)).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('offers none that is only for computers', (tester) async {
       final forComputers = AppInterface(
