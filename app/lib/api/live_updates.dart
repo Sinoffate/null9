@@ -158,6 +158,8 @@ sealed class LiveUpdate {
     ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
+    'call_camera_stopped' => _moderated(json, CallModeration.cameraStopped),
+    'call_camera_allowed' => _moderated(json, CallModeration.cameraAllowed),
     'call_removed' => _moderated(json, CallModeration.takenOut),
     'call_let_in' => _moderated(json, CallModeration.letIn),
     'call_moved' => _moderated(json, CallModeration.moved),
@@ -232,7 +234,15 @@ class LiveConnections extends LiveUpdate {
   final Map<String, Map<String, CallDetails>> channels;
 }
 
-enum CallModeration { muted, unmuted, takenOut, letIn, moved }
+enum CallModeration {
+  muted,
+  unmuted,
+  cameraStopped,
+  cameraAllowed,
+  takenOut,
+  letIn,
+  moved,
+}
 
 /// A moderator did something to this person in a call.
 class LiveCallModeration extends LiveUpdate {

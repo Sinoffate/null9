@@ -88,6 +88,9 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<StoredConversation>> conversations();
 
+  /// Oldest first. Read every line that has a welcome for this device before taking one.
+  Future<List<HistoryCopy>> copies({required String own});
+
   /// Deletes the file of a store that is closed. Delete its key first.
   static Future<void> delete({required String path}) =>
       RustLib.instance.api.crateMessagesMessageStoreDelete(path: path);
@@ -95,6 +98,8 @@ abstract class MessageStore implements RustOpaqueInterface {
   Future<Uint8List> deviceKey();
 
   Future<void> discard({required String conversation, required String message});
+
+  Future<void> dropCopy({required String own, required PlatformInt64 number});
 
   Future<void> empty({required String conversation});
 
@@ -157,6 +162,14 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<WaitingMessage>> outgoing({required String conversation});
 
+  /// Packs the history for another device of this person into a new file at `path`. It is
+  /// sealed already, so upload it as it is.
+  Future<PackedHistory> packHistory({
+    required String own,
+    required String other,
+    required String path,
+  });
+
   Future<NewPackages> packages({required int left, required PlatformInt64 now});
 
   Future<void> packagesKept();
@@ -192,6 +205,13 @@ abstract class MessageStore implements RustOpaqueInterface {
     required List<int> deviceKey,
   });
 
+  Future<void> sendHistory({
+    required String own,
+    required String other,
+    required SealedFile file,
+    required PlatformInt64 now,
+  });
+
   Future<void> setNote({required String name, String? text});
 
   Future<void> setRead({
@@ -223,6 +243,14 @@ abstract class MessageStore implements RustOpaqueInterface {
     required String groupId,
     required PlatformInt64 before,
     required PlatformInt64 now,
+  });
+
+  /// Takes everything from the sealed file at `path`, or nothing after an error. Answers how
+  /// many messages are new.
+  Future<PlatformInt64> takeCopy({
+    required String own,
+    required PlatformInt64 number,
+    required String path,
   });
 
   Future<void> takeOut({required String conversation, required String userId});
@@ -339,6 +367,38 @@ class FoundMessage {
           runtimeType == other.runtimeType &&
           conversationId == other.conversationId &&
           message == other.message;
+}
+
+/// A copy of the history that waits for this device.
+class HistoryCopy {
+  /// Its entry in the own conversation.
+  final PlatformInt64 number;
+  final PlatformInt64 sentAt;
+
+  /// `<user id>:<session id>`.
+  final String from;
+  final SealedFile file;
+
+  const HistoryCopy({
+    required this.number,
+    required this.sentAt,
+    required this.from,
+    required this.file,
+  });
+
+  @override
+  int get hashCode =>
+      number.hashCode ^ sentAt.hashCode ^ from.hashCode ^ file.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryCopy &&
+          runtimeType == other.runtimeType &&
+          number == other.number &&
+          sentAt == other.sentAt &&
+          from == other.from &&
+          file == other.file;
 }
 
 /// One entry of the line, as the server gives it. Times are milliseconds since 1970.
@@ -487,6 +547,9 @@ enum MessageError {
   /// A sealed file was changed, or cut short.
   damaged,
 
+  /// A copy of the history was packed by a later version of the app.
+  newerApp,
+
   /// The file can't be written, such as when the disk is full. Nothing changed.
   failed,
 }
@@ -608,6 +671,34 @@ class OfferedDevice {
           keyPackage == other.keyPackage;
 }
 
+/// A copy of the history that was packed for another device.
+class PackedHistory {
+  /// Goes into the message to that device, and nowhere else.
+  final Uint8List key;
+
+  /// Of the readable file.
+  final PlatformInt64 size;
+  final PlatformInt64 messages;
+
+  const PackedHistory({
+    required this.key,
+    required this.size,
+    required this.messages,
+  });
+
+  @override
+  int get hashCode => key.hashCode ^ size.hashCode ^ messages.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PackedHistory &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          size == other.size &&
+          messages == other.messages;
+}
+
 /// What `GET /conversations/{id}/welcome` gave.
 class ReceivedWelcome {
   final String groupId;
@@ -719,6 +810,9 @@ class StartedGroup {
 class StoredConversation {
   final String id;
   final ConversationKind kind;
+
+  /// Both people of a pair. Empty for the other kinds.
+  final List<String> people;
   final ConversationState state;
   final PlatformInt64 number;
   final String name;
@@ -728,6 +822,7 @@ class StoredConversation {
   const StoredConversation({
     required this.id,
     required this.kind,
+    required this.people,
     required this.state,
     required this.number,
     required this.name,
@@ -739,6 +834,7 @@ class StoredConversation {
   int get hashCode =>
       id.hashCode ^
       kind.hashCode ^
+      people.hashCode ^
       state.hashCode ^
       number.hashCode ^
       name.hashCode ^
@@ -752,6 +848,7 @@ class StoredConversation {
           runtimeType == other.runtimeType &&
           id == other.id &&
           kind == other.kind &&
+          people == other.people &&
           state == other.state &&
           number == other.number &&
           name == other.name &&

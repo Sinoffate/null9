@@ -26,6 +26,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How children's privacy is handled, and what hosts must do | [Children's privacy](docs/childrens-privacy.md) |
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
+| Whether voices can come from different sides | [Positional voice](docs/positional-voice.md) |
 | How cameras are sent, and what they cost | [Cameras](docs/cameras.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
@@ -40,15 +41,19 @@ permission to reuse it beyond what GitHub's terms allow.
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
+| How the photo wall, quotes, badges, celebrations and stats look | [Screens for memories](docs/design/memories-screens.md) |
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
+| How voice effects, placing people, moods and music look | [Screens for sound](docs/design/sound-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
+| How name effects, sound packs, settings for each game and arranging the app look | [Screens to make Null9 yours](docs/design/make-it-yours-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
-| How the photo wall, quotes, badges, celebrations and stats look | [Screens for memories](docs/design/memories-screens.md) |
+| How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
+| How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |
