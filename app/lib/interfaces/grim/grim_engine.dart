@@ -9,6 +9,7 @@ import '../../screens/menu_parts.dart';
 import '../../theme/palette.dart';
 import '../app_interface.dart';
 import '../interface_host.dart';
+import '../scene_fonts.dart';
 import 'book.dart';
 import 'choir.dart';
 import 'dirt.dart';
@@ -64,7 +65,6 @@ class GrimEngineState extends State<GrimEngine> {
   @override
   void initState() {
     super.initState();
-    unawaited(GrimFonts.load());
     unawaited(Dirt.one.make());
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
@@ -168,96 +168,99 @@ class GrimEngineState extends State<GrimEngine> {
       host: widget.host,
       state: _state,
       clock: clock,
-      child: Theme(
-        data: _stone,
-        child: Material(
-          color: GrimColours.soot,
-          child: DefaultTextStyle.merge(
-            style: GrimFonts.textStyle(16),
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final plan = _Plan(box.biggest);
-                Widget toy(_Part part, Widget child) => LayoutId(
-                  id: part,
-                  child: ExcludeFocus(
-                    excluding: countdown != null,
-                    child: ExcludeSemantics(
+      child: SceneFonts(
+        fonts: GrimFonts.all,
+        child: Theme(
+          data: _stone,
+          child: Material(
+            color: GrimColours.soot,
+            child: DefaultTextStyle.merge(
+              style: GrimFonts.textStyle(16),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final plan = _Plan(box.biggest);
+                  Widget toy(_Part part, Widget child) => LayoutId(
+                    id: part,
+                    child: ExcludeFocus(
                       excluding: countdown != null,
-                      child: _InOrder(part, child),
+                      child: ExcludeSemantics(
+                        excluding: countdown != null,
+                        child: _InOrder(part, child),
+                      ),
                     ),
-                  ),
-                );
-                Widget? toyIfRoom(_Part part, Widget child) =>
-                    plan.places.containsKey(part) ? toy(part, child) : null;
-                return FocusTraversalGroup(
-                  policy: OrderedTraversalPolicy(),
-                  child: CustomMultiChildLayout(
-                    delegate: _EngineLayout(plan),
-                    // From the back to the front.
-                    children: [
-                      LayoutId(
-                        id: _Part.wall,
-                        child: const Still(
-                          child: CustomPaint(painter: _WallPainter()),
-                        ),
-                      ),
-                      ?toyIfRoom(_Part.name, const NamePlate()),
-                      ?toyIfRoom(_Part.omens, const Omens()),
-                      ?toyIfRoom(_Part.shelf, const CandleShelf()),
-                      ?toyIfRoom(
-                        _Part.choir,
-                        const Tilted(degrees: -1.5, child: Choir()),
-                      ),
-                      ?toyIfRoom(
-                        _Part.rite,
-                        const Tilted(degrees: 2, child: RiteOfPassage()),
-                      ),
-                      ?toyIfRoom(_Part.organ, const Organ()),
-                      ?toyIfRoom(_Part.gauges, const Gauges()),
-                      toy(
-                        _Part.book,
-                        Tilted(
-                          degrees: 1.2,
-                          child: ScriptureBook(paper: _paper),
-                        ),
-                      ),
-                      ?toyIfRoom(_Part.sending, const SendingMachine()),
-                      toy(
-                        _Part.switches,
-                        const Tilted(degrees: -1.5, child: SwitchBoard()),
-                      ),
-                      ?toyIfRoom(
-                        _Part.danger,
-                        DangerButton(onUnmake: () => _unmake(5)),
-                      ),
-                      ?toyIfRoom(_Part.tape, const WisdomTape()),
-                      LayoutId(
-                        id: _Part.air,
-                        child: IgnorePointer(child: _Air(plan)),
-                      ),
-                      if (countdown != null)
+                  );
+                  Widget? toyIfRoom(_Part part, Widget child) =>
+                      plan.places.containsKey(part) ? toy(part, child) : null;
+                  return FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: CustomMultiChildLayout(
+                      delegate: _EngineLayout(plan),
+                      // From the back to the front.
+                      children: [
                         LayoutId(
-                          id: _Part.countdown,
+                          id: _Part.wall,
+                          child: const Still(
+                            child: CustomPaint(painter: _WallPainter()),
+                          ),
+                        ),
+                        ?toyIfRoom(_Part.name, const NamePlate()),
+                        ?toyIfRoom(_Part.omens, const Omens()),
+                        ?toyIfRoom(_Part.shelf, const CandleShelf()),
+                        ?toyIfRoom(
+                          _Part.choir,
+                          const Tilted(degrees: -1.5, child: Choir()),
+                        ),
+                        ?toyIfRoom(
+                          _Part.rite,
+                          const Tilted(degrees: 2, child: RiteOfPassage()),
+                        ),
+                        ?toyIfRoom(_Part.organ, const Organ()),
+                        ?toyIfRoom(_Part.gauges, const Gauges()),
+                        toy(
+                          _Part.book,
+                          Tilted(
+                            degrees: 1.2,
+                            child: ScriptureBook(paper: _paper),
+                          ),
+                        ),
+                        ?toyIfRoom(_Part.sending, const SendingMachine()),
+                        toy(
+                          _Part.switches,
+                          const Tilted(degrees: -1.5, child: SwitchBoard()),
+                        ),
+                        ?toyIfRoom(
+                          _Part.danger,
+                          DangerButton(onUnmake: () => _unmake(5)),
+                        ),
+                        ?toyIfRoom(_Part.tape, const WisdomTape()),
+                        LayoutId(
+                          id: _Part.air,
+                          child: IgnorePointer(child: _Air(plan)),
+                        ),
+                        if (countdown != null)
+                          LayoutId(
+                            id: _Part.countdown,
+                            child: _InOrder(
+                              _Part.countdown,
+                              _Countdown(countdown, onCancel: _cancel),
+                            ),
+                          ),
+                        // In front of everything, so that nothing can get in its way.
+                        LayoutId(
+                          id: _Part.plain,
                           child: _InOrder(
-                            _Part.countdown,
-                            _Countdown(countdown, onCancel: _cancel),
+                            _Part.plain,
+                            Theme(
+                              data: _plain,
+                              child: PlainPanel(host: widget.host),
+                            ),
                           ),
                         ),
-                      // In front of everything, so that nothing can get in its way.
-                      LayoutId(
-                        id: _Part.plain,
-                        child: _InOrder(
-                          _Part.plain,
-                          Theme(
-                            data: _plain,
-                            child: PlainPanel(host: widget.host),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

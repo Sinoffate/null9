@@ -8,7 +8,8 @@ import '../../profiles/person_picture.dart';
 import '../../screens/timeline_view.dart';
 import '../../state/timeline.dart';
 import '../../theme/palette.dart';
-import 'channels.dart';
+import '../scene_fonts.dart';
+import '../text_channels.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
@@ -34,9 +35,9 @@ class ScriptureBook extends StatelessWidget {
           colour: const Color(0x59402A16),
           child: DefaultTextStyle.merge(
             style: state.isOn('Heresy')
-                ? const TextStyle(
-                    fontFamily: GrimFonts.title,
-                    fontFamilyFallback: [Palette.textFont],
+                ? TextStyle(
+                    fontFamily: SceneFont.grenzeGotisch.family,
+                    fontFamilyFallback: const [Palette.textFont],
                   )
                 : null,
             child: messages,
@@ -174,13 +175,13 @@ class _Tabs extends StatelessWidget {
         listenable: session,
         builder: (context, _) => LayoutBuilder(
           builder: (context, box) {
-            final all = channelsOf(session.server, ChannelKind.text);
+            final all = textChannels(session);
             final open = host.textChannel?.id;
             final room = max(1, (box.maxWidth + _gap) ~/ (_width + _gap));
-            final shown = mostWanted(
+            final shown = firstChannels(
               all,
               all.length <= room ? room : max(1, room - 1),
-              open: open,
+              open,
             );
             void show(Channel one) {
               host.open(one);

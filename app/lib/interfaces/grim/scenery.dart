@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../scene_fonts.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
@@ -176,7 +177,7 @@ class _TapePainter extends CustomPainter {
 
   static TextPainter get _words {
     if (_laidOut case (final hadFonts, final words)
-        when hadFonts == GrimFonts.areHere) {
+        when hadFonts == SceneFont.grenzeGotisch.isHere) {
       return words;
     }
     final words = TextPainter(
@@ -187,7 +188,7 @@ class _TapePainter extends CustomPainter {
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
-    _laidOut = (GrimFonts.areHere, words);
+    _laidOut = (SceneFont.grenzeGotisch.isHere, words);
     return words;
   }
 

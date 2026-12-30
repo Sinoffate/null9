@@ -15,6 +15,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.look,
     required this.showsRoleColours,
     required this.showsChannelLooks,
+    required this.hasLines,
     required this.main,
     required this.panel,
     required this.code,
@@ -41,6 +42,7 @@ class Palette extends ThemeExtension<Palette> {
     Look look, {
     bool showsRoleColours = true,
     bool showsChannelLooks = true,
+    bool hasLines = false,
   }) {
     final main = look.background;
     final text = _readable(look.text, [main]);
@@ -64,6 +66,7 @@ class Palette extends ThemeExtension<Palette> {
       look: look,
       showsRoleColours: showsRoleColours,
       showsChannelLooks: showsChannelLooks,
+      hasLines: hasLines,
       main: main,
       panel: panel,
       code: code,
@@ -95,6 +98,13 @@ class Palette extends ThemeExtension<Palette> {
 
   /// Whether channels have the emoji and icon colour that someone chose for them.
   final bool showsChannelLooks;
+
+  /// Whether everything is lines of text, all letters of the same width, as in the command
+  /// line interface.
+  final bool hasLines;
+
+  /// The font of everything but code.
+  String get font => hasLines ? codeFont : textFont;
 
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
@@ -207,8 +217,8 @@ class Palette extends ThemeExtension<Palette> {
       borderRadius: corners,
       borderSide: BorderSide(color: muted),
     );
-    const buttonText = TextStyle(
-      fontFamily: textFont,
+    final buttonText = TextStyle(
+      fontFamily: font,
       fontSize: 16,
       fontWeight: FontWeight.bold,
       letterSpacing: 0,
@@ -217,7 +227,7 @@ class Palette extends ThemeExtension<Palette> {
     final isTouch = defaultTargetPlatform == TargetPlatform.android;
     return ThemeData(
       colorScheme: scheme,
-      fontFamily: textFont,
+      fontFamily: font,
       textTheme: const TextTheme(
         bodyLarge: even,
         bodyMedium: even,
@@ -256,8 +266,8 @@ class Palette extends ThemeExtension<Palette> {
           foregroundColor: text,
           iconColor: muted,
           iconSize: isTouch ? 20 : 18,
-          textStyle: const TextStyle(
-            fontFamily: textFont,
+          textStyle: TextStyle(
+            fontFamily: font,
             fontSize: 15,
             fontWeight: FontWeight.normal,
             letterSpacing: 0,

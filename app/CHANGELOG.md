@@ -84,6 +84,9 @@ The first version of the app, for testing calls between a few people.
   settings. It goes along when you share the theme. Older versions can not read such a theme.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
+- Turn the whole app into an old radio: turn the needle to look into voice channels, and people
+  glow as they talk. Pick it on a computer in Null9 settings, under Look. "Normal view" at the
+  top always leads back.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
   Windows and Linux: skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
@@ -206,6 +209,9 @@ The first version of the app, for testing calls between a few people.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large.
+- Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
+  mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
+  brings you back.
 
 ### For people who run a server
 

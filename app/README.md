@@ -138,11 +138,14 @@ first.
 ## Where things are
 
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
-  colours of its own, apart from the squares with people's initials. Text stays readable
-  whatever the look asks for.
+  colours of its own, apart from the squares with people's initials and the interfaces that are
+  a picture of something. Text stays readable whatever the look asks for.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
   the palette made for it, and a test reads every dot of every scene. A picture of someone's
   own (`theme_picture.dart`) lies under the background colour, for the same reason.
+- `lib/interfaces/` has the other ways to lay out the whole app
+  ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
+  `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
 - `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`

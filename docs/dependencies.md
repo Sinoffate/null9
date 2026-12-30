@@ -47,6 +47,7 @@ would warn us.
 | path | 1.9.1 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Puts the names of folders together for recordings. The Flutter kit already uses it |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
+| Limelight and Josefin Sans | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the old radio. Shipped whole, because their licences reserve the names for unchanged files. Read only when that interface is chosen |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
 | Grenze and Grenze Gotisch | From Google Fonts, 2026-12-30 | SIL OFL 1.1, no reserved name | Not applicable | The lettering of the [Grim Engine](design/main-screens.md#the-grim-engine), 106 KB for both. Only the letters of European languages and the weights it uses. Loaded once someone opens it |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |

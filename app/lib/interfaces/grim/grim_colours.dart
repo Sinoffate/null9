@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../scene_fonts.dart';
 
 /// The colours of the Grim Engine. They don't come from the person's theme, because the rust is
 /// the point. Only what is drawn uses them directly. Everything that the app lends out gets one
@@ -85,29 +85,10 @@ abstract final class GrimColours {
   );
 }
 
-/// The two typefaces of the engine. The app loads them once someone opens it, and shows its
-/// own typeface until then and for letters that they lack.
+/// The two typefaces of the engine. The app's own typeface stands in for letters that they
+/// lack.
 abstract final class GrimFonts {
-  static const text = 'Grenze';
-  static const title = 'Grenze Gotisch';
-
-  static Future<void>? _loading;
-
-  /// Whether they are loaded, for text that is drawn without a widget.
-  static bool get areHere => _areHere;
-  static bool _areHere = false;
-
-  static Future<void> load() => _loading ??= _load();
-
-  static Future<void> _load() async {
-    await Future.wait([
-      for (final (name, file) in [(text, 'Grenze'), (title, 'GrenzeGotisch')])
-        (FontLoader(
-          name,
-        )..addFont(rootBundle.load('fonts/grim/$file.ttf'))).load(),
-    ]);
-    _areHere = true;
-  }
+  static const all = [SceneFont.grenze, SceneFont.grenzeGotisch];
 
   static TextStyle titleStyle(
     double size, {
@@ -115,7 +96,7 @@ abstract final class GrimFonts {
     double weight = 700,
     double height = 1,
   }) => TextStyle(
-    fontFamily: title,
+    fontFamily: SceneFont.grenzeGotisch.family,
     fontFamilyFallback: const [Palette.textFont],
     fontSize: size,
     height: height,
@@ -129,7 +110,7 @@ abstract final class GrimFonts {
     double weight = 600,
     double height = 1.15,
   }) => TextStyle(
-    fontFamily: text,
+    fontFamily: SceneFont.grenze.family,
     fontFamilyFallback: const [Palette.textFont],
     fontSize: size,
     height: height,

@@ -19,6 +19,7 @@ import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
+import 'interfaces/scene_fonts.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
@@ -49,14 +50,13 @@ Future<void> main() async {
     for (final (name, file) in [
       ('Atkinson Hyperlegible Next', 'OFL-AtkinsonHyperlegibleNext'),
       ('Atkinson Hyperlegible Mono', 'OFL-AtkinsonHyperlegibleMono'),
-      ('Grenze', 'grim/OFL-Grenze'),
-      ('Grenze Gotisch', 'grim/OFL-GrenzeGotisch'),
     ]) {
       yield LicenseEntryWithLineBreaks([
         name,
       ], await rootBundle.loadString('fonts/$file.txt'));
     }
   });
+  SceneFont.registerLicences();
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();

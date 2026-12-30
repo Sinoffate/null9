@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
+import '../../screens/channel_list.dart' show channelSections;
 import '../../theme/palette.dart';
-import 'channels.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'parts.dart';
@@ -43,7 +43,13 @@ class RiteOfPassage extends StatelessWidget {
             listenable: session,
             builder: (context, _) => ToyBuilder(
               builder: (context, state) {
-                final rooms = channelsOf(session.server, ChannelKind.voice);
+                // In the order of the list of channels.
+                final rooms = [
+                  if (session.server case final server?)
+                    for (final section in channelSections(server))
+                      for (final channel in section.channels)
+                        if (channel.kind == ChannelKind.voice) channel,
+                ];
                 final own = session.callChannel;
                 final others = [
                   for (final room in rooms)

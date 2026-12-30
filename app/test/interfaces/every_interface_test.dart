@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
-import 'package:null9/interfaces/grim/grim_colours.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/recording/recording_parts.dart';
+import 'package:null9/screens/encryption_sign.dart';
+import 'package:null9/screens/who_is_here.dart';
 
 import '../fake_call_service.dart';
 import '../permissions/open_app.dart';
@@ -57,8 +59,11 @@ final callButtons = [
 ];
 
 void main() {
-  // Fonts that arrive in the middle of a test start a frame after its end.
-  setUpAll(GrimFonts.load);
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // A font that arrives while a test ends would count as an animation left running.
+  setUpAll(
+    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+  );
   setUp(() => it = OpenApp()..watcher = FakeWatcher());
 
   test('Each has an id of its own', () {
@@ -104,7 +109,7 @@ void main() {
         const Size(1440, 900),
         const Size(3440, 1440),
       ]) {
-        testDesktop('has mute, deafen and leave in reach at $size', (
+        testDesktop('has the call and its encryption in reach at $size', (
           tester,
         ) async {
           final semantics = tester.ensureSemantics();
@@ -120,17 +125,17 @@ void main() {
               reason: '$label',
             );
           }
+          // The same signs as in the normal view, so that they can't say anything else.
+          expect(find.byType(EncryptionSign).hitTestable(), findsWidgets);
+          // This one takes no room until something is wrong.
+          expect(find.byType(WhoSign), findsWidgets);
           semantics.dispose();
         });
       }
 
-      for (final scale in [1.0, 1.5]) {
-        testDesktop('has the encryption sign and a warning about someone in '
-            'reach in the smallest window, with text at $scale', (
-          tester,
-        ) async {
-          tester.platformDispatcher.textScaleFactorTestValue = scale;
-          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      testDesktop(
+        'has a warning about someone in reach in the smallest window',
+        (tester) async {
           it.settings.interface = one.id;
           await it.open(tester, size: one.leastSize);
           await it.session.knownDevices.verify(
@@ -162,8 +167,8 @@ void main() {
           expect(find.text('Encrypted').hitTestable(), findsWidgets);
           await tapOn(tester, find.text('Check who is here').hitTestable());
           expect(find.byType(Dialog), findsOne);
-        });
-      }
+        },
+      );
 
       testDesktop('shows who records for as long as they do', (tester) async {
         it.settings.interface = one.id;

@@ -1,0 +1,453 @@
+import 'dart:async';
+
+import '../api/models.dart';
+import '../call/call_service.dart';
+import '../state/call_volumes.dart';
+import '../state/line_writer.dart';
+import '../state/session.dart';
+
+/// What came of a command, in words.
+typedef Said = ({String words, bool isProblem});
+
+Said _did(String words) => (words: words, isProblem: false);
+Said _cannot(String words) => (words: words, isProblem: true);
+
+/// One way to finish what someone types.
+class Suggestion {
+  const Suggestion(this.line, this.about, this.run, {String? shown})
+    : shown = shown ?? line;
+
+  /// The whole line. Ends in a space when more has to follow.
+  final String line;
+
+  /// The same with a word for what is still missing.
+  final String shown;
+  final String about;
+
+  /// Null when more has to follow.
+  final FutureOr<Said> Function()? run;
+}
+
+/// Something to do by typing its name after a slash.
+class Command {
+  const Command(
+    this.name,
+    this.about,
+    FutureOr<Said> Function() this.run, {
+    this.isOffered = true,
+  }) : takes = '',
+       options = null;
+
+  /// Needs more words, which [options] finds for what was typed of them.
+  const Command.about(
+    this.name,
+    this.takes,
+    this.about,
+    List<Suggestion> Function(String typed) this.options,
+  ) : run = null,
+      isOffered = true;
+
+  final String name;
+
+  /// What has to follow the name, in one word.
+  final String takes;
+  final String about;
+  final FutureOr<Said> Function()? run;
+  final List<Suggestion> Function(String typed)? options;
+
+  /// Whether it is of use now. If not, only its whole name finds it, and then it says why.
+  final bool isOffered;
+}
+
+/// What to say when nothing fits [text].
+Said nothingFor(String text, List<Command> commands) {
+  final [name, ...rest] = text.trimRight().split(' ');
+  final isKnown = commands.any((one) => '/${one.name}' == name.toLowerCase());
+  return _cannot(
+    isKnown && rest.isNotEmpty
+        ? 'Nothing fits "${rest.join(' ')}". Remove it to see what does.'
+        : 'There is no command $name. Type / to see them all, or put a space in '
+              'front to send it as a message.',
+  );
+}
+
+/// The ways to finish [text]. The first one is what Enter does.
+List<Suggestion> suggestionsFor(String text, List<Command> commands) {
+  if (!isCommand(text)) return const [];
+  final typed = text.substring(1);
+  final space = typed.indexOf(' ');
+  final name = (space < 0 ? typed : typed.substring(0, space)).toLowerCase();
+  if (space < 0) {
+    return [
+      for (final isExact in [true, false])
+        for (final command in commands)
+          if (isExact
+              ? command.name == name
+              : command.name != name &&
+                    command.isOffered &&
+                    command.name.startsWith(name))
+            Suggestion(
+              '/${command.name}${command.takes.isEmpty ? '' : ' '}',
+              command.about,
+              command.run,
+              shown: '/${command.name} ${command.takes}'.trimRight(),
+            ),
+    ];
+  }
+  final rest = typed.substring(space + 1).trimLeft();
+  for (final command in commands) {
+    if (command.name != name) continue;
+    if (command.options case final options?) return options(rest);
+    return [if (rest.isEmpty) Suggestion('/$name', command.about, command.run)];
+  }
+  return const [];
+}
+
+/// Those of [all] whose name fits [typed], the closest first.
+List<T> _called<T>(String typed, Iterable<T> all, String Function(T) nameOf) {
+  final wanted = typed.trimRight().toLowerCase();
+  final ranks = <List<T>>[[], [], []];
+  for (final one in all) {
+    final name = nameOf(one).toLowerCase();
+    if (name == wanted) {
+      ranks[0].add(one);
+    } else if (name.startsWith(wanted)) {
+      ranks[1].add(one);
+    } else if (name.contains(wanted)) {
+      ranks[2].add(one);
+    }
+  }
+  return [for (final some in ranks) ...some];
+}
+
+/// What the commands do in the rest of the app. Null is what this person can't do now.
+class CommandPlaces {
+  const CommandPlaces({
+    required this.join,
+    required this.open,
+    required this.split,
+    required this.besideName,
+    required this.close,
+    required this.mute,
+    required this.deafen,
+    required this.share,
+    required this.stopSharing,
+    required this.leave,
+    required this.openCall,
+    required this.search,
+    required this.threads,
+    required this.streams,
+    required this.people,
+    required this.soundboard,
+    required this.settings,
+    required this.normal,
+  });
+
+  /// Answers whether they went ahead.
+  final Future<bool> Function(Channel channel) join;
+  final void Function(Channel channel) open;
+
+  /// Null where there is no room for a second channel.
+  final void Function(Channel channel)? split;
+
+  /// The channel beside the open one, or null.
+  final String? besideName;
+  final void Function() close;
+
+  /// Each of these turns it on or off.
+  final Future<void> Function()? mute;
+  final Future<void> Function()? deafen;
+  final Future<void> Function()? share;
+  final Future<void> Function()? stopSharing;
+  final Future<void> Function() leave;
+  final void Function() openCall;
+  final void Function() search;
+  final void Function() threads;
+  final void Function() streams;
+  final void Function() people;
+  final void Function()? soundboard;
+  final void Function() settings;
+
+  /// Goes back to the normal view.
+  final void Function() normal;
+}
+
+/// Everything that can be typed now.
+List<Command> commandsFor(
+  Session session,
+  CallVolumes volumes,
+  CommandPlaces to,
+) {
+  final channels = session.server?.channels ?? const <Channel>[];
+  final callChannel = session.callChannel;
+  final isIn = callChannel != null;
+
+  String who(Channel channel) => switch ([
+    for (final id in session.callers(channel.id).keys)
+      id == session.account.id ? 'You' : session.nameOf(id),
+  ]) {
+    [] => 'Empty',
+    final names => names.join(', '),
+  };
+  String news(Channel channel) => channel.kind == ChannelKind.voice
+      ? who(channel)
+      : channel.unread == 0
+      ? 'Nothing new'
+      : '${channel.unread} new'
+            '${channel.mentions > 0 ? ', ${channel.mentions} for you' : ''}';
+
+  List<Suggestion> toChannel(
+    String command,
+    String typed,
+    Iterable<Channel> all,
+    String Function(Channel) about,
+    FutureOr<Said> Function(Channel) run,
+  ) => [
+    for (final channel in _called(typed, all, (one) => one.name))
+      Suggestion(
+        '/$command ${channel.name}',
+        about(channel),
+        () => run(channel),
+      ),
+  ];
+
+  const outside = 'You are not in a call. Type /join to see the channels.';
+  Future<Said> inCall(
+    Future<void> Function()? action,
+    String Function() then,
+  ) async {
+    if (!isIn) return _cannot(outside);
+    if (action == null) {
+      return _cannot('That does not work until the call is connected.');
+    }
+    await action();
+    return _did(then());
+  }
+
+  Future<Said> setMuted({required bool isMuted}) async {
+    final before = session.calls.state.value;
+    if (isIn && !isMuted && to.mute == null && before.phase != CallPhase.idle) {
+      return _cannot(session.muteReason(callChannel));
+    }
+    if (isIn && before.isMuted == isMuted) {
+      return _cannot(isMuted ? 'You are muted already.' : 'You are not muted.');
+    }
+    return inCall(
+      to.mute,
+      () => session.calls.state.value.isMuted
+          ? 'You are muted.'
+          : 'You are not muted any more.',
+    );
+  }
+
+  Future<Said> setDeafened({required bool isDeafened}) async {
+    if (isIn && session.calls.state.value.isDeafened == isDeafened) {
+      return _cannot(
+        isDeafened ? 'You are deafened already.' : 'You are not deafened.',
+      );
+    }
+    return inCall(
+      to.deafen,
+      () => session.calls.state.value.isDeafened
+          ? 'You hear nobody, and nobody hears you.'
+          : 'You hear the call again.',
+    );
+  }
+
+  final state = session.calls.state.value;
+  final others = [
+    for (final id in session.callersInCall.keys)
+      if (id != session.account.id) id,
+  ];
+  String nameOf(String id) =>
+      session.nameOf(id, serverId: session.callServerId);
+  String percent(double volume) => '${(volume * 100).round()}%';
+
+  List<Suggestion> volume(String typed) {
+    final people = [
+      for (final id in _called(typed, others, nameOf))
+        Suggestion(
+          '/volume ${nameOf(id)} ',
+          '${percent(volumes.of(id))} now',
+          null,
+        ),
+    ];
+    // A name can hold spaces and end in a number, so this is not all there is to it.
+    final parts = RegExp(r'^(.*\S)\s+(\d{0,3})%?\s*$').firstMatch(typed);
+    if (parts == null) return people;
+    final [name, digits] = [parts[1]!.toLowerCase(), parts[2]!];
+    final most = (CallVolumes.loudest * 100).round();
+    final levels = {
+      if (digits.isNotEmpty) int.parse(digits).clamp(0, most),
+      for (final level in [25, 50, 75, 100, 150, 200])
+        if ('$level'.startsWith(digits)) level,
+    };
+    return [
+      for (final id in others)
+        if (nameOf(id).toLowerCase() == name)
+          for (final level in levels)
+            Suggestion(
+              '/volume ${nameOf(id)} $level',
+              '$level% for you alone',
+              () {
+                volumes
+                  ..change(id, level / 100)
+                  ..keep(id);
+                return _did('${nameOf(id)} is at $level% for you.');
+              },
+            ),
+      ...people,
+    ];
+  }
+
+  Said go(void Function() open, String words) {
+    open();
+    return _did(words);
+  }
+
+  final isSharing = to.stopSharing != null;
+  return [
+    Command.about(
+      'join',
+      'channel',
+      'Go to a voice channel',
+      (typed) => toChannel(
+        'join',
+        typed,
+        channels.where(
+          (one) => session.canJoin(one) || one.id == callChannel?.id,
+        ),
+        who,
+        (channel) async => channel.id == callChannel?.id
+            ? _cannot('You are in ${channel.name} already.')
+            : await to.join(channel)
+            ? _did('Joining ${channel.name}.')
+            : _did('You stay where you are.'),
+      ),
+    ),
+    Command.about(
+      'open',
+      'channel',
+      'Read a channel, without joining its call',
+      (typed) => toChannel('open', typed, channels, news, (channel) {
+        to.open(channel);
+        return _did('This is ${channel.name}.');
+      }),
+    ),
+    if (to.split case final split?)
+      Command.about(
+        'split',
+        'channel',
+        'Put a second channel beside this one',
+        (typed) => toChannel(
+          'split',
+          typed,
+          channels.where((one) => one.id != session.channel?.id),
+          news,
+          (channel) {
+            split(channel);
+            return _did('Type /close to put ${channel.name} away.');
+          },
+        ),
+      ),
+    Command('close', 'Close the second channel', () {
+      final name = to.besideName;
+      if (name == null) return _cannot('There is no second channel.');
+      to.close();
+      return _did('Closed $name.');
+    }, isOffered: to.besideName != null),
+    Command(
+      'mute',
+      'Turn your microphone off',
+      () => setMuted(isMuted: true),
+      isOffered: isIn && !state.isMuted,
+    ),
+    Command(
+      'unmute',
+      'Turn your microphone on',
+      () => setMuted(isMuted: false),
+      isOffered: isIn && state.isMuted && to.mute != null,
+    ),
+    Command(
+      'deafen',
+      'Hear nobody, and be muted',
+      () => setDeafened(isDeafened: true),
+      isOffered: isIn && !state.isDeafened,
+    ),
+    Command(
+      'undeafen',
+      'Hear the call again',
+      () => setDeafened(isDeafened: false),
+      isOffered: isIn && state.isDeafened,
+    ),
+    if (others.isNotEmpty)
+      Command.about(
+        'volume',
+        'person',
+        'Set how loud someone is for you',
+        volume,
+      ),
+    Command('share', 'Choose a screen or window to share', () async {
+      if (!isIn) return _cannot(outside);
+      if (isSharing) return _cannot('You are sharing already. Type /stop.');
+      final share = to.share;
+      if (share == null) return _cannot("You can't share a screen now.");
+      await share();
+      return _did('');
+    }, isOffered: to.share != null),
+    Command('stop', 'Stop sharing your screen', () async {
+      final stop = to.stopSharing;
+      if (stop == null) return _cannot('You are not sharing a screen.');
+      await stop();
+      return _did('You stopped sharing.');
+    }, isOffered: isSharing),
+    Command('leave', 'Leave the call', () async {
+      // Also while it is still on its way.
+      if (!isIn) return _cannot(outside);
+      await to.leave();
+      return _did('You left the call.');
+    }, isOffered: isIn),
+    Command('call', 'Show your call', () {
+      if (!isIn) return _cannot(outside);
+      return go(to.openCall, 'This is your call.');
+    }, isOffered: isIn),
+    if (to.soundboard case final soundboard?)
+      Command(
+        'soundboard',
+        'Open or close your soundboard',
+        () => isIn ? go(soundboard, '') : _cannot(outside),
+        isOffered: isIn,
+      ),
+    Command('search', 'Search for a message', () => go(to.search, '')),
+    Command('threads', 'See the threads you follow', () => go(to.threads, '')),
+    Command('streams', 'See who is streaming', () => go(to.streams, '')),
+    Command('people', 'See who is on this server', () => go(to.people, '')),
+    if (session.servers.length > 1)
+      Command.about(
+        'server',
+        'name',
+        'Go to another server',
+        (typed) => [
+          for (final server in _called(
+            typed,
+            session.servers.where((one) => one.id != session.serverId),
+            (one) => one.name,
+          ))
+            Suggestion(
+              '/server ${server.name}',
+              session.hasUnread(server.id) ? 'Something new' : 'Nothing new',
+              () => go(
+                () => session.selectServer(server.id),
+                'This is ${server.name}.',
+              ),
+            ),
+        ],
+      ),
+    Command(
+      'settings',
+      'Open the settings of Null9',
+      () => go(to.settings, ''),
+    ),
+    Command('normal', 'Go back to the normal view', () => go(to.normal, '')),
+  ];
+}

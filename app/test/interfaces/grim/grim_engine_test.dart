@@ -5,16 +5,17 @@ import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/grim/book.dart';
-import 'package:null9/interfaces/grim/channels.dart';
 import 'package:null9/interfaces/grim/grim_colours.dart';
 import 'package:null9/interfaces/grim/grim_engine.dart';
 import 'package:null9/interfaces/grim/grim_state.dart';
 import 'package:null9/interfaces/grim/omens.dart';
 import 'package:null9/interfaces/grim/parts.dart';
+import 'package:null9/interfaces/text_channels.dart';
 import 'package:null9/recording/recording_parts.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/menu_parts.dart';
 
+import '../../fake_call_service.dart';
 import '../../permissions/open_app.dart';
 import '../../voice_input/fake_watcher.dart';
 
@@ -68,7 +69,7 @@ void main() {
   }
 
   // Fonts that arrive in the middle of a test start a frame after its end.
-  setUpAll(GrimFonts.load);
+  setUpAll(() => Future.wait([for (final font in GrimFonts.all) font.load()]));
 
   setUp(() {
     it = OpenApp()..watcher = FakeWatcher();
@@ -296,6 +297,43 @@ void main() {
     });
   }
 
+  for (final scale in [1.0, 1.5]) {
+    testDesktop('Has the encryption sign and a warning about someone in '
+        'reach in the smallest window, with text at $scale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await it.open(tester, size: grimEngine.leastSize);
+      await it.session.knownDevices.verify(
+        userId: 'tess',
+        deviceKey: 'an older key',
+        name: 'Tess',
+        username: 'tess',
+      );
+      await join(tester);
+      it.calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        code: '1',
+        notPrivate: null,
+        people: [
+          FakeCallService.me,
+          CallPerson(
+            id: 'tess:1',
+            name: 'Tess',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            deviceKey: 'a new key',
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Encrypted').hitTestable(), findsWidgets);
+      await tapOn(tester, find.text('Check who is here').hitTestable());
+      expect(find.byType(Dialog), findsOne);
+    });
+  }
+
   testDesktop('Says why a moderator muted someone', (tester) async {
     final old = it.api.serverList.single;
     it.api.serverList = [
@@ -496,7 +534,7 @@ void main() {
       for (var n = 0; n < 9; n++) _text(n, unread: n == 7 ? 2 : 0),
     ];
     expect(
-      [for (final one in mostWanted(channels, 4, open: 'text5')) one.id],
+      [for (final one in firstChannels(channels, 4, 'text5')) one.id],
       ['text0', 'text1', 'text5', 'text7'],
     );
   });

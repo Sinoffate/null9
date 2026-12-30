@@ -2,11 +2,10 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../api/models.dart';
 import '../../call/call_service.dart';
 import '../../call/encryption_status.dart';
 import '../../screens/who_is_here.dart';
-import 'channels.dart';
+import '../text_channels.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
@@ -150,10 +149,7 @@ class Omens extends StatelessWidget {
     ];
     final isLive = isIn && call.isMicrophoneOpen && !call.isMuted;
     final encryption = EncryptionStatus.of(call);
-    final news = channelsOf(
-      session.server,
-      ChannelKind.text,
-    ).where((one) => one.unread > 0).toList();
+    final news = textChannels(session).where((one) => one.unread > 0).toList();
     final next = news.firstOrNull;
     _Omen joke(String text, bool isLit, Color light) =>
         (text: text, isLit: isLit, light: light, onTap: null);

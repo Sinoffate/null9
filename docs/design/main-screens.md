@@ -715,6 +715,47 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 `app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
 `app/test/interfaces/every_interface_test.dart` then run for it too.
 
+An interface that is a picture of something, such as the old radio, has fixed colours of its
+own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
+read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`).
+
+### Command line
+
+![Channels, messages and the call as lines of text, with a list of commands](desktop-command-line.png)
+
+One line at the bottom does everything. What starts with `/` is a command, and everything else
+is a message to the open channel. A list shows what can be done and changes with each letter.
+Enter does the marked line, Tab completes it, the arrow keys move and Escape empties the line.
+
+- A command is never sent as a message, also when there is none like it. To send a message that
+  starts with `/`, begin with a space.
+- `/mute` never unmutes. The other direction is `/unmute`, so nobody opens their microphone by
+  typing the same command twice.
+- Each channel keeps what was begun there, in the normal view too.
+- Joining a call leaves the text channel open. The call has a column of its own, with a bar for
+  how loud each person is. The bars of someone who talks stand taller, and "talking" is beside
+  their name. In a narrow window the call stands below the channels.
+- Everything can also be done with a press, on the same channels, menus and call buttons as in
+  the normal view.
+- It uses the colours of the person's theme.
+
+### Old radio
+
+![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
+
+- Rooms are stations on the dial. Drag the needle, click a room, or use the arrow keys to look
+  into one. That never joins a call. Only the "Join" key does, and it says first who records.
+- Each person in the room at the needle is a tube on top. It glows brighter while they talk,
+  with a sign of sound waves beside it. Mutes, recordings and warnings have the same signs as in
+  the list of channels. A click opens the usual menu about them.
+- When there are more people than places, whoever records or has a warning always gets one, then
+  whoever talks. "and 20 more" opens the usual page of the call.
+- The usual panel about the call stands on the loudspeaker, with the encryption, and the keys
+  below the dial are the usual four buttons.
+- Text channels are the keys below the paper. When there are many, unread ones get a key first,
+  and "All channels" lists the rest.
+- Nothing in it moves by itself.
+
 ### The Grim Engine
 
 ![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
