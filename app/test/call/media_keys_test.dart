@@ -103,7 +103,9 @@ void main() {
     expect(library.keys.values, everyElement(isNull));
   });
 
-  testKeys('looks after the key for the camera in the same way', (tester) async {
+  testKeys('looks after the key for the camera in the same way', (
+    tester,
+  ) async {
     final all = MediaKeys(
       me: 'me',
       sound: soundKeyOf('me'),

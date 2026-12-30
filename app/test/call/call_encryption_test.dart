@@ -49,11 +49,11 @@ class _OwnSound extends _Sound {
 }
 
 class _Sender extends Fake implements RTCRtpSenderNative {
-  _Sender(this.track);
+  _Sender(this.track, [this.peerConnectionId = 'connection']);
   @override
   final MediaStreamTrack track;
   @override
-  String get peerConnectionId => 'connection';
+  final String peerConnectionId;
   @override
   String get senderId => 'sender of ${track.id}';
 }
@@ -562,7 +562,8 @@ void main() {
       tester,
     ) async {
       final camera = _OwnCamera(_OwnPicture('camera'));
-      encryption.useForCamera(camera);
+      var failures = 0;
+      encryption.useForCamera(camera, onFailed: () => failures++);
       await encryption.encrypt(camera.sender, camera.mediaStreamTrack);
       expect(library.names, ['receiver', 'camera:me']);
       expect(library.keys[('camera:me', 3)], _key(21));
@@ -574,8 +575,29 @@ void main() {
       expect(encryption.isWorkingOn(publication), isFalse);
       await library.report('ok', from: 2);
       expect(encryption.isWorkingOn(publication), isTrue);
-      encryption.forgetTrack(camera);
+      // The call goes on without a camera that can't be encrypted.
+      await library.report('internalError', from: 2);
       expect(encryption.isWorkingOn(publication), isFalse);
+      expect((failures, ended), (1, 0));
+    }, hasSounds: true);
+
+    testReceiver('never has two encryptors with the key of one camera', (
+      tester,
+    ) async {
+      final camera = _OwnCamera(_OwnPicture('camera'));
+      encryption.useForCamera(camera, onFailed: () {});
+      await encryption.encrypt(camera.sender, camera.mediaStreamTrack);
+      // As the kit would do for a backup codec.
+      await expectLater(
+        encryption.encrypt(camera.sender, camera.mediaStreamTrack),
+        throwsStateError,
+      );
+      // A connection that is built again gets a new one.
+      await encryption.encrypt(
+        _Sender(camera.mediaStreamTrack, 'next connection'),
+        camera.mediaStreamTrack,
+      );
+      expect(library.names, ['receiver', 'camera:me', 'camera:me']);
     }, hasSounds: true);
 
     testReceiver('never sends another picture with a key of the call', (
@@ -590,7 +612,10 @@ void main() {
         _OwnPicture('screen'),
         source: TrackSource.screenShareVideo,
       );
-      expect(() => encryption.useForCamera(screen), throwsArgumentError);
+      expect(
+        () => encryption.useForCamera(screen, onFailed: () {}),
+        throwsArgumentError,
+      );
     }, hasSounds: true);
 
     testReceiver('gives a share part the key of its group', (tester) async {

@@ -11,6 +11,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
 import 'call_access.dart';
+import 'call_cameras.dart';
 import 'call_details.dart';
 import 'call_encryption.dart';
 import 'call_key_link.dart';
@@ -32,6 +33,7 @@ import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
 import 'people_in_call.dart';
+import 'received_cameras.dart';
 import 'received_shares.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
@@ -72,7 +74,9 @@ class LiveKitCallService implements CallService {
     MicrophoneAccess? microphoneAccess,
     SystemMicrophone? systemMicrophone,
     WatchingShares? watching,
-  }) : watching = watching ?? WatchingShares(),
+    CallCameras? cameras,
+  }) : cameras = cameras ?? camerasHere(),
+       watching = watching ?? WatchingShares(),
        shareSupport =
            shareSupport ??
            ShareSupport.detect(
@@ -87,6 +91,7 @@ class LiveKitCallService implements CallService {
         microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
+    this.cameras.onChanged = _refresh;
     this.watching.onKeysChanged = () {
       _onShareKeys();
       streaming.keysChanged();
@@ -111,6 +116,9 @@ class LiveKitCallService implements CallService {
 
   @override
   final WatchingShares watching;
+
+  @override
+  final CallCameras cameras;
 
   @override
   late final StreamSender streaming = StreamSender(
@@ -466,6 +474,21 @@ class LiveKitCallService implements CallService {
     _refresh(CallPhase.inCall);
     if (_keys case final keys?) {
       watching.useCall(_InCall(this, keys));
+      final encryption = _encryption!;
+      unawaited(
+        cameras.useCall(
+          CameraCall(
+            room: room,
+            encryption: encryption,
+            me: keys.me,
+            people: () => keys.people,
+            isConnected: () =>
+                _room == room &&
+                _connection == CallPhase.inCall &&
+                encryption.hasKeys,
+          ),
+        ),
+      );
       _whispers = WhisperSound(
         agreement: keys.whispers,
         room: room,
@@ -594,11 +617,13 @@ class LiveKitCallService implements CallService {
     keys?.close();
     // What we watch there goes on without the call.
     watching.useCall(null);
+    final camera = cameras.useCall(null);
     streaming.leftCall();
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
       await _briefly(device?.stop());
     }
+    await _briefly(camera);
     await _briefly(whispers);
     await _briefly(sounds);
     await _briefly(recording);
@@ -682,8 +707,15 @@ class LiveKitCallService implements CallService {
       _whispers?.lost(event.publication.track);
       _sounds?.lost(event.publication.track);
       _shareSound?.lost(event.publication.track);
+      cameras.lost(event.publication.track);
       _refresh();
     });
+    on<TrackStreamStateUpdatedEvent>(
+      (event) => cameras.onHeld(
+        event.publication,
+        isHeld: event.streamState == StreamState.paused,
+      ),
+    );
     on<TrackUnmutedEvent>((_) => _refresh());
     on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting));
     on<RoomReconnectingEvent>((_) {
@@ -728,7 +760,10 @@ class LiveKitCallService implements CallService {
     room.remoteParticipants.values
         .expand((person) => person.trackPublications.values)
         .forEach(_receive);
-    if (isNew) _received?.askAgain();
+    if (isNew) {
+      _received?.askAgain();
+      cameras.askAgain();
+    }
   }
 
   Future<void> _subscribe(RemoteTrackPublication publication) async {
@@ -905,6 +940,7 @@ class LiveKitCallService implements CallService {
     final track = publication.track;
     if (track == null || _renamed.remove(publication.sid)) return;
     _shareSound?.lost(track);
+    cameras.lost(track);
     unawaited(track.stop());
     if (track != _share) return;
     _endShareSound();
@@ -2168,11 +2204,16 @@ class LiveKitCallService implements CallService {
       return; // The connection is being rebuilt.
     }
     if (_room != room) return;
+    final delay = seconds == null
+        ? null
+        : Duration(microseconds: (seconds * 1000000).round());
+    // Shared screens wait only when no camera is left to make room.
+    if (cameras.lookAtVoice(delay: delay, received: received, lost: lost)) {
+      return;
+    }
     watching.lookAtVoice(
       now: _clock.elapsed,
-      delay: seconds == null
-          ? null
-          : Duration(microseconds: (seconds * 1000000).round()),
+      delay: delay,
       received: received,
       lost: lost,
     );
@@ -2392,6 +2433,7 @@ class LiveKitCallService implements CallService {
     // Before anything that viewers or the call can hear opens.
     _whispers?.silence();
     viewerVoice.check();
+    cameras.refresh();
     final room = _room;
     if (room == null) return;
     // Opening or closing the microphone can change it.
@@ -2416,8 +2458,12 @@ class LiveKitCallService implements CallService {
         // Never one that is on its way out, or that nothing here knows about.
         GatedMicrophone() => track == _microphone && _mayTalk,
         GatedScreen() => track == _share && _maySendShare,
+        GatedCamera() => cameras.mayOpen(publication),
         LocalTrack() => true,
         RemoteAudioTrack() => !_isDeafened,
+        RemoteVideoTrack() when isCamera(publication) => cameras.mayOpen(
+          publication,
+        ),
         _ => true,
       };
       final isOpen = _isOpen(publication) && isWanted;

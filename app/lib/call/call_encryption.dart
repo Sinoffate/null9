@@ -1,12 +1,13 @@
 // The kit's encryption manager is not meant to be replaced, but the kit can
 // lose the one report that encryption works. This one never does.
-// ignore_for_file: invalid_use_of_internal_member
+// ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
 import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:flutter_webrtc/src/native/rtc_rtp_sender_impl.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import 'media_gate.dart';
@@ -103,7 +104,7 @@ class CallEncryption extends E2EEManager {
   /// What the picture from a camera is called.
   static const cameraTrack = 'camera';
 
-  final _cameras = <LocalTrack>{};
+  final _cameras = <LocalTrack, _OwnCamera>{};
 
   /// What is sent on [track] is encrypted with our key for the camera. Call this before
   /// publishing it.
@@ -112,11 +113,13 @@ class CallEncryption extends E2EEManager {
   /// does them all and never repeats a nonce. A second encryptor with this key could. So
   /// publish a camera only once at a time, with dynacast and backup codecs off: both can
   /// start a stream again, and a backup codec has an encryptor of its own.
-  void useForCamera(LocalTrack track) {
+  ///
+  /// [onFailed] runs when it can't be encrypted. The call goes on without it.
+  void useForCamera(LocalTrack track, {required void Function() onFailed}) {
     if (track is! LocalVideoTrack || track.source != TrackSource.camera) {
       throw ArgumentError('Only a camera may use this key.');
     }
-    _cameras.add(track);
+    _cameras[track] = _OwnCamera(onFailed);
   }
 
   final _sentWith = <LocalTrack, SentKeys>{};
@@ -250,14 +253,14 @@ class CallEncryption extends E2EEManager {
       own?.keys.me ??
       (_sounds.contains(track)
           ? keys?.sound
-          : _cameras.contains(track)
+          : _cameras.containsKey(track)
           ? keys?.camera
           : keys?.me);
 
   /// The keys of the call, if [track] is a microphone or our camera. A share always has its
   /// own.
   MediaKeys? _callKeys(LocalTrack track) =>
-      _cameras.contains(track) ||
+      _cameras.containsKey(track) ||
           track is LocalAudioTrack && track.source == TrackSource.microphone
       ? keys
       : null;
@@ -543,14 +546,23 @@ class CallEncryption extends E2EEManager {
         .firstOrNull
         ?.value;
     final known = _sounds
-        .followedBy(_cameras)
+        .followedBy(_cameras.keys)
         .where((one) => one.mediaStreamTrack.id == track.id)
         .firstOrNull;
+    final camera = _cameras[known];
     if (own == null &&
         this.keys != null &&
         track.kind != 'audio' &&
-        !_cameras.contains(known)) {
+        camera == null) {
       throw StateError('A picture never goes out with the key of the call.');
+    }
+    if (camera != null) {
+      // Such as for a backup codec that the media server asks for.
+      final connection = (sender as RTCRtpSenderNative).peerConnectionId;
+      if (camera.connection == connection) {
+        throw StateError('Only one encryptor may use the key of a camera.');
+      }
+      camera.connection = connection;
     }
     final keys = own?.keys ?? this.keys;
     final place = _placeOf(own, known);
@@ -564,7 +576,7 @@ class CallEncryption extends E2EEManager {
       ),
       keys: keys,
       place: place,
-      onFailed: own?._onFailed,
+      onFailed: own?._onFailed ?? camera?.onFailed,
     );
     if (_senders[sender.senderId] case final old?) {
       old.release();
@@ -684,6 +696,16 @@ class CallEncryption extends E2EEManager {
     }
     return null;
   }
+}
+
+/// The picture from our camera.
+class _OwnCamera {
+  _OwnCamera(this.onFailed);
+
+  final void Function() onFailed;
+
+  /// The connection that has its encryptor. A rebuilt one gets a new one.
+  String? connection;
 }
 
 /// Keys that some of our tracks are sent with, in place of those of the call.
