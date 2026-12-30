@@ -331,10 +331,7 @@ class _PageHeadingState extends State<PageHeading> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Text(
-      widget.text,
-      style: TextStyle(fontSize: widget.size, fontWeight: FontWeight.bold),
-    );
+    final text = Text(widget.text, style: context.palette.heading(widget.size));
     return Semantics(
       header: true,
       child: widget.takesFocus ? Focus(focusNode: _focus, child: text) : text,
@@ -354,7 +351,7 @@ final flatIconButton = IconButton.styleFrom(
 /// Below this width, the app looks as it does on a phone.
 const phoneWidth = 760.0;
 
-const windowTitle = TextStyle(fontSize: 24, fontWeight: FontWeight.bold);
+TextStyle windowTitle(BuildContext context) => context.palette.heading(24);
 
 /// Such as "3 December".
 String dayInWords(DateTime day, {bool withYear = false}) {

@@ -1276,7 +1276,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 child: _notices(),
                               ),
                               Expanded(
-                                // Pages such as the settings keep the person's own theme.
+                                // The other pages have the look of the app's theme already.
                                 child: phone == null || _pane != _Pane.channel
                                     ? Backdrop(child: page)
                                     : page,
@@ -1495,6 +1495,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isPhone = false,
   }) => ChannelList(
     session: _session,
+    settings: widget.settings,
     recordings: _recordings,
     whispers: _whispers,
     volumes: _volumes,
@@ -1846,10 +1847,7 @@ class _Header extends StatelessWidget {
                 header: true,
                 child: Text(
                   title,
-                  style: TextStyle(
-                    fontSize: context.palette.titleSize,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: context.palette.heading(context.palette.titleSize),
                 ),
               ),
               if (detail.isNotEmpty)
@@ -2111,9 +2109,9 @@ class _NoServers extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 20,
           children: [
-            const Text(
+            Text(
               'You are not in a server yet',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+              style: context.palette.heading(26),
             ),
             ServerAdder(session: session),
           ],
@@ -2137,10 +2135,7 @@ class _NewServer extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 20,
         children: [
-          const Text(
-            'Your server is ready',
-            style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold),
-          ),
+          Text('Your server is ready', style: context.palette.heading(34)),
           Text(
             'All it needs now is people.',
             style: TextStyle(fontSize: 17, color: context.palette.muted),

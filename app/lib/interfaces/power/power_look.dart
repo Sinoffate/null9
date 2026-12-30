@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../page_look.dart';
 
 /// The street by day or by night.
 class StreetLook {
@@ -139,5 +141,24 @@ abstract final class PowerLook {
       accent: keyOn,
       corners: Corners.square,
     ),
+  );
+
+  static final _boldLabel = label.copyWith(fontWeight: FontWeight.bold);
+
+  /// The app's own pages.
+  static final pages = PageLook(
+    look: (_) => const Look(
+      name: 'Power lines pages',
+      list: Color(0xFF0B1B17),
+      background: Color(0xFF0A1D19),
+      text: Color(0xFFDCEBE4),
+      accent: keyOn,
+      corners: Corners.square,
+      scene: Scene.city,
+      sceneColour: glow,
+    ),
+    // Its thin strokes are hard to read here, also over lit windows.
+    lettering: Lettering(title: _boldLabel, label: _boldLabel),
+    sceneStrength: 0.5,
   );
 }
