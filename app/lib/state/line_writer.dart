@@ -10,7 +10,7 @@ bool isCommand(String text) => text.startsWith('/');
 ///
 /// Each channel keeps what was begun there, so that nothing is sent to another one.
 class LineWriter {
-  LineWriter(this._session) {
+  LineWriter(this._session, {this._isChannelShown = true}) {
     _session.addListener(_follow);
     text.addListener(_keep);
     _follow();
@@ -22,8 +22,18 @@ class LineWriter {
   Timeline? _timeline;
   bool _wasCommand = false;
 
+  /// Whether the open text channel is on screen. Without it the line takes commands only,
+  /// so that nothing goes to a channel that the person isn't looking at.
+  bool get isChannelShown => _isChannelShown;
+  bool _isChannelShown;
+  set isChannelShown(bool value) {
+    if (value == _isChannelShown) return;
+    _isChannelShown = value;
+    _follow();
+  }
+
   void _follow() {
-    final next = _session.timeline;
+    final next = _isChannelShown ? _session.timeline : null;
     if (identical(next, _timeline)) return;
     if (_timeline case final old?) _session.typing.stopped(old);
     // First, or the old one would keep the text of the new one.

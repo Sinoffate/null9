@@ -469,7 +469,7 @@ class _LookPageState extends State<LookPage> {
   );
 
   List<Widget> _editor() => [
-    if (hasInterfaces) ...[
+    if (offeredInterfaces.isNotEmpty) ...[
       _heading('Interface'),
       InterfacePicker(settings: _settings),
       _heading('Theme'),
