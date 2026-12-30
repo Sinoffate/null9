@@ -10,6 +10,7 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../ui/raise_window.dart';
 import 'notification_settings.dart';
 import 'notifier.dart';
 import 'phone.dart';
@@ -129,6 +130,7 @@ class AppNotifications {
     final notifier = _notifier;
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
+      session.pokes.listen(_onPoke),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.reads.listen((mark) => notifier.read(mark.id, mark.seq)),
@@ -192,6 +194,23 @@ class AppNotifications {
       unawaited(_notifier?.askedToWatch());
     }
   }
+
+  /// Tells someone who is looking at another app. The window about it waits in Null9.
+  Future<void> _onPoke(LivePoke poke) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    unawaited(flashWindow());
+    if (phone?.isOn == false) return;
+    unawaited(_notifier?.poked(poke.name, poke.message));
+  }
+
+  /// The person closed the window about their pokes.
+  void pokesSeen() => unawaited(_notifier?.clearPoke());
 
   /// Once nothing runs in the background, nothing would hide them on a locked phone.
   void _onTurnedOff() {

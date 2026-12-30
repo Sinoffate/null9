@@ -18,6 +18,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pokes;
 mod presence;
 mod previews;
 mod priority;

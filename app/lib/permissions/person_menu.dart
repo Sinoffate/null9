@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../whispers/whisper_windows.dart';
 import 'call_moderation.dart';
 import 'models.dart';
 import 'names.dart';
@@ -35,6 +37,33 @@ List<Widget> personActions(
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return menuGroups([
+    [
+      if (session.mayPoke(userId))
+        MenuRow(
+          icon: pokeIcon,
+          text: 'Poke',
+          onPressed: () => unawaited(
+            showPokeDialog(
+              context,
+              session,
+              serverId: server.id,
+              userId: userId,
+              name: member.displayName,
+            ),
+          ),
+        ),
+      if (session.whisperChoices?.blocked.contains(userId) ?? false)
+        MenuRow(
+          icon: Icons.lock_open,
+          text: 'Unblock pokes and whispers',
+          onPressed: () => unawaited(
+            keepWhisperChoice(
+              context,
+              () => session.setWhispersBlocked(userId, blocked: false),
+            ),
+          ),
+        ),
+    ],
     [
       if (call != null && isBelow)
         ...callActions(context, session, userId, call),

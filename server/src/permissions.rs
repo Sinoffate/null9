@@ -41,6 +41,8 @@ permissions! {
     MAKE_TEMPORARY_CHANNELS = 19, "make_temporary_channels";
     WHISPER = 20, "whisper";
     PRIORITY_SPEAKER = 21, "priority_speaker";
+    // 22 to 44 are for the parts in docs/plans/finer-permissions.md.
+    POKE = 45, "poke";
 }
 
 impl Permissions {
@@ -55,7 +57,8 @@ impl Permissions {
             | Self::CONNECT.0
             | Self::SPEAK.0
             | Self::WHISPER.0
-            | Self::SHARE_SCREEN.0,
+            | Self::SHARE_SCREEN.0
+            | Self::POKE.0,
     );
 
     /// The ready-made role for people who keep order.
@@ -71,7 +74,7 @@ impl Permissions {
 
     /// The ones that can be changed for a single channel.
     pub const CHANNEL: Self = Self(
-        Self::DEFAULT.0
+        (Self::DEFAULT.0 & !Self::POKE.0)
             | Self::MANAGE_ROLES.0
             | Self::MANAGE_CHANNELS.0
             | Self::MAKE_TEMPORARY_CHANNELS.0

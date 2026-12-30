@@ -272,10 +272,14 @@ abstract interface class Null9Api {
 
   Future<CallGrant> joinCall(String channelId);
 
+  /// Asks for the attention of someone who is online, with an optional [message].
+  Future<void> poke(String serverId, String userId, {String message = ''});
+  Future<void> setAcceptsPokes(bool on);
+
   Future<WhisperChoices> whisperChoices();
   Future<void> setWhispersOn({required bool on});
 
-  /// Nobody tells the other person.
+  /// This holds for pokes too. Nobody tells the other person.
   Future<void> setWhispersBlocked(String userId, {required bool blocked});
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
