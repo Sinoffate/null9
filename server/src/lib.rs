@@ -25,6 +25,7 @@ mod activity;
 pub mod auth;
 mod away;
 mod batches;
+mod call_signs;
 mod calls;
 mod cameras;
 mod certificates;
@@ -113,6 +114,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -141,6 +143,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -318,6 +321,15 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route(
+            "/channels/{channel}/call/hand",
+            put(call_signs::raise_hand).delete(call_signs::lower_hand),
+        )
+        .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
+        .route(
+            "/channels/{channel}/call/break",
+            put(call_signs::start_break).delete(call_signs::stop_break),
+        )
         .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),

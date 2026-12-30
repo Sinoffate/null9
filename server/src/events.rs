@@ -67,6 +67,11 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    /// Not `call_…`, which apps from before take for news about its keys.
+    HandLowered {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallLetIn {
         channel_id: Uuid,
         by: Uuid,

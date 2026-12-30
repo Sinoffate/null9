@@ -59,6 +59,12 @@ pub struct InCall {
     priority: bool,
     /// They record the call on their own device, as their app says.
     recording: bool,
+    /// Their place among the raised hands, from 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raised_hand: Option<usize>,
+    /// For how many full minutes they have been on a break. Only while they are muted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    break_minutes: Option<u64>,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     watch_groups: BTreeSet<Uuid>,
@@ -336,6 +342,19 @@ async fn find(
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
+            }
+            let signs = app.signs.shown(channel, Instant::now());
+            let mut place = 0;
+            for user in signs.hands {
+                if let Some(in_call) = people.get_mut(&user) {
+                    place += 1;
+                    in_call.raised_hand = Some(place);
+                }
+            }
+            for (user, minutes) in signs.breaks {
+                if let Some(in_call) = people.get_mut(&user).filter(|person| person.self_muted) {
+                    in_call.break_minutes = Some(minutes);
+                }
             }
             present.calls.insert(channel, people);
         }
