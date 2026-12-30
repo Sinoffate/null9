@@ -194,6 +194,23 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     }
   });
 
+  @override
+  Future<List<DirectMessage>> messagesWithFiles({int? before}) =>
+      _direct.act(() async {
+        final id = line?.id;
+        // Nothing of it is in the file before the first message, or after it was forgotten.
+        if (id == null ||
+            await _direct.store.conversation(conversation: id) == null) {
+          return const [];
+        }
+        final found = await _direct.store.withFiles(
+          conversation: id,
+          before: before,
+          most: _page,
+        );
+        return [...found.map(readMessage)];
+      });
+
   Future<void>? _refreshing;
   Future<void>? _refreshingNext;
 

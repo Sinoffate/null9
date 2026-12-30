@@ -285,6 +285,29 @@ void main() {
     expect(there.message('').files.single.name, 'notes.txt');
   });
 
+  test('the files are listed from this device alone', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final fresh = a.chatWith(tess);
+    expect(await a.ready().then((_) => fresh.messagesWithFiles()), isEmpty);
+    final (chat, there) = await talk(a, t);
+    chat.send('Notes', files: [fileOf('First')]);
+    await there.shows(['Hello', 'Notes']);
+    final again = await t.restart();
+    again.goOffline();
+    await until(() => again.direct.chats.isNotEmpty, 'the history is open');
+    // Nothing of it was loaded.
+    final list = again.chatWith(ann);
+    final found = await list.messagesWithFiles();
+    expect(found.single.body, 'Notes');
+    expect(await list.messagesWithFiles(before: found.single.number), isEmpty);
+    again.goOnline();
+    final file = found.single.files.single;
+    expect(
+      utf8.decode(await again.direct.readFile(file.id, limit: 100)),
+      'First',
+    );
+  });
+
   test(
     'messages can be changed, answered with a reaction and deleted',
     () async {

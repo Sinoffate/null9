@@ -310,6 +310,17 @@ impl Messages {
         self.store.look(|change| change.entries(conversation, before, most))
     }
 
+    /// Messages with files, the newest first, or those before the number `before`. Voice
+    /// messages are left out. Fewer than `most` means that there are no more.
+    pub fn with_files(
+        &self,
+        conversation: Uuid,
+        before: Option<u64>,
+        most: u32,
+    ) -> Result<Vec<Message>> {
+        self.store.look(|change| change.with_files(conversation, before, most))
+    }
+
     /// One message as it is now, or `None` if it is not here or was deleted.
     pub fn message(&self, conversation: Uuid, id: Uuid) -> Result<Option<Message>> {
         self.store.look(|change| change.message(conversation, id))
