@@ -122,10 +122,18 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
   `security-engineer` first picks a way to fetch them that exposes neither the reader's
   address nor the server's private network
   ([#471](https://github.com/Sinoffate/null9/issues/471))
+- [Finding a game](games-in-common.md) that everyone in a group has
+  ([#539](https://github.com/Sinoffate/null9/issues/539)). The release does not wait for it
 - [Asking for films and series](media-requests.md) for the group's Plex server through Seerr
   ([#542](https://github.com/Sinoffate/null9/issues/542)). The release does not wait for it
 
 **Done when:** the group no longer opens another app to message or see each other.
+
+### Game nights, after 0.5.0
+
+Five small releases, 0.5.1 to 0.5.5, with 19 features that the project owner picked on
+2026-12-30, before step 6. The [plan](plans/game-nights.md) has them: planning game nights, the group's own game
+servers, shared memories, a whiteboard and tabletop, and sound.
 
 ## 6. Match Slack for development work
 
@@ -143,15 +151,14 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
 Simple server installer, server updates, backups, load tests and an outside security
 review. Check the Null9 name for trademarks, domains and app stores.
 
-- Slow mode, spam limits and word filters for channels
-- Reporting messages, files and people, to moderators or whoever runs the server
-  ([#171](https://github.com/Sinoffate/null9/issues/171))
+- Moderation and admin tools, with [a plan of their own](plans/moderation.md). Reports, slow
+  mode and other fast tools are being built early, next to step 5. Automatic rules, checks for
+  new members and a page for the host come last
 - Giving a person a copy of their data ([#170](https://github.com/Sinoffate/null9/issues/170)), and
   a limit on how long messages are kept ([#172](https://github.com/Sinoffate/null9/issues/172))
 - Legal advice on children's privacy and app laws, before strangers can install Null9
 - Staying signed in to several Null9 addresses at once
   ([#93](https://github.com/Sinoffate/null9/issues/93))
-- Events with reminders
 - The app in more languages
 
 **Done when:** someone outside the group sets up a server using only the
