@@ -107,7 +107,7 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _branch(context, isLow: isLow),
+              _branch(context, isLow: isLow, isTiny: isTiny),
               if (isTall) ...[
                 Expanded(
                   child: Align(
@@ -136,7 +136,11 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
   }
 
   /// The name of the server, and the lanterns.
-  Widget _branch(BuildContext context, {required bool isLow}) => Padding(
+  Widget _branch(
+    BuildContext context, {
+    required bool isLow,
+    required bool isTiny,
+  }) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 6, 12, 0),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,15 +151,17 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  host.session.server?.name ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: CampfireLook.title.copyWith(fontSize: 26),
+              // It also stands at the top of the window.
+              if (!isTiny)
+                Semantics(
+                  header: true,
+                  child: Text(
+                    host.session.server?.name ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: CampfireLook.title.copyWith(fontSize: 26),
+                  ),
                 ),
-              ),
               ScenePages(
                 host: host,
                 colour: CampfireLook.ink,
@@ -817,11 +823,19 @@ class _Seats extends StatelessWidget {
                   child: CallerFigure(
                     host: host,
                     caller: caller,
-                    child: _Sitting(
-                      caller,
-                      colour: colours[caller.id]!,
-                      isLeft: isLeft,
-                      scale: scale,
+                    // Large text and warnings can leave less than the names need.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.bottomCenter,
+                      child: SizedBox(
+                        width: width,
+                        child: _Sitting(
+                          caller,
+                          colour: colours[caller.id]!,
+                          isLeft: isLeft,
+                          scale: scale,
+                        ),
+                      ),
                     ),
                   ),
                 ),
