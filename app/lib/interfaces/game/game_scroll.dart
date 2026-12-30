@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'game_colours.dart';
+import 'game_parts.dart';
 
 /// A list that ends on a whole row, with an arrow below that while there is more, as old
 /// games have it.
@@ -9,6 +10,7 @@ class GameScroll extends StatefulWidget {
     super.key,
     this.padding = EdgeInsets.zero,
     this.gap = 0,
+    this.saysHowMany = false,
     required this.children,
   });
 
@@ -16,6 +18,9 @@ class GameScroll extends StatefulWidget {
 
   /// Between two rows.
   final double gap;
+
+  /// Says "and 2 more" in place of the arrow.
+  final bool saysHowMany;
   final List<Widget> children;
 
   @override
@@ -31,7 +36,11 @@ class _GameScrollState extends State<GameScroll> {
   double? _cover;
   bool _isWaiting = false;
 
-  static const _arrowHeight = 18.0;
+  /// How many rows are below the last one that is seen.
+  int _hidden = 0;
+
+  double get _arrowHeight =>
+      widget.saysHowMany ? 4 + MediaQuery.textScalerOf(context).scale(20) : 18;
 
   @override
   void dispose() {
@@ -46,19 +55,23 @@ class _GameScrollState extends State<GameScroll> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _isWaiting = false;
       if (!mounted || !_scroll.hasClients) return;
-      final cover = _measure();
-      if (cover != _cover) setState(() => _cover = cover);
+      final (cover, hidden) = _measure();
+      if (cover == _cover && hidden == _hidden) return;
+      setState(() {
+        _cover = cover;
+        _hidden = hidden;
+      });
     });
   }
 
-  double? _measure() {
+  (double?, int) _measure() {
     final position = _scroll.position;
-    if (position.extentAfter < 1) return null;
+    if (position.extentAfter < 1) return (null, 0);
     final view = _view.currentContext?.findRenderObject() as RenderBox?;
-    if (view == null) return null;
+    if (view == null) return (null, 0);
     final height = view.size.height;
     final most = height - _arrowHeight;
-    var end = 0.0;
+    var end = 0.0, hidden = widget.children.length;
     for (final key in _rows.take(widget.children.length)) {
       final row = key.currentContext?.findRenderObject() as RenderBox?;
       if (row == null) continue;
@@ -66,9 +79,10 @@ class _GameScrollState extends State<GameScroll> {
           row.localToGlobal(Offset.zero, ancestor: view).dy + row.size.height;
       if (bottom > most) break;
       end = bottom;
+      hidden--;
     }
     // A row that is higher than the window is cut after all.
-    return end > most / 3 ? height - end : _arrowHeight;
+    return (end > most / 3 ? height - end : _arrowHeight, hidden);
   }
 
   void _more() => _scroll.animateTo(
@@ -125,16 +139,25 @@ class _GameScrollState extends State<GameScroll> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _more,
-                  child: const ColoredBox(
+                  child: ColoredBox(
                     color: GameColours.window,
                     child: Align(
                       alignment: Alignment.bottomCenter,
                       child: Padding(
-                        padding: EdgeInsets.only(bottom: 4),
-                        child: CustomPaint(
-                          size: Size(16, 10),
-                          painter: _MorePainter(),
-                        ),
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: widget.saysHowMany && _hidden > 0
+                            ? Text(
+                                'and $_hidden more',
+                                maxLines: 1,
+                                style: nameText(
+                                  size: 15,
+                                  color: GameColours.gold,
+                                ),
+                              )
+                            : const CustomPaint(
+                                size: Size(16, 10),
+                                painter: _MorePainter(),
+                              ),
                       ),
                     ),
                   ),
