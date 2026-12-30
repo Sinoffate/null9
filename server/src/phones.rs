@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, hash_map::Entry},
+    sync::Arc,
     time::Duration,
 };
 
@@ -27,6 +28,7 @@ use crate::{
     error::Result,
     events::{Personal, Wake},
     extract::Query,
+    health::{self, Warning},
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
@@ -61,6 +63,9 @@ struct Notices<'a> {
     /// Private messages, by the name of their author alone. This server has no text.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     direct: &'a [direct::Notice],
+    /// Only for people who run this machine.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    warnings: &'a [Warning],
 }
 
 /// Goes out with every ping.
@@ -102,6 +107,7 @@ pub async fn connect(
 async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
+    let mut warnings = app.health.warnings.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
@@ -110,11 +116,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         cursors: HashMap::new(),
         shown: Vec::new(),
         shown_direct: Vec::new(),
+        warnings: Arc::default(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
         (phone.shown, phone.shown_direct) = phone.notices().await?;
+        phone.warnings = phone.wanted_warnings().await?;
         phone.show().await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
@@ -146,6 +154,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                         true
                     }
                 },
+                Ok(()) = warnings.changed() => true,
                 () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
                     due = None;
                     phone.update().await?;
@@ -189,6 +198,7 @@ struct Phone {
     cursors: HashMap<Uuid, i64>,
     shown: Vec<Notice>,
     shown_direct: Vec<direct::Notice>,
+    warnings: Arc<Vec<Warning>>,
 }
 
 impl Phone {
@@ -271,15 +281,24 @@ impl Phone {
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
         let (notices, direct) = self.notices().await?;
-        if notices != self.shown || direct != self.shown_direct {
-            (self.shown, self.shown_direct) = (notices, direct);
-            self.show().await?;
+        let warnings = self.wanted_warnings().await?;
+        if notices == self.shown && direct == self.shown_direct && warnings == self.warnings {
+            return Ok(());
         }
-        Ok(())
+        (self.shown, self.shown_direct, self.warnings) = (notices, direct, warnings);
+        self.show().await
+    }
+
+    async fn wanted_warnings(&self) -> Result<Arc<Vec<Warning>>, End> {
+        if self.settings.silences() {
+            return Ok(Arc::default());
+        }
+        Ok(health::warnings_for(&self.app, self.wire.caller.user_id).await?)
     }
 
     async fn show(&mut self) -> Result<(), End> {
-        let all = Notices { notices: &self.shown, direct: &self.shown_direct };
+        let all =
+            Notices { notices: &self.shown, direct: &self.shown_direct, warnings: &self.warnings };
         self.wire.send(&all).await
     }
 

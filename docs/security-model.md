@@ -309,6 +309,16 @@ on, for streaming with another program, or turn it off.
   type in.
 - It changes nothing for anyone else, and the server is not told.
 
+## How the host's machine does
+
+The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host
+before something runs full. Only accounts that can host see them, and they go nowhere else.
+
+- One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
+  it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
+  the server's parts.
+- The server reads only what any program on the machine can. It has no control over Docker.
+
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
