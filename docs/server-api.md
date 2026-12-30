@@ -449,7 +449,7 @@ or name of a person.
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
 | `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |

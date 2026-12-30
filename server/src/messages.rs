@@ -424,22 +424,25 @@ pub async fn delete(
         .await?;
     let deleted = erase(&mut tx, access.server_id, &message).await?;
     if deleted && message.author_id != caller.user_id {
-        // About the message, never what it said or what its files were called.
-        Entry::new("message_deleted")
-            .place(Place::Channel(message.channel_id))
-            .person(message.author_id)
-            .detail("message_id", message_id)
-            .moment("sent_at", message.created_at)
-            .detail("files", message.files.len())
-            .detail("is_reply", message.thread_root_id.is_some())
-            .add(&mut tx, &access)
-            .await?;
+        deletion_entry(&message).add(&mut tx, &access).await?;
     }
     tx.commit().await?;
     if deleted {
         app.wake_file_removal();
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// For the log, when someone deletes another person's message. About the message, never what it
+/// said or what its files were called.
+pub fn deletion_entry(message: &Message) -> Entry {
+    Entry::new("message_deleted")
+        .place(Place::Channel(message.channel_id))
+        .person(message.author_id)
+        .detail("message_id", message.id)
+        .moment("sent_at", message.created_at)
+        .detail("files", message.files.len())
+        .detail("is_reply", message.thread_root_id.is_some())
 }
 
 /// Lock the server first, and call `App::wake_file_removal` after committing. False if the

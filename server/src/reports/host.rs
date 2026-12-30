@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-use super::handling;
+use super::handling::{self, HostHid};
 use crate::{
     App,
     error::{Error, Result},
@@ -250,12 +250,13 @@ pub async fn act(app: &App, code: &str, action: Action) -> Result<String> {
     let (what, answer) = match action {
         Action::Hide => {
             let hidden = match report.server_id {
+                // Not in the server's log. The entry could only come from a report to the host.
                 Some(id) => {
                     handling::hide_for_host(&mut tx, id, report.id, report.message_id).await?
                 }
-                None => false,
+                None => HostHid::Nothing,
             };
-            if !hidden {
+            if matches!(hidden, HostHid::Nothing) {
                 return Err(Error::Conflict("There is no message to hide any more."));
             }
             ("hid the message", "Nobody can see the message any more.".into())

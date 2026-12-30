@@ -264,6 +264,9 @@ pub async fn hide(
         return Err(Error::Conflict("That stream is still running."));
     }
     put_away(&mut tx, server_id, report.id, &message).await?;
+    // Everyone who reads the log sees a deletion like any other. Without it, the gap would give the
+    // report away to those who may not know of it.
+    messages::deletion_entry(&message).add(&mut tx, &access).await?;
     report.entry("report_hidden").add(&mut tx, &access).await?;
     tell_readers(&mut tx, server_id, report.id, false).await?;
     tx.commit().await?;
@@ -322,7 +325,10 @@ pub async fn pass_on(
     .bind(HOST_DAYS)
     .execute(&mut *tx)
     .await?;
-    hide_for_host(&mut tx, server_id, report.id, report.message_id).await?;
+    let hidden = hide_for_host(&mut tx, server_id, report.id, report.message_id).await?;
+    if let HostHid::Now(message) = hidden {
+        messages::deletion_entry(&message).add(&mut tx, &access).await?;
+    }
     tx.commit().await?;
     app.wake_file_removal();
     host::announce();
@@ -478,6 +484,14 @@ async fn put_away(
     Ok(())
 }
 
+pub(super) enum HostHid {
+    /// There was no message any more.
+    Nothing,
+    /// It was already hidden.
+    Before,
+    Now(Box<Message>),
+}
+
 /// For a report that only the host can read. If the message is already hidden because of another
 /// report, it is held by this one from now on, so that no moderator can show it again. To them it
 /// then looks as if it had been deleted.
@@ -486,21 +500,21 @@ pub(super) async fn hide_for_host(
     server_id: Uuid,
     report_id: Uuid,
     message_id: Option<Uuid>,
-) -> Result<bool> {
+) -> Result<HostHid> {
     let taken_over = sqlx::query("UPDATE hidden_messages SET report_id = $2 WHERE message_id = $1")
         .bind(message_id)
         .bind(report_id)
         .execute(&mut *db)
         .await?;
     if taken_over.rows_affected() > 0 {
-        return Ok(true);
+        return Ok(HostHid::Before);
     }
     // A stream that is still running only has a title, and ends by itself.
     let message = find_message(db, message_id).await?;
     let message = message.filter(|m| !m.deleted && !(m.is_stream && m.stream_ended_at.is_none()));
-    let Some(message) = message else { return Ok(false) };
+    let Some(message) = message else { return Ok(HostHid::Nothing) };
     put_away(db, server_id, report_id, &message).await?;
-    Ok(true)
+    Ok(HostHid::Now(Box::new(message)))
 }
 
 /// Shows a hidden message again, as it was. Does nothing if its author is gone.

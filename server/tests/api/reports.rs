@@ -426,6 +426,7 @@ async fn passing_one_on_takes_it_from_every_moderator(db: PgPool) {
         assert!(s.list(who).await.is_empty());
         let log = who.get(&format!("/servers/{}/log", s.id)).await.ok(200).to_string();
         assert!(!log.contains("\"report_") && !log.contains(&code), "{log}");
+        assert_eq!(log.matches("\"message_deleted\"").count(), 1, "{log}");
     }
     s.dan.get(&format!("/files/{file}")).await.ok(404);
     assert_eq!(s.bob.get(&format!("/messages/{message}")).await.ok(200)["deleted"], true);
@@ -506,6 +507,7 @@ async fn the_log_shows_entries_only_to_those_who_can_read_the_report(db: PgPool)
         let details = json!({ "code": code, "outcome": "acted", "message_deleted": false, "message_shown": true });
         assert_eq!(entries[0]["details"], details);
         assert_eq!(entries[1]["action"], "report_hidden");
+        assert_eq!(entries[2]["action"], "message_deleted");
         let all = entries.to_string();
         for secret in ["secret", "private note", "nobody will", &s.bob.id] {
             let about_joining = entries.as_array().unwrap().iter();
@@ -516,7 +518,19 @@ async fn the_log_shows_entries_only_to_those_who_can_read_the_report(db: PgPool)
             }
         }
     }
-    // Mo has `view_log`, and it is about him.
+    // Mo has `view_log`, and it is about him. To him it is a deletion like any other, so there is
+    // no gap that would give the report away.
+    let entry = log(&s.mo, "").await[0].clone();
+    assert_eq!(
+        (&entry["action"], &entry["actor_id"]),
+        (&json!("message_deleted"), &json!(s.mia.id))
+    );
+    let other = s.message(&s.mo, "another one").await;
+    s.mia.delete(&format!("/messages/{other}")).await.ok(204);
+    let plain = log(&s.mo, "").await[0].clone();
+    let names =
+        |entry: &Value| entry["details"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!((&plain["action"], names(&plain)), (&json!("message_deleted"), names(&entry)));
     assert!(!log(&s.mo, "").await.to_string().contains("\"report_"));
     assert_eq!(log(&s.mo, "?action=report_closed").await, json!([]));
     assert_eq!(

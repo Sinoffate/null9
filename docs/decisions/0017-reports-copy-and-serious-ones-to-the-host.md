@@ -25,10 +25,14 @@ What is stored, and for whom, is hard to change once servers hold reports.
 - **Moderators get no name and no count** of who reported something.
 - **Hiding a message makes it a deleted one**, and sets its text and files aside. Every part of the server
   already leaves out deleted messages, so nothing can forget to hide one.
+- **The log shows hiding as an ordinary deletion**, with who did it and no word of a report. An
+  entry of its own, with the code, is only for those who may read the report. What the host hides by
+  command is only noted in the report.
 - **End dates.** 90 days after closing, like the log. One year for a report nobody closed. One
   year for those to the host, who can change it. A lawyer has not confirmed that year yet.
 - **Deleting an account** clears ordinary reports about the person at once, but not
-  those to the host.
+  those to the host. That is the one thing about a person that deleting the account leaves on purpose, in
+  case the law asks for it. Only the commands on the machine reach it.
 
 ## What follows
 

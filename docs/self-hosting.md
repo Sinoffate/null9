@@ -453,8 +453,8 @@ them:
 - anything about the owner of a server
 
 When one comes in, and at each start while one is open, the server writes "there is a report
-that only you can read" to its output. It can't send you a message yet, so look at least
-once a week, and more often on a server with strangers:
+that only you can read" to its output. **Nothing notifies you**, so run this at least once a week,
+and every day on a server with strangers. The app tells people that it can take days until someone reads such a report:
 
 ```sh
 docker compose exec -T server /null9-server reports
@@ -485,7 +485,7 @@ deleting everything can break them.
 2. Report it. In the United States that is the [CyberTipline](https://report.cybertip.org/), and
    providers have to. Elsewhere, contact the police or your national hotline.
 3. Keep the report for as long as the law or the authority asks. Null9 keeps it for a year from when it
-   came to you, which is our choice and no legal advice. Change the end date with `keep` and a number of days from now,
+   came to you, which is our choice and no legal advice. Set the time that your law asks for. Change the end date with `keep` and a number of days from now,
    up to 730. You can repeat that. With `keep 0` it is erased within the hour, for good:
 
    ```sh

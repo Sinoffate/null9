@@ -161,8 +161,11 @@ those who should act on it.
   time is noted. The note is a memory aid: whoever runs the machine can change the database.
 - What a report shows from private messages is a claim. Their encryption stays as it is, and
   the server can't check the text.
-- A moderator could tell from a message that vanishes without an entry in the log that it may have been
-  reported to the host. We accept that, because the message has to go at once.
+- When a moderator hides a message, the log says that they deleted it, as for any other. Only those who may
+  know of the report see that there was one.
+- When the host hides a message with the command, the log says nothing, because that entry could
+  only come from a report to the host. A moderator who notices the gap could guess it. We accept that,
+  because the message has to go at once.
 
 [Decision 0017](decisions/0017-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
 
