@@ -254,7 +254,7 @@ Large buttons on the phone for the Null9 on one's own computer.
 | From | What |
 | --- | --- |
 | The computer's app | Its state, sealed for the phone: the call, encryption, mute, deafen, stream, viewers, and the names of its sounds |
-| | An answer to every press, so that the pad knows whether it worked |
+| | An answer to every press, so that the pad knows whether it worked. It is sealed like the commands, so that the server can neither read nor fake it |
 | | The two switches, checked on the computer. The phone hiding a button is not enough |
 | The server | It only passes sealed data on. It can see that two devices of one person talk, and when |
 
