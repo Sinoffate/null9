@@ -20,6 +20,12 @@ class WindowMemory {
   // Must see every message of the window.
   void OnMessage(HWND window, UINT message, WPARAM wparam);
 
+  // Keeps the place that |window| has now, while it stands somewhere else for a time.
+  void Pause(HWND window);
+
+  // Puts |window| back there, and remembers its places again.
+  void Resume(HWND window);
+
  private:
   // What the registry holds. After a change, give kValue in the .cpp file a new name.
   struct Place {
@@ -31,10 +37,13 @@ class WindowMemory {
   };
 
   static Place Read(HWND window);
+  static void Move(HWND window, const window_place::Rect& rect);
   void Save(HWND window);
 
   // Where the window was put at the start.
   Place start_ = {};
+  // Where the window goes after a pause.
+  Place before_ = {};
   bool is_ready_ = false;
   bool has_changed_ = false;
 };

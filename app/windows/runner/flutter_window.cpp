@@ -53,6 +53,23 @@ bool FlutterWindow::OnCreate() {
               {EncodableValue("canClose"), EncodableValue(true)},
               {EncodableValue("canMinimize"), EncodableValue(true)},
           }));
+        } else if (call.method_name() == "setEdge") {
+          const auto& about = std::get<EncodableMap>(*call.arguments());
+          const auto number = [&about](const char* name) {
+            return std::get<int32_t>(about.at(EncodableValue(name)));
+          };
+          EdgePlace place;
+          place.is_left = std::get<bool>(about.at(EncodableValue("isLeft")));
+          place.takes_keys =
+              std::get<bool>(about.at(EncodableValue("takesKeys")));
+          place.width = number("width");
+          place.bar_width = number("barWidth");
+          place.panel_height = number("panelHeight");
+          edge_.Set(GetHandle(), place);
+          result->Success(EncodableValue(true));
+        } else if (call.method_name() == "endEdge") {
+          edge_.End(GetHandle());
+          result->Success();
         } else {
           result->NotImplemented();
         }
@@ -62,7 +79,7 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show(memory_.show_command());
+    this->Show(edge_.is_on() ? SW_SHOWNOACTIVATE : memory_.show_command());
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -89,6 +106,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   memory_.OnMessage(hwnd, message, wparam);
+  if (std::optional<LRESULT> result = edge_.OnMessage(hwnd, message, wparam)) {
+    return *result;
+  }
   if (std::optional<LRESULT> result = tray_.OnMessage(message, wparam, lparam)) {
     return *result;
   }

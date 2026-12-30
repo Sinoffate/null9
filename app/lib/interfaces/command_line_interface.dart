@@ -206,8 +206,11 @@ class _CommandLineViewState extends State<CommandLineView> {
     final edge = BoxDecoration(
       border: Border(left: BorderSide(color: palette.line)),
     );
+    // Two warnings above can take half of a small window. What the panel says about the call
+    // matters more than the list then.
+    final share = box.maxHeight < 420 ? 0.92 : 0.75;
     final callBar = ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: box.maxHeight * 0.75),
+      constraints: BoxConstraints(maxHeight: box.maxHeight * share),
       child: SingleChildScrollView(reverse: true, child: _host.callBar()),
     );
     final list = SizedBox(

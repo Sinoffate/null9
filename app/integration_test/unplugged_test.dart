@@ -151,7 +151,7 @@ void main() {
     final [first, second] = await addTwoMicrophones();
     var own = second;
     final system = SystemMicrophone(find: () async => own, mustBeChosen: true);
-    final test = LoopbackMicrophoneTest(system);
+    final test = LoopbackMicrophoneTest(systemMicrophone: system);
     addTearDown(test.stop);
     await test.start();
     await Future<void>.delayed(const Duration(seconds: 1));

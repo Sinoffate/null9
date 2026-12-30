@@ -257,6 +257,9 @@ typedef CallControl = ({
   bool isOn,
   bool isLeave,
 
+  /// Whether someone else took this from the person, which is not what they did themselves.
+  bool isTaken,
+
   /// Null while it can't be used.
   VoidCallback? onTap,
 });
@@ -275,7 +278,7 @@ List<CallControl> callControls(
       state.phase == CallPhase.joining || state.phase == CallPhase.idle;
   return [
     (
-      icon: state.isMuted
+      icon: state.isMuted || !maySpeak
           ? Icons.mic_off_outlined
           : state.isMicrophoneOpen
           ? Icons.mic
@@ -289,6 +292,7 @@ List<CallControl> callControls(
       label: maySpeak ? null : session.muteReason(channel),
       isOn: state.isMuted,
       isLeave: false,
+      isTaken: !maySpeak,
       onTap: actions.mute,
     ),
     (
@@ -303,6 +307,7 @@ List<CallControl> callControls(
           : 'Deafen, to hear nothing and be muted',
       isOn: state.isDeafened,
       isLeave: false,
+      isTaken: false,
       onTap: actions.deafen,
     ),
     if (hasShare && canShare(calls))
@@ -315,6 +320,7 @@ List<CallControl> callControls(
           label: 'Stop sharing',
           isOn: true,
           isLeave: false,
+          isTaken: false,
           onTap: actions.stopSharing,
         )
       else
@@ -325,6 +331,7 @@ List<CallControl> callControls(
           label: 'Share your screen',
           isOn: false,
           isLeave: false,
+          isTaken: false,
           onTap: actions.share,
         ),
     (
@@ -334,6 +341,7 @@ List<CallControl> callControls(
       label: isJoining ? 'Cancel joining' : 'Leave call',
       isOn: false,
       isLeave: true,
+      isTaken: false,
       onTap: actions.leave,
     ),
   ];
@@ -458,7 +466,7 @@ class CallBar extends StatelessWidget {
               channel,
               hasShare: !isPhone,
             ))
-              _CallButton(control, isSmall: isTyping),
+              CallButton(control, isIconOnly: isTyping),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -844,7 +852,8 @@ class MicrophoneSign extends StatelessWidget {
 
   static const noSound = 'Your microphone gives no sound';
 
-  String get _text {
+  /// It changes with [voice] and with [state].
+  String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
     if (isSilent(state)) return noSound;
@@ -875,7 +884,7 @@ class MicrophoneSign extends StatelessWidget {
     builder: (context, _) {
       final now = _line(
         context,
-        _text,
+        words,
         isOpen: state.isMicrophoneOpen && !state.isMuted && !isSilent(state),
       );
       if (!voice.usesButton) return now;
@@ -918,36 +927,40 @@ class MicrophoneSign extends StatelessWidget {
   }
 }
 
-class _CallButton extends StatelessWidget {
-  const _CallButton(this.control, {this.isSmall = false});
+/// One of [callControls] as the normal view draws it.
+class CallButton extends StatelessWidget {
+  const CallButton(this.control, {super.key, this.isIconOnly = false});
 
   final CallControl control;
 
-  /// Without words, which a screen reader still says.
-  final bool isSmall;
+  /// The words then show on hover.
+  final bool isIconOnly;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final (:icon, :text, :command, :label, :isOn, :isLeave, :onTap) = control;
+    final (:icon, :text, :command, :label, :isOn, :isLeave, :isTaken, :onTap) =
+        control;
     final (back, front) = isLeave
         ? (palette.leave, palette.onLeave)
         : isOn
         ? (palette.accent, palette.onAccent)
         : (palette.selection, palette.listText);
-    return FilledButton(
+    final button = FilledButton(
       style: FilledButton.styleFrom(
         backgroundColor: back,
         foregroundColor: front,
         disabledBackgroundColor: Colors.transparent,
-        disabledForegroundColor: palette.listMuted,
+        disabledForegroundColor: isTaken
+            ? palette.listDanger
+            : palette.listMuted,
         side: onTap == null ? BorderSide(color: palette.selection) : null,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        minimumSize: Size(48, isSmall ? 44 : 52),
+        minimumSize: isIconOnly ? const Size(44, 44) : const Size(48, 52),
       ),
       onPressed: onTap,
-      child: isSmall
-          ? Icon(icon, size: 20, semanticLabel: label ?? text)
+      child: isIconOnly
+          ? Icon(icon, size: 24, semanticLabel: label ?? text)
           : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -969,6 +982,12 @@ class _CallButton extends StatelessWidget {
                 ),
               ],
             ),
+    );
+    if (!isIconOnly) return button;
+    return Tooltip(
+      message: label ?? text,
+      excludeFromSemantics: true,
+      child: button,
     );
   }
 }

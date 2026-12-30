@@ -9,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
 import 'loudness.dart';
+import 'microphone_use.dart';
 import 'share_sound.dart';
 import 'steady_recording.dart';
 
@@ -80,17 +81,110 @@ mixin _Gated on LocalTrack {
   }
 }
 
+/// The track of a [GatedMicrophone]. Whoever opens it, the noise remover is awake before,
+/// and rests only after it has closed.
+class _MicrophoneTrack extends rtc.MediaStreamTrack {
+  _MicrophoneTrack(this._track, this._use);
+
+  final rtc.MediaStreamTrack _track;
+  final MicrophoneUse _use;
+  bool _isStopped = false;
+
+  @override
+  bool get enabled => _track.enabled;
+
+  /// A stopped one stays closed, because nothing would say that it closed again.
+  @override
+  set enabled(bool isOpen) {
+    if (isOpen && !_isStopped) {
+      _use.add(this);
+      _track.enabled = true;
+    } else {
+      _track.enabled = false;
+      _use.remove(this);
+    }
+  }
+
+  @override
+  Future<void> stop() {
+    _close();
+    return _track.stop();
+  }
+
+  @override
+  Future<void> dispose() {
+    _close();
+    // ignore: deprecated_member_use
+    return _track.dispose();
+  }
+
+  void _close() {
+    _isStopped = true;
+    if (_track.enabled) _track.enabled = false;
+    _use.remove(this);
+  }
+
+  @override
+  String? get id => _track.id;
+  @override
+  String? get label => _track.label;
+  @override
+  String? get kind => _track.kind;
+  @override
+  bool? get muted => _track.muted;
+  @override
+  Map<String, dynamic> getSettings() => _track.getSettings();
+  @override
+  Map<String, dynamic> getConstraints() => _track.getConstraints();
+
+  @override
+  rtc.StreamTrackCallback? get onMute => _track.onMute;
+  @override
+  set onMute(rtc.StreamTrackCallback? call) => _track.onMute = call;
+  @override
+  rtc.StreamTrackCallback? get onUnMute => _track.onUnMute;
+  @override
+  set onUnMute(rtc.StreamTrackCallback? call) => _track.onUnMute = call;
+  @override
+  rtc.StreamTrackCallback? get onEnded => _track.onEnded;
+  @override
+  set onEnded(rtc.StreamTrackCallback? call) => _track.onEnded = call;
+}
+
 class GatedMicrophone extends LocalAudioTrack with _Gated {
   GatedMicrophone(
     rtc.MediaStream stream,
     rtc.MediaStreamTrack track,
-    this.isAllowed, {
+    bool Function() isAllowed, {
     bool hasBuiltInNoiseRemoval = true,
     TrackSource source = TrackSource.microphone,
-  }) : _hasBuiltInNoiseRemoval = hasBuiltInNoiseRemoval,
-       super(source, stream, track, _options(hasBuiltInNoiseRemoval)) {
-    track.enabled = false;
+    MicrophoneUse? use,
+  }) : this._(
+         stream,
+         track,
+         isAllowed,
+         hasBuiltInNoiseRemoval,
+         source,
+         use ?? MicrophoneUse.shared,
+       );
+
+  GatedMicrophone._(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    this.isAllowed,
+    this._hasBuiltInNoiseRemoval,
+    TrackSource source,
+    this._use,
+  ) : super(
+        source,
+        stream,
+        _MicrophoneTrack(track, _use),
+        _options(_hasBuiltInNoiseRemoval),
+      ) {
+    mediaStreamTrack.enabled = false;
   }
+
+  final MicrophoneUse _use;
 
   /// Opens the microphone. It carries silence until [isAllowed] is true.
   static Future<GatedMicrophone> open(
@@ -151,6 +245,15 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     } finally {
       await recording?.stop();
     }
+  }
+
+  @override
+  void updateMediaStreamAndTrack(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+  ) {
+    mediaStreamTrack.enabled = false;
+    super.updateMediaStreamAndTrack(stream, _MicrophoneTrack(track, _use));
   }
 
   /// The kit drops the old track without calling [stop], so this closes it too.

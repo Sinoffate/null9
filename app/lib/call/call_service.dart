@@ -72,6 +72,9 @@ abstract interface class CallService {
   /// device.
   Stream<double> get microphoneLevel;
 
+  /// The same, for noticing that the person speaks up. It can be 0 while they are muted.
+  Stream<double> get voiceLevel;
+
   /// The code that only this device and [person]'s can compare, or null while there is none.
   /// It changes when the call code does.
   String? personCode(CallPerson person);

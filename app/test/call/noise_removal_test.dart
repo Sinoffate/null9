@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/microphone_use.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
@@ -81,6 +82,20 @@ void main() {
       ..isForMusic = false
       ..start();
     expect(cleaner.status, CleanerStatus.starting);
+  });
+
+  // It always starts awake, also when it starts again during a call.
+  test('goes on resting when it starts again', () {
+    final rested = <bool>[];
+    final use = MicrophoneUse((rests) {
+      expect(cleaner.status, CleanerStatus.starting);
+      rested.add(rests);
+    });
+    removal = NoiseRemoval(cleaner, use: use)..start();
+    expect(rested, [true]);
+    use.add('call');
+    removal.start();
+    expect(rested, [true, false, false]);
   });
 
   test('stops with the call', () {

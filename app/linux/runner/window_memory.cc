@@ -26,6 +26,7 @@ struct WindowMemory {
   gboolean is_maximized;
   // Its monitor is gone, so it opens somewhere else than it was.
   gboolean is_elsewhere;
+  gboolean is_paused;
 };
 
 gboolean can_place(GtkWindow* window) {
@@ -144,6 +145,7 @@ gboolean timer_cb(gpointer data) {
 // maximized change one after the other.
 gboolean changed_cb(GtkWidget* window, GdkEvent* event, gpointer data) {
   auto* self = static_cast<WindowMemory*>(data);
+  if (self->is_paused) return FALSE;
   if (self->timer != 0) g_source_remove(self->timer);
   self->timer = g_timeout_add(500, timer_cb, self);
   return FALSE;
@@ -164,7 +166,8 @@ void free_memory(gpointer data) {
 }  // namespace
 
 void window_memory_start(GtkWindow* window) {
-  auto* self = new WindowMemory{window, 0, {0, 0, 1280, 720}, FALSE, FALSE, FALSE};
+  auto* self = new WindowMemory{window, 0, {0, 0, 1280, 720}, FALSE, FALSE, FALSE,
+                                FALSE};
   if (load(self)) {
     Rect place = self->place;
     if (can_place(window) && self->has_position) {
@@ -202,6 +205,7 @@ void window_memory_stop(GtkWindow* window) {
 void window_memory_return(GtkWindow* window) {
   auto* self =
       static_cast<WindowMemory*>(g_object_get_data(G_OBJECT(window), kName));
+  if (self->is_paused) return;
   // Otherwise the desktop looks for a new place. A maximized window would also
   // forget how large it was before.
   if (can_place(window) && self->has_position) {
@@ -216,4 +220,18 @@ void window_memory_return(GtkWindow* window) {
                            self->place.left, self->place.top,
                            self->place.width, self->place.height);
   }
+}
+
+void window_memory_pause(GtkWindow* window) {
+  window_memory_stop(window);
+  auto* self =
+      static_cast<WindowMemory*>(g_object_get_data(G_OBJECT(window), kName));
+  self->is_paused = TRUE;
+}
+
+void window_memory_resume(GtkWindow* window) {
+  auto* self =
+      static_cast<WindowMemory*>(g_object_get_data(G_OBJECT(window), kName));
+  self->is_paused = FALSE;
+  window_memory_return(window);
 }

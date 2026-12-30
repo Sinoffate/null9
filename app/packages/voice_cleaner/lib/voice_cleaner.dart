@@ -33,7 +33,16 @@ class VoiceCleaner {
   bool _isConnected = false;
   bool _isStarted = false;
 
-  bool get isSupported => _system == 'linux' || _system == 'windows';
+  bool get isSupported => _runsOn(_system);
+
+  static bool _runsOn(String system) =>
+      system == 'linux' || system == 'windows';
+
+  /// Whether to do as little as possible, and to turn everything into silence meanwhile.
+  /// Call this only while nobody hears the microphone. [start] always wakes it.
+  static void rest(bool rests, {@visibleForTesting String? system}) {
+    if (_runsOn(system ?? Platform.operatingSystem)) rust.rest(rests);
+  }
 
   /// Returns at once. Call this on the main thread, before the microphone opens.
   void start() {

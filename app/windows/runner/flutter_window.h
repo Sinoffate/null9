@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "edge_window.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "win32_window.h"
@@ -42,6 +43,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<StreamWindows> stream_windows_;
 
   WindowMemory memory_;
+  EdgeWindow edge_{memory_};
   Tray tray_;
 };
 
