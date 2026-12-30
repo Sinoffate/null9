@@ -101,7 +101,7 @@ For [#595](https://github.com/Sinoffate/null9/issues/595).
 | From | What |
 | --- | --- |
 | The server | The effect, the frame and the banner of each person, and whether the banner is off on this server |
-| | One change for one press on "Save", and how long to wait after too many |
+| | How long to wait after too many changes. The banner counts as one, the effect and the frame together as another |
 | | Whether this person may turn off banners |
 
 ## Sound packs
