@@ -851,6 +851,18 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<List<Pin>> pins(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/pins'),
+    (json) => listOf(json['pins'], Pin.fromJson),
+  );
+
+  @override
+  Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
+    _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
+    Message.fromJson,
+  );
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 
