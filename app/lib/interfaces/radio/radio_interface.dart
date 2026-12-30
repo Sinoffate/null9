@@ -113,7 +113,11 @@ class _RadioInterfaceState extends State<RadioInterface> {
     // On a huge screen it stands in the middle of its shelf, no larger than it is useful.
     final width = min(box.maxWidth - 40, 1800.0);
     final height = min(box.maxHeight, 1040.0);
-    final tubes = (height * 0.34 - 82).clamp(120.0, 250.0);
+    // Two warnings above it can take half of a small window. The keys need the room then.
+    final tubes = (height * 0.34 - 82).clamp(
+      height < 440 ? 94.0 : 120.0,
+      250.0,
+    );
     final left = (box.maxWidth - width) / 2;
     final above = (box.maxHeight - height) * 0.7;
     final front = Rect.fromLTWH(

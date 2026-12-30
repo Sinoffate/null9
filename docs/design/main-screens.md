@@ -696,8 +696,7 @@ product's name or logo for it.
 An interface is another way to lay out the whole app. The normal view, which the rest of this
 page describes, stays the default. On a computer, people choose one under Look in the
 settings, from cards with a small picture and one line each. The choice is kept on the device
-and is not part of a theme. While there is none besides the normal view, the settings do not
-show the choice. A phone keeps its own layout.
+and is not part of a theme. A phone keeps its own layout.
 
 These rules hold for every interface, and the app keeps the first five itself:
 
@@ -718,7 +717,9 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
-read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`).
+read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`). What
+moves in a drawn scene does so through `SceneMotion`, or step by step through `SceneBeat`. Both
+rest while Null9 is not in front and for people who want less motion.
 
 ### Command line
 
@@ -772,6 +773,45 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
 - The usual panel about the call and the four buttons stand below the water. "Surface" leaves.
 - The fish move only while someone in the call talks, the window is in front and the system
   does not ask for less motion.
+
+### Role-playing game
+
+![The role-playing game with a monster, four people in the call and the menu](desktop-game.png)
+
+The people in the call are the party, and "The Backlog" is a monster made of the messages that
+are unread on this server. It says how many there are, and its bar falls only when the app
+marks messages as read. Its bar is full at the most that was unread since the person last had
+read everything, or came back to this interface. Once all is read, a chest stands in its place.
+
+![Reading a channel, with the monster and the party at the side](desktop-game-reading.png)
+
+- **Menu.** Read, Travel (the voice channels), Items (the person's own soundboard), Volume,
+  People and More are above a line. Mute, Deafen, Share and Run are below it, and stay there
+  however large the text or small the window is. "Run" leaves the call at once, and its
+  tooltip and spoken name say "Leave call". The arrow keys and Enter work all of it.
+- **Lines.** What happened is told in one line, such as "The Backlog takes 5 damage." It is
+  told after the app did it, and goes away once it is no longer true.
+- **Call.** The window at the top left is the call panel of the normal view without its four
+  buttons, so it has the same signs for encryption, recording and the microphone. The window
+  at the bottom right has everything about each person that the normal view says.
+- **Figures.** They get smaller the more people there are. Those who don't fit are behind
+  "and 20 more", and whoever talks always has a place. A click on someone opens the same menu
+  as in the normal view. On a very wide screen the windows stay together in the middle.
+- **Motion.** While someone talks, they hop and the monster sways, about once a second.
+  Nothing moves while the call is silent, the window is not in front, the person is alone or
+  in no call, or wants less motion.
+- **Lists.** They end on a whole row, with a small arrow while there is more. Unread channels
+  come first.
+- **Letters.** The game's own words are in a pixel font. Whatever people wrote, such as
+  messages and names, and all numbers are in the app's font, because they have to be easy to
+  read.
+- **Colours.** It has a palette of its own, all in `game_colours.dart`, whatever theme the
+  person uses. The drawings are ours, and are in the code as rows of letters.
+
+![Two warnings above the game in a small window](desktop-game-warnings.png)
+
+When warnings above it take the room in a small window, the scene goes first. The menu and
+everything about the call stay.
 
 ## When something is missing or wrong
 

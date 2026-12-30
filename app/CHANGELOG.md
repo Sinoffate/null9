@@ -91,6 +91,9 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
+- On a computer, turn the whole app into an old role-playing game, under Look in the settings.
+  The people in your call are your party, and unread messages are a monster that you beat by
+  reading. "Normal view" at the top brings you back.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
