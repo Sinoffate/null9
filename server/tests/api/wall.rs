@@ -245,7 +245,13 @@ async fn anyone_in_a_picture_takes_it_off_without_being_named(db: PgPool) {
         put_up(who, &message).await.ok(409);
     }
     let log = ann.get(&format!("/servers/{id}/log?action=picture_taken_off")).await.ok(200);
-    assert_eq!(log["entries"], json!([]));
+    // The log says that it happened, and names only the poster.
+    let entries = log["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!((&entries[0]["actor_id"], &entries[0]["user_id"]), (&Value::Null, &json!(bob.id)));
+    let expected = json!({ "message_id": message["id"], "pictures": 1, "shows_me": true });
+    assert_eq!(entries[0]["details"], expected);
+    assert!(!log.to_string().contains(&eve.id));
     let kept: String =
         sqlx::query_scalar("SELECT wall::text FROM wall").fetch_one(&server.db).await.unwrap();
     assert!(!kept.contains(&eve.id), "{kept}");

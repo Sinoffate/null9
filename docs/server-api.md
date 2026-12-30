@@ -491,7 +491,7 @@ or name of a person.
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
-| `picture_taken_off` | `message_id`, `pictures` (how many). Only when a moderator takes another person's picture off the [wall](#photo-wall) that they did not put up. `user_id` is who posted it |
+| `picture_taken_off` | `message_id`, `pictures` (how many). When a moderator takes another person's picture off the [wall](#photo-wall) that they did not put up, or when someone sends `shows_me`. The second has `shows_me: true`, and `actor_id` is `null`, because the log never says who it was. `user_id` is who posted it |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |

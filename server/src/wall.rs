@@ -248,17 +248,21 @@ pub async fn set(
     } else {
         taken = pictures.into_iter().filter(|p| p.put_at.is_some()).collect();
         let may = is_poster || taken.iter().all(|p| p.put_by == Some(caller.user_id));
+        let entry = Entry::new("picture_taken_off")
+            .place(Place::Channel(message.channel_id))
+            .person(message.author_id)
+            .detail("message_id", message_id)
+            .detail("pictures", taken.len());
         if body.shows_me {
             app.limits.shows_me(caller.user_id, taken.len())?;
+            if !taken.is_empty() {
+                // The log says that it happened, and never who it was.
+                let entry = entry.detail("shows_me", true);
+                entry.add_by(&mut tx, access.server_id, None).await?;
+            }
         } else if !may {
             access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
-            Entry::new("picture_taken_off")
-                .place(Place::Channel(message.channel_id))
-                .person(message.author_id)
-                .detail("message_id", message_id)
-                .detail("pictures", taken.len())
-                .add(&mut tx, &access)
-                .await?;
+            entry.add(&mut tx, &access).await?;
         }
         let ids: Vec<Uuid> = taken.iter().map(|p| p.id).collect();
         take_off(&mut tx, &ids, is_poster || body.shows_me, body.shows_me).await?;
