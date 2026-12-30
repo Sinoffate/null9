@@ -131,6 +131,7 @@ class LabelledField extends StatelessWidget {
     this.isSecret = false,
     this.isEnabled = true,
     this.autofocus = false,
+    this.focusNode,
     this.keyboardType,
     this.autofillHints,
     this.onSubmitted,
@@ -152,6 +153,7 @@ class LabelledField extends StatelessWidget {
   final bool isSecret;
   final bool isEnabled;
   final bool autofocus;
+  final FocusNode? focusNode;
   final TextInputType? keyboardType;
   final Iterable<String>? autofillHints;
   final VoidCallback? onSubmitted;
@@ -171,6 +173,7 @@ class LabelledField extends StatelessWidget {
           controller: controller,
           enabled: isEnabled,
           autofocus: autofocus,
+          focusNode: focusNode,
           obscureText: isSecret,
           minLines: lines,
           maxLines: lines,

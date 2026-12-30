@@ -43,6 +43,14 @@ class GuestSession extends Session {
   @override
   Friends? get friends => null;
 
+  @override
+  bool get isHereToListen => !guestServer.pass.maySpeak;
+
+  /// Whoever made the pass may have been muted, which is not for a guest to know.
+  @override
+  String muteReason(Channel channel) =>
+      isHereToListen ? 'You are here to listen' : "You can't speak right now";
+
   // The key of a guest is gone after the call, and so are those that they compared.
   @override
   bool canRemember(String userId) => false;

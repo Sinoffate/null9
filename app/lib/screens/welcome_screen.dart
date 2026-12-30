@@ -4,6 +4,7 @@ import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../certificates/card_order.dart';
+import '../guests/models.dart';
 import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../state/app_model.dart';
@@ -197,6 +198,12 @@ class _FormState extends State<_Form> {
               proof: proof,
             );
           }
+        case _Step.invite
+            when widget.app.settings.triesLater &&
+                GuestLink.read(_invite.text.trim()) != null:
+          widget.app.openGuestLink(GuestLink.read(_invite.text.trim())!);
+          // Nobody needs it twice.
+          _invite.clear();
         case _Step.invite:
           final invitation = Invitation.parse(_invite.text);
           _host = await widget.app.about(invitation.address);

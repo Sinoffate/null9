@@ -1,0 +1,469 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/guests/models.dart';
+import 'package:null9/invites/invite_links.dart';
+
+import '../permissions/open_app.dart';
+import 'fake_guest_api.dart';
+
+const _code = 'AAAAAAAAAAAAAAAAAAAAAA';
+const _link = 'null9://friends.example.org/guest#$_code';
+const _me = FakeGuestApi.guestId;
+
+/// The pages of someone who is a guest, or about to be one.
+void main() {
+  late OpenApp it;
+  setUp(() {
+    it = OpenApp();
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    it.links = InviteLinks(it.settings);
+  });
+
+  FakeGuestApi server() => it.guestApi.guests;
+
+  Future<void> openLink(WidgetTester tester, [String link = _link]) async {
+    it.links!.open(link);
+    await tester.pumpAndSettle();
+  }
+
+  void people(Json others, {bool maySpeak = true}) => it.guestLive.push({
+    'type': 'people',
+    'may_speak': maySpeak,
+    'people': {
+      ...others,
+      _me: {'display_name': 'Lou', 'is_guest': true, 'guest_of': 'ann'},
+    },
+  });
+  const ann = {'display_name': 'Ann', 'picture': null, 'is_guest': false};
+
+  void inCall({bool maySpeak = true}) => it.calls.state.value = CallState(
+    phase: CallPhase.inCall,
+    maySpeak: maySpeak,
+    isMuted: true,
+    code: '01234 56789 01234 56789 01234 56789',
+    people: const [
+      CallPerson(
+        id: 'ann:1',
+        name: 'Ann',
+        isMe: false,
+        isMuted: false,
+        isEncrypted: true,
+        deviceKey: 'key of ann',
+      ),
+      CallPerson(
+        id: '$_me:${FakeGuestApi.sessionId}',
+        name: 'Lou',
+        isMe: true,
+        isMuted: true,
+        isEncrypted: true,
+        deviceKey: 'mine',
+      ),
+    ],
+  );
+
+  Future<void> toOffer(WidgetTester tester) async {
+    await openLink(tester);
+    await tapOn(tester, find.text('Go on'));
+  }
+
+  Future<void> connected(WidgetTester tester) async {
+    await tester.pump();
+    it.guestLive.push({
+      'type': 'ready',
+      'channel_id': 'workshop',
+      'user_id': _me,
+      'session_id': FakeGuestApi.sessionId,
+      'expires_at': server().expiresAt.toUtc().toIso8601String(),
+    });
+    await tester.pump();
+    people({'ann': ann}, maySpeak: server().maySpeak);
+    await tester.pumpAndSettle();
+    inCall(maySpeak: server().maySpeak);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> toCall(WidgetTester tester) async {
+    await toOffer(tester);
+    await tester.enterText(field('Your name in this call'), 'Lou');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Join the call'));
+    await tester.pump();
+    await tester.tap(find.text('Join the call'));
+    await connected(tester);
+  }
+
+  testDesktop('a link only asks, and shows no more than the address', (
+    tester,
+  ) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await openLink(tester);
+    expect(find.text('Join a call as a guest?'), findsOne);
+    expect(find.text('friends.example.org'), findsOne);
+    expect(it.guestApi.log, isEmpty);
+    await tapOn(tester, find.text('Not now'));
+    expect(find.text('Join a server'), findsOne);
+    expect(it.guestApi.log, isEmpty);
+  });
+
+  testDesktop('without the switch for later features, it does nothing', (
+    tester,
+  ) async {
+    it.settings.triesLater = false;
+    it.isSignedIn = false;
+    await it.open(tester);
+    await openLink(tester);
+    expect(find.text('Join a call as a guest?'), findsNothing);
+  });
+
+  testDesktop('a pasted link asks too', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await tapOn(tester, find.text('I have an invite'));
+    await tester.enterText(
+      field('Invite or setup code'),
+      ' https://friends.example.org/guest#$_code ',
+    );
+    await tapOn(tester, find.text('Continue'));
+    expect(find.text('Join a call as a guest?'), findsOne);
+    expect(it.guestApi.log, isEmpty);
+  });
+
+  testDesktop('someone who is signed in can paste one as well', (tester) async {
+    await it.open(tester);
+    await tapOn(tester, find.byTooltip('Add a server'));
+    await tester.enterText(
+      field('Invite'),
+      'https://friends.example.org/guest#$_code',
+    );
+    await tapOn(tester, find.text('Use invite'));
+    expect(find.text('Join a call as a guest?'), findsOne);
+  });
+
+  testDesktop('it says everything before joining, and needs a name', (
+    tester,
+  ) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    server().isRecorded = true;
+    await toOffer(tester);
+    expect(
+      find.textContaining('Workshop on nullHybrid', findRichText: true),
+      findsOne,
+    );
+    expect(find.textContaining('Ann invites you'), findsOne);
+    expect(find.text('Run by Jo Example, jo@example.org'), findsOne);
+    expect(find.textContaining('For people from 16 years on'), findsOne);
+    expect(find.text('Someone in the call is recording now'), findsOne);
+    expect(isEnabled(tester, 'Join the call'), isFalse);
+    server().isRecorded = false;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Someone in the call is recording now'), findsNothing);
+    await tester.enterText(field('Your name in this call'), 'Lou');
+    await tester.pump();
+    expect(isEnabled(tester, 'Join the call'), isTrue);
+  });
+
+  testDesktop('a pass for listening says so', (tester) async {
+    it.isSignedIn = false;
+    server().maySpeak = false;
+    await it.open(tester);
+    await toOffer(tester);
+    expect(find.text('You hear the call and see what is shared'), findsOne);
+    await tester.enterText(field('Your name in this call'), 'Lou');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Join the call'));
+    await tester.pump();
+    await tester.tap(find.text('Join the call'));
+    await connected(tester);
+    expect(find.text('You are here to listen'), findsWidgets);
+    expect(find.text('Unmute'), findsNothing);
+    expect(find.text('Deafen'), findsOne);
+  });
+
+  for (final (problem, title) in const [
+    (ApiProblem.passNotValid, "This guest pass doesn't work"),
+    (ApiProblem.guestsOff, "This server can't take guests"),
+    (ApiProblem.tooFast, 'Too many tries'),
+    (ApiProblem.offline, 'friends.example.org does not answer'),
+  ]) {
+    testDesktop('says "$title"', (tester) async {
+      it.isSignedIn = false;
+      await it.open(tester);
+      server().lookFailure = ApiException(problem, 'No.');
+      await toOffer(tester);
+      expect(find.text(title), findsOne);
+      if (problem == ApiProblem.offline) {
+        server().lookFailure = null;
+        await tapOn(tester, find.text('Try again'));
+        expect(find.text('Join the call'), findsOne);
+      } else {
+        await tapOn(tester, find.text('Close'));
+        expect(find.text('Join a server'), findsOne);
+      }
+    });
+  }
+
+  testDesktop('waits for a member, and goes on by itself', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    server().isSomeoneThere = false;
+    await toOffer(tester);
+    expect(find.text('Nobody is there yet'), findsOne);
+    server().isSomeoneThere = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Join the call'), findsOne);
+  });
+
+  testDesktop('a name in use stays in the field', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toOffer(tester);
+    server().joinFailure = const ApiException(ApiProblem.nameInUse, 'No.');
+    await tester.enterText(field('Your name in this call'), 'Mak0');
+    await tester.pump();
+    await tapOn(tester, find.text('Join the call'));
+    expect(
+      find.text('This name is in use here. Choose another one.'),
+      findsOne,
+    );
+    expect(find.text('Mak0'), findsOne);
+    await tester.enterText(field('Your name in this call'), 'Lou');
+    await tester.pump();
+    expect(find.textContaining('This name is in use'), findsNothing);
+  });
+
+  testDesktop('no room for more guests', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toOffer(tester);
+    server().joinFailure = const ApiException(ApiProblem.tooManyGuests, 'No.');
+    await tester.enterText(field('Your name in this call'), 'Lou');
+    await tester.pump();
+    await tapOn(tester, find.text('Join the call'));
+    expect(find.text('The call has no room for more guests'), findsOne);
+  });
+
+  testDesktop('the call shows only what a guest can do', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    expect(find.text('You are a guest'), findsOne);
+    expect(find.textContaining('You see this call'), findsOne);
+    expect(find.text('Unmute'), findsOne);
+    expect(find.text('Deafen'), findsOne);
+    expect(find.text('Leave'), findsOne);
+    for (final absent in ['Share', 'Camera', 'More', 'Record this call']) {
+      expect(find.text(absent), findsNothing, reason: absent);
+    }
+    await tapOn(tester, find.text('Unmute'));
+    expect(it.calls.state.value.isMuted, isFalse);
+  });
+
+  testDesktop('a guest whose host is muted is not told why', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    people({'ann': ann}, maySpeak: false);
+    await tester.pumpAndSettle();
+    inCall(maySpeak: false);
+    await tester.pumpAndSettle();
+    expect(find.textContaining("You can't speak right now"), findsWidgets);
+    expect(find.textContaining('Muted by'), findsNothing);
+  });
+
+  testDesktop('leaving uses up the pass, and one page says so', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    server().lookFailure = const ApiException(ApiProblem.passNotValid, 'No.');
+    await tapOn(tester, find.text('Leave'));
+    expect(it.guestApi.log, contains('guest leaves'));
+    expect(find.text('You have left the call'), findsOne);
+    expect(find.textContaining('Your pass is used up'), findsOne);
+    await tapOn(tester, find.text('Close'));
+    expect(find.text('Join a server'), findsOne);
+  });
+
+  testDesktop('a pass for several people still works after leaving', (
+    tester,
+  ) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    await tapOn(tester, find.text('Leave'));
+    expect(find.textContaining('The link still works'), findsOne);
+  });
+
+  testDesktop('the end is said 5 minutes and one minute before', (
+    tester,
+  ) async {
+    it.isSignedIn = false;
+    server().expiresAt = tester.binding.clock.now().add(
+      const Duration(minutes: 7),
+    );
+    await it.open(tester);
+    await toCall(tester);
+    expect(find.textContaining('Your pass ends in 5 minutes'), findsNothing);
+    await tester.pump(const Duration(minutes: 2, seconds: 1));
+    await tester.pump();
+    expect(find.textContaining('Your pass ends in 5 minutes'), findsOne);
+    await tapOn(tester, find.text('All right'));
+    expect(find.textContaining('Your pass ends in 5 minutes'), findsNothing);
+    await tester.pump(const Duration(minutes: 4, seconds: 10));
+    await tester.pump();
+    expect(find.textContaining(RegExp(r'ends in \d+ seconds')), findsOne);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Your pass has ended'), findsOne);
+    expect(find.textContaining('This device has deleted its key'), findsOne);
+    expect(it.guestStore.saved, isNull);
+  });
+
+  testDesktop('says that every member left', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    people(const {});
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.textContaining('Everyone from nullHybrid has left'), findsOne);
+    await tapOn(tester, find.text('Leave now'));
+    expect(find.text('You have left the call'), findsOne);
+  });
+
+  group('for someone with servers of their own', () {
+    testDesktop('the call stays in reach on every page', (tester) async {
+      await it.open(tester);
+      await toCall(tester);
+      expect(find.text('You are a guest'), findsOne);
+      await tapOn(tester, find.text('nullHybrid').first);
+      expect(find.text('You are a guest'), findsNothing);
+      expect(find.text('Server settings'), findsOne);
+      expect(find.textContaining('Guest in Workshop'), findsOne);
+      await tapOn(tester, find.text('Unmute'));
+      expect(it.calls.state.value.isMuted, isFalse);
+      await tapOn(tester, find.text('Open'));
+      expect(find.text('You are a guest'), findsOne);
+    });
+
+    testDesktop('joining as a guest leaves their call, after a word', (
+      tester,
+    ) async {
+      await it.open(tester);
+      await it.session.joinCall(it.session.channelHere('room')!);
+      it.calls.state.value = const CallState(phase: CallPhase.inCall);
+      await tester.pumpAndSettle();
+      await openLink(tester);
+      // Nothing covers a call by itself.
+      expect(find.text('Join a call as a guest?'), findsNothing);
+      await tapOn(tester, find.text('Look at it'));
+      await tapOn(tester, find.text('Go on'));
+      expect(
+        find.textContaining('You are in Staff room on nullHybrid'),
+        findsOne,
+      );
+      await tester.enterText(field('Your name in this call'), 'Lou');
+      await tester.pump();
+      expect(it.session.callChannel, isNotNull);
+      await tester.ensureVisible(find.text('Leave it and join'));
+      await tester.pump();
+      await tester.tap(find.text('Leave it and join'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(it.session.callChannel, isNull);
+      await connected(tester);
+      expect(find.text('You are a guest'), findsOne);
+    });
+
+    testDesktop('a member needs no pass', (tester) async {
+      it.api.serverList = [serverWith()];
+      it.api.guests.channelName = 'Staff room';
+      await it.open(tester);
+      await openLink(tester, 'null9://voice.example.org/guest#$_code');
+      await tapOn(tester, find.text('Go on'));
+      expect(find.text('You are on nullHybrid already'), findsOne);
+      await tapOn(tester, find.text('Open Staff room'));
+      expect(it.session.channel?.id, 'room');
+      expect(find.text('Server settings'), findsOne);
+    });
+
+    testDesktop('an end is said on whatever page they are', (tester) async {
+      await it.open(tester);
+      await toCall(tester);
+      await tapOn(tester, find.text('nullHybrid').first);
+      it.guestLive.drop(4003);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Your pass was ended'), findsOne);
+      await tapOn(tester, find.text('Close'));
+      expect(find.textContaining('Your pass was ended'), findsNothing);
+    });
+  });
+
+  group('after a crash', () {
+    GuestStay stay(DateTime end) => GuestStay(
+      address: GuestLink.read(_link)!.address,
+      token: 'guest-token',
+      userId: _me,
+      sessionId: FakeGuestApi.sessionId,
+      channelId: 'workshop',
+      expiresAt: end,
+      serverName: 'nullHybrid',
+      channelName: 'Workshop',
+      madeBy: 'Ann',
+      name: 'Lou',
+    );
+
+    testDesktop('the pass can still be used', (tester) async {
+      it.isSignedIn = false;
+      it.guestStore.saved = stay(
+        tester.binding.clock.now().add(const Duration(hours: 1)),
+      ).encode(null);
+      await it.open(tester);
+      expect(
+        find.textContaining('You are still a guest in Workshop'),
+        findsOne,
+      );
+      await tester.tap(find.text('Go back'));
+      await connected(tester);
+      expect(find.text('You are a guest'), findsOne);
+    });
+
+    testDesktop('one that ended is said beside the servers', (tester) async {
+      it.guestStore.saved = stay(
+        tester.binding.clock.now().subtract(const Duration(hours: 1)),
+      ).encode(null);
+      await it.open(tester);
+      expect(find.textContaining('Your pass has ended'), findsOne);
+      expect(find.text('Server settings'), findsOne);
+      expect(it.guestStore.saved, isNull);
+      await tapOn(tester, find.text('Close'));
+      expect(find.textContaining('Your pass has ended'), findsNothing);
+    });
+  });
+
+  for (final isDark in [true, false]) {
+    testWidgets('fits a phone with large text ($isDark)', (tester) async {
+      it.isSignedIn = false;
+      tester.platformDispatcher.textScaleFactorTestValue = isDark ? 2 : 1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await it.open(tester, size: phone);
+      await toCall(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        find.textContaining('You are a guest of Ann', findRichText: true),
+        findsOne,
+      );
+      expect(find.text('Leave'), findsOne);
+      expect(find.byTooltip('Back'), findsNothing);
+      await tapOn(tester, find.text('Leave'));
+      expect(find.text('You have left the call'), findsOne);
+    });
+  }
+}

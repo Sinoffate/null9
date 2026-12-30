@@ -62,6 +62,8 @@ import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
+import '../guests/guest_mark.dart';
+import 'bar_tab.dart';
 import 'beside.dart';
 import 'call_bar.dart';
 import 'call_errors.dart';
@@ -2270,18 +2272,40 @@ class _TopBar extends StatelessWidget {
                 child: Row(
                   children: [
                     for (final server in session.servers)
-                      _ServerTab(
-                        session: session,
-                        server: server,
-                        onTap: () {
-                          session.selectServer(server.id);
-                          onServer?.call();
-                        },
+                      () {
+                        final isOpen = server.id == session.serverId;
+                        final hasUnread =
+                            !isOpen && session.hasUnread(server.id);
+                        return BarTab(
+                          text: server.name,
+                          label:
+                              '${server.name}, server'
+                              '${hasUnread ? ', unread' : ''}',
+                          isOpen: isOpen,
+                          hasUnread: hasUnread,
+                          onTap: () {
+                            session.selectServer(server.id);
+                            onServer?.call();
+                          },
+                        );
+                      }(),
+                    // The call that this person is in as a guest, on whatever server.
+                    if (app.visit?.stay case final stay?
+                        when !app.visit!.isOver)
+                      BarTab(
+                        icon: guestIcon,
+                        text: stay.channelName,
+                        label: '${stay.channelName}, as a guest',
+                        onTap: app.showVisit,
                       ),
                     IconButton(
                       tooltip: 'Add a server',
                       color: palette.listMuted,
-                      onPressed: () => showAddServerDialog(context, session),
+                      onPressed: () => showAddServerDialog(
+                        context,
+                        session,
+                        onPass: app.openGuestLink,
+                      ),
                       icon: const Icon(Icons.add),
                     ),
                   ],
@@ -2375,70 +2399,6 @@ class _SettingsButton extends StatelessWidget {
           onPressed: onPressed,
           icon: icon,
           label: const Text('Settings'),
-        ),
-      ),
-    );
-  }
-}
-
-class _ServerTab extends StatelessWidget {
-  const _ServerTab({
-    required this.session,
-    required this.server,
-    required this.onTap,
-  });
-
-  final Session session;
-  final ServerSummary server;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final isOpen = server.id == session.serverId;
-    final hasUnread = !isOpen && session.hasUnread(server.id);
-    final corner = palette.corners.topLeft;
-    final shape = BorderRadius.only(topLeft: corner, topRight: corner);
-    return Semantics(
-      button: true,
-      selected: isOpen,
-      label: '${server.name}, server${hasUnread ? ', unread' : ''}',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: isOpen ? palette.list : Colors.transparent,
-        borderRadius: shape,
-        child: InkWell(
-          borderRadius: shape,
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(
-              minHeight: palette.tabHeight,
-              maxWidth: 260,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Flexible(
-                  child: Text(
-                    server.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: isOpen || hasUnread
-                          ? palette.listText
-                          : palette.listMuted,
-                      fontWeight: isOpen || hasUnread ? FontWeight.bold : null,
-                    ),
-                  ),
-                ),
-                if (hasUnread)
-                  Icon(Icons.circle, size: 8, color: palette.listAccent),
-              ],
-            ),
-          ),
         ),
       ),
     );

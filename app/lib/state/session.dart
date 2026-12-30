@@ -2554,6 +2554,9 @@ class Session extends ChangeNotifier {
   /// Who muted this person, by channel. Nobody says so after starting again.
   final Map<String, String> _mutedBy = {};
 
+  /// Whether nothing would ever let this person speak in their call.
+  bool get isHereToListen => false;
+
   /// Why this person may not speak in the call in [channel].
   String muteReason(Channel channel) => channel.isMutedHere
       ? 'Muted by ${_mutedBy[channel.id] ?? 'a moderator'}'

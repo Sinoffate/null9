@@ -150,6 +150,8 @@ Future<void> main(List<String> arguments) async {
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectGuest: connectGuest,
+    guestStore: SystemSecret.guest(settings),
     settings: settings,
     soundPlayer: soundPlayer,
     // Nobody can turn this one off, or make it quieter.

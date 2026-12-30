@@ -19,6 +19,7 @@ class FakeGuestApi implements GuestApi {
 
   late DateTime expiresAt = DateTime.now().add(const Duration(hours: 4));
   bool maySpeak = true;
+  String channelName = 'Workshop';
   bool isRecorded = false;
   bool isSomeoneThere = true;
 
@@ -36,7 +37,7 @@ class FakeGuestApi implements GuestApi {
     if (lookFailure case final failure?) throw failure;
     return GuestOffer(
       serverName: 'nullHybrid',
-      channelName: 'Workshop',
+      channelName: channelName,
       madeBy: 'Ann',
       expiresAt: expiresAt,
       maySpeak: maySpeak,

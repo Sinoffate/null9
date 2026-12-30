@@ -203,7 +203,8 @@ class CallActions {
 
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
-      _state.phase == CallPhase.inCall &&
+      !_session.isGuest &&
+          _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
           canShare(_calls)
@@ -216,7 +217,8 @@ class CallActions {
 
   /// Shows the person their own picture. Nothing is sent before they say so there.
   Future<void> Function()? get camera =>
-      _state.phase == CallPhase.inCall &&
+      !_session.isGuest &&
+          _state.phase == CallPhase.inCall &&
           _session.callCameraLimits != null &&
           !_session.isCameraOn &&
           _session.cameraRefusal == null
@@ -310,25 +312,28 @@ List<CallControl> callControls(
   final maySpeak = actions.maySpeak;
   final isJoining =
       state.phase == CallPhase.joining || state.phase == CallPhase.idle;
+  // The server takes neither from a guest.
+  final sends = !session.isGuest;
   return [
-    (
-      icon: state.isMuted || !maySpeak
-          ? Icons.mic_off_outlined
-          : state.isMicrophoneOpen
-          ? Icons.mic
-          : Icons.mic_none,
-      text: !maySpeak
-          ? 'Muted'
-          : state.isMuted
-          ? 'Unmute'
-          : 'Mute',
-      command: state.isMuted ? 'unmute' : 'mute',
-      label: maySpeak ? null : session.muteReason(channel),
-      isOn: state.isMuted,
-      isLeave: false,
-      isTaken: !maySpeak,
-      onTap: actions.mute,
-    ),
+    if (!session.isHereToListen)
+      (
+        icon: state.isMuted || !maySpeak
+            ? Icons.mic_off_outlined
+            : state.isMicrophoneOpen
+            ? Icons.mic
+            : Icons.mic_none,
+        text: !maySpeak
+            ? 'Muted'
+            : state.isMuted
+            ? 'Unmute'
+            : 'Mute',
+        command: state.isMuted ? 'unmute' : 'mute',
+        label: maySpeak ? null : session.muteReason(channel),
+        isOn: state.isMuted,
+        isLeave: false,
+        isTaken: !maySpeak,
+        onTap: actions.mute,
+      ),
     (
       icon: state.isDeafened
           ? Icons.headset_off_outlined
@@ -344,7 +349,7 @@ List<CallControl> callControls(
       isTaken: false,
       onTap: actions.deafen,
     ),
-    if (hasCamera && session.callCameraLimits != null)
+    if (sends && hasCamera && session.callCameraLimits != null)
       if (actions.stopCamera case final stop?)
         (
           icon: Icons.videocam_off_outlined,
@@ -367,7 +372,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && canShare(calls))
+    if (sends && hasShare && canShare(calls))
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (
@@ -423,6 +428,7 @@ class CallBar extends StatelessWidget {
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.above,
   });
 
   final Session session;
@@ -459,6 +465,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether a stream is on screen, whose page has all that the panels here have.
   final bool isStreamOpen;
+
+  /// Stands right above the buttons. A guest reads there when their pass ends.
+  final Widget? above;
 
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
@@ -554,7 +563,10 @@ class CallBar extends StatelessWidget {
         final togglePriority = actions.priority;
         final openSoundboard = isIn ? onSoundboard : null;
         final mayAskToRecord =
-            isIn && calls.canRecord && recordings.own == null;
+            isIn &&
+            !session.isGuest &&
+            calls.canRecord &&
+            recordings.own == null;
         final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
         final openCamera = isPhone && !isCallOpen ? actions.camera : null;
         final more =
@@ -724,6 +736,7 @@ class CallBar extends StatelessWidget {
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
+        final above = this.above;
         if (isTyping || isLow) {
           final isLong =
               isIn &&
@@ -736,6 +749,7 @@ class CallBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ?recorded,
+                ?above,
                 if (!isTyping)
                   ...shares
                 else if (calls.streaming.state.value.isOn)
@@ -812,6 +826,7 @@ class CallBar extends StatelessWidget {
                     ?recorded,
                     ...shares,
                     ?seenLine,
+                    ?above,
                     Column(
                       children: [
                         Row(
@@ -885,6 +900,7 @@ class CallBar extends StatelessWidget {
                       ...panels,
                     ],
                     ?seenLine,
+                    ?above,
                     if (sends.isNotEmpty)
                       Row(
                         spacing: 6,

@@ -80,36 +80,6 @@ class GuestMark extends StatelessWidget {
   }
 }
 
-/// A name with the mark below it, where someone is a guest.
-class NameWithMark extends StatelessWidget {
-  const NameWithMark({
-    super.key,
-    required this.session,
-    required this.userId,
-    required this.child,
-    this.isOnList = false,
-  });
-
-  final Session session;
-  final String userId;
-
-  /// The name.
-  final Widget child;
-  final bool isOnList;
-
-  @override
-  Widget build(BuildContext context) =>
-      switch (GuestMark.of(session, userId, isOnList: isOnList)) {
-        final mark? => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [child, mark],
-        ),
-        null => child,
-      };
-}
-
 /// Says for a moment that a guest came into the call in [channel].
 class GuestArrivals extends StatefulWidget {
   const GuestArrivals({

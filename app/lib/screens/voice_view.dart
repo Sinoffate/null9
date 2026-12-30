@@ -494,7 +494,7 @@ class _InCallState extends State<_InCall> {
                   'Reconnecting. Sound and sharing start again by themselves '
                   'once encryption is checked.',
             ),
-          if (state.phase == CallPhase.inCall && !maySpeak)
+          if (state.phase == CallPhase.inCall && !maySpeak && !session.isGuest)
             Note(
               icon: Icons.mic_off_outlined,
               text:
@@ -590,7 +590,9 @@ class _PhoneCamera extends StatelessWidget {
   Widget build(BuildContext context) {
     final places = CallPlaces.of(context);
     final CallPlaces(:session, :settings, :priority) = places;
-    if (session.callCameraLimits == null) return const SizedBox.shrink();
+    if (session.isGuest || session.callCameraLimits == null) {
+      return const SizedBox.shrink();
+    }
     if (session.isCameraOn) {
       return FilledButton.tonalIcon(
         onPressed: session.calls.cameras.turnAround,

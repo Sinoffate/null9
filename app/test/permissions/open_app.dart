@@ -6,6 +6,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
@@ -27,6 +28,7 @@ import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_releases.dart';
+import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../notifications/fake_notices.dart';
@@ -218,6 +220,13 @@ class OpenApp {
   /// Null leaves the frame of the window to the system.
   WindowFrame? frame;
 
+  /// The server that this person can be a guest on, at `friends.example.org`.
+  final guestApi = FakeNull9Api();
+  final guestLive = FakeLive();
+  final guestStore = FakeSecretStore();
+  InviteLinks? links;
+  bool isSignedIn = true;
+
   final store = FakeSettingsStore();
   late final settings = Settings(store);
 
@@ -245,11 +254,13 @@ class OpenApp {
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
       store: FakeSessionStore()
-        ..saved = SavedSession(
-          ServerAddress.parse('voice.example.org'),
-          'token',
-          api.account,
-        ),
+        ..saved = isSignedIn
+            ? SavedSession(
+                ServerAddress.parse('voice.example.org'),
+                'token',
+                api.account,
+              )
+            : null,
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
@@ -259,8 +270,11 @@ class OpenApp {
       plex: plex,
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,
-      makeApi: (_) => api,
+      makeApi: (address) => '$address'.startsWith('friends') ? guestApi : api,
       connectLive: (_, _) => live.connect(),
+      connectGuest: (_, _) => guestLive.connect(),
+      guestStore: guestStore,
+      now: tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,
       playRecordingSound: () async {
@@ -283,11 +297,12 @@ class OpenApp {
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
         frame: frame,
+        links: links,
       ),
     );
     await app.start();
     await tester.pumpAndSettle();
-    live.ready({'s1': 100});
+    if (isSignedIn) live.ready({'s1': 100});
     await tester.pumpAndSettle();
     addTearDown(app.dispose);
   }

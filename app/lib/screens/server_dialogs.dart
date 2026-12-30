@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/voice_sound.dart';
+import '../guests/models.dart';
 import '../guests/passes.dart';
 import '../invites/invite_code.dart';
 import '../permissions/channel_access.dart';
@@ -290,34 +291,46 @@ class _InviteMakerState extends State<InviteMaker> {
   );
 }
 
-Future<void> showAddServerDialog(BuildContext context, Session session) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add a server'),
-        scrollable: true,
-        content: SizedBox(
-          width: 420,
-          child: ServerAdder(
-            session: session,
-            onDone: () => Navigator.pop(context),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+Future<void> showAddServerDialog(
+  BuildContext context,
+  Session session, {
+  void Function(GuestLink pass)? onPass,
+}) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Add a server'),
+    scrollable: true,
+    content: SizedBox(
+      width: 420,
+      child: ServerAdder(
+        session: session,
+        onDone: () => Navigator.pop(context),
+        onPass: session.triesLater ? onPass : null,
       ),
-    );
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
 
 /// Joins another server with an invite, or makes one.
 class ServerAdder extends StatefulWidget {
-  const ServerAdder({super.key, required this.session, this.onDone});
+  const ServerAdder({
+    super.key,
+    required this.session,
+    this.onDone,
+    this.onPass,
+  });
 
   final Session session;
   final VoidCallback? onDone;
+
+  /// Takes the link of a guest pass. Null where nothing about guests shows.
+  final void Function(GuestLink pass)? onPass;
 
   @override
   State<ServerAdder> createState() => _ServerAdderState();
@@ -354,6 +367,11 @@ class _ServerAdderState extends State<ServerAdder> {
   }
 
   Future<void> _join() => _do(() async {
+    if (widget.onPass case final onPass?) {
+      if (GuestLink.read(_invite.text.trim()) case final pass?) {
+        return onPass(pass);
+      }
+    }
     final invite = Invitation.parse(_invite.text);
     if (invite.address != widget.session.address) {
       throw FormatException(

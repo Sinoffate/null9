@@ -212,10 +212,15 @@ class GuestVisit extends ChangeNotifier {
   bool get couldNotErase => _couldNotErase;
   bool _couldNotErase = false;
 
+  /// Whether the link lets someone in after this person left. Null while that is not known.
+  bool? get stillWorks => _stillWorks;
+  bool? _stillWorks;
+
   /// What to say about the end of the pass now.
   VisitNotice? get notice => _notice;
   VisitNotice? _notice;
   bool _hasSeenEndsSoon = false;
+  bool _hasSeenEndsNow = false;
   DateTime? _aloneSince;
 
   Null9Api? _api;
@@ -411,7 +416,7 @@ class GuestVisit extends ChangeNotifier {
       final rest = _aloneFor - now.difference(since);
       notice = IsAlone(rest.isNegative ? 0 : _seconds(rest));
     } else if (left <= const Duration(minutes: 1)) {
-      notice = EndsNow(_seconds(left));
+      notice = _hasSeenEndsNow ? null : EndsNow(_seconds(left));
     } else if (left <= _warnBefore && !_hasSeenEndsSoon) {
       notice = const EndsSoon();
     } else {
@@ -424,9 +429,11 @@ class GuestVisit extends ChangeNotifier {
 
   static int _seconds(Duration left) => (left.inMilliseconds / 1000).ceil();
 
-  /// Puts away that the pass ends in five minutes. The last minute shows all the same.
+  /// Puts away that the pass ends in five minutes, or in one. The last minute is said all
+  /// the same after the first.
   void dismissNotice() {
     _hasSeenEndsSoon = true;
+    if (_notice is EndsNow) _hasSeenEndsNow = true;
     _tick();
   }
 
@@ -475,6 +482,16 @@ class GuestVisit extends ChangeNotifier {
         await asked.guests.leave().timeout(_waitForServer);
       } on Exception {
         // Then the server ends it when it sees nobody in the call, or with the pass.
+      }
+      if (link?.code case final code?) {
+        try {
+          await asked.guests.look(code).timeout(_waitForServer);
+          _stillWorks = true;
+        } on ApiException catch (error) {
+          if (_problemOf(error) == VisitProblem.notValid) _stillWorks = false;
+        } on TimeoutException {
+          // Nobody asked for more than leaving.
+        }
       }
       if (api == null) asked.close();
     }

@@ -158,7 +158,6 @@ class AppModel extends ChangeNotifier {
 
   /// Opens the session from last time, if there is one.
   Future<void> start() async {
-    unawaited(_findVisit());
     try {
       final saved = await store.load();
       if (saved != null) {
@@ -171,6 +170,7 @@ class AppModel extends ChangeNotifier {
     }
     isStarting = false;
     notifyListeners();
+    await _findVisit();
   }
 
   /// The pass that this person is a guest with, or was until a moment ago.
@@ -178,6 +178,16 @@ class AppModel extends ChangeNotifier {
 
   /// A pass that they look at, and have not used yet.
   GuestVisit? newVisit;
+
+  /// Whether the page for guests takes the place of everything else. It can be put away for
+  /// the servers of this person, while the call goes on.
+  bool get isVisitOpen => _isVisitOpen && shownVisit != null;
+  bool _isVisitOpen = false;
+
+  void showVisit({bool isOpen = true}) {
+    _isVisitOpen = isOpen;
+    notifyListeners();
+  }
 
   /// What the page for guests shows. Null if there is nothing.
   GuestVisit? get shownVisit => newVisit ?? visit;
@@ -194,8 +204,9 @@ class AppModel extends ChangeNotifier {
   /// Shows the pass that [link] is for. The person says whether to contact the server.
   void openGuestLink(GuestLink link) {
     for (final open in [?newVisit, ?visit]) {
-      if (open.link == link && !open.isOver) return;
+      if (open.link == link && !open.isOver) return showVisit();
     }
+    _isVisitOpen = true;
     newVisit?.dispose();
     newVisit = GuestVisit(link, _visitTools)..addListener(_onVisit);
     notifyListeners();
@@ -220,6 +231,8 @@ class AppModel extends ChangeNotifier {
     final found = await GuestVisit.lastOne(_visitTools);
     if (found == null || visit != null) return;
     visit = found..addListener(_onVisit);
+    // It is the first thing to ask someone without a session. Others see it below theirs.
+    _isVisitOpen = !_isSaved && session == null;
     notifyListeners();
   }
 
@@ -239,6 +252,7 @@ class AppModel extends ChangeNotifier {
     if (closing == null) return;
     closing == newVisit ? newVisit = null : visit = null;
     closing.dispose();
+    if (session != null) _isVisitOpen = false;
     notifyListeners();
   }
 
