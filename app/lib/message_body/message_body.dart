@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
@@ -37,7 +38,9 @@ Future<bool> openInBrowser(Uri address) =>
     launchUrl(address, mode: LaunchMode.externalApplication);
 
 class _MessageBodyState extends State<MessageBody> {
-  late List<MessageBlock> _blocks = parseMessage(widget.text);
+  /// What is on screen, which can be less than the whole text.
+  String? _shown;
+  late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
       _mention,
@@ -50,7 +53,20 @@ class _MessageBodyState extends State<MessageBody> {
   @override
   void didUpdateWidget(MessageBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _blocks = parseMessage(widget.text);
+    if (oldWidget.text != widget.text) _parse();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _parse();
+  }
+
+  void _parse() {
+    final text = StreamerScope.safeText(context, widget.text);
+    if (text == _shown) return;
+    _shown = text;
+    _blocks = parseMessage(text);
   }
 
   @override

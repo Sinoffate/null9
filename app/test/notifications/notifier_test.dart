@@ -49,12 +49,14 @@ void main() {
   late List<ArrivedMessage> opened;
   String? onScreen;
   late Notifier notifier;
+  late bool isHeldBack;
 
   setUp(() async {
     system = FakeNotices();
     settings = ValueNotifier(const NotificationSettings());
     opened = [];
     onScreen = null;
+    isHeldBack = false;
     notifier = Notifier(
       system: system,
       settings: settings,
@@ -63,6 +65,7 @@ void main() {
       textOf: (arrival) => arrival.message.body,
       open: opened.add,
       now: () => _now,
+      isHeldBack: () => isHeldBack,
     );
     await notifier.start();
   });
@@ -72,6 +75,34 @@ void main() {
     await notifier.arrived(arrival);
     return system.visible.isNotEmpty;
   }
+
+  group('while others can see the screen', () {
+    test('messages do not show, and do not come back later', () async {
+      isHeldBack = true;
+      final missed = _message(mention: true);
+      expect(await shows(missed), isFalse);
+      await notifier.replace([missed], const {});
+      expect(system.visible, isEmpty);
+      isHeldBack = false;
+      await notifier.replace([missed], const {});
+      expect(system.visible, isEmpty);
+      expect(await shows(_message(seq: 11, mention: true)), isTrue);
+    });
+
+    test('those on screen go, and what names nobody stays', () async {
+      await notifier.tookOutOfCall();
+      await notifier.arrived(_message(mention: true));
+      expect(system.visible, hasLength(2));
+      isHeldBack = true;
+      await notifier.hold();
+      expect(
+        system.visible.values.single.title,
+        'Null9 took you out of the call',
+      );
+      await notifier.askedToWatch();
+      expect(system.visible, hasLength(2));
+    });
+  });
 
   group('which messages', () {
     test('mentions and followed threads only, unless asked', () async {
