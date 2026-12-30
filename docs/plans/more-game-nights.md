@@ -224,6 +224,8 @@ server's information. We read "group" as one Null9 server.
     `security-engineer` reviews. Android uses the ready-made library, so desktop comes first.
   - Memory: 30 seconds take about 30 MB at 8 Mbps, and 105 MB at 28 Mbps. There is a limit, and a
     heavy stream gets a shorter clip. The buffer is never written to the disk.
+  - A viewer with a slow connection may later get [a smaller picture](https://github.com/Sinoffate/null9/pull/561)
+    in the middle of a stream. The buffer has to cope with that.
 - **One buffer for two features:** rewinding a stream, from the
   [plan for calls and streams](https://github.com/Sinoffate/null9/pull/561), uses the same one.
 - **Playing clips is a large part too.** The app plays no video files today, and a file from a stranger
