@@ -159,8 +159,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
-- `lib/screens/` has the screens. To add a page to the settings, add it to
-  `settingsPages` in `settings_view.dart`.
+- `lib/screens/` has the screens. To add a page to the settings, add it to its
+  heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
+  stand above the channels, is in [where things go](../docs/design/where-things-go.md).
   `temporary_channel.dart` has all of what a temporary channel shows.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
   not encrypted. Another part can keep a small choice there with `setChoice`, but nothing

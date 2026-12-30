@@ -492,7 +492,7 @@ void main() {
       expect(find.text('Ask people not to record calls'), findsOneWidget);
       expect(find.text('Limits for shared screens'), findsNothing);
       expect(field('Server name'), findsNothing);
-      await tapOn(tester, find.text('People').first);
+      await tapOn(tester, settingsPage('People'));
       expect(find.textContaining('zed'), findsWidgets);
       expect(find.text('Undo'), findsNothing);
     });
