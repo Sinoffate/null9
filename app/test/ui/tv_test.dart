@@ -1,0 +1,143 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/null9.dart';
+import 'package:null9/state/app_model.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/ui/tv.dart';
+import 'package:null9/updates/update_checks.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+import '../fake_releases.dart';
+import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
+import '../fake_voice.dart';
+import '../notifications/fake_notices.dart';
+import '../permissions/open_app.dart' show field;
+
+/// What a TV of 1080p tells its apps.
+const _tv = Size(960, 540);
+
+Future<void> _open(WidgetTester tester, {bool isTv = true}) async {
+  tester.view
+    ..physicalSize = _tv
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final settings = Settings(FakeSettingsStore());
+  final app = AppModel(
+    store: FakeSessionStore(),
+    voice: voiceFor(FakeCallService()),
+    makeApi: (_) => FakeNull9Api(),
+    connectLive: (_, _) => FakeLive().connect(),
+    settings: settings,
+  );
+  final notifications = AppNotifications(
+    app: app,
+    device: settings,
+    system: FakeNotices(),
+  );
+  addTearDown(notifications.dispose);
+  addTearDown(app.dispose);
+  await tester.pumpWidget(
+    Null9(
+      app: app,
+      settings: settings,
+      notifications: notifications,
+      updates: UpdateChecks(settings, source: FakeReleases())..isOn = false,
+      isTv: isTv,
+    ),
+  );
+  await app.start();
+  await tester.pumpAndSettle();
+}
+
+bool _isIn(WidgetTester tester, String label) =>
+    tester.widget<EditableText>(field(label)).focusNode.hasPrimaryFocus;
+
+Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyEvent(key);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('a remote gets through the whole sign-in form', (tester) async {
+    await _open(tester);
+    const down = LogicalKeyboardKey.arrowDown;
+    for (final label in ['Server address', 'Username', 'Password']) {
+      await _press(tester, down);
+      expect(_isIn(tester, label), isTrue, reason: label);
+    }
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    expect(_isIn(tester, 'Username'), isTrue);
+    await _press(tester, down);
+    await _press(tester, down);
+    // The letters of tests are so wide that this button stands below the first one.
+    await _press(tester, down);
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Use an invite'), findsOneWidget);
+  });
+
+  testWidgets('the middle button opens the keyboard again', (tester) async {
+    await _open(tester);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.testTextInput.hide();
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  testWidgets('elsewhere, the arrows stay in a text field', (tester) async {
+    await _open(tester, isTv: false);
+    await tester.tap(field('Server address'));
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_isIn(tester, 'Server address'), isTrue);
+  });
+
+  testWidgets('up and down leave a slider alone', (tester) async {
+    var value = 0.5;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => RemoteKeys(child: child!),
+        home: StatefulBuilder(
+          builder: (_, setState) => Material(
+            child: Column(
+              children: [
+                Slider(
+                  autofocus: true,
+                  value: value,
+                  onChanged: (to) => setState(() => value = to),
+                ),
+                TextButton(onPressed: () {}, child: const Text('Below')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    final moved = value;
+    expect(moved, greaterThan(0.5));
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(value, moved);
+    expect(Focus.of(tester.element(find.text('Below'))).hasFocus, isTrue);
+  });
+
+  testWidgets('asks Android whether this is a TV', (tester) async {
+    const device = MethodChannel('null9/device');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      device,
+      (call) async => call.method == 'isTv',
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        device,
+        null,
+      ),
+    );
+    expect(await isTv(), isTrue);
+  });
+}

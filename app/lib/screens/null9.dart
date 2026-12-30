@@ -8,6 +8,7 @@ import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../ui/tv.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
 import 'home_screen.dart';
@@ -23,6 +24,7 @@ class Null9 extends StatefulWidget {
     required this.updates,
     required this.notifications,
     this.streamWindows,
+    this.isTv = false,
   });
 
   final AppModel app;
@@ -32,6 +34,9 @@ class Null9 extends StatefulWidget {
 
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
+
+  /// Whether people use it with the remote of a TV.
+  final bool isTv;
 
   @override
   State<Null9> createState() => _Null9State();
@@ -96,7 +101,7 @@ class _Null9State extends State<Null9> {
             builder: (_, child) => ProfileScope(
               session: app.session,
               motion: settings.pictureMotion,
-              child: child!,
+              child: widget.isTv ? RemoteKeys(child: child!) : child!,
             ),
           ),
         ),

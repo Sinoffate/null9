@@ -40,6 +40,7 @@ import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
+import 'ui/tv.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
@@ -156,6 +157,7 @@ Future<void> main() async {
     system: phone ?? desktopNotices(),
     phone: phone,
   );
+  final onTv = await isTv();
   runApp(
     Null9(
       app: app,
@@ -163,6 +165,7 @@ Future<void> main() async {
       updates: updates,
       notifications: notifications,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      isTv: onTv,
     ),
   );
   unawaited(updates.start());

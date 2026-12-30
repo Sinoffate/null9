@@ -1,0 +1,22 @@
+name: TV trial
+
+# Never merged. Tries the app on an Android TV emulator.
+on:
+  push:
+    branches: [claude/project-thread-wp15yh]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-trial
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list | grep -iE "system-images.*tv" | sort -u
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list device -c | grep -i tv

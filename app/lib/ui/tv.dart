@@ -1,0 +1,60 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+/// Whether this is a TV, or a box for one, with Android.
+Future<bool> isTv() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return false;
+  const device = MethodChannel('null9/device');
+  return await device.invokeMethod<bool>('isTv') ?? false;
+}
+
+/// Makes the app work with the arrows and the middle button of a remote. A keyboard also has
+/// Tab, so without this a remote can't leave a text field.
+class RemoteKeys extends StatelessWidget {
+  const RemoteKeys({super.key, required this.child});
+
+  final Widget child;
+
+  static const _shortcuts = {
+    SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
+      TraversalDirection.up,
+      ignoreTextFields: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(
+      TraversalDirection.down,
+      ignoreTextFields: false,
+    ),
+    SingleActivator(LogicalKeyboardKey.select): _PressIntent(),
+  };
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    // Then up and down leave a slider too, in place of moving it.
+    data: MediaQuery.of(context)
+        .copyWith(navigationMode: NavigationMode.directional),
+    child: Shortcuts(
+      shortcuts: _shortcuts,
+      child: Actions(actions: {_PressIntent: _PressAction()}, child: child),
+    ),
+  );
+}
+
+class _PressIntent extends Intent {
+  const _PressIntent();
+}
+
+/// Presses what has the focus. In a text field, that opens the keyboard again after "Back"
+/// closed it.
+class _PressAction extends Action<_PressIntent> {
+  @override
+  void invoke(_PressIntent intent) {
+    final focused = primaryFocus?.context;
+    if (focused == null) return;
+    if (focused.findAncestorStateOfType<EditableTextState>() case final text?) {
+      text.requestKeyboard();
+    } else {
+      Actions.maybeInvoke(focused, const ActivateIntent());
+    }
+  }
+}
