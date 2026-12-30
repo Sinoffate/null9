@@ -204,11 +204,11 @@ void main() {
         );
     windows.askToClose(windows.opened.keys.single);
     await settle(tester);
-    expect(find.text('Throw this away?'), findsOneWidget);
-    await tap(tester, 'Go on drawing');
+    expect(find.text('Throw this picture away?'), findsOneWidget);
+    await tap(tester, 'Keep drawing');
     expect(windows.opened, hasLength(1));
     await tap(tester, 'Cancel');
-    await tap(tester, 'Throw away');
+    await tap(tester, 'Throw it away');
     expect(windows.opened, isEmpty);
     expect(sent(), isEmpty);
   });

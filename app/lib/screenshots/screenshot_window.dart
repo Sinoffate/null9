@@ -235,7 +235,7 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
         ],
       ),
       ScreenshotPicture() when _isBlack => _note(
-        title: 'The picture is black',
+        title: 'This picture is all black',
         text:
             'This game hides itself from screenshots. Try borderless window mode '
             'in the game.',

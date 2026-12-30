@@ -191,10 +191,10 @@ class _MarkUpState extends State<MarkUp> {
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
-        children: [
-          _tools(),
-          Expanded(child: _canvas()),
-        ],
+        // On a phone, the thumb is at the bottom.
+        children: isNarrow(context)
+            ? [Expanded(child: _canvas()), _tools()]
+            : [_tools(), Expanded(child: _canvas())],
       ),
     ),
   );
@@ -456,22 +456,25 @@ class _TextDialogState extends State<_TextDialog> {
   );
 }
 
+/// Whether this is as narrow as a phone.
+bool isNarrow(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
 /// Asks before drawing is thrown away. Answers at once if there is none.
 Future<bool> mayDrop(BuildContext context, Drawing drawing) async {
   if (!drawing.canUndo) return true;
   return await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Throw this away?'),
-          content: const Text('What you drew on the picture is lost.'),
+          title: const Text('Throw this picture away?'),
+          content: const Text('What you drew is not sent or saved.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Go on drawing'),
+              child: const Text('Keep drawing'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Throw away'),
+              child: const Text('Throw it away'),
             ),
           ],
         ),

@@ -107,52 +107,64 @@ class _MarkUpPageState extends State<MarkUpPage> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: false,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && !_isBusy) unawaited(_cancel());
-    },
-    child: Scaffold(
-      backgroundColor: context.palette.main,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 8,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Mark up',
-                        style: Theme.of(context).textTheme.titleLarge,
+  Widget build(BuildContext context) {
+    final cancel = OutlinedButton(
+      onPressed: _isBusy ? null : () => unawaited(_cancel()),
+      child: const Text('Cancel'),
+    );
+    final done = FilledButton(
+      onPressed: _isBusy ? null : () => unawaited(_done()),
+      child: Text(_isBusy ? 'One moment…' : 'Done'),
+    );
+    final isPhone = isNarrow(context);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_isBusy) unawaited(_cancel());
+      },
+      child: Scaffold(
+        backgroundColor: context.palette.main,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Mark up',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: _isBusy ? null : () => unawaited(_cancel()),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _isBusy ? null : () => unawaited(_done()),
-                    child: Text(_isBusy ? 'One moment…' : 'Done'),
-                  ),
-                ],
-              ),
-              Expanded(
-                child: AbsorbPointer(
-                  absorbing: _isBusy,
-                  child: MarkUp(drawing: widget.drawing),
+                    if (!isPhone) ...[cancel, done],
+                  ],
                 ),
-              ),
-            ],
+                Expanded(
+                  child: AbsorbPointer(
+                    absorbing: _isBusy,
+                    child: MarkUp(drawing: widget.drawing),
+                  ),
+                ),
+                if (isPhone)
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: cancel),
+                      Expanded(child: done),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
