@@ -741,6 +741,37 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
   the normal view.
 - It uses the colours of the person's theme.
 
+### Edge bar
+
+![The bar with who is in the call and the call buttons, the bar folded, and the chat opened beside it](desktop-edge-bar.png)
+
+The window becomes a narrow bar at the left or right edge of the monitor, above other windows,
+so that a game or a document keeps the rest of the screen. Folded, it is half as wide and
+shows only those who talk or want to be noticed.
+
+- Mute, deafen, leave and "Normal view" stay on the bar, folded too. So do the
+  encryption sign and the sign of a recording.
+- Pressing the channel's name, a person, the encryption sign or the messages opens that beside
+  the bar. The bar itself never moves or scrolls away.
+- Notices open by themselves beside the bar and are only as high as they need, so that the game
+  shows below them and gets the mouse there. Closing one leaves a warning button on the bar.
+- The bar says in words whether others hear this person, as the call does elsewhere. Someone
+  muted by a moderator sees that in red, with a button that can't be pressed. Folded, there are
+  only the signs, with the words on hover.
+- Pressing a person shows the same words about them as the page of the call. Whoever records or
+  has a warning has a sign on the bar, folded too, and gets a place first if not everyone fits.
+  Then come those who talk. The rest are "+3", in red if one of them has a warning too.
+- The bar names who records for as long as they do. On a screen less than 720 high its buttons
+  are icons, so that this and a problem with the encryption have room for their words.
+- A press on the bar leaves the keyboard with the game. Only a panel that the person opened
+  takes it, to write in. On Linux the bar therefore can't be reached with the keyboard while no
+  panel is open. It takes a mouse to open one or to go back to the normal view.
+- "Normal view" puts the window back where it was. The app also remembers that place,
+  not the one of the bar. To move the bar to another monitor, move the normal window there first.
+- No app can stand above a game in exclusive full screen on Windows, or above any full-screen
+  window on most Linux desktops. A game in a borderless window works on Windows. Wayland lets
+  no app choose the place of its window. There the normal view stays and says so.
+
 ### Old radio
 
 ![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)

@@ -59,6 +59,14 @@ int main() {
          MoveBetween({100, 50, 800, 600}, middle, left),
          {-2460, -150, 800, 600});
 
+  Expect("stands at the right edge", AtEdge(left, 96, false),
+         {left.left + left.width - 96, left.top, 96, left.height});
+  Expect("stands at the left edge", AtEdge(middle, 96, true),
+         {middle.left, middle.top, 96, middle.height});
+  Expect("is never wider than the monitor", AtEdge(middle, 9999, false), middle);
+  Expect("always has a width", AtEdge(middle, -5, true),
+         {middle.left, middle.top, 1, middle.height});
+
   Expect("takes a true place", IsSane(on_left));
   Expect("refuses no size", !IsSane({0, 0, 0, 0}));
   Expect("refuses a huge place", !IsSane({INT32_MAX, 0, 1280, 720}));

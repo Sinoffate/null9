@@ -218,6 +218,8 @@ The first version of the app, for testing calls between a few people.
 - Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.
+- Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
+  with who is in the call and the call buttons. Not under Wayland.
 
 ### For people who run a server
 

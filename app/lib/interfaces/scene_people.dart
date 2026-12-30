@@ -29,7 +29,7 @@ class SceneCaller {
       isSharing = caller.isSharing,
       volume = host.volumes.of(id),
       sign = callerSignOf(host.session, channel, id),
-      _devices = channel.id != host.session.callChannel?.id
+      devices = channel.id != host.session.callChannel?.id
           ? const []
           : [
               for (final person in host.session.calls.state.value.people)
@@ -69,7 +69,7 @@ class SceneCaller {
       isRecording || (sign != null && sign!.words != 'Connecting');
 
   /// Their devices in this person's own call. The page of the call says the same of them.
-  final List<PersonInCall> _devices;
+  final List<PersonInCall> devices;
 
   /// Everything about them, for a screen reader and whoever points at them.
   String get inWords => [
@@ -77,8 +77,8 @@ class SceneCaller {
     if (isRecording) 'Recording this call',
     if (isPriority) 'Priority speaker',
     if (isSharing) 'Sharing a screen',
-    if (_devices.isNotEmpty) ...{
-      for (final device in _devices) ...[
+    if (devices.isNotEmpty) ...{
+      for (final device in devices) ...[
         if (device.isBlocked) soundBlocked,
         if (device.about.isNotEmpty) device.about,
       ],
