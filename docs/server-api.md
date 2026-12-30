@@ -1332,6 +1332,36 @@ Two people who both agreed. Only they are told of it, or of a request.
   `presence` of a server that both are in.
 - Changes are limited to 30 at once, then one every 5 seconds.
 
+## Games in common
+
+The games that people let others compare with their own.
+[Finding a game to play together](games-in-common.md) has the design.
+
+| Request | Body |
+| --- | --- |
+| `GET /me/games` | |
+| `PATCH /me/games` | `add` and `remove`, both optional |
+| `DELETE /me/games` | |
+| `POST /servers/{server}/games/compare` | `user_ids` |
+
+- A person shares nothing until their app sends a game. **Send only games that the person chose to
+  share.** `DELETE` forgets the whole list.
+- `PATCH` changes the list instead of replacing it, so that each device can add the games it
+  knows. `add` holds games with a `name` and, if known, `steam_app`, Steam's number for the game.
+  `remove` holds names. One request changes at most 1,000 games, and a list has at most 5,000. It
+  answers `400` and changes nothing if that is too many, or if a name breaks the rules for a
+  display name or has over 128 characters.
+- Two games are the same if `steam_app` is the same, or if their names are the same without capitals,
+  spaces, punctuation and signs. Adding a game again changes how its name is written.
+- `compare` takes up to 50 people and always counts the person too. It answers `409` if they share
+  nothing themselves. `games` holds each game that at least two of them have, with its `name`,
+  `steam_app` or `null`, and `user_ids`, those who have it. Those that most people have come first,
+  and there are at most 1,000.
+- `not_sharing` holds the others. It does not say why: they may share nothing, not be in this
+  server, or have blocked the person, or been blocked by them.
+- Changes are limited to 20 at once, then one every 10 seconds, and comparing to 10 at once, then
+  one every 10 seconds.
+
 ## Live updates
 
 Open a WebSocket at `/live` and send one message within 10 seconds:

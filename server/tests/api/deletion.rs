@@ -63,6 +63,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("shared_games.folded", "goes with the row"),
+    ("shared_games.name", "goes with the row"),
+    ("shared_games.user_id", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
@@ -124,6 +127,7 @@ const OTHERS: &str = "
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address
     sessions: id token_hash created_at last_used_at expires_at
+    shared_games: steam_app
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     streams: message_id channel_id session_id ended_at
@@ -234,6 +238,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
+
+    zan.patch("/me/games", json!({ "add": [{ "name": "Zanzibar" }] })).await.ok(204);
 
     // One file in a message, and one that was not sent yet.
     let mut files = Vec::new();

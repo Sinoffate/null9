@@ -1,8 +1,8 @@
 # Finding a game to play together
 
 How a group can see which games all of them have. Each person collects their games from the
-stores they use, and Null9 compares the lists. **This is a proposal for
-[#539](https://github.com/Sinoffate/null9/issues/539). Nothing of it is built.**
+stores they use, and Null9 compares the lists. **The server part is built.
+The app does not have it yet** ([#539](https://github.com/Sinoffate/null9/issues/539)).
 
 ## What people get
 
@@ -111,14 +111,18 @@ less work for each person, but the server would know everyone's Steam account an
   that sign.
 - How many people fit in a game is not in what Steam gives. Null9 does not guess it.
 
-## Questions for `security-engineer`
+## What `security-engineer` asks for
 
-1. Is it enough to keep each person's Steam key in the system's key store, as described above?
-2. Is it right to store shared lists in the database, or should they be kept in memory only, and
-   be gone while someone is away?
-3. May the app contact Steam, once the person connected it?
-4. Is asking Steam's undocumented address about games acceptable?
-5. Is it enough to say that comparing can reveal most of a shared list?
+From [the review of this design](https://github.com/Sinoffate/null9/pull/541):
+
+- The key goes to Steam in the header `x-webapi-key` and never in an address, because addresses end
+  up in error messages and logs. A test makes a request fail and looks for the key in the message.
+- Without a key store, the app asks for the key each time and never writes it to a file.
+- Steam's undocumented address is asked only about games that came from Steam, and only after the
+  person connected it. The answer is untrusted: it has a size limit, and gives nothing but the
+  sign.
+- Comparing is limited in how often. Someone who is blocked, or blocked the other, sees "not
+  sharing".
 
 ## Order of work
 

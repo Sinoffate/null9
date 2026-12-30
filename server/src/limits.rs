@@ -67,6 +67,8 @@ pub struct Limits {
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     friends: Bucket<Uuid>,
+    games_changes: Bucket<Uuid>,
+    games_compared: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
@@ -110,6 +112,9 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
+            games_changes: Bucket::new(20.0, 0.1),
+            // Slow, because each time says something about what others have.
+            games_compared: Bucket::new(10.0, 0.1),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
@@ -219,6 +224,14 @@ impl Limits {
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
+    }
+
+    pub fn games_change(&self, user: Uuid) -> Result<()> {
+        self.games_changes.take(user)
+    }
+
+    pub fn games_compare(&self, user: Uuid) -> Result<()> {
+        self.games_compared.take(user)
     }
 
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {

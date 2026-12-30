@@ -10,6 +10,7 @@ mod deletion;
 mod emoji;
 mod files;
 mod friends;
+mod games;
 mod invites;
 mod join_sounds;
 mod keys;
