@@ -59,7 +59,8 @@ it is built yet.
   The server then makes a new own conversation, and the other devices become `new`. They stay in their
   conversations.
 - **Approving:** the approved device adds the waiting one to the own group with a commit. Both
-  screens show the code. Once the person has confirmed it there, that device sends `device_approved` in the own conversation,
+  screens show the code. Once the person has confirmed it there, that device sends `device_approved` in the own conversation
+  for every approved device, itself and the new one included,
   and then `approve`. Only now does the server give out key packages of that device, and list it as
   waiting in the person's conversations.
 - **A device that was approved before** and comes back with the same device key is added and approved
@@ -194,7 +195,7 @@ devices with the own group.
 
 ### Adding a device that waits
 
-1. The app sees `waiting`, and asks for `key-packages`.
+1. The app sees `waiting`, and asks for `key-packages`. It adds no device of its own person while sending is held back there.
 2. For a device of its own person: it checks that the own group approved this device key, and commits at once.
 3. For someone else's: it leaves `new` alone, because that is for their own device. For
    `started_over` and `put_back` it waits a random 5 to 30 seconds and looks again. If the device
@@ -235,6 +236,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `name` | `name`: the group's, up to 100 characters. Only in a group | yes |
 | `nothing` | Nothing. For taking a place in the line | yes |
 | `device_approved` | `user_id`, `session_id`, `device_key`. Only in the own conversation, from an approved device | yes |
+| `my_devices` | `device_keys`: a list. The author says that these devices in the conversation are its person's. Only keys that the own group approved, and only of members with the author's own user id | yes |
 | `history` | `file`. Only in the own conversation | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for

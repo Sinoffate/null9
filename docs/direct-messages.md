@@ -133,6 +133,11 @@ Someone signs in on a laptop, and has a phone that is in their conversations alr
 
 Until step 4, the own group is used for nothing else, because an unknown device could read along.
 
+- **Only approved devices may make commits in the own group.** A waiting one could otherwise take the
+  real ones out. An app treats such a commit as a broken rule.
+- **The new device learns which of the others are approved** from the one that approved it, because it can't
+  read what was said before. It believes this only after its person confirmed the code on it too.
+
 **There are only two cases in which someone else may add a device of yours:**
 
 - **You have none of your devices at hand.** You choose this on the new device, with your
@@ -164,6 +169,17 @@ someone else that is added later is in one of three states. The app never turns 
 | **Confirmed by their other device:** a device of the same person added it | Sent quietly, with a line in the conversation. It is not "Verified", because someone who stole a verified device could have added it |
 | **Nobody vouched for it** | Each app holds back everything it would send there, calls too, until its person decides. If they had verified that person before, only comparing codes opens it. Otherwise there is also "Send anyway" |
 
+- **How a device is vouched for:** a device of the same person added it, or says so in a message to the
+  conversation. Apps send that message when they come into a conversation or a new group where another device of their person
+  stands that they know from the own group. If you verified that person, it counts only from a device that is
+  verified or confirmed itself. The app remembers confirmed devices for all conversations.
+- **If you verified someone,** the third row holds from the first message on: in a new conversation, a device of
+  theirs that you never saw holds back sending, until it is vouched for or you compared codes.
+- **After a gap,** such as being put back or a new group, an app can't know who added whom meanwhile. A device that
+  it doesn't know, of someone who was there before, then counts as the third row until it is vouched for. A server
+  could otherwise take a device out, bring in its own, and put the first one back.
+- While sending is held back, an app doesn't add its person's other devices there. They wouldn't know
+  about the warning, and would send.
 - With an unknown device under your own name, your app sends nothing in that conversation until you
   removed it, or compared codes with it. There is no plain "It is mine".
 - For everything else, the [rules of calls](call-keys.md#what-the-app-shows) hold.
