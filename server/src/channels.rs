@@ -324,7 +324,7 @@ pub async fn create(
         return Err(Error::Conflict("This server has too many channels."));
     }
     if let Some(temporary) = &body.temporary {
-        temporary.check(&app, &mut tx, server_id).await?;
+        temporary.check(&app, &mut tx, &access).await?;
     }
     // Only people who manage channels decide the order, so these stay last.
     let position = match &body.temporary {
