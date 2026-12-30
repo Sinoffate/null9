@@ -46,7 +46,8 @@ class AskToConnect extends StatelessWidget {
       icon: Icons.swap_horiz,
       title: 'Connect directly to $name?',
       text:
-          'Messages then go straight between your devices, not through the server. '
+          'While you are both online, messages then go straight between your devices '
+          'instead of through the server. '
           '$name will be able to see your internet address, which tells roughly where '
           'you are. This counts for everyone you accepted. You can change it under '
           '“Direct messages” in the settings.',
@@ -55,7 +56,8 @@ class AskToConnect extends StatelessWidget {
           onPressed: () => unawaited(_choose(context, isOn: false)),
           child: const Text('Always use the server'),
         ),
-        FilledButton(
+        // Not in yellow, because this is the choice that shows an address.
+        OutlinedButton(
           onPressed: () => unawaited(_choose(context, isOn: true)),
           child: const Text('Connect directly'),
         ),
