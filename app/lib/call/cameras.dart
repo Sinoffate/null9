@@ -24,8 +24,8 @@ abstract interface class Cameras implements Listenable {
   Future<List<CameraDevice>> devices();
 
   /// Shows this person their own camera, and sends nothing. Without a [device], it takes the
-  /// front camera of a phone, or the first one of a computer. Throws a [CallException] if it
-  /// can't.
+  /// front camera of a phone, or the first one of a computer. Throws a [CameraException] if
+  /// it can't.
   Future<CameraPreview> open({
     CameraDevice? device,
     CameraQuality quality = CameraQuality.normal,
@@ -58,6 +58,24 @@ abstract interface class Cameras implements Listenable {
   /// The picture of a [CallCamera], which is empty unless it is [CameraSign.shown]. It is
   /// received only while this widget is on screen, and no larger than that needs.
   Widget pictureOf(String personId);
+}
+
+/// Why a camera gives no picture.
+enum CameraProblem {
+  /// Most often, another program uses it.
+  noPicture,
+
+  /// The system does not let Null9 use one.
+  blocked,
+
+  /// There is none.
+  missing,
+}
+
+class CameraException extends CallException {
+  const CameraException(super.message, this.problem);
+
+  final CameraProblem problem;
 }
 
 /// This person's own camera, before anyone else sees it.

@@ -64,6 +64,7 @@ const _onServer = {
   'poke',
   'pin_messages',
   'manage_emoji',
+  'use_camera',
 };
 
 void main() {
@@ -191,6 +192,7 @@ void main() {
           'poke',
           'pin_messages',
           'manage_emoji',
+          'use_camera',
         }),
       );
       expect(

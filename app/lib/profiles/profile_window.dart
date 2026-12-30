@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
 import '../permissions/ranks.dart';
 import '../pokes/poke_dialog.dart';
 import '../screens/parts.dart';
@@ -187,6 +189,32 @@ class _ProfileWindowState extends State<ProfileWindow> {
           ),
         ),
         actions: [
+          if (session.readyDirect case final direct? when !isMe) ...[
+            TextButton(
+              onPressed: () => unawaited(
+                session.hasBlocked(userId)
+                    ? tryDirect(
+                        context,
+                        () =>
+                            session.setWhispersBlocked(userId, blocked: false),
+                      )
+                    : showBlock(
+                        context,
+                        session,
+                        DirectPerson(
+                          id: userId,
+                          name: name,
+                          username: username ?? '',
+                        ),
+                      ),
+              ),
+              child: Text(session.hasBlocked(userId) ? 'Unblock' : 'Block'),
+            ),
+            FilledButton(
+              onPressed: () => session.showChat(direct.chatWith(userId)),
+              child: const Text('Message'),
+            ),
+          ],
           if (session.mayPoke(userId))
             OutlinedButton(
               onPressed: () => unawaited(
