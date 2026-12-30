@@ -76,10 +76,11 @@ FlValue* take(GdkDisplay* display) {
 gboolean finish_cb(gpointer data) {
   auto* asked = static_cast<Asked*>(data);
   g_autoptr(FlValue) screens = take(gdk_display_get_default());
-  for (const auto& [window, opacity] : asked->hidden) {
+  for (const auto& hidden : asked->hidden) {
+    GtkWidget* window = hidden.first;
     // One that was closed meanwhile is only still there because of us.
     if (!gtk_widget_in_destruction(window)) {
-      gtk_widget_set_opacity(window, opacity);
+      gtk_widget_set_opacity(window, hidden.second);
     }
     g_object_unref(window);
   }
