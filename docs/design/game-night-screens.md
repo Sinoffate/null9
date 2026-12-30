@@ -40,8 +40,9 @@ nor "Plan an event".
   "For the evening". Later releases add the groups "Play" and "Together". The full list is in the map of
   where things go, in [#675](https://github.com/Sinoffate/null9/pull/675). A group without entries is
   not shown.
-- **On Android** "Activities" is a sheet with the same groups. It ends above the call bar, so that mute, deafen
-  and leave stay in reach. So does the sheet of the [timer](#timer).
+- **On Android** "Activities" is a sheet with the same groups.
+- **On Android the call bar always stays,** below each sheet and each page that opens from a call, so
+  that mute, deafen and leave are in reach. The buttons of the page stand above it.
 - **While a ready check or a wheel is going on,** the entries for both are disabled, with "Mako's
   ready check is still open" as the reason. The server allows one of them at a time in a channel.
   Teams and the timer are separate and stay available.
