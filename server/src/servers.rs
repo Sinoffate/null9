@@ -116,6 +116,8 @@ pub struct Details {
     has_pins: bool,
     /// Whether this server rolls dice, in calls and in messages.
     has_dice: bool,
+    /// The same for counters.
+    has_counters: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -243,6 +245,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_permission_parts: true,
         has_pins: true,
         has_dice: true,
+        has_counters: true,
         away,
     })
 }

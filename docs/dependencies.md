@@ -92,6 +92,7 @@ would warn us.
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
@@ -127,6 +128,12 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
+- **Our change to `webrtc-sys`.** This part of the LiveKit Rust kit holds WebRTC. The
+  [patch](../app/share_part/patches/webrtc-sys-0.4.2.patch) puts
+  [two steps of ours](../app/native/av1_frames/README.md) around the encryption, without which
+  encrypted AV1 gives no picture. The same steps are in
+  [our build of the media library](../app/native/webrtc/README.md). Check whether they are still
+  needed when WebRTC or LiveKit can encrypt AV1 themselves.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the

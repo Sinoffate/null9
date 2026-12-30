@@ -251,6 +251,34 @@ if docker compose logs | grep -q "$setup_code"; then
 fi
 echo "ok: only the setup code makes the first account, and only once"
 sign_in
+
+# The numbers have to be those of the machine, read from inside the container.
+tries=0
+until curl -s --fail --cacert "$work/ca.crt" -H "Authorization: Bearer $session" \
+    "https://$site/api/v1/health" > "$work/health"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 10 ] || { echo "FAIL: the server does not say how the machine does" >&2; exit 1; }
+    sleep 1
+done
+docker compose exec -T database df -kP /var/lib/postgresql/data | tail -n 1 > "$work/df-database"
+df -kP files | tail -n 1 > "$work/df-files"
+cat /proc/meminfo > "$work/meminfo"
+python3 -I - "$work" <<'EOF'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+health = json.loads((work / "health").read_text())
+kilobytes = dict(line.split(":") for line in (work / "meminfo").read_text().splitlines())
+machine = {"memory": int(kilobytes["MemAvailable"].split()[0]) * 1024}
+for name in ("files", "database"):
+    machine[name] = int((work / f"df-{name}").read_text().split()[3]) * 1024
+for name, free in machine.items():
+    found = (health[name] or {}).get("free")
+    # Other programs use some meanwhile.
+    if found is None or abs(found - free) > 1_000_000_000:
+        sys.exit(f"FAIL: {name} has {free} bytes free, but the server says {found}")
+EOF
+echo "ok: the server knows how full the machine is, also the disk of the database"
+
 server=$(api POST /servers id '{"name":"Test"}')
 channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')
 call=$(api POST "/channels/$channel/call" token '{}')
@@ -284,7 +312,7 @@ api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$fi
 
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > "$work/backup"
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > "$work/backup"
 tar -cf "$work/files.tar" -C files --exclude=./partial .
 rm -rf files/??
 expect "a lost file is reported as lost" 410 "https://$site/api/v1/files/$file" "$session"

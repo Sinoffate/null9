@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
+    counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -136,8 +137,12 @@ pub async fn close(
     for server_id in servers {
         members::remove_member(&mut tx, server_id, user_id).await?;
     }
+    // Before the sign-ins go, because a message that is on its way takes them in this order.
+    direct::account_closes(&mut tx, user_id).await?;
     friends::erase(&mut tx, user_id).await?;
+    counters::forget_person(&mut tx, user_id).await?;
     for query in [
+        "DELETE FROM whisper_blocks WHERE user_id = $1 OR blocked_id = $1",
         "DELETE FROM invites WHERE created_by = $1",
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM two_factor WHERE user_id = $1",
@@ -145,13 +150,14 @@ pub async fn close(
         "DELETE FROM certificates WHERE user_id = $1",
         "DELETE FROM recovery_codes WHERE user_id = $1",
         "DELETE FROM pictures WHERE user_id = $1",
+        "DELETE FROM banners WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
              display_name = 'Deleted account', about = '', password_hash = '', is_admin = false,
-             do_not_disturb = false
+             do_not_disturb = false, name_effect = NULL, frame = NULL
          WHERE id = $1",
     ] {
         sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
