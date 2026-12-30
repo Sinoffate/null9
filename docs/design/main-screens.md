@@ -586,6 +586,11 @@ targets.
 - The call comes first: the upload test is short, and stops if the sound suffers.
 - Resolution and frames per second are lists. Both begin with "Recommended", which follows
   the check. Sizes are listed for 16:9 and 21:9, and "Other…" takes any height or frame rate.
+- The window starts with what the person used last: sharp text or smooth motion, resolution,
+  frames per second, sound and encoder. It is one set for shares and streams, kept on the
+  device when a share starts. "Recommended" is kept as that, so it still follows the check.
+  The screen or window is never kept: it is picked each time, so nothing is shared by habit.
+  What a server does not allow shows as "Recommended" there, and is back on the next server.
 - A picture fits into the size that someone picked and keeps its shape. An ultrawide screen
   shared at 1920 × 1080 goes out with 1920 columns and fewer lines, without black bars. A
   picture is never made larger. When a window changes its shape during a share that the share
@@ -820,8 +825,11 @@ On Android, an interface takes the place of the list of channels.
 - The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
   because the keyboard on its screen would leave too little height for the other one.
 - A narrow window on a computer still gets the normal view.
+- In the normal view of a phone held sideways, the signs of the call beside the open channel scroll,
+  and the buttons to mute, deafen and leave stay in view.
 
-To offer one on Android, give the `AppInterface` a `PhoneInterface`. The tests in
+To offer one on Android, give the `AppInterface` a `PhoneInterface`. `PhoneInterface.strip` is
+for one that stands beside the pages of the normal view. The tests in
 `app/test/interfaces/phone_interface_test.dart` then run for it too.
 
 ### Command line
@@ -881,6 +889,21 @@ shows only those who talk or want to be noticed.
   window on most Linux desktops. A game in a borderless window works on Windows. Wayland lets
   no app choose the place of its window. There the normal view stays and says so.
 
+On a phone the edge bar is a strip at the right of every page, inside the app. It does not float
+over other apps, because that takes a permission to draw over everything.
+
+![A channel on a phone, with the strip of the edge bar during a call](android-edge-bar.png)
+
+- In a call it has the people, the count of new messages, and the buttons to mute, deafen and
+  leave. A press on someone opens the usual menu. "+2" opens the page of the call. Whoever
+  records or has a warning always gets a place before the others.
+- The panel about the call stays at the bottom without those buttons, so the encryption and every
+  other sign are in words. The app draws it and the warnings, not the strip.
+- Out of a call it has the voice channels with people in them. A press opens the usual page and
+  joins nothing.
+- Where there is little height, such as beside the keyboard, the ways to other pages go first,
+  then the faces, and never the buttons.
+
 ### Old radio
 
 ![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
@@ -936,6 +959,11 @@ shows only those who talk or want to be noticed.
 - The usual panel about the call and the four buttons stand below the scene.
 - The fire flickers only while someone in the call talks, as the fish of the dive. Out of a call
   it is embers.
+- On a phone up to two people sit on each side, and "and 19 more" is below the fire. The
+  lanterns slide sideways above, and only their names are left where the screen is low. The other
+  fires are rows below. A press on one opens its usual page, and only "Walk over" joins it.
+
+![The campfire on a phone, during a call](android-campfire.png)
 
 ### Role-playing game
 
@@ -1071,6 +1099,16 @@ with unread messages first. The call and the voice channels are on the left.
 "Morning edition" and "Evening edition" at the top change between light and dark paper. The
 choice stays on the device. The page has its own colours, all in `paper.dart`, whatever theme
 the person uses.
+
+On a phone all of it is one column: the name of the paper, the people in the call in a row that
+slides sideways, the voice channels in another, the headline and the stories. Problems come first
+in that row, with their words in full below it, and this person comes last. A press on someone
+opens the usual menu. Held sideways, the people are on the left and the headline is on the right.
+A tablet has room for the people as on a computer. The headline is from the first channel with
+unread messages, or else from the one that was open last. A press opens the channel, and only
+that marks messages as read.
+
+![The front page on a phone, during a call](android-front-page.png)
 
 ![Two warnings above the front page in a small window](desktop-front-page-warnings.png)
 

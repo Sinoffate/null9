@@ -165,6 +165,24 @@ void main() {
     expect(calls.sharedKbps, isNull);
   });
 
+  testWidgets('offers the picture of last time again', (tester) async {
+    await openCall(tester);
+    await tapOn(tester, 'Share your screen');
+    await tester.tap(find.textContaining('Recommended:'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1080p, 30 fps').last);
+    await tester.pumpAndSettle();
+    await tapOn(tester, 'Go on');
+    calls.shared = null;
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await tester.pumpAndSettle();
+    await tapOn(tester, 'Share your screen');
+    await tapOn(tester, 'Go on');
+    expect(calls.shared, isNotNull);
+    expect(calls.sharedHeight, 1080);
+    expect(calls.sharedFrameRate, 30);
+  });
+
   testWidgets('has a button to stop', (tester) async {
     await openCall(tester);
     calls.state.value = const CallState(

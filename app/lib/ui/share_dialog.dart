@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
+import '../share_check/share_picks.dart';
 import '../share_check/share_sizes.dart';
 import '../share_check/upload_check.dart';
 
@@ -25,6 +26,7 @@ class ShareChoice {
     this.maxKbps,
     this.withSound,
     this.encoder,
+    this.picks,
   });
 
   final ShareSource source;
@@ -45,6 +47,9 @@ class ShareChoice {
 
   /// What should encode it. Null when the person was not asked.
   final EncoderChoice? encoder;
+
+  /// What to offer again next time. Null when the person was not asked.
+  final SharePicks? picks;
 }
 
 /// What people can pick besides the listed sizes and frame rates.
@@ -72,6 +77,7 @@ class ShareDialog extends StatefulWidget {
     this.channelName,
     this.startsWithSound,
     this.startsWithEncoder,
+    this.startsWithPicks = const SharePicks(),
     this.maySpeak,
     this.maySendSound = true,
     this.offersStream = false,
@@ -96,6 +102,9 @@ class ShareDialog extends StatefulWidget {
 
   /// The encoder that is chosen at first. Null in a test call, which can't choose.
   final EncoderChoice? startsWithEncoder;
+
+  /// What is picked at first.
+  final SharePicks startsWithPicks;
 
   /// Whether the person may speak there. Null for the call that they are in.
   final bool? maySpeak;
@@ -128,7 +137,7 @@ class _ShareDialogState extends State<ShareDialog> {
   final _height = TextEditingController();
   List<ShareSource>? _sources;
   ShareSource? _source;
-  ShareAim _aim = ShareAim.motion;
+  late ShareAim _aim = widget.startsWithPicks.aim;
 
   /// A [_Pick] or a [PictureSize].
   Object _size = _Pick.recommended;
@@ -156,6 +165,7 @@ class _ShareDialogState extends State<ShareDialog> {
   @override
   void initState() {
     super.initState();
+    _usePicks(widget.startsWithPicks);
     widget.calls.state.addListener(_watchCall);
     _load();
     _loadEncoders();
@@ -176,6 +186,44 @@ class _ShareDialogState extends State<ShareDialog> {
     _height.dispose();
     super.dispose();
   }
+
+  void _usePicks(SharePicks picks) {
+    if (_isPhone) {
+      _onPhone = _phonePictures
+          .where((one) => one == (picks.size?.height, picks.frameRate))
+          .where((one) => _allowsHeight(one.$1) && _allowsRate(one.$2))
+          .firstOrNull;
+      return;
+    }
+    if (picks.size case final size?) {
+      final listed = shareSizes.values
+          .expand((sizes) => sizes)
+          .where((one) => one == size);
+      _size = size == fullSize ? _Pick.full : listed.firstOrNull ?? _Pick.other;
+      if (_size == _Pick.other) _height.text = '${size.height ?? ''}';
+    }
+    if (picks.frameRate case final rate?) {
+      _rate = shareFrameRates.contains(rate) ? rate : _Pick.other;
+      if (_rate == _Pick.other) _frameRate.text = '$rate';
+    }
+  }
+
+  /// Another server may have allowed what was picked last time.
+  Object get _chosenSize => switch (_size) {
+    final PictureSize size when !_allowsHeight(size.height) =>
+      _Pick.recommended,
+    final size => size,
+  };
+
+  Object get _chosenRate => switch (_rate) {
+    final int rate when !_allowsRate(rate) => _Pick.recommended,
+    final rate => rate,
+  };
+
+  bool _allowsHeight(int height) =>
+      height <= (widget.limits.maxHeight ?? height);
+
+  bool _allowsRate(int rate) => rate <= (widget.limits.maxFrameRate ?? rate);
 
   Future<void> _load() async {
     try {
@@ -284,13 +332,13 @@ class _ShareDialogState extends State<ShareDialog> {
         ),
       );
     }
-    final frameRate = switch (_rate) {
+    final frameRate = switch (_chosenRate) {
       _ when _isPhone => _onPhone?.$2 ?? _advice.frameRate,
       final int rate => rate,
       _Pick.other => parseFrameRate(_frameRate.text),
       _ => _advice.frameRate,
     };
-    final (width, (height, isHeightValid)) = switch (_size) {
+    final (width, (height, isHeightValid)) = switch (_chosenSize) {
       _ when _isPhone => (null, (_onPhone?.$1 ?? _advice.height, true)),
       final PictureSize size => (size.width, (size.height, true)),
       _Pick.full => (null, (null, true)),
@@ -315,13 +363,31 @@ class _ShareDialogState extends State<ShareDialog> {
         encoder: _encoders.isEmpty
             ? null
             : EncoderChoice(_chosenEncoder, _preset),
+        picks: SharePicks(
+          aim: _aim,
+          size: switch (_size) {
+            _ when _isPhone => switch (_onPhone) {
+              (final height, _) => (width: null, height: height),
+              null => null,
+            },
+            final PictureSize size => size,
+            _Pick.recommended => null,
+            _ => (width: null, height: height),
+          },
+          frameRate: switch (_rate) {
+            _ when _isPhone => _onPhone?.$2,
+            final int rate => rate,
+            _Pick.recommended => null,
+            _ => frameRate,
+          },
+        ),
       ),
     );
   }
 
   Widget _resolutions() => DropdownButtonFormField<Object>(
     isExpanded: true,
-    initialValue: _size,
+    initialValue: _chosenSize,
     decoration: const InputDecoration(
       labelText: 'Resolution',
       helperText: 'Made smaller to fit, but never stretched or larger.',
@@ -346,7 +412,7 @@ class _ShareDialogState extends State<ShareDialog> {
           _item(
             size,
             '${size.width} × ${size.height}',
-            isAllowed: size.height <= (widget.limits.maxHeight ?? size.height),
+            isAllowed: _allowsHeight(size.height),
           ),
       ],
       _item(_Pick.other, 'Other…'),
@@ -379,9 +445,7 @@ class _ShareDialogState extends State<ShareDialog> {
         _item(
           (height, rate),
           '${height}p, $rate fps',
-          isAllowed:
-              height <= (widget.limits.maxHeight ?? height) &&
-              rate <= (widget.limits.maxFrameRate ?? rate),
+          isAllowed: _allowsHeight(height) && _allowsRate(rate),
         ),
     ],
     onChanged: (picked) =>
@@ -418,7 +482,7 @@ class _ShareDialogState extends State<ShareDialog> {
   }
 
   /// The height that is picked. Null for full size.
-  int? get _heightNow => switch (_size) {
+  int? get _heightNow => switch (_chosenSize) {
     final PictureSize size => size.height,
     _Pick.full => null,
     _Pick.other => parseHeight(_height.text).$1,
@@ -427,21 +491,17 @@ class _ShareDialogState extends State<ShareDialog> {
 
   Widget _frameRates() => DropdownButtonFormField<Object>(
     isExpanded: true,
-    initialValue: _rate,
+    initialValue: _chosenRate,
     decoration: const InputDecoration(labelText: 'Frames per second'),
     items: [
       _item(_Pick.recommended, 'Recommended (${_advice.frameRate})'),
       for (final rate in shareFrameRates)
-        _item(
-          rate,
-          '$rate',
-          isAllowed: rate <= (widget.limits.maxFrameRate ?? rate),
-        ),
+        _item(rate, '$rate', isAllowed: _allowsRate(rate)),
       _item(_Pick.other, 'Other…'),
     ],
     onChanged: (rate) => setState(() {
       if (rate == _Pick.other) {
-        final now = _rate;
+        final now = _chosenRate;
         _frameRate.text = '${now is int ? now : _advice.frameRate}';
       }
       _rate = rate!;
@@ -734,7 +794,8 @@ class _ShareDialogState extends State<ShareDialog> {
               Wrap(
                 spacing: 8,
                 children: [
-                  if (_size != _Pick.recommended || _rate != _Pick.recommended)
+                  if (_chosenSize != _Pick.recommended ||
+                      _chosenRate != _Pick.recommended)
                     TextButton(
                       onPressed: () => setState(_useAdvice),
                       child: const Text('Use recommended'),

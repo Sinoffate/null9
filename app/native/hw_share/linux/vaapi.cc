@@ -536,7 +536,7 @@ std::unique_ptr<Encoder> OpenVaapiOn(const std::string& device, const Wanted& wa
                                      Failure* failure) {
   *failure = {};
   if (wanted.format != Format::kH264) {
-    *failure = {ENOTSUP, "H.265"};
+    *failure = {ENOTSUP, NameOf(wanted.format)};
     return nullptr;
   }
   const Va* const va = Load();
