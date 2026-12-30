@@ -584,7 +584,7 @@ impl Change<'_> {
             .optional()?;
         match what.as_deref() {
             // Not a number that is taken: the server is wrong, so it goes again.
-            Some("message") if self.has_entry(id, number)? => self.stale(id)?,
+            Some("message") if self.is_taken(id, nonce, number)? => self.stale(id)?,
             Some("message") => self.keep_missed(&conversation, nonce, number, now)?,
             Some(_) => self.drop_made(&conversation, nonce)?,
             None => {}

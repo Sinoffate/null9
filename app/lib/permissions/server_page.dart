@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../requests/seerr_address.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import 'limits.dart';
 import '../streamer_mode/covered.dart';
 import 'parts.dart';
 import 'timeouts.dart' show minutesText;
@@ -209,7 +210,7 @@ class _ServerPageState extends State<ServerPage> {
                 label: 'Fastest for each shared screen',
                 choices: const [2500, 5000, 10000, 20000, 50000],
                 chosen: limits.maxKbps,
-                inWords: _megabits,
+                inWords: megabitsText,
                 onChosen: (rate) => setState(() => _speed = (rate,)),
               ),
               if (viewers != null) ...[
@@ -387,11 +388,6 @@ class _ServerPageState extends State<ServerPage> {
       ),
     );
   }
-}
-
-String _megabits(int kbps) {
-  final whole = kbps % 1000 == 0;
-  return '${whole ? kbps ~/ 1000 : kbps / 1000} megabits per second';
 }
 
 class _LimitMenu extends StatelessWidget {

@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:convert';
 import 'dart:ui';
 
@@ -181,6 +182,7 @@ class ServerDetails extends ServerSummary {
     this.hasPins = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
+    this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
   });
@@ -214,6 +216,7 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       super.fromJson();
@@ -284,6 +287,24 @@ class ServerDetails extends ServerSummary {
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
 
+  /// The most that the person's roles let them do. Null if this server is too old for that,
+  /// and then its bans can't end either.
+  final Map<String, int>? limits;
+
+  /// What this person may send of their screen: the lower of what the server and their roles
+  /// allow.
+  ScreenLimits get myScreenLimits {
+    int? lower(int? server, String name) => switch ((server, limits?[name])) {
+      (final server?, final own?) => min(server, own),
+      (final server, final own) => server ?? own,
+    };
+    return ScreenLimits(
+      maxHeight: lower(screenLimits.maxHeight, 'share_height'),
+      maxFps: lower(screenLimits.maxFps, 'share_fps'),
+      maxKbps: lower(screenLimits.maxKbps, 'share_kbps'),
+    );
+  }
+
   /// Where members can ask for films and series. The app checked how it is written, and nobody
   /// can check who runs it.
   final String? seerrAddress;
@@ -342,6 +363,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    limits: limits,
   );
 }
 

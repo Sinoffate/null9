@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../state/session.dart';
+import 'limits.dart';
 import '../streamer_mode/streamer_mode.dart';
 import 'log_text.dart';
 import 'models.dart';
@@ -33,6 +35,7 @@ const _labels = {
   'position': 'Rank',
   'people': 'People who had it',
   'permissions': 'Allows',
+  'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
   'moved': 'Moved to another group',
@@ -182,6 +185,8 @@ String _value(
       final time => _exactly(context, time.toLocal()),
     },
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
+    final Json limits when name == 'limits' =>
+      limits.isEmpty ? 'None' : limitsText(limits).join('; '),
     final List<Object?> names when _permissionLists.contains(name) =>
       names
           .map((name) => _permission(session, '$name', isHere: isHere))
