@@ -74,6 +74,31 @@ def press(*texts, tries=15):
     failures.append(f"None of {texts} on the screen, only {list(seen)}")
 
 
+def agree_to_one_app():
+    """Chooses an app, which Android then opens over Null9."""
+    if "a single app" not in on_screen() and "share one app" not in on_screen():
+        press("Entire screen", "Share entire screen")
+        press("A single app", "Share one app")
+    picture("question")
+    press("Start now", "Start", "Share screen", "Next")
+    time.sleep(2)
+    picture("choice")
+    press("Settings")
+    time.sleep(3)
+
+
+def expect_a_microphone():
+    """Android gives an app silence when it may not listen from where it is."""
+    if f"{APP}/" in shell("dumpsys activity activities | grep -i topResumedActivity"):
+        failures.append("Null9 is in front, so this proves nothing")
+    service = shell(f"dumpsys activity services {APP} | grep -i 'foreground\\|types'")
+    records = shell("dumpsys audio | grep -i 'silenced' | tail -5")
+    policy = shell("dumpsys media.audio_policy | grep -i silenced | tail -5")
+    print(service, records, policy, sep="\n")
+    if not records.strip() or "not silenced" not in records.strip().splitlines()[-1]:
+        failures.append("The microphone is silent beside another app")
+
+
 def agree():
     picture("question")
     # Android 14 has the choice of a single app only on some phones.
@@ -139,6 +164,8 @@ def unlock():
 STEPS = {
     "allow": allow,
     "agree": agree,
+    "agree to one app": agree_to_one_app,
+    "expect a microphone": expect_a_microphone,
     "refuse": lambda: press("Cancel"),
     "home": home,
     "move": move,

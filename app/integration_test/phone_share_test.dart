@@ -11,6 +11,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/phone_screen.dart';
 
 const _server = String.fromEnvironment('NULL9_TEST_SERVER');
 const _tokens = [
@@ -87,6 +88,23 @@ extension on LiveKitCallService {
         _ => false,
       };
 
+  /// How much sound has come in.
+  Future<num> soundPackets() async {
+    final track = room!.remoteParticipants.values
+        .expand((person) => person.audioTrackPublications)
+        .first
+        .track!;
+    final report = (await track.receiver!.getStats()).firstWhere(
+      (report) => report.type == 'inbound-rtp',
+    );
+    debugPrint(
+      'HEARD ${{
+        for (final key in ['packetsReceived', 'totalAudioEnergy', 'audioLevel']) key: report.values[key],
+      }}',
+    );
+    return report.values['packetsReceived'] as num;
+  }
+
   /// How many different colors there are in the picture. A blank one has a single one.
   Future<int> colors() async {
     final file = await _picture!.mediaStreamTrack.captureFrame();
@@ -130,8 +148,8 @@ void main() {
     await a.startShare(source, frameRate: 30, height: 720, maxKbps: 4000);
   }
 
-  Future<void> shareAndSee() async {
-    await share();
+  Future<void> shareAndSee({String answer = 'agree'}) async {
+    await share(answer: answer);
     await _until(
       'b sees the share',
       () => b.state.value.shares.any((share) => share.isEncrypted),
@@ -183,6 +201,24 @@ void main() {
       'the picture is upright again',
       () => b.seesPicture((width, height) => height > width && width == 720),
     );
+    _ask('open');
+    await a.stopShare();
+    await expectEnd(null);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('shares a single app, and the others still hear the person', (
+    tester,
+  ) async {
+    if (!await PhoneScreen.canBeOneApp()) {
+      return markTestSkipped('Android has no such choice here');
+    }
+    await shareAndSee(answer: 'agree to one app');
+    await _until('the picture is not blank', () async => await b.colors() > 5);
+    _ask('expect a microphone');
+    await Future<void>.delayed(const Duration(seconds: 10));
+    final before = await b.soundPackets();
+    await Future<void>.delayed(const Duration(seconds: 5));
+    expect(await b.soundPackets(), greaterThan(before));
     _ask('open');
     await a.stopShare();
     await expectEnd(null);
