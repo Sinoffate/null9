@@ -95,8 +95,10 @@ part.
 GitHub's machines have no graphics card, so there Windows' decoder on the processor stands in for
 it. Run it on a computer with a real card after a change to `decoder.cc`, `h265_decoder.cc`,
 `on_card.cc` or `stream.cc`. Only such a run tries H.265. Error 0x800700E1 means that Windows'
-virus protection blocked the program. In the app, the processor then decodes. The run of "Hardware
-watch" on a pull request has the finished test: put both of its files into one folder.
+virus protection blocked the program. In the app, the processor then decodes. The workflow has
+Microsoft Defender scan both files, but Defender on people's computers can judge more strictly.
+The run of "Hardware watch" on a pull request has the finished test: put both of its files into one
+folder.
 
 The filters are tested on Linux, with clang and ffmpeg:
 
