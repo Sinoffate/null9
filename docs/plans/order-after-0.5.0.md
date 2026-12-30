@@ -6,9 +6,10 @@ developer tools of 0.6.0.
 
 - **The owner chose the order of the first 38** the same day, with the small daily ones right after
   0.5.1, and can change it.
-- **The 18 that came later have a plus.** Where they go is a suggestion.
-- **Of the plans below, the owner has agreed to M and H.** S and C go to the owner before anything of
-  them is built.
+- **The 18 that came later have a plus.** The owner agreed to the places of the six from S. The places of
+  the other 12 are a suggestion.
+- **Of the plans below, the owner has agreed to M, S and H.** C goes to the owner before anything of
+  it is built.
 
 Five plans say what each feature does:
 
