@@ -8,6 +8,7 @@ use std::{
 };
 
 use common::{ANN, App, BO, NOW, PAIR, Server, TESS, approve, person, talk};
+use null9_call_keys::direct::Kind;
 use null9_messages::{BackupCode, Content, EntryKind, Error, NewsKind, Next, Shown, Wait, base64};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -308,7 +309,7 @@ fn what_no_device_added_shows_as_missing() {
 }
 
 fn own_of(app: &App) -> Uuid {
-    let is_own = |kind| matches!(kind, null9_call_keys::direct::Kind::Own(_));
+    let is_own = |kind| matches!(kind, Kind::Own(_));
     app.messages.summaries().unwrap().into_iter().find(|one| is_own(one.kind)).unwrap().id
 }
 
@@ -392,10 +393,13 @@ fn a_deletion_counts_even_if_the_part_still_has_the_message() {
 #[test]
 fn many_small_parts_become_one() {
     let Setting { mut server, own, id, mut phone, .. } = setting();
+    let (other, _) = group(&mut server, &mut phone, id);
+    phone.say(&mut server, other, "hello group");
     let mut vault = Vault::new();
     let code = turn_on(&mut server, &mut phone, own, &mut vault);
     for count in 0..100 {
         assert_eq!(vault.parts.len(), count + 1);
+        let id = if count % 3 == 0 { other } else { id };
         phone.say(&mut server, id, &format!("number {count}"));
         assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 1);
     }
@@ -403,41 +407,108 @@ fn many_small_parts_become_one() {
     assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 2);
     assert_eq!(vault.parts.len(), 2);
     let (own, mut laptop) = start_over(&mut server);
-    assert_eq!(take_back(&mut laptop, own, &vault, &code).unwrap(), 103);
-    assert_eq!(texts(&laptop, id), texts(&phone, id));
+    assert_eq!(take_back(&mut laptop, own, &vault, &code).unwrap(), 104);
+    for id in [id, other] {
+        assert_eq!(texts(&laptop, id), texts(&phone, id));
+    }
     assert!(news(&laptop, id).is_empty());
+}
+
+/// A group of Tess and Bo, that comes behind another conversation in every list.
+fn group(server: &mut Server, phone: &mut App, before: Uuid) -> (Uuid, App) {
+    let mut bo = person(server, BO, 1).1.remove(0);
+    loop {
+        let id = talk(server, Kind::Group, phone, &[&bo]);
+        if id > before {
+            bo.run(server, id);
+            return (id, bo);
+        }
+    }
+}
+
+/// Sends everything that waits, however much it is.
+fn send_all(app: &mut App, server: &mut Server, id: Uuid) {
+    app.read(server, id).unwrap();
+    while let Next::Post(post) = app.messages.next(id, NOW, false).unwrap() {
+        let number = server.post(id, app.identity, &post).unwrap();
+        app.messages.accepted(id, post.nonce, number, NOW).unwrap();
+        let entry = server.lines[&id].entries.last().unwrap().clone();
+        app.messages.receive(id, &[entry], NOW).unwrap();
+        app.messages.caught_up(id, number).unwrap();
+    }
 }
 
 #[test]
 fn a_long_history_makes_several_parts() {
     let Setting { mut server, own, id, mut phone, .. } = setting();
-    for _ in 0..1_100 {
-        phone.messages.write(id, &Content::text(&"long ".repeat(1_600)), NOW).unwrap();
+    let (other, _) = group(&mut server, &mut phone, id);
+    phone.say(&mut server, other, "hello group");
+    phone.messages.turn_on_backup(own, &BackupCode::new().unwrap(), NOW).unwrap();
+    let mut vault = Vault::new();
+    let mut count = 2;
+    // Until the first part ends just with the last message of the first conversation.
+    let mut has_two_parts = false;
+    while !has_two_parts {
+        let more = if count == 2 { 250 } else { 1 };
+        for _ in 0..more {
+            phone.messages.write(id, &Content::text(&"😀".repeat(8_000)), NOW).unwrap();
+        }
+        send_all(&mut phone, &mut server, id);
+        count += more;
+        assert!(count < 300);
+        let draft = phone.messages.pack_backup(own, None, &[], &vault.folder).unwrap();
+        has_two_parts = draft.parts().len() == 2;
     }
-    phone.read(&server, id).unwrap();
-    while let Next::Post(post) = phone.messages.next(id, NOW, false).unwrap() {
-        let number = server.post(id, phone.identity, &post).unwrap();
-        phone.messages.accepted(id, post.nonce, number, NOW).unwrap();
-        let entry = server.lines[&id].entries.last().unwrap().clone();
-        phone.messages.receive(id, &[entry], NOW).unwrap();
-        phone.messages.caught_up(id, number).unwrap();
+
+    // Then also in the middle of it.
+    let phones = own;
+    for more in [0, 3] {
+        for _ in 0..more {
+            phone.say(&mut server, id, "one more");
+        }
+        count += more;
+        let code = turn_on(&mut server, &mut phone, phones, &mut vault);
+        assert_eq!(vault.parts.len(), 2);
+        assert_eq!(back_up(&phone, phones, &mut vault).unwrap(), 0);
+        let (own, mut laptop) = start_over(&mut server);
+        let mut parts = laptop.messages.backup_parts(own, Some(&code), vault.index()).unwrap();
+        parts.reverse();
+        // With one part, the app says that the rest is missing.
+        for (at, part) in parts.iter().enumerate() {
+            let path = &vault.parts[&part.id];
+            laptop.messages.take_backup(own, Some(&code), vault.index(), part.id, path).unwrap();
+            if at == 0 && more > 0 {
+                assert!(!news(&laptop, id).is_empty());
+            }
+        }
+        assert!(news(&laptop, id).is_empty());
+        let all = laptop.messages.entries(id, None, 2_000).unwrap().entries;
+        assert_eq!(all.len(), count);
+        assert_eq!(texts(&laptop, other), ["hello group"]);
     }
+}
+
+#[test]
+fn a_part_can_have_news_of_only_one_conversation() {
+    let Setting { mut server, own, id, mut ann, mut phone } = setting();
+    let (other, mut bo) = group(&mut server, &mut phone, id);
+    phone.say(&mut server, other, "hello group");
     let mut vault = Vault::new();
     let code = turn_on(&mut server, &mut phone, own, &mut vault);
-    assert_eq!(vault.parts.len(), 2);
-    assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 0);
+    ann.say(&mut server, id, "three");
+    phone.run(&mut server, id);
+    assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 1);
+    bo.run(&mut server, other);
+    bo.say(&mut server, other, "hello Tess");
+    phone.run(&mut server, other);
+    assert_eq!(back_up(&phone, own, &mut vault).unwrap(), 1);
     let (own, mut laptop) = start_over(&mut server);
-    let mut parts = laptop.messages.backup_parts(own, Some(&code), vault.index()).unwrap();
-    parts.reverse();
-    // With one part, the app says that the rest is missing.
-    for (part, is_whole) in parts.iter().zip([false, true]) {
-        let path = &vault.parts[&part.id];
-        laptop.messages.take_backup(own, Some(&code), vault.index(), part.id, path).unwrap();
-        assert_eq!(news(&laptop, id).is_empty(), is_whole);
-    }
-    assert_eq!(laptop.messages.summary(id).unwrap().number, 0);
-    let all = laptop.messages.entries(id, None, 2_000).unwrap().entries;
-    assert_eq!(all.len(), 1_102);
+    assert_eq!(take_back(&mut laptop, own, &vault, &code).unwrap(), 5);
+    assert_eq!(texts(&laptop, id), ["one", "two", "three"]);
+    assert_eq!(texts(&laptop, other), ["hello group", "hello Tess"]);
+    assert!(
+        news(&laptop, id).is_empty() && news(&laptop, other).len() == news(&phone, other).len()
+    );
 }
 
 #[test]

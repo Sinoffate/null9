@@ -569,6 +569,10 @@ impl Change<'_> {
 
         let mut making = begin()?;
         for (id, read, mut new) in new {
+            // A part names a conversation only if it covers something of it.
+            if new.is_empty() {
+                continue;
+            }
             let Some(mut about) = self.about(&self.conversation(id)?, read)? else { continue };
             // Which entries there are is in the index.
             about.missing.clear();
@@ -586,7 +590,7 @@ impl Change<'_> {
                     add(&mut making.numbers, id, &packed);
                     new = new.without(&packed);
                     std::mem::replace(&mut making, begin()?).finish(&mut made)?;
-                    making.writer.line(&about)
+                    if new.is_empty() { Ok(()) } else { making.writer.line(&about) }
                 })?;
             }
             add(&mut making.deleted, id, &deleted.shared(&new));

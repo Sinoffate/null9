@@ -6,7 +6,7 @@ use openmls_rust_crypto::RustCrypto;
 use openmls_traits::{crypto::OpenMlsCrypto as _, types::HashType};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::{
     content::key,
@@ -101,6 +101,12 @@ fn letters(typed: &str) -> Zeroizing<Vec<u8>> {
 /// that no log can hold it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupKey(#[serde(with = "key")] Vec<u8>);
+
+impl Drop for BackupKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 /// What a key from the code is for, so that one can't pass for the other.
 #[derive(Clone, Copy)]
