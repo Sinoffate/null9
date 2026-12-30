@@ -17,6 +17,7 @@ too.
 | Whiteboard | "Activities" at the bottom of a call's page, in the group "Together" | "More" on the page of the call, "Activities" |
 | Dice and the list of turns | "Activities", in the group "Play". Whose turn it is stands in the row of signs and opens the same | "More", "Activities" |
 | Dice in a text channel | `/roll 2d6+3` in the message box | The same |
+| Tournaments | The page "Events", tab "Tournaments". "Plan" there has "A tournament…" | The same |
 | Boards that were kept | "Kept here" at the top of the voice channel, tab "Boards" | The same |
 
 On an older server, none of these are there.
@@ -216,6 +217,102 @@ They get an issue once the whiteboard is built, and need nothing before that.
 - **With the keyboard,** Tab goes from token to token, and the arrow keys move one by a field.
 - A screen reader reads "Ann, column 7, row 5".
 
+## Tournaments
+
+For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
+[pull request 678](https://github.com/Sinoffate/null9/pull/678).
+
+![The tournaments of a server, and the button Plan](desktop-tournament-plan.png)
+
+- **The tab** shows the tournaments of all channels that the person can see. Those that run come first, with the
+  person's own next match in yellow. Then the finished ones, with who won.
+- **"Plan"** replaces "Plan an event" and has one entry for each thing that the person may plan. With only one,
+  it opens that window at once. A tournament needs only the permission to write in a channel.
+- The tab is there once there is a tournament, or if the person may start one.
+
+![Planning a tournament](desktop-tournament-make.png)
+
+- **"The loser is out"** is the bracket, and "Everyone plays everyone" is the table. The app never says
+  "knockout" or "round robin".
+- **"Add"** takes people who can see the channel, or any name as a guest. "Everyone in Workshop" is there
+  while the person is in a call. "Take the teams" stands there too, once a call is split.
+- **With "Teams"** each entry has a name and up to 20 people, and "Add" makes a team.
+- **The order counts in a bracket.** The app shuffles the list when it is filled at once, and "Shuffle" does it again.
+  Dragging changes it, or Alt with the arrow keys. Below the list stands who skips the first round, with the right
+  number.
+- **"Start it"** is off below 2 entries, with the reason. The entries can't change afterwards.
+- On Android it has two steps: first the name and the choices, then who plays.
+
+### The bracket
+
+![A bracket with seven people](desktop-tournament.png)
+
+- **At the top** stands what the person can do now, with its button. For someone without a match, it
+  is "Next: Orrin against Dax", or "Vee won" at the end.
+- **A yellow border** means that a match can be played now. A tick, bold letters and the score show who won, so
+  that no color is needed.
+- **Names of rounds,** from the end: "Final", "Semifinals", "Quarterfinals", then "Round of 16" and "First
+  round".
+- **With 32** the bracket is larger than the window. It opens at the person's own match, or at the
+  next one, and moves by dragging and scrolling. The names of the rounds stay at the top.
+- **A press on a match** opens it. A press on a name shows the person or the people in the team.
+- **"More"** has "Take me out", and for whoever runs it "Players can enter results" and "Delete the
+  tournament…". Deleting asks first.
+- **Taking oneself out** asks first and says what happens: "Your matches and results stay, without your
+  name." Whoever runs it then lets the other side win.
+
+### Results
+
+![Entering a result](desktop-tournament-result.png)
+
+- **Who won is one press.** The score can stay empty. Once both scores are typed, the app chooses the
+  higher one as the winner, and that can be changed, because in some games the lower one wins.
+- **"A draw"** is a third choice, only in a table.
+- **Who can enter it:** whoever runs the tournament, and the two sides if that is allowed.
+
+![The message, notifications, mistakes, corrections, teams, and empty pages](desktop-tournament-states.png)
+
+- **Correcting** is for whoever runs it. The window says what changes in the next match.
+- **Too late:** once the next match has a result, the window names that match.
+- **Two results at once:** the second person reads what the first one entered.
+- **"You play Vee now"** comes once for each match, when both sides are known. "Show" opens the
+  bracket. In a table, where many matches can be played at any time, it comes only for the first one.
+- **The message in the channel** changes with the tournament, and isn't posted again. An older app shows
+  "Rocket League cup has started. Update Null9 to see it".
+
+### Everyone plays everyone
+
+![A table with what is next and what was played](desktop-tournament-table.png)
+
+- **The order** follows wins, then draws. People with the same numbers share a place, and the app decides
+  nothing between them.
+- **"Next"** has all matches that can be played now, with one's own first.
+- In a narrow window the matches stand below the table.
+
+![A bracket by rounds, who plays, a result, and a table on Android](android-tournament.png)
+
+- **On Android a bracket shows one round at a time,** and opens at the one that is being played. Below each match
+  stands where the winner goes. Swiping sideways changes the round.
+- A screen reader reads "Semifinal 1 of 2. Ann against Vee. Can be played now", on every device, round by round.
+
+| From | What |
+| --- | --- |
+| The server, there already | One tournament with its entries, matches and results, live, and who may do what |
+| | A refusal when the result has changed since, or the next match has one |
+| The server, still missing | One list for all channels of a server that the person can see, with who won, how many matches were played, and the person's own next match |
+| | A message in the channel that follows the tournament |
+| | The notification for a match also for phones that only have the quiet connection |
+
+Without the first of them, the app asks each channel. Without the second, it posts a plain message with a
+link. So neither has to be there from the start.
+
+## In the other interfaces
+
+They need nothing new to look at. "Activities" brings the board and the dice, and the page "Events" opens in the
+normal view. The board opens as a shared screen does there. Whose turn it is stands where an interface
+shows the state of the call. The command line gets `/board`, `/roll 2d6+3`, `/turns`, `/next` and
+`/tournaments`. `/roll` in a call rolls for the call.
+
 ## Beyond the plan
 
 These points came up while drawing. `planner` has not agreed yet.
@@ -227,3 +324,5 @@ These points came up while drawing. `planner` has not agreed yet.
 3. **A hidden roll leaves no trace for others.** They can ask the game master instead.
 4. **The game master is only a part someone takes for the evening,** without a permission of its own.
    Everyone sees who it is.
+5. **Anyone who may write in a channel can start a tournament,** as the server part has it. Events need a
+   permission of their own.
