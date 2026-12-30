@@ -218,7 +218,8 @@ pub async fn choose(
     files::store(&app)?;
     app.limits.file(caller.user_id)?;
     let mut tx = app.db.begin().await?;
-    let server_id = files::may_share(&mut tx, channel_id, caller.user_id).await?;
+    // How large a file their roles allow is about uploads, and this one is here already.
+    let access = files::may_share(&mut tx, channel_id, caller.user_id).await?;
     let waiting: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM files WHERE uploader_id = $1 AND message_id IS NULL",
     )
@@ -239,7 +240,7 @@ pub async fn choose(
     .bind(channel_id)
     .bind(caller.user_id)
     .bind(body.gif_id)
-    .bind(server_id)
+    .bind(access.server_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::Conflict("That GIF is no longer on this server."))?;

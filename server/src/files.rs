@@ -27,13 +27,15 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use crate::{
-    App, access,
+    App,
+    access::{self, Access},
     auth::Caller,
     config::FileConfig,
     deletion,
     error::{Error, Result, invalid},
     extract::{Json, Path},
     permissions::Permissions,
+    role_limits::Limit,
     text,
 };
 
@@ -137,8 +139,8 @@ pub fn store(app: &App) -> Result<&Arc<Store>> {
     app.files.as_ref().ok_or(Error::Unavailable("File sharing is not set up on this server."))
 }
 
-/// Checks that someone can add a file to a message in this channel now. Returns the server.
-pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -> Result<Uuid> {
+/// Checks that someone can add a file to a message in this channel now.
+pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -> Result<Access> {
     deletion::hold_off(db, user_id).await?;
     let access = access::for_channel(db, channel_id, user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
@@ -153,7 +155,7 @@ pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -
     if !holds_messages {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
     }
-    Ok(access.server_id)
+    Ok(access)
 }
 
 /// Reserves space for a file, so that a full disk shows up before the upload.
@@ -172,7 +174,9 @@ pub async fn announce(
     }
     text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
     let mut tx = app.db.begin().await?;
-    may_share(&mut tx, channel_id, caller.user_id).await?;
+    let access = may_share(&mut tx, channel_id, caller.user_id).await?;
+    let refusal = "That file is larger than your roles allow.";
+    access.limits.require(Limit::FileBytes, body.size, refusal)?;
     // One reservation at a time, or two could both take the last of the space.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
         .execute(&mut *tx)
@@ -191,6 +195,20 @@ pub async fn announce(
     }
     if own.saturating_add(body.size) > config.max_person_bytes {
         return Err(Error::Conflict("You have used all the space you have for files here."));
+    }
+    if access.limits.get(Limit::AllFilesBytes).is_some() {
+        // A role counts in its own server, and so do the files there.
+        let here: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(f.size), 0)::bigint
+             FROM files f JOIN channels c ON c.id = f.channel_id
+             WHERE f.uploader_id = $1 AND c.server_id = $2",
+        )
+        .bind(caller.user_id)
+        .bind(access.server_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let refusal = "You have used all the space that your roles give you for files here.";
+        access.limits.require(Limit::AllFilesBytes, here.saturating_add(body.size), refusal)?;
     }
     // An upload that was cancelled still takes up space until it has stopped.
     let (ids, sizes) = store.arriving();

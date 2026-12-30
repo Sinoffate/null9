@@ -1,4 +1,9 @@
-use axum::http::StatusCode;
+use std::collections::HashMap;
+
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -10,9 +15,11 @@ use crate::{
     color::Color,
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path, present},
+    extract::{Json, Path, Query, present},
     log::Entry,
     permissions::{Permissions, Rules},
+    previews::{self, RoleTrial},
+    role_limits::{Changes, Limits, limit_columns, require_settable},
     text,
 };
 
@@ -28,6 +35,8 @@ pub struct Role {
     pub position: i32,
     pub permissions: Permissions,
     pub color: Option<Color>,
+    #[sqlx(flatten)]
+    pub limits: Limits,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +48,8 @@ pub struct Create {
     #[serde(default)]
     knows_parts: bool,
     color: Option<Color>,
+    #[serde(default)]
+    limits: Changes,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +64,12 @@ pub struct Update {
     position: Option<i32>,
     #[serde(default, deserialize_with = "present")]
     color: Option<Option<Color>>,
+    /// Only those to change.
+    #[serde(default)]
+    limits: Changes,
+    /// What these limits were when the person started changing them.
+    #[serde(default)]
+    expected_limits: Changes,
 }
 
 /// What a role should allow, from what the app sent and what the role allows now.
@@ -72,10 +89,11 @@ pub async fn insert(
     permissions: Permissions,
     color: Option<Color>,
 ) -> Result<Role> {
-    let role = sqlx::query_as(
+    let role = sqlx::query_as(concat!(
         "INSERT INTO roles (id, server_id, name, position, permissions, color)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, color",
-    )
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, color, ",
+        limit_columns!(),
+    ))
     .bind(Uuid::now_v7())
     .bind(server_id)
     .bind(name)
@@ -88,10 +106,11 @@ pub async fn insert(
 }
 
 pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
-    let roles = sqlx::query_as(
-        "SELECT id, name, position, permissions, color FROM roles WHERE server_id = $1
-         ORDER BY position DESC",
-    )
+    let roles = sqlx::query_as(concat!(
+        "SELECT id, name, position, permissions, color, ",
+        limit_columns!(),
+        " FROM roles WHERE server_id = $1 ORDER BY position DESC",
+    ))
     .bind(server_id)
     .fetch_all(db)
     .await?;
@@ -109,9 +128,11 @@ pub async fn everyone(db: &mut PgConnection, server_id: Uuid) -> Result<Uuid> {
 
 /// Fails with `NotFound` when the role belongs to another server.
 pub async fn find(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Role> {
-    let role = sqlx::query_as(
-        "SELECT id, name, position, permissions, color FROM roles WHERE server_id = $1 AND id = $2",
-    )
+    let role = sqlx::query_as(concat!(
+        "SELECT id, name, position, permissions, color, ",
+        limit_columns!(),
+        " FROM roles WHERE server_id = $1 AND id = $2",
+    ))
     .bind(server_id)
     .bind(role_id)
     .fetch_one(db)
@@ -132,6 +153,9 @@ pub async fn create(
     access.require_above(0)?;
     let permissions = wanted(body.permissions, body.knows_parts, Permissions::NONE);
     require_grantable(access.server, permissions)?;
+    let limits = body.limits.change(Limits::NONE)?;
+    let nothing = (Permissions::NONE, &Limits::NONE);
+    require_settable(&access.limits, nothing, (permissions, &limits))?;
     let count = top_position(&mut tx, server_id).await?;
     if count >= ROLES_PER_SERVER {
         return Err(Error::Conflict("This server has too many roles."));
@@ -140,9 +164,14 @@ pub async fn create(
         .bind(server_id)
         .execute(&mut *tx)
         .await?;
-    let role = insert(&mut tx, server_id, &name, 1, permissions, body.color).await?;
+    let mut role = insert(&mut tx, server_id, &name, 1, permissions, body.color).await?;
+    role.limits = limits;
+    if !limits.is_empty() {
+        limits.save(&mut tx, role.id).await?;
+    }
     let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
     let entry = entry.detail("permissions", role.permissions).detail_if("color", role.color);
+    let entry = entry.detail_if("limits", role.limits.set());
     entry.add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
@@ -153,8 +182,9 @@ pub async fn update(
     app: State,
     caller: Caller,
     Path((server_id, role_id)): Path<(Uuid, Uuid)>,
+    Query(trial): Query<RoleTrial>,
     Json(body): Json<Update>,
-) -> Result<Json<Role>> {
+) -> Result<Response> {
     let mut tx = app.db.begin().await?;
     let access = manage(&mut tx, server_id, caller).await?;
     let mut role = find(&mut tx, server_id, role_id).await?;
@@ -165,6 +195,9 @@ pub async fn update(
     if body.expected_permissions.is_some_and(|expected| expected != role.permissions) {
         return Err(Error::Conflict("Someone else changed what this role allows."));
     }
+    if !body.expected_limits.are(&role.limits)? {
+        return Err(Error::Conflict("Someone else changed the limits of this role."));
+    }
     if let Some(name) = body.name {
         role.name = text::name("The role name", &name, 40)?;
     }
@@ -173,6 +206,12 @@ pub async fn update(
         require_grantable(access.server, role.permissions ^ permissions)?;
         role.permissions = permissions;
     }
+    role.limits = body.limits.change(role.limits)?;
+    require_settable(
+        &access.limits,
+        (old.permissions, &old.limits),
+        (role.permissions, &role.limits),
+    )?;
     if let Some(color) = body.color {
         if color.is_some() && role.position == 0 {
             return invalid("The role that everyone has cannot have a color.");
@@ -203,6 +242,10 @@ pub async fn update(
         .await?;
         role.position = position;
     }
+    let before = match trial.dry_run {
+        true => holders(&mut tx, server_id, &role).await?,
+        false => limited_holders(&mut tx, &access, &role).await?,
+    };
     sqlx::query("UPDATE roles SET name = $2, permissions = $3, color = $4 WHERE id = $1")
         .bind(role_id)
         .bind(&role.name)
@@ -210,17 +253,27 @@ pub async fn update(
         .bind(role.color)
         .execute(&mut *tx)
         .await?;
+    if role.limits != old.limits {
+        role.limits.save(&mut tx, role_id).await?;
+    }
+    let after = again(&mut tx, server_id, &before).await?;
+    access.require_nobody_lifted(&before, &after)?;
+    if trial.dry_run {
+        tx.rollback().await?;
+        return Ok(Json(previews::role_effect(&before, &after)).into_response());
+    }
     Entry::new("role_updated")
         .role(role_id)
         .change("name", &old.name, &role.name)
         .change("position", old.position, role.position)
         .change("permissions", old.permissions, role.permissions)
         .change("color", old.color, role.color)
+        .change("limits", old.limits, role.limits)
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
-    Ok(Json(role))
+    Ok(Json(role).into_response())
 }
 
 pub async fn delete(
@@ -239,7 +292,9 @@ pub async fn delete(
         .bind(role_id)
         .fetch_one(&mut *tx)
         .await?;
+    let before = limited_holders(&mut tx, &access, &role).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(role_id).execute(&mut *tx).await?;
+    access.require_nobody_lifted(&before, &again(&mut tx, server_id, &before).await?)?;
     sqlx::query("UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2")
         .bind(server_id)
         .bind(role.position)
@@ -252,6 +307,7 @@ pub async fn delete(
         .detail("position", role.position)
         .detail("people", people)
         .detail_if("color", role.color)
+        .detail_if("limits", role.limits.set())
         .add(&mut tx, &access)
         .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
@@ -268,7 +324,7 @@ pub async fn give(
     events::lock_server(&mut tx, server_id).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     let role = require_giving(&mut tx, &access, role_id).await?;
-    Access::load(&mut tx, server_id, user_id).await?;
+    let before = HashMap::from([(user_id, Access::load(&mut tx, server_id, user_id).await?)]);
     let changed = sqlx::query(
         "INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",
@@ -279,6 +335,9 @@ pub async fn give(
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() > 0 {
+        if !access.limits.is_empty() {
+            access.require_nobody_lifted(&before, &again(&mut tx, server_id, &before).await?)?;
+        }
         let entry = Entry::new("role_given").role(role_id).person(user_id);
         entry.detail("name", &role.name).add(&mut tx, &access).await?;
     }
@@ -298,6 +357,11 @@ pub async fn take(
     access.require(Permissions::GIVE_ROLES)?;
     let role = find(&mut tx, server_id, role_id).await?;
     require_control(&mut tx, &access, &role).await?;
+    let before = if access.limits.is_empty() {
+        HashMap::new()
+    } else {
+        Access::find_all(&mut tx, server_id, &[user_id]).await?
+    };
     let changed = sqlx::query(
         "DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3",
     )
@@ -307,6 +371,7 @@ pub async fn take(
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() > 0 {
+        access.require_nobody_lifted(&before, &again(&mut tx, server_id, &before).await?)?;
         let entry = Entry::new("role_taken").role(role_id).person(user_id);
         entry.detail("name", &role.name).add(&mut tx, &access).await?;
     }
@@ -342,11 +407,74 @@ pub async fn can_give(db: &mut PgConnection, access: &Access, role: &Role) -> Re
     if !access.server.contains(Permissions::GIVE_ROLES) {
         return Ok(false);
     }
-    match require_control(db, access, role).await {
+    let allowed = match require_control(db, access, role).await {
+        Ok(()) => require_for_newcomers(db, access, role).await,
+        refused => refused,
+    };
+    match allowed {
         Ok(()) => Ok(true),
         Err(Error::Forbidden(_) | Error::Blocked { .. } | Error::NotFound) => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// Checks that a role would let a new member do no more than the limits of this person allow
+/// them, for one that an invite gives.
+pub async fn require_for_newcomers(
+    db: &mut PgConnection,
+    access: &Access,
+    role: &Role,
+) -> Result<()> {
+    if access.limits.is_empty() {
+        return Ok(());
+    }
+    let everyone = everyone(db, access.server_id).await?;
+    let mut newcomer = async |role_id| -> Result<HashMap<Uuid, Access>> {
+        Ok(HashMap::from([(Uuid::nil(), Access::of_role(db, access.server_id, role_id).await?)]))
+    };
+    access.require_nobody_lifted(&newcomer(everyone).await?, &newcomer(role.id).await?)
+}
+
+/// Everyone who has this role, as they are now.
+async fn holders(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    role: &Role,
+) -> Result<HashMap<Uuid, Access>> {
+    let query = if role.position == 0 {
+        "SELECT user_id FROM members WHERE server_id = $1 AND $2::uuid IS NOT NULL"
+    } else {
+        "SELECT user_id FROM member_roles WHERE server_id = $1 AND role_id = $2"
+    };
+    let people: Vec<Uuid> =
+        sqlx::query_scalar(query).bind(server_id).bind(role.id).fetch_all(&mut *db).await?;
+    Access::find_all(db, server_id, &people).await
+}
+
+/// The same when a change could lift one of them above the limits of whoever makes it.
+/// Someone without limits can do that to nobody.
+async fn limited_holders(
+    db: &mut PgConnection,
+    access: &Access,
+    role: &Role,
+) -> Result<HashMap<Uuid, Access>> {
+    if access.limits.is_empty() {
+        return Ok(HashMap::new());
+    }
+    holders(db, access.server_id, role).await
+}
+
+/// The same people after a change.
+async fn again(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    before: &HashMap<Uuid, Access>,
+) -> Result<HashMap<Uuid, Access>> {
+    if before.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let people: Vec<Uuid> = before.keys().copied().collect();
+    Access::find_all(db, server_id, &people).await
 }
 
 /// Gives a new member the role that their invite carries, if whoever made the invite
