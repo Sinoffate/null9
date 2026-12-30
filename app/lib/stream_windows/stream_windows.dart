@@ -6,12 +6,19 @@ import 'stream_source.dart';
 import 'stream_stage.dart';
 import 'window_system.dart';
 
-/// The streams that have a window of their own.
+/// The streams and pages that have a window of their own.
 class StreamWindows extends ChangeNotifier {
   StreamWindows(this._system) {
     _system?.onClosing = (view) {
       final window = _open.values.where((w) => w._view == view).firstOrNull;
-      if (window != null) close(window.source);
+      switch (window?.source) {
+        case null:
+          break;
+        case final WindowPage page:
+          page.askToClose();
+        case final source:
+          close(source);
+      }
       _others.where((w) => w._view == view).firstOrNull?._onClosing();
     };
     _system?.onNoInput = (view) =>
@@ -29,6 +36,10 @@ class StreamWindows extends ChangeNotifier {
   static StreamWindows? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Scope>()?.notifier;
 
+  /// The same without hearing of changes, for use outside of a build.
+  static StreamWindows? findIn(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_Scope>()?.notifier;
+
   /// How long a window says that a stream has ended.
   static const goodbye = Duration(seconds: 10);
 
@@ -43,11 +54,11 @@ class StreamWindows extends ChangeNotifier {
   /// Whether the person is using one of these windows, and not the app's own.
   bool get hasFocus => _focused != null;
 
-  bool isOpen(StreamSource source) => _open.containsKey(source.id);
+  bool isOpen(WindowSource source) => _open.containsKey(source.id);
 
   /// Opens a window for [source], or changes the one that it has. With [isFullScreen] it
   /// closes when the person leaves full screen. Throws if the system can't open one.
-  Future<void> open(StreamSource source, {bool isFullScreen = false}) async {
+  Future<void> open(WindowSource source, {bool isFullScreen = false}) async {
     final system = _system!;
     if (_open[source.id] case final window?) {
       if (isFullScreen) setFullScreen(window, true);
@@ -76,7 +87,7 @@ class StreamWindows extends ChangeNotifier {
     }
   }
 
-  void close(StreamSource source) {
+  void close(WindowSource source) {
     final window = _open[source.id];
     if (window == null) return;
     final view = window._view;
@@ -158,12 +169,12 @@ class StreamWindows extends ChangeNotifier {
   }
 }
 
-/// One stream in a window.
+/// One stream or page in a window.
 class StreamWindow {
   StreamWindow._(this.source, this._isFullScreen)
     : _closesAfterFullScreen = _isFullScreen;
 
-  final StreamSource source;
+  final WindowSource source;
   final bool _closesAfterFullScreen;
   bool _isFullScreen;
   bool get isFullScreen => _isFullScreen;
@@ -237,12 +248,16 @@ class _StreamWindowsLayerState extends State<StreamWindowsLayer>
                       child: _WindowContent(
                         builder: (_) => ListenableBuilder(
                           listenable: windows,
-                          builder: (_, _) => StreamStage(
-                            source: window.source,
-                            isFullScreen: window.isFullScreen,
-                            onFullScreen: (isFullScreen) =>
-                                windows.setFullScreen(window, isFullScreen),
-                          ),
+                          builder: (_, _) => switch (window.source) {
+                            final StreamSource source => StreamStage(
+                              source: source,
+                              isFullScreen: window.isFullScreen,
+                              onFullScreen: (isFullScreen) =>
+                                  windows.setFullScreen(window, isFullScreen),
+                            ),
+                            final WindowPage page => page.page(),
+                            _ => const SizedBox.shrink(),
+                          },
                         ),
                       ),
                     ),

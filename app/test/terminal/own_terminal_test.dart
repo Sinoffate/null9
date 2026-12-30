@@ -50,10 +50,11 @@ void main() {
         shares++;
         return share;
       },
-      makeSender: (share, askForPicture) => TerminalSender(
+      makeSender: (share, askForPicture, onChanged) => TerminalSender(
         share: share,
         connect: host.connect,
         askForPicture: askForPicture,
+        onChanged: onChanged,
         now: tester.binding.clock.now,
       ),
       read: readFake,

@@ -62,6 +62,7 @@ class OwnTerminal extends ChangeNotifier {
   final TerminalSender Function(
     SharedWatch share,
     void Function({required bool whole}) askForPicture,
+    void Function() onChanged,
   )
   _makeSender;
   final TerminalPicture? Function({required List<int> bytes}) _read;
@@ -93,6 +94,20 @@ class OwnTerminal extends ChangeNotifier {
   OwnShareEnd? _shareEnd;
 
   bool get isShared => _share != null;
+
+  /// Whether nothing can go out now, because the connection was lost.
+  bool get isReconnecting => _sender?.isReconnecting ?? false;
+
+  /// Whether others got something new right before the person stopped, perhaps in a hurry.
+  bool get wasJustSeen => _wasJustSeen;
+  bool _wasJustSeen = false;
+
+  /// The most that had to be left out for the others since it is shared.
+  TerminalLeft get left => _left;
+  TerminalLeft _left = TerminalLeft.nothing;
+
+  /// Whether what the person types goes into it now.
+  bool hasKeyboard = false;
 
   TerminalPart? _part;
   TerminalSender? _sender;
@@ -212,6 +227,7 @@ class OwnTerminal extends ChangeNotifier {
   /// Nobody else sees it any more. The person still has it.
   void stopSharing() {
     if (_share == null && !_isShowing) return;
+    _wasJustSeen = _sender?.wasJustSeen ?? false;
     pause();
     _question = null;
     _endShare();
@@ -265,6 +281,7 @@ class OwnTerminal extends ChangeNotifier {
     _sender = null;
     final share = _share;
     _share = null;
+    _left = TerminalLeft.nothing;
     share?.stop();
   }
 
@@ -308,7 +325,12 @@ class OwnTerminal extends ChangeNotifier {
           _isShowing = false;
           if (!_goLive()) return;
         }
-        if (phase == OwnTerminalPhase.live) _sender?.take(bytes);
+        if (phase != OwnTerminalPhase.live) return;
+        _sender?.take(bytes);
+        if (picture.left.index > _left.index) {
+          _left = picture.left;
+          notifyListeners();
+        }
     }
   }
 
@@ -326,9 +348,11 @@ class OwnTerminal extends ChangeNotifier {
         share,
         ({required whole}) =>
             _part?.askForPicture(PictureFor.call, whole: whole),
+        notifyListeners,
       );
     }
     _shareEnd = null;
+    _wasJustSeen = false;
     _isOldTextBack = false;
     _phase = OwnTerminalPhase.live;
     _sender!.setLive(isLive: true);

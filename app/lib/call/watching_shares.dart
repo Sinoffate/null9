@@ -806,6 +806,9 @@ class _TerminalHost implements TerminalHost {
   Future<TerminalSocket?> connect(String groupId) async =>
       _shares._server?.connectTerminal(groupId);
   @override
+  ShareDevice describe(String channelId, WatchDevice device) =>
+      _shares._describe(_shares._server!, channelId, device);
+  @override
   Iterable<String> sharesOf(String channelId, String userId) =>
       _shares._server?.terminalsOf(channelId, userId) ?? const [];
   @override
@@ -814,6 +817,11 @@ class _TerminalHost implements TerminalHost {
   String? keyInCall(String identity) => _shares.keyInCall(identity);
   @override
   CallDevice newDevice() => _shares.newDevice();
+  // A terminal has no picture.
+  @override
+  Set<ShareFormat> get playableFormats => const {};
+  @override
+  void cannotPlay(ShareFormat format) {}
   @override
   void send(Map<String, Object?> message) => _shares.send(message);
   @override

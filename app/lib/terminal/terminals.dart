@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../call/keys/terminals.dart';
 import '../call/watch_agreement.dart';
+import '../call/watching.dart' show ShareDevice;
 import 'own_terminal.dart';
 import 'terminal_part.dart';
 import 'terminal_sender.dart';
@@ -19,6 +20,9 @@ abstract interface class TerminalHost implements WatchHost {
   /// Gets our own device ready. This comes before every group.
   Future<void> prepare();
   Future<TerminalSocket?> connect(String groupId);
+
+  /// Someone who has the keys of a terminal in [channelId], for the person to see.
+  ShareDevice describe(String channelId, WatchDevice device);
 }
 
 /// Someone's terminal that the person opened, until they close it.
@@ -96,13 +100,14 @@ class Terminals extends ChangeNotifier {
     final own = _own = OwnTerminal(
       start: (onAnswer) => _start(program, onAnswer),
       startSharing: _share,
-      makeSender: (share, askForPicture) => TerminalSender(
+      makeSender: (share, askForPicture, onChanged) => TerminalSender(
         share: share,
         connect: _host.connect,
         askForPicture: askForPicture,
+        onChanged: onChanged,
       ),
       read: _read,
-    );
+    )..addListener(notifyListeners);
     notifyListeners();
     return own;
   }
@@ -119,6 +124,43 @@ class Terminals extends ChangeNotifier {
     _own = null;
     own.close();
     notifyListeners();
+  }
+
+  /// Puts a new terminal in place of one that has ended.
+  void openAnew() {
+    final own = _own;
+    _own = null;
+    own?.close();
+    open();
+  }
+
+  /// Everyone who can see our terminal.
+  List<ShareDevice> get ownViewers => _describe(_own?.share?.viewers);
+
+  /// Devices with a warning. They stay out until the person lets them in.
+  List<ShareDevice> get ownQuestions => _describe(_own?.share?.questions);
+
+  List<ShareDevice> _describe(List<WatchDevice>? devices) => [
+    for (final device in devices ?? const <WatchDevice>[])
+      _host.describe(_own!.share!.channelId, device),
+  ];
+
+  bool isTakingOut(String userId) => _own?.share?.isTakingOut(userId) ?? false;
+
+  /// Keeps someone out of our terminal for as long as it is shared.
+  void takeOut(String userId) => _own?.share?.takeOut(userId);
+
+  /// Answers one of [ownQuestions].
+  void answer(ShareDevice device, {required bool mayWatch}) {
+    final share = _own?.share;
+    final asked = share?.questions
+        .where(
+          (one) =>
+              one.identity == device.identity &&
+              one.deviceKey == device.deviceKey,
+        )
+        .firstOrNull;
+    if (asked != null) share!.answer(asked, mayWatch: mayWatch);
   }
 
   /// Whether someone in our call shows a terminal that this device does not watch yet.

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/call/watch_agreement.dart';
+import 'package:null9/call/watching.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/terminal/terminal_socket.dart';
 import 'package:null9/terminal/terminals.dart';
 
@@ -174,11 +176,22 @@ class FakeTerminalHost implements TerminalHost {
   }
 
   @override
+  ShareDevice describe(String channelId, WatchDevice device) => ShareDevice(
+    identity: device.identity,
+    deviceKey: device.deviceKey,
+    name: device.userId,
+    trust: DeviceTrust.notVerified,
+  );
+  @override
   List<int>? get serverKey => callChannelId == null ? null : const [9];
   @override
   String? keyInCall(String identity) => inCall[identity];
   @override
   CallDevice newDevice() => _Device();
+  @override
+  Set<ShareFormat> get playableFormats => const {};
+  @override
+  void cannotPlay(ShareFormat format) {}
   @override
   void send(Map<String, Object?> message) => sent.add(message);
   @override
@@ -208,6 +221,19 @@ class FakeSharedWatch extends Fake implements SharedWatch {
   @override
   String channelId = 'here';
   bool isStopped = false;
+  @override
+  List<WatchDevice> viewers = const [];
+  @override
+  List<WatchDevice> questions = const [];
+  final takenOut = <String>{};
+  @override
+  void takeOut(String userId) => takenOut.add(userId);
+  @override
+  bool isTakingOut(String userId) => takenOut.contains(userId);
+  final answers = <String, bool>{};
+  @override
+  void answer(WatchDevice device, {required bool mayWatch}) =>
+      answers[device.identity] = mayWatch;
 
   /// Whether the group is about to change.
   bool isLocked = false;
@@ -235,4 +261,97 @@ class FakeWatchGroup extends Fake implements WatchGroup {
   final String groupId;
   @override
   int? epoch;
+}
+
+/// Opens messages of the form `<epoch> <what>`.
+class FakeWatch extends Fake implements Watch {
+  @override
+  WatchPhase phase = WatchPhase.watching;
+  @override
+  String groupId = 'g';
+  @override
+  FakeWatchGroup? group = FakeWatchGroup('g', 1);
+  @override
+  WatchEnd? end;
+  @override
+  WatchDevice? sharer;
+  @override
+  List<WatchDevice> viewers = const [];
+  @override
+  String channelId = 'here';
+  @override
+  String userId = 'ben';
+  int joins = 0;
+  bool isStopped = false;
+  int count = 0;
+
+  @override
+  TerminalNews? open(Uint8List message) {
+    if (phase != WatchPhase.watching) return null;
+    final [epoch, what] = utf8.decode(message).split(' ');
+    final ahead = int.parse(epoch) - group!.epoch!;
+    if (ahead != 0) {
+      return TerminalNews(
+        kind: ahead > 0 ? TerminalNewsKind.early : TerminalNewsKind.late_,
+      );
+    }
+    return switch (what) {
+      'paused' => const TerminalNews(kind: TerminalNewsKind.paused),
+      'wrong' => const TerminalNews(kind: TerminalNewsKind.wrong),
+      'false' => const TerminalNews(kind: TerminalNewsKind.unopened),
+      _ => TerminalNews(
+        kind: TerminalNewsKind.picture,
+        picture: picture(++count, what, whole: true),
+      ),
+    };
+  }
+
+  @override
+  void joinAnew() => joins++;
+  @override
+  void stop() => isStopped = true;
+}
+
+/// Gives what a test made, without a server.
+class FakeTerminalAgreement extends Fake implements WatchAgreement {
+  FakeTerminalAgreement(this.onChanged);
+
+  /// A test calls this after it changed something.
+  final void Function() onChanged;
+  @override
+  FakeSharedWatch? shared;
+  @override
+  final watches = <FakeWatch>[];
+
+  @override
+  SharedWatch? share(
+    String channelId, {
+    StreamPlace? stream,
+    String? streamId,
+  }) => shared = FakeSharedWatch();
+
+  @override
+  Watch? watch({
+    required String channelId,
+    required String userId,
+    required String groupId,
+  }) {
+    final watch = FakeWatch()
+      ..channelId = channelId
+      ..userId = userId
+      ..groupId = groupId;
+    watches.add(watch);
+    return watch;
+  }
+
+  @override
+  void callChanged() {}
+  @override
+  void sharesChanged() {}
+  @override
+  void reconnected() {}
+  @override
+  void receive(Map<String, Object?> message) {}
+  @override
+  void close() {}
 }

@@ -12,6 +12,7 @@ class TerminalSender {
     required this._share,
     required this._connect,
     required this._askForPicture,
+    this._onChanged,
     this._now = DateTime.now,
   }) {
     shareChanged();
@@ -37,7 +38,22 @@ class TerminalSender {
   final void Function({required bool whole}) _askForPicture;
   final DateTime Function() _now;
 
+  /// [isReconnecting] changed.
+  final void Function()? _onChanged;
+
   TerminalSocket? _socket;
+
+  /// Whether a connection was lost and there is no new one yet.
+  bool get isReconnecting => _isReconnecting;
+  bool _isReconnecting = false;
+
+  /// When something of the terminal last went out.
+  DateTime? _shown;
+
+  /// Whether someone got something new of it a moment ago.
+  bool get wasJustSeen =>
+      _shown != null &&
+      _now().difference(_shown!) < const Duration(seconds: 10);
 
   /// The group that [_socket] is for, or will be.
   String? _groupId;
@@ -68,6 +84,7 @@ class TerminalSender {
     final group = _share.isStarted ? _share.group : null;
     if (group?.groupId != _groupId) {
       _disconnect();
+      _isReconnecting = false;
       _groupId = group?.groupId;
       _tries = 0;
       if (_groupId != null) unawaited(_open());
@@ -142,6 +159,7 @@ class TerminalSender {
         _needsWhole = true;
         return _tryLater();
       }
+      if (!_isWhole(picture) || _shown == null) _shown = _now();
       if (!_isWhole(picture)) _wholeLater();
       unawaited(_send(message));
       return;
@@ -221,12 +239,20 @@ class TerminalSender {
         _socket = null;
         _drop();
         _openLater();
+        _setReconnecting(true);
       },
     );
+    _setReconnecting(false);
     _tellEveryone();
     _go();
     // A connection that ends at once again must not be opened again and again.
     _reconnect = Timer(_longestWait, () => _tries = 0);
+  }
+
+  void _setReconnecting(bool isReconnecting) {
+    if (_isReconnecting == isReconnecting) return;
+    _isReconnecting = isReconnecting;
+    _onChanged?.call();
   }
 
   void _openLater() {

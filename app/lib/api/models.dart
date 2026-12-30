@@ -908,6 +908,7 @@ class Caller {
 
   /// For how many full minutes they have been on a break. Null without one.
   final int? breakMinutes;
+
   /// The same for terminals, which only those in the call can watch.
   final List<String> terminals;
 

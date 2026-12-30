@@ -1017,7 +1017,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Before the text field that has the focus, or it would take the key.
   KeyEventResult _onKey(KeyEvent event) {
     final held = HardwareKeyboard.instance.physicalKeysPressed;
-    return _hotkeys?.pressInWindow(event, held) ?? false
+    final onlyInCall = _watching.terminals.own?.hasKeyboard ?? false;
+    return _hotkeys?.pressInWindow(event, held, onlyInCall: onlyInCall) ?? false
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
@@ -1043,7 +1044,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onHotkey(HotkeyUse use) {
     // The call is on the page for guests, which has the buttons for it.
     if (_session.isCallElsewhere && !_worksWithoutCall.contains(use)) return;
-    final call = CallActions(context, _session, widget.settings, _priority);
+    final call = CallActions(
+      _inside.currentContext ?? context,
+      _session,
+      widget.settings,
+      _priority,
+    );
     if (use case SoundHotkey(:final soundId)) {
       final sound = _board?.find(soundId);
       if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
@@ -1073,6 +1079,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else if (call.camera case final camera?) {
           unawaited(_pick(camera));
         }
+      case HotkeyAction.terminal:
+        // It never goes on with it, because that takes a look at what others would see.
+        _watching.terminals.own?.pause();
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
       case HotkeyAction.screenshot:

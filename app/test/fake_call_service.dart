@@ -18,6 +18,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/stream_speaker.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
+import 'package:null9/terminal/terminal_part.dart';
 import 'package:null9/terminal/terminals.dart';
 
 import 'call_check/fake_check_room.dart';
@@ -31,7 +32,20 @@ class FakeWatching implements Watching {
 
   final terminalHost = FakeTerminalHost();
   @override
-  late final Terminals terminals = Terminals(terminalHost, program: () => null);
+  late final Terminals terminals = Terminals(
+    terminalHost,
+    program: () => terminalProgram == null ? null : 'null9-terminal',
+    start: (_, onAnswer) async => TerminalPart(terminalProgram!, onAnswer),
+    read: readFake,
+    makeAgreement: (_, onChanged) =>
+        terminalAgreement = FakeTerminalAgreement(onChanged),
+  );
+
+  /// Null until something needs it.
+  FakeTerminalAgreement? terminalAgreement;
+
+  /// Null where this device can have no terminal. Set it before the app starts.
+  FakeTerminalProgram? terminalProgram;
 
   WatchServer? server;
 

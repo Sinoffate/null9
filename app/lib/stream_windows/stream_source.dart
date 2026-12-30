@@ -3,27 +3,37 @@ import 'package:flutter/widgets.dart';
 import '../call/call_service.dart';
 import '../stream_details/stream_details_button.dart';
 
-/// Someone's shared screen, for as long as it goes on. The app and the windows show it
-/// through this, so that a window goes on when the app shows something else.
-abstract interface class StreamSource {
-  /// Tells it apart from others that are open. Two sources with the same id are the same
-  /// stream.
+/// What a window of its own shows, for as long as it goes on. So it goes on when the app
+/// shows something else.
+abstract interface class WindowSource {
+  /// Tells it apart from others that are open. Two sources with the same id are the same.
   Object get id;
-
-  /// Who shares.
-  String get name;
 
   /// What its window and its picture are called.
   String get title;
 
-  /// Fires when anything below may have changed.
+  /// Fires when anything else may have changed.
   Listenable get changes;
+
+  /// Null while it goes on.
+  StreamEnd? get end;
+}
+
+/// A window with a page that is no stream.
+abstract interface class WindowPage implements WindowSource {
+  Widget page();
+
+  /// The person wants to close the window. It stays until there is an [end].
+  void askToClose();
+}
+
+/// Someone's shared screen, which the app and the windows show.
+abstract interface class StreamSource implements WindowSource {
+  /// Who shares.
+  String get name;
 
   /// What stands in place of the picture. Null if there is one, and it is encrypted.
   String? get waiting;
-
-  /// Null while the stream goes on.
-  StreamEnd? get end;
 
   Widget picture();
 

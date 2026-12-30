@@ -125,6 +125,26 @@ class CallPlaces extends InheritedWidget {
     child: child,
   );
 
+  /// The same places for [child], which stands in another window.
+  CallPlaces around(Widget child) => CallPlaces(
+    session: session,
+    priority: priority,
+    recordings: recordings,
+    whispers: whispers,
+    settings: settings,
+    sleepTimer: sleepTimer,
+    openCall: openCall,
+    openVerified: openVerified,
+    openSound: openSound,
+    watch: watch,
+    openWatched: openWatched,
+    openStream: openStream,
+    openEvent: openEvent,
+    openSummary: openSummary,
+    sheet: sheet,
+    child: child,
+  );
+
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }

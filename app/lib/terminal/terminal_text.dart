@@ -144,10 +144,10 @@ class TerminalText extends StatefulWidget {
   final EdgeInsets padding;
 
   @override
-  State<TerminalText> createState() => _TerminalTextState();
+  State<TerminalText> createState() => TerminalTextState();
 }
 
-class _TerminalTextState extends State<TerminalText> {
+class TerminalTextState extends State<TerminalText> {
   final _down = ScrollController();
   final _across = ScrollController();
 
@@ -165,14 +165,14 @@ class _TerminalTextState extends State<TerminalText> {
   }
 
   @override
-  void didUpdateWidget(TerminalText old) {
-    super.didUpdateWidget(old);
-    if (old.screen != _screen) {
-      old.screen.removeListener(_changed);
+  void didUpdateWidget(TerminalText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.screen != _screen) {
+      oldWidget.screen.removeListener(_changed);
       _lineCount = _screen.lineCount;
       _screen.addListener(_changed);
     }
-    if (old.font != widget.font) _followSoon();
+    if (oldWidget.font != widget.font) _followSoon();
   }
 
   @override
@@ -248,7 +248,24 @@ class _TerminalTextState extends State<TerminalText> {
     return false;
   }
 
-  void _backToNow() {
+  /// Where the cursor is drawn, from the corner of this widget. Null if it is not in view.
+  Rect? get cursorBox {
+    final cursor = _screen.cursor;
+    if (cursor == null || !_down.hasClients || !_across.hasClients) return null;
+    final font = widget.font;
+    final bottom = _down.position.viewportDimension + _down.offset;
+    final below = _screen.rows.length - cursor.row;
+    return Rect.fromLTWH(
+      widget.padding.left + cursor.column * font.width - _across.offset,
+      bottom - widget.padding.bottom - below * font.height,
+      font.width,
+      font.height,
+    );
+  }
+
+  /// Goes along with the cursor again.
+  void backToNow() {
+    if (_follows) return;
     setState(() => _follows = true);
     _follow();
   }
@@ -333,7 +350,7 @@ class _TerminalTextState extends State<TerminalText> {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: FilledButton.icon(
-                    onPressed: _backToNow,
+                    onPressed: backToNow,
                     icon: const Icon(Icons.keyboard_arrow_down),
                     label: const Text('Back to now'),
                   ),

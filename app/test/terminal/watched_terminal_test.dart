@@ -3,54 +3,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/terminal/watched_terminal.dart';
 
 import 'fake_terminal.dart';
 
-/// Opens messages of the form `<epoch> <what>`.
-class _Watch extends Fake implements Watch {
-  @override
-  WatchPhase phase = WatchPhase.watching;
-  @override
-  String groupId = 'g';
-  @override
-  FakeWatchGroup? group = FakeWatchGroup('g', 1);
-  int joins = 0;
-  bool isStopped = false;
-  int _count = 0;
-
-  @override
-  TerminalNews? open(Uint8List message) {
-    if (phase != WatchPhase.watching) return null;
-    final [epoch, what] = utf8.decode(message).split(' ');
-    final ahead = int.parse(epoch) - group!.epoch!;
-    if (ahead != 0) {
-      return TerminalNews(
-        kind: ahead > 0 ? TerminalNewsKind.early : TerminalNewsKind.late_,
-      );
-    }
-    return switch (what) {
-      'paused' => const TerminalNews(kind: TerminalNewsKind.paused),
-      'wrong' => const TerminalNews(kind: TerminalNewsKind.wrong),
-      'false' => const TerminalNews(kind: TerminalNewsKind.unopened),
-      _ => TerminalNews(
-        kind: TerminalNewsKind.picture,
-        picture: picture(++_count, what, whole: true),
-      ),
-    };
-  }
-
-  @override
-  void joinAnew() => joins++;
-  @override
-  void stop() => isStopped = true;
-}
-
 void main() {
   late FakeTerminalHost host;
-  late _Watch watch;
+  late FakeWatch watch;
   late WatchedTerminal terminal;
 
   void hear(String message) => host.sockets[watch.groupId]!.last.incoming.add(
@@ -64,7 +24,7 @@ void main() {
   void testWatched(String name, Future<void> Function(WidgetTester) body) =>
       testWidgets(name, (tester) async {
         host = FakeTerminalHost();
-        watch = _Watch();
+        watch = FakeWatch();
         terminal = WatchedTerminal(host.connect)..use(watch);
         await tester.pump();
         await body(tester);
@@ -187,7 +147,7 @@ void main() {
     await tester.pump();
     expect(host.sockets['g']!.last.isClosed, isTrue);
     // It counts from the start again.
-    watch._count = 0;
+    watch.count = 0;
     hear('0 c');
     expect(shown(), 'c');
   });
@@ -199,6 +159,6 @@ void main() {
     watch.group!.epoch = 2;
     terminal.watchChanged();
     expect(shown(), '999');
-    expect(watch._count, lessThan(30));
+    expect(watch.count, lessThan(30));
   });
 }
