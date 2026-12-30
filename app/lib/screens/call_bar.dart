@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +28,7 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
+import 'more_below.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'share_viewers.dart';
@@ -105,6 +108,7 @@ Future<void> pickShare(
       channelName: session.callChannel?.name,
       offersStream: session.calls.shareSupport.streams,
       startsWithSound: sharesSound(settings),
+      maySendSound: session.callChannel?.may('share_sound') ?? true,
       startsWithEncoder: encoderIn(settings),
       sendTest: session.api.testUpload,
     ),
@@ -710,6 +714,12 @@ class CallBar extends StatelessWidget {
           );
         }
         final perRow = palette.hasLines ? 2 : buttons.length;
+        final panels = [
+          if (whispers case final whispers? when whispers.held != null)
+            WhisperPanel(whispers: whispers, session: session),
+          ?recorded,
+          ...shares,
+        ];
         return _CallPanel(
           padding: const EdgeInsets.all(14),
           // Beside the buttons, large text would get one word to a line.
@@ -749,21 +759,41 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    if (isPhone)
+                    if (isPhone) ...[
                       // The channel above needs some of the screen too.
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.sizeOf(context).height * 0.22,
                         ),
                         child: SingleChildScrollView(child: about),
+                      ),
+                      ...panels,
+                    ] else if (MediaQuery.sizeOf(context).height < 480)
+                      // A phone held sideways. The buttons stay in view, and the rest
+                      // scrolls.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: max(
+                            80,
+                            MediaQuery.sizeOf(context).height - 230,
+                          ),
+                        ),
+                        child: MoreBelow(
+                          background: palette.bar,
+                          builder: (scroll) => SingleChildScrollView(
+                            controller: scroll,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: [about, ...panels],
+                            ),
+                          ),
+                        ),
                       )
-                    else
+                    else ...[
                       about,
-                    if (whispers case final whispers?
-                        when whispers.held != null)
-                      WhisperPanel(whispers: whispers, session: session),
-                    ?recorded,
-                    ...shares,
+                      ...panels,
+                    ],
                     // Two in a row leave room for the words of commands.
                     for (var at = 0; at < buttons.length; at += perRow)
                       Row(

@@ -54,6 +54,15 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    CallCameraStopped {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    /// They may turn it on again. The app must leave it off until they do.
+    CallCameraAllowed {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallRemoved {
         channel_id: Uuid,
         by: Uuid,
@@ -71,6 +80,8 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Someone became a friend or stopped being one, or a request came, went or was answered.
+    FriendsChanged,
 }
 
 #[derive(Clone, Copy)]
@@ -81,7 +92,7 @@ pub enum Event {
     ChannelsChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound or text about themselves.
+    /// A new display name, picture, join sound, status or text about themselves.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,

@@ -18,6 +18,7 @@ import '../soundboard/soundboard_scope.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
+import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
@@ -225,6 +226,12 @@ class _ChannelListState extends State<ChannelList> {
           : null,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
+      badConnection: switch (session.connectionOf(channel.id, id)) {
+        final details? when details.problem != null => connectionInWords(
+          details,
+        ),
+        _ => null,
+      },
       sign: callerSignOf(session, channel, id),
       whisper: !isInServerCall
           ? null
@@ -262,7 +269,9 @@ class _ChannelListState extends State<ChannelList> {
 
     // Who manages one group can add channels to that group only.
     bool mayMakeIn(Group? group) =>
-        (group?.permissions ?? server.permissions).contains('manage_channels');
+        (group?.permissions ?? server.permissions).contains('make_channels');
+    bool mayArrange(Group? group) =>
+        (group?.permissions ?? server.permissions).contains('arrange_channels');
     MenuAction maker(String where, ChannelKind kind, Group? group) {
       final isVoice = kind == ChannelKind.voice;
       final kindName = isVoice ? 'voice' : 'text';
@@ -320,7 +329,7 @@ class _ChannelListState extends State<ChannelList> {
 
     // Someone who cannot see a group would not see its spacers either.
     bool maySpace(Group? group) =>
-        mayMakeIn(group) &&
+        mayArrange(group) &&
         (group?.permissions.contains('view_channel') ?? true);
 
     /// What can be done with a channel, a spacer or a group itself.
@@ -328,6 +337,7 @@ class _ChannelListState extends State<ChannelList> {
       Movable place,
       String name, {
       bool hasName = true,
+      bool moves = true,
     }) => [
       if (hasName)
         MenuAction(
@@ -340,7 +350,7 @@ class _ChannelListState extends State<ChannelList> {
         ('up', Icons.arrow_upward, true),
         ('down', Icons.arrow_downward, false),
       ])
-        if (stepAfter(server, place, isUp: isUp) != null)
+        if (moves && stepAfter(server, place, isUp: isUp) != null)
           MenuAction(
             icon,
             'Move $text',
@@ -362,13 +372,13 @@ class _ChannelListState extends State<ChannelList> {
       String? after,
     }) => [
       [
-        if (group != null && mayMakeIn(group))
+        if (group != null && mayArrange(group))
           ...arrangers(Place.group(group.id), group.name),
       ],
       [
         ...makers(group),
         if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
-        if (server.permissions.contains('manage_channels'))
+        if (mayArrange(null))
           MenuAction(
             Icons.create_new_folder_outlined,
             'Make a group',
@@ -376,29 +386,35 @@ class _ChannelListState extends State<ChannelList> {
           ),
       ],
     ];
-    MenuAction? groupDeleter(Group? group) => group != null && mayMakeIn(group)
+    MenuAction? groupDeleter(Group? group) => group != null && mayArrange(group)
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
-        else if (channel.may('manage_channels')) ...[
-          MenuAction(
-            Icons.settings_outlined,
-            'Settings',
-            spoken: 'Settings for ${channel.name}',
-            () => unawaited(
-              showChannelSettings(
-                context,
-                session,
-                channel,
-                open: ServerNavigation.of(context),
+        else ...[
+          if (session.mayEdit(channel))
+            MenuAction(
+              Icons.settings_outlined,
+              'Settings',
+              spoken: 'Settings for ${channel.name}',
+              () => unawaited(
+                showChannelSettings(
+                  context,
+                  session,
+                  channel,
+                  open: ServerNavigation.of(context),
+                ),
               ),
             ),
+          ...arrangers(
+            Place.channel(channel.id),
+            channel.name,
+            hasName: channel.may('manage_channels'),
+            moves: channel.may('arrange_channels'),
           ),
-          ...arrangers(Place.channel(channel.id), channel.name),
-          if (server.groups.isNotEmpty)
+          if (channel.may('arrange_channels') && server.groups.isNotEmpty)
             MenuAction(
               Icons.drive_file_move_outline,
               'Move to a group',
@@ -498,7 +514,7 @@ class _ChannelListState extends State<ChannelList> {
       Place.channel(channel.id),
       groupId: channel.groupId,
       name: channel.name,
-      place: channel.may('manage_channels') && channel.temporary == null
+      place: channel.may('arrange_channels') && channel.temporary == null
           ? Place.channel(channel.id)
           : null,
       isLast: isLast,
@@ -521,6 +537,9 @@ class _ChannelListState extends State<ChannelList> {
                       .any((caller) => caller.isRecording) ||
                   channel.id == session.callChannel?.id &&
                       widget.recordings.isRecorded,
+              // Whoever is there sees the message itself.
+              hasVoiceDraft:
+                  !isSelected(channel) && session.hasVoiceDraft(channel.id),
               isSelected: isSelected(channel),
               isInCall: channel.id == session.callChannel?.id,
               isJoining: session.isJoining(channel),
@@ -532,7 +551,7 @@ class _ChannelListState extends State<ChannelList> {
                   ? () => widget.onBeside?.call(channel)
                   : null,
               actions: channelActions(channel, group),
-              deleter: channel.may('manage_channels')
+              deleter: channel.may('delete_channels')
                   ? deleter(Place.channel(channel.id), channel.name)
                   : null,
             ),
@@ -544,6 +563,7 @@ class _ChannelListState extends State<ChannelList> {
               listenable: Listenable.merge([
                 session.codeChecks,
                 session.talking,
+                session.connections,
                 widget.recordings,
                 widget.whispers,
               ]),
@@ -576,6 +596,7 @@ class _ChannelListState extends State<ChannelList> {
         server.groups,
         isLast: isLast,
         isSelected: isSelected(channel),
+        hasVoiceDraft: session.hasVoiceDraft(channel.id),
         isJoining: session.isJoining(channel),
         joins: session.canJoin(channel),
         moves: session.callChannel != null,
@@ -599,7 +620,7 @@ class _ChannelListState extends State<ChannelList> {
       final place = SpacerPlace(spacer.id);
       final name = spacerName(spacer);
       final isHeading = spacer.style == SpacerStyle.heading;
-      final deleter = mayMakeIn(group)
+      final deleter = mayArrange(group)
           ? MenuAction(
               Icons.delete_outline,
               'Delete $name',
@@ -607,7 +628,7 @@ class _ChannelListState extends State<ChannelList> {
             )
           : null;
       final actions = [
-        if (mayMakeIn(group)) ...[
+        if (mayArrange(group)) ...[
           // The window changes what it says, and F2 does so in place.
           ...arrangers(place, name, hasName: false),
           MenuAction(
@@ -619,9 +640,7 @@ class _ChannelListState extends State<ChannelList> {
                 session,
                 spacer,
                 mayMoveTo: [
-                  if (server.permissions.contains('manage_channels') ||
-                      group == null)
-                    null,
+                  if (mayArrange(null) || group == null) null,
                   for (final group in server.groups)
                     if (maySpace(group)) group.id,
                 ],
@@ -639,7 +658,7 @@ class _ChannelListState extends State<ChannelList> {
             : spacer.style == SpacerStyle.line
             ? 'Line'
             : 'Gap',
-        place: mayMakeIn(group) ? place : null,
+        place: mayArrange(group) ? place : null,
         isLast: isLast,
         hasName: isHeading,
         child: ActionMenu(
@@ -660,18 +679,23 @@ class _ChannelListState extends State<ChannelList> {
       final all = group == null
           ? server.rowsOf(kind, null)
           : rowsIn(server, group.id);
-      final rows = mayMakeIn(group) ? all : withoutDoubles(all);
+      final rows = mayArrange(group) ? all : withoutDoubles(all);
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
-      final ways = makers(group);
+      final channelWays = makers(group);
+      final ways = [
+        ...channelWays,
+        if (maySpace(group))
+          spacerMaker('Add a spacer in $title', first, group, null),
+      ];
       return [
-        if (ways.isNotEmpty)
+        if (ways.isNotEmpty || mayArrange(group))
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
             isLast: rows.isEmpty,
-            place: group == null || !mayMakeIn(group)
+            place: group == null || !mayArrange(group)
                 ? null
                 : Place.group(group.id),
             child: ActionMenu(
@@ -682,23 +706,26 @@ class _ChannelListState extends State<ChannelList> {
               builder: (_) => Row(
                 children: [
                   Expanded(child: heading(title, first, group)),
-                  Padding(
-                    padding: EdgeInsets.only(top: palette.headingTop - 6),
-                    child: IconButton(
-                      tooltip: group == null
-                          ? maker('', kind, null).text
-                          : 'Make a channel in $title',
-                      color: palette.listText,
-                      style: isTouch ? null : flatIconButton,
-                      focusNode: group == null
-                          ? null
-                          : _focusOf(Place.group(group.id)),
-                      onPressed: mayMakeIn(group)
-                          ? maker('', kind, group).onPressed
-                          : ways.single.onPressed,
-                      icon: const Icon(Icons.add, size: 20),
+                  if (ways.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.only(top: palette.headingTop - 6),
+                      child: IconButton(
+                        tooltip: channelWays.isEmpty
+                            ? ways.first.text
+                            : group == null
+                            ? maker('', kind, null).text
+                            : 'Make a channel in $title',
+                        color: palette.listText,
+                        style: isTouch ? null : flatIconButton,
+                        focusNode: group == null
+                            ? null
+                            : _focusOf(Place.group(group.id)),
+                        onPressed: mayMakeIn(group)
+                            ? maker('', kind, group).onPressed
+                            : ways.first.onPressed,
+                        icon: const Icon(Icons.add, size: 20),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -792,10 +819,7 @@ class _ChannelListState extends State<ChannelList> {
             colour: palette.listMuted,
             onTap: widget.onSettings,
           ),
-        if (server.permissions.contains('manage_channels') ||
-            server.groups.any(
-              (group) => group.permissions.contains('manage_channels'),
-            ))
+        if (mayMakeIn(null) || server.groups.any(mayMakeIn))
           ListButton(
             icon: Icons.add,
             text: 'Make a channel',
@@ -830,6 +854,7 @@ class _ChannelRow extends StatelessWidget {
     required this.isSelected,
     required this.isInCall,
     required this.isRecorded,
+    required this.hasVoiceDraft,
     required this.isJoining,
     required this.joins,
     required this.moves,
@@ -850,6 +875,9 @@ class _ChannelRow extends StatelessWidget {
 
   /// Whether anyone in the call records it.
   final bool isRecorded;
+
+  /// Whether a voice message waits here to be sent.
+  final bool hasVoiceDraft;
 
   final bool isJoining;
 
@@ -894,6 +922,7 @@ class _ChannelRow extends StatelessWidget {
         ],
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
+        if (hasVoiceDraft) 'a voice message waits to be sent',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
       ].join(', '),
@@ -906,6 +935,8 @@ class _ChannelRow extends StatelessWidget {
           ? status('Joining…')
           : isRecorded
           ? RecordingMark(colour: palette.listDanger)
+          : hasVoiceDraft
+          ? Icon(Icons.mic_none, size: 18, color: palette.listMuted)
           : null,
       tip: channel.kind == ChannelKind.text
           ? null
@@ -1033,6 +1064,7 @@ class _CallerRow extends StatelessWidget {
     this.isMissing = false,
     required this.isTalking,
     required this.closed,
+    this.badConnection,
     this.sign,
   });
 
@@ -1049,6 +1081,9 @@ class _CallerRow extends StatelessWidget {
 
   /// By themselves.
   final Closed closed;
+
+  /// The numbers of a connection that has a problem, for administrators.
+  final String? badConnection;
 
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
@@ -1136,6 +1171,7 @@ class _CallerRow extends StatelessWidget {
           Closed.microphone => 'muted',
           Closed.nothing => null,
         },
+        if (badConnection != null) 'bad connection, $badConnection',
         if (isLeaving) 'not yet removed',
       ].join(', '),
       customSemanticsActions: {
@@ -1249,6 +1285,16 @@ class _CallerRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                if (badConnection case final words?)
+                  Tooltip(
+                    message: 'Bad connection: $words',
+                    excludeFromSemantics: true,
+                    child: Icon(
+                      Icons.signal_cellular_connected_no_internet_0_bar,
+                      size: 16,
+                      color: palette.listDanger,
+                    ),
+                  ),
                 ...closedSigns(
                   closed,
                   isMutedByModerator: caller.isMuted,
@@ -1570,7 +1616,12 @@ class ListButton extends StatelessWidget {
                             ),
                           ),
                   ),
-                  ?trailing,
+                  if (trailing case final trailing?)
+                    // The name keeps some room beside very large text.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: trailing,
+                    ),
                 ],
               ),
             ),

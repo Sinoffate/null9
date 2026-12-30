@@ -1,8 +1,8 @@
 # Direct messages
 
 How people write to each other so that only they can read it. This is the design for
-[#470](https://github.com/Sinoffate/null9/issues/470), planned for release 0.5.0. Nothing of it
-is built yet. The choices that are hard to reverse are in
+[#470](https://github.com/Sinoffate/null9/issues/470), planned for release 0.5.0. What is built
+so far is under [In the code](#in-the-code). The choices that are hard to reverse are in
 [decision 0016](decisions/0016-direct-messages-with-mls.md), and the exact messages in
 [direct-message-interface.md](direct-message-interface.md).
 
@@ -181,6 +181,9 @@ someone else that is added later is in one of three states. The app never turns 
 - **After a gap,** such as being put back or a new group, an app can't know who added whom meanwhile. A device that
   it doesn't know, of someone who was there before, then counts as the third row until it is vouched for. A server
   could otherwise take a device out, bring in its own, and put the first one back.
+- What says whose a device is (`device_approved`, `my_devices` and `device_revoked`) goes out even while sending is held back,
+  because that is what the others wait for. They hold only keys and ids that everyone there sees in the member list anyway. A
+  key change or a removal that has to come first may go too. Everything else waits: text, files, reactions and calls.
 - While sending is held back, an app doesn't add its person's other devices there. They wouldn't know
   about the warning, and would send.
 - With an unknown device under your own name, your app sends nothing in that conversation until you
@@ -209,6 +212,12 @@ says so, and that a screen lock is what protects it.
 - Only a fresh look makes the key good again: comparing person codes, or one of the person's other devices that adds
   or vouches for it after its person compared the code there.
 - A sign-in that ran out, or that the server ended, revokes nothing.
+- **The order matters among your own devices.** They go by what stands in the own conversation, behind everything that the
+  lost device still did rightly. The app ends the sign-in, reads that line to its end, and then revokes. If the server doesn't
+  let it get there, it revokes anyway, and a change by that device that turns up later counts as wrong.
+- **What the lost device approved:** someone who has it may have approved a device of their own before. The app names those that only
+  the lost one had approved, and asks whether to revoke them too.
+- An app that comes into a conversation only later, and finds the revoked device there, says it there too.
 
 ### History on a new device
 
@@ -532,3 +541,26 @@ rest for the app.
 16. After losing the only device, the code brings back the history, and others still see a device that nobody vouched for.
     With a wrong code nothing is lost or replaced. No request, log or row on the server ever holds the code or a key made from it.
 17. In a call, a changed server lets in a device that isn't in the conversation. No app gives it keys.
+
+## In the code
+
+| Where | What |
+| --- | --- |
+| `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
+| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, and whose device is whose. It talks to no server. Not in the app yet |
+
+What the library decides where this page leaves it open:
+
+- **The word of a device** counts as follows. If the person verified someone, it has to go back to a device that they verified
+  themselves, over any number of steps. Otherwise a device that was there from the start is enough. One that nobody vouched for,
+  or that the person only chose to "send anyway" to, vouches for nobody.
+- **What a device vouched for before it was revoked** stays confirmed. Otherwise losing a phone would put the laptop that it
+  approved in doubt everywhere.
+- **Someone who was in the conversation before** is known there for good. If they come back with a device that this app never saw
+  there, nobody vouched for it.
+- **A key package may have run out** once an app reads the commit that used it, or joins later. Only the app that adds a
+  device checks that. Otherwise nobody could join a group in which someone never wrote.
+- **An entry that breaks a rule** ends the conversation on this device until the person wants to go on. It then
+  asks to be put back. Any other entry that it can't use leads there at once.
+- **The file** is locked while the app runs. Before the first message after a start, the app has to read
+  each line to its end, so that an older copy of the file shows itself before anything is sent.

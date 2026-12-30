@@ -7,6 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, video, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
@@ -17,8 +18,12 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
+| That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
 ## Who we defend against
 
@@ -151,6 +156,29 @@ the disk. A test fails when a new column in the database is not accounted for. T
 [Decision 0007](decisions/0007-deleted-accounts-leave-no-stand-in.md) says why messages lose
 their author.
 
+## Voice messages
+
+A voice message in a channel is a file, unlike a call. Whoever runs the server can listen to it,
+and so can everyone who can read the channel. The app says so each time someone records one.
+
+- The microphone opens only when someone presses the button, and only while the app shows that it
+  records. It closes when they stop, send, leave the channel or join a call, and on a phone when
+  the app is out of sight.
+- What was recorded stays in memory until it is sent. Nothing of it is written to the disk, so
+  throwing it away or closing the app leaves nothing.
+- It goes through no call and no media server. To record, the app opens a connection to itself,
+  which only knows this device's own addresses and drops what it gets. The app sends the message
+  as [any other file](server-api.md#files), with the same limits, and the permission to attach
+  files covers it.
+- What others send can be anything. The app loads at most 6 MB of it, and only when someone
+  presses play. It plays only a file that has exactly the form that Null9 records: Opus in Ogg,
+  one voice, at most ten minutes. It reads the container with safe Rust, checks every packet
+  before Opus gets it, and refuses a file that asks to be played louder.
+- Playing goes to the person's own speaker and never into a call. During a call with
+  loudspeakers, the microphone can still pick it up, as it does any sound in the room.
+- **The file says only its length and what was said,** not the device or the system. Its name has
+  the length, so that an older app shows it too.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place is GitHub, for the
@@ -200,6 +228,25 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Streamer mode
+
+While a device shares or streams a screen through Null9, the app there hides what a viewer
+could misuse, and shows no notifications of messages and no pokes. A person can also keep this
+on, for streaming with another program, or turn it off.
+
+- **Hidden:** the server's address and the host's contact, the person's own username in their
+  account and profile, invites, the QR code and key of an authenticator app, recovery codes,
+  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+- **In messages and statuses,** the app takes out invites and the address of this server. That is
+  a help and no guarantee: a picture, a file, the title of a stream or an address written in
+  another way still shows. So does what the person types.
+- **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
+  Someone who asks to watch, and a call that the app ended, still make a notification. Those
+  name nobody.
+- **The sign-in screen** hides only passwords, because people have to see which server they
+  type in.
+- It changes nothing for anyone else, and the server is not told.
+
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
@@ -223,6 +270,26 @@ picked.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
+
+## A status
+
+People can say that they are away or do not want to be disturbed, and add a few words. Only people
+who share a server with them see it.
+
+- The server stores only the newest one. It keeps no history, and the log does not mention it.
+- Words with an end are shown to nobody from that moment, and the server then erases them. The app
+  does not have to run. Until a backup is deleted, they are still in there.
+- The words are cleaned like a display name and shown as plain text, without links or mentions.
+- "Do not disturb" chosen in the menu tells others. The switch under "Notifications" does not.
+- **Being away by itself** is off on each device until the person turns it on. While it is off, the
+  app does not read whether the device is used. While it is on, it asks the system how long nobody
+  used the computer, or how long the phone's screen has been off. It never sees keys, clicks or
+  what is on the screen.
+- The app sends only "used" or "not used for 10 minutes". Others see "away" once every connected
+  device says so, but not since when. The server keeps it in memory for as long as the device is
+  connected, and never stores or logs it.
+- The server can note such times all the same if its host changes it, as with who is online.
+- There is no way to seem offline while connected, because calls and typing would show it anyway.
 
 ## Notifications
 

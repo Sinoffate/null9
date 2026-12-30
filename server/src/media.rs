@@ -27,6 +27,7 @@ pub struct Device {
     pub channel_id: Uuid,
     pub identity: String,
     pub sharing_screen: bool,
+    pub has_camera_on: bool,
     /// What it may send, in the names that the API uses.
     may_send: BTreeSet<String>,
     /// False for a connection that is only there to send something.
@@ -147,6 +148,9 @@ pub fn sources(permissions: Permissions) -> Vec<&'static str> {
     let mut sources = Vec::new();
     if permissions.contains(Permissions::SPEAK) {
         sources.push("microphone");
+    }
+    if permissions.contains(Permissions::USE_CAMERA) {
+        sources.push("camera");
     }
     if permissions.contains(Permissions::SHARE_SCREEN) {
         sources.push("screen_share");
@@ -389,6 +393,8 @@ fn devices_from(channel_id: Uuid, found: Participants) -> Vec<Device> {
         channel_id,
         identity: p.identity,
         sharing_screen: p.tracks.iter().any(|t| t.source == "SCREEN_SHARE" && !t.muted),
+        // Also a paused one, because it can go on at any moment.
+        has_camera_on: p.tracks.iter().any(|t| t.source == "CAMERA"),
         can_hear: p.permission.can_subscribe,
         only_receives: p.permission.can_subscribe
             && !p.permission.can_publish
@@ -448,6 +454,7 @@ mod tests {
             channel_id: Uuid::new_v4(),
             identity: "someone".into(),
             sharing_screen: false,
+            has_camera_on: false,
             may_send: BTreeSet::new(),
             can_hear: true,
             only_receives: false,

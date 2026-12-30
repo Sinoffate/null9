@@ -5,6 +5,7 @@ import 'package:global_keys/global_keys.dart';
 
 import '../call/call_access.dart';
 import '../call/call_service.dart';
+import '../call/message_recorder.dart';
 import '../call/microphone_test.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
@@ -22,6 +23,7 @@ class VoiceInput extends ChangeNotifier {
     required this.calls,
     required this.watcher,
     required this.test,
+    required this.recorder,
     required this.save,
     this._settings = const VoiceSettings(),
   }) {
@@ -48,6 +50,9 @@ class VoiceInput extends ChangeNotifier {
   /// has to end before a call begins.
   final MicrophoneTest test;
 
+  /// Records voice messages. It ends before a call begins too.
+  final MessageRecorder recorder;
+
   /// Keeps the settings on this device.
   final Future<void> Function(VoiceSettings settings) save;
 
@@ -58,6 +63,9 @@ class VoiceInput extends ChangeNotifier {
   StreamSubscription<void>? _lost;
   Timer? _devices;
   var _use = _Use.none;
+
+  /// How many calls are being joined. The call service doesn't know of them at first.
+  var _joining = 0;
   var _isCheckingDevices = false;
   var _isDisposed = false;
 
@@ -94,13 +102,53 @@ class VoiceInput extends ChangeNotifier {
     bool isMuted = false,
     bool isDeafened = false,
   }) async {
+    _joining++;
+    try {
+      await test.stop();
+      await recorder.stop();
+      if (isCancelled?.call() ?? false) return;
+      await calls.join(
+        access,
+        microphoneOpen: false,
+        isMuted: isMuted,
+        isDeafened: isDeafened,
+      );
+    } finally {
+      _joining--;
+    }
+  }
+
+  /// Whether nothing else needs the microphone, so that a voice message can have it.
+  bool get canRecord =>
+      _joining == 0 &&
+      calls.state.value.phase == CallPhase.idle &&
+      !calls.viewerVoice.state.value.isOn;
+
+  /// Records a voice message with the chosen microphone and noise removal, until
+  /// [recorder] stops. That can happen by itself, because a call goes first. Then
+  /// [onEnded] is called. Does nothing if [isCancelled] answers true before the microphone
+  /// opens. Throws a [CallException] if it can't record.
+  Future<void> record({
+    required void Function(Uint8List sound) onSound,
+    required void Function() onEnded,
+    required bool Function() isCancelled,
+  }) async {
     await test.stop();
-    if (isCancelled?.call() ?? false) return;
-    await calls.join(
-      access,
-      microphoneOpen: false,
-      isMuted: isMuted,
-      isDeafened: isDeafened,
+    AudioDevice? microphone;
+    if (_settings.microphoneId case final id?) {
+      final all = await calls.microphones();
+      // Without it, the system's choice takes its place, as in a call.
+      microphone = all.where((device) => device.id == id).firstOrNull;
+    }
+    if (isCancelled()) return;
+    if (!canRecord) {
+      throw const CallException('A call is using the microphone.');
+    }
+    await recorder.start(
+      onSound: onSound,
+      onEnded: onEnded,
+      microphone: microphone,
+      noise: _settings.noise,
     );
   }
 
@@ -172,6 +220,7 @@ class VoiceInput extends ChangeNotifier {
   }
 
   void _onUse() {
+    if (!canRecord) unawaited(recorder.stop());
     final use = switch (calls.state.value.phase) {
       CallPhase.inCall || CallPhase.reconnecting => _Use.call,
       CallPhase.idle when calls.viewerVoice.state.value.isOn => _Use.viewers,

@@ -1,0 +1,29 @@
+[package]
+name = "null9-messages"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64ct = { version = "1.8", features = ["alloc"] }
+null9-call-keys = { path = ".." }
+openmls = "0.10.0"
+openmls_basic_credential = "0.7.0"
+openmls_rust_crypto = "0.7.0"
+openmls_sqlite_storage = "0.4.0"
+openmls_traits = "0.7.0"
+rusqlite = { version = "0.41", features = ["bundled-sqlcipher-vendored-openssl", "fallible_uint", "uuid"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1.30.0", features = ["serde", "v4"] }
+zeroize = "1"
+
+[features]
+# What an app does that someone changed. Only for the tests, never in a build for people.
+changed-app = []
+
+[dev-dependencies]
+null9-messages = { path = ".", features = ["changed-app"] }
+
+[lints.rust]
+unsafe_code = "forbid"

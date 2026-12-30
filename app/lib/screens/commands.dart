@@ -4,7 +4,10 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
+import '../api/null9_api.dart';
 import '../state/session.dart';
+import '../status/own_menu.dart' show statusProblem;
+import '../status/person_status.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -305,6 +308,71 @@ List<Command> commandsFor(
     return _did(words);
   }
 
+  Future<Said> setStatus(Future<void> Function() how, String words) async {
+    try {
+      await how();
+      return _did(words);
+    } on ApiException catch (error) {
+      return _cannot(statusProblem(error));
+    }
+  }
+
+  final own = session.account.status;
+  Command status(String name, Availability one, String about, String words) =>
+      Command(
+        name,
+        about,
+        () => own.availability == one
+            ? _cannot('That is your status already.')
+            : setStatus(() => session.setAvailability(one), words),
+        isOffered: own.availability != one,
+      );
+  List<Suggestion> words(String typed) {
+    final text = typed.trim();
+    if (text.isEmpty) {
+      return [
+        if (own.line.isEmpty)
+          Suggestion(
+            '/status ',
+            'You have no words that others see',
+            () => _cannot('Type your words after /status.'),
+          )
+        else
+          Suggestion(
+            '/status ',
+            'Remove "${own.line}"',
+            () => setStatus(
+              () => session.setStatus(
+                PersonStatus(availability: own.availability),
+              ),
+              'Your words are gone.',
+            ),
+          ),
+      ];
+    }
+    final tooMany =
+        PersonStatus.charactersIn(text) - PersonStatus.mostCharacters;
+    if (tooMany > 0) {
+      return [Suggestion('/status $typed', 'Too long by $tooMany', null)];
+    }
+    return [
+      Suggestion(
+        '/status $typed',
+        'Others see this for an hour',
+        () => setStatus(
+          () => session.setStatus(
+            PersonStatus(
+              availability: own.availability,
+              words: text,
+              endsAt: DateTime.now().add(const Duration(hours: 1)),
+            ),
+          ),
+          'Others see "$text" for an hour.',
+        ),
+      ),
+    ];
+  }
+
   final isSharing = to.stopSharing != null;
   return [
     Command.about(
@@ -418,6 +486,32 @@ List<Command> commandsFor(
         () => isIn ? go(soundboard, '') : _cannot(outside),
         isOffered: isIn,
       ),
+    if (session.showsStatuses) ...[
+      status(
+        'online',
+        Availability.online,
+        'Get notifications as usual',
+        'You are online.',
+      ),
+      status(
+        'away',
+        Availability.away,
+        'Show others that you are away',
+        'Others see that you are away.',
+      ),
+      status(
+        'dnd',
+        Availability.doNotDisturb,
+        'Get no notifications on any device',
+        'Nothing disturbs you now, and others see that.',
+      ),
+      Command.about(
+        'status',
+        'words',
+        'Tell others something in a few words',
+        words,
+      ),
+    ],
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),

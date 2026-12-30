@@ -44,6 +44,7 @@ class Palette extends ThemeExtension<Palette> {
     bool showsChannelLooks = true,
     bool hasLines = false,
     Color? bar,
+    Color? listAccent,
     Color listDanger = leaveColour,
   }) {
     final main = look.background;
@@ -82,7 +83,7 @@ class Palette extends ThemeExtension<Palette> {
       selection: selection,
       listText: listText,
       listMuted: _readable(_mix(listText, list, 0.25), [list, bar, selection]),
-      listAccent: _readable(look.accent, [list, bar]),
+      listAccent: _readable(listAccent ?? look.accent, [list, bar]),
       listDanger: _readable(listDanger, [list, bar, selection]),
       accent: look.accent,
       onAccent: _readable(_ink(look.accent), [look.accent]),
@@ -137,6 +138,9 @@ class Palette extends ThemeExtension<Palette> {
 
   /// Black or white, whichever is easier to see on [back].
   static Color inkOn(Color back) => _ink(back);
+
+  /// A sign in [colour] that can be seen on [back].
+  static Color signOn(Color back, Color colour) => _readable(colour, [back]);
 
   Color get leave => leaveColour;
   Color get onLeave => const Color(0xFF2B0B04);

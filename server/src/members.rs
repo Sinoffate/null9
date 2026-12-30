@@ -14,6 +14,7 @@ use crate::{
     log::Entry,
     overrides,
     permissions::Permissions,
+    statuses::Status,
     text,
 };
 
@@ -31,6 +32,7 @@ pub struct Member {
     join_sound: Option<Uuid>,
     /// Only told to the person and to those who could change it.
     join_sound_off: bool,
+    status: Option<sqlx::types::Json<Status>>,
     #[serde(with = "time::serde::rfc3339")]
     joined_at: OffsetDateTime,
     role_ids: Vec<Uuid>,
@@ -70,12 +72,13 @@ pub async fn list(
         "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
              CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
                  THEN s.id END AS join_sound,
-             m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off,
+             m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off, st.status,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
          LEFT JOIN pictures p ON p.user_id = m.user_id
          LEFT JOIN join_sounds s ON s.user_id = m.user_id
+         LEFT JOIN shown_statuses st ON st.user_id = m.user_id
          WHERE m.server_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2)
          ORDER BY m.user_id LIMIT $3",
     )

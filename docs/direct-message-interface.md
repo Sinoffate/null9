@@ -36,7 +36,7 @@ it is built yet. [Direct connections](direct-connections.md#messages-between-app
 | `PUT /me/direct` | `who_may_write` | `204` |
 | `PUT /me/key-packages` | `packages`?: a list, `last_resort`? | `left`, the number of unused ones |
 | `POST /me/direct/ask` | | `204`. This device wants to be approved |
-| `POST /me/direct/start` | `group`, `start_over`?, `password`?, [proof](server-api.md#two-factor-sign-in)? | `201`, the own conversation |
+| `POST /me/direct/start` | `group`, `nonce`, `start_over`?, `password`?, [proof](server-api.md#two-factor-sign-in)? | `201`, the own conversation |
 | `POST /me/direct/devices/{session}/approve` | | `204`. From an approved device, for one that is in the own group |
 
 `GET /me/direct` returns:
@@ -86,7 +86,7 @@ it is built yet. [Direct connections](direct-connections.md#messages-between-app
 | `POST /conversations/key-packages` | `user_ids` | `devices` |
 | `POST /conversations` | `kind`, `user_ids`, `group`, `nonce` | `201`, the conversation |
 | `POST /conversations/{id}/key-packages` | `user_ids`? | `devices`: all that wait here, and those of new people |
-| `POST /conversations/{id}/group` | `group` | `204`. Only while `needs_group` is `true` |
+| `POST /conversations/{id}/group` | `group`, `nonce` | `204`. Only while `needs_group` is `true` |
 | `POST /conversations/{id}/accept`, `/decline` | | `204` |
 | `POST /conversations/{id}/leave` | `nonce`, `group_id`?, `epoch`?, `proposal`? | `number`, `sent_at`. The device's own removal. The person is no longer in the conversation |
 | `PUT /conversations/{id}/read` | `number` | `204` |
@@ -195,7 +195,7 @@ An entry:
   answer is `409` with `stale`. A message is also `stale` while a proposal is open.
 - **`nonce`** is a new UUID for each thing to send. The server looks at it before anything else: if it
   has that nonce from this device, it answers `200` with the first `number` and `sent_at`, also after
-  the epoch has changed. It remembers nonces for 30 days.
+  the epoch has changed. It remembers nonces for 30 days. The first entry of a new group has the `nonce` that came with `group`.
 - **After `stale`:** read the entries, drop the own commit, or encrypt the message again. Keep the `nonce`.
 - **Own messages** come back in the line like any other. MLS can't open one's own, so the app knows
   them by their `nonce`, and compares the bytes. One of this device that it doesn't know
@@ -245,6 +245,8 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 - `id` is a new UUID. `count` goes up by one with each message of this device in this
   conversation, across groups. It is the same when a message is encrypted again.
 - The author is the member of the group who sent it.
+- `quiet` is `true` in here too when the request said so. The entry doesn't pass that on, and an app that doesn't know the
+  `kind` needs it. If the two differ, this one counts, because the sender signed it.
 - An app ignores an `id` that it has already.
 
 | `kind` | Other fields | `quiet` |

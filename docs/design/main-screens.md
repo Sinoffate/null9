@@ -497,7 +497,26 @@ is on the page of the call, because the panel has no room for it.
   get lost.
 - What others say can also get lost on their own way to the server. This device can't tell
   that apart, and the sentence says so.
-- The app measures on this device and tells nobody. The panel shows no network addresses.
+- The app measures on this device. The panel shows no network addresses.
+- The owner and administrators of the server get the ping and packet loss too, as the last line
+  of the panel says.
+
+### The connections of others
+
+**Asked for by the project owner, 2026-12-30:** administrators see the ping and packet loss of
+other people. Only the owner of the server and people with the administrator permission do.
+
+- In a call, a line below each person's name has their ping and the larger one of their two
+  losses. It turns into a warning with another icon and color at the same limits as one's own.
+- The list of channels has only the warning icon, because there is no room for more. Its
+  numbers are in the hint of the icon.
+- The menu behind a right click or a long press on someone, in both places, has the ping and the
+  loss in each direction. This works without joining the call.
+- The ping is rounded to 10 ms and the loss to whole percents, so that they say little about
+  where someone is.
+- The numbers come from each person's own app, about every 5 seconds. Someone whose app is too
+  old has none, and the menu says so.
+- A bad ping or loss is about the way between that person and the server.
 
 ### The details of a stream
 
@@ -609,6 +628,26 @@ not behind a menu.
   YubiKey is held against the phone, so that it takes only one try.
 - **What went wrong** is said in words: no card, another card, a wrong PIN with how many tries
   are left, or a card that is locked.
+
+## Streamer mode
+
+**Asked for by the project owner, 2026-12-30:** a streamer mode while streaming.
+
+![Desktop window with the page about streamer mode](desktop-streamer-mode.png)
+
+- It turns on when the person starts to stream or share, and off when that ends. "Always" is
+  for streaming with another program, which Null9 does not notice. "Never" turns it off.
+- **A sign in the top bar,** a crossed-out eye, shows that it is on and opens the page.
+- What is hidden says so in its place, so that nobody looks for a fault. Buttons to copy still
+  work. Invites and codes have "Show anyway", and are hidden again for the next stream.
+- Notifications of messages are held back. The messages stay unread, and do not pop up later.
+- Pokes are held back too, also on the taskbar. The window about them opens once streamer mode
+  is off, and one that was open closes until then.
+- Hiding and holding back each have a switch. Both are on at first.
+- Other interfaces follow it too. Warnings always stay in sight.
+- [What it hides and what it can't](../security-model.md#streamer-mode) is in the security model.
+
+![Window with an invite that is hidden](desktop-streamer-invite.png)
 
 ## Look settings
 
@@ -764,8 +803,11 @@ On Android, an interface takes the place of the list of channels.
 - The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
   because the keyboard on its screen would leave too little height for the other one.
 - A narrow window on a computer still gets the normal view.
+- In the normal view of a phone held sideways, the signs of the call beside the open channel scroll,
+  and the buttons to mute, deafen and leave stay in view.
 
-To offer one on Android, give the `AppInterface` a `PhoneInterface`. The tests in
+To offer one on Android, give the `AppInterface` a `PhoneInterface`. `PhoneInterface.strip` is
+for one that stands beside the pages of the normal view. The tests in
 `app/test/interfaces/phone_interface_test.dart` then run for it too.
 
 ### Command line
@@ -825,6 +867,21 @@ shows only those who talk or want to be noticed.
   window on most Linux desktops. A game in a borderless window works on Windows. Wayland lets
   no app choose the place of its window. There the normal view stays and says so.
 
+On a phone the edge bar is a strip at the right of every page, inside the app. It does not float
+over other apps, because that takes a permission to draw over everything.
+
+![A channel on a phone, with the strip of the edge bar during a call](android-edge-bar.png)
+
+- In a call it has the people, the count of new messages, and the buttons to mute, deafen and
+  leave. A press on someone opens the usual menu. "+2" opens the page of the call. Whoever
+  records or has a warning always gets a place before the others.
+- The panel about the call stays at the bottom without those buttons, so the encryption and every
+  other sign are in words. The app draws it and the warnings, not the strip.
+- Out of a call it has the voice channels with people in them. A press opens the usual page and
+  joins nothing.
+- Where there is little height, such as beside the keyboard, the ways to other pages go first,
+  then the faces, and never the buttons.
+
 ### Old radio
 
 ![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
@@ -880,6 +937,11 @@ shows only those who talk or want to be noticed.
 - The usual panel about the call and the four buttons stand below the scene.
 - The fire flickers only while someone in the call talks, as the fish of the dive. Out of a call
   it is embers.
+- On a phone up to two people sit on each side, and "and 19 more" is below the fire. The
+  lanterns slide sideways above, and only their names are left where the screen is low. The other
+  fires are rows below. A press on one opens its usual page, and only "Walk over" joins it.
+
+![The campfire on a phone, during a call](android-campfire.png)
 
 ### Role-playing game
 
@@ -1016,12 +1078,49 @@ with unread messages first. The call and the voice channels are on the left.
 choice stays on the device. The page has its own colours, all in `paper.dart`, whatever theme
 the person uses.
 
+On a phone all of it is one column: the name of the paper, the people in the call in a row that
+slides sideways, the voice channels in another, the headline and the stories. Problems come first
+in that row, with their words in full below it, and this person comes last. A press on someone
+opens the usual menu. Held sideways, the people are on the left and the headline is on the right.
+A tablet has room for the people as on a computer. The headline is from the first channel with
+unread messages, or else from the one that was open last. A press opens the channel, and only
+that marks messages as read.
+
+![The front page on a phone, during a call](android-front-page.png)
+
 ![Two warnings above the front page in a small window](desktop-front-page-warnings.png)
 
 When warnings above it take the room in a small window, the name of the paper and the headline
 go first. The signs of the call always show whole, so the people move down below them, and the
 buttons stay at the bottom. A list fades out where it goes on. The notices at the top of the
 window, in every view, have a button "More below" while there is more to read.
+
+### Power lines
+
+![A night street in a cartoon style with three people under a red wire, and old monitors on a desk](desktop-power-lines.png)
+
+- Voice channels are wires over a street, seen from a dark room with old screens. The wire of this
+  person's call is red. Only the tag of a wire joins a call, and it says first who records.
+  In a low window people stand beside the tags instead of below them.
+  When many warnings take the room, the server's name and the light switch go before any person
+  or sign.
+- Everyone else in the call is a made-up character. The look comes only from the account's id, so it
+  is always the same and says nothing about the person. Whoever talks has full color, a moving
+  mouth, a wave on the wire and the sign of sound waves. Everyone else is dim.
+- Mutes, recordings and warnings have the usual signs above the name, and a click opens the usual
+  menu. Whoever is quieter for this person stands further away. In a full call the places go as on
+  the old radio.
+- The reflection in the glass is this person. It has no mouth while they are muted. The usual panel
+  about the call says the same in words.
+- Text channels are small monitors. Noise and a number mean something new, and those come first.
+- The light switch changes between day and night in the street, on this device only.
+- On the way to another wire, a short line shows on black over the street for 1.7 seconds. It lets
+  clicks through. It stays away with less motion, and while anyone records or has a warning.
+- That line and the one beside the light switch are only for the mood. They are about places,
+  weather and time, never about the call, encryption or who is here. A new one needs a security
+  review (`app/lib/interfaces/power/power_words.dart`).
+- Mouths, eyelids, the wave and the fan move only while someone in the call talks, as the fish of
+  the dive.
 
 ## When something is missing or wrong
 

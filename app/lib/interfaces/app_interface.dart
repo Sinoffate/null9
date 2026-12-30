@@ -11,6 +11,7 @@ import 'front_page/front_page_interface.dart';
 import 'game/game_interface.dart';
 import 'grim/grim_engine.dart';
 import 'interface_host.dart';
+import 'power/power_interface.dart';
 import 'radio/radio_interface.dart';
 
 /// Another way to lay out the whole app.
@@ -70,19 +71,30 @@ class AppInterface {
 class PhoneInterface {
   const PhoneInterface({
     required this.build,
-    required this.call,
-    required this.page,
+    required Palette Function(Settings settings) this.call,
+    required Palette Function(Settings settings) this.page,
     this.showsText = false,
-  });
+  }) : isStrip = false;
+
+  /// One that stands at the right of every page of the normal view, with the buttons of the
+  /// call, and is as wide as it likes. The colours stay the person's own, and the panel about
+  /// the call keeps everything but those buttons.
+  const PhoneInterface.strip({required this.build})
+    : isStrip = true,
+      showsText = false,
+      call = null,
+      page = null;
+
+  final bool isStrip;
 
   /// It gets as much height as there is, which can be very little, so it has to scroll.
   final Widget Function(BuildContext context, InterfaceHost host) build;
 
-  /// The colours of the panel about the call.
-  final Palette Function(Settings settings) call;
+  /// The colours of the panel about the call. Null for those of the person.
+  final Palette Function(Settings settings)? call;
 
-  /// The colours of an open channel.
-  final Palette Function(Settings settings) page;
+  /// The colours of an open channel. Null for those of the person.
+  final Palette Function(Settings settings)? page;
 
   /// Whether it shows an open text channel itself, from [InterfaceHost.middle]. Then
   /// [InterfaceHost.isChannelOpen] says when, and "Back" closes the channel.
@@ -100,6 +112,7 @@ final interfaces = <AppInterface>[
   gameInterface,
   grimEngine,
   frontPageInterface,
+  powerInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,
