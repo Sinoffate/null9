@@ -598,7 +598,10 @@ class _Keys extends StatelessWidget {
 class _Paper extends StatelessWidget {
   const _Paper({required this.host});
 
-  static final _nameStyle = RadioLook.label.copyWith(fontSize: 15);
+  static final _nameStyle = RadioLook.label.copyWith(
+    fontSize: 15,
+    color: RadioLook.keyInk,
+  );
 
   final InterfaceHost host;
 
