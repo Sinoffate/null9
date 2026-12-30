@@ -12,19 +12,26 @@ too. On an older server, none of this is there.
 
 For [#582](https://github.com/Sinoffate/null9/issues/582).
 
-![Two counters above the people in a call, with the menu of one open](desktop-counters.png)
+![Counters in the row of signs of a call, with one opened and its menu](desktop-counters.png)
 
-- **In a voice channel** the first two stand above the people, below a [timer](game-night-screens.md#timer).
-  With more, "All 5" beside them opens the list at the side. Beside a shared screen or cameras there
-  is only a button "Counters" above the picture, which opens the same list.
-- **A new one** comes from "Add a counter" in the menu "Game night" of a call, in the plus of a text
-  channel, or from "New counter" in the list.
+- **In a voice channel** counters stand in the one row of signs above the people, after the
+  [timer](game-night-screens.md#timer) and in the order in which they were added. Plus is right
+  there. A press on the name opens the rest: minus, who changed it last, "Undo" and the menu.
+- **What doesn't fit** in the row is behind "2 more", which opens a list. The row never gets a second
+  line.
+- **A new one** comes from "Counter" in "Activities" (the menu that was called "Game night"), from
+  "Add a counter" in the plus of a text channel, or from "New counter" in the list.
 - **"Last: Mako"** says who changed it last. It has no time, because the server keeps none.
 
-![The list of counters of a text channel](desktop-counters-panel.png)
+![A crowded call: a shared screen, a timer, counters and two more signs](desktop-counters-crowded.png)
 
-- **In a text channel** the button "Counters" stands beside the pins, once there is at least one. The
-  list takes the place of a thread, the pins or the people at that side.
+- **Beside a shared screen or cameras** the row stays as it is, above the picture and never on it.
+
+![The list of counters of a text channel, in the panel for what is kept there](desktop-counters-panel.png)
+
+- **In a text channel** they are the tab "Counters" in the panel "Kept here", beside pins, files and
+  tasks. The tab is there once the channel has a counter. A voice channel has the same panel.
+- **At most 20 in a channel.** "New counter" is disabled then, and says why.
 - They stay in the order in which they were added, so that a button never moves under a finger.
 
 ### Counting
@@ -69,20 +76,21 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
 ![A counter at the corner of a stream, seen by someone who watches](desktop-counter-stream.png)
 
 - **The person who streams** picks one counter of the voice channel that the stream belongs to, and a
-  corner. Everyone who can watch can see that channel, so a counter gives nothing away. For a
+  corner, from the counter's menu or in the window for sharing. A run timer stands at the same corner, below it. Everyone who can watch can see that channel, so a counter gives nothing away. For a
   counter of another channel, the menu has no "Show on my stream".
 - **The app of each viewer draws it** over the picture. It is not part of the stream, and is gone from the
   picture if the counter is removed.
 - **"Hide the counter"** shows when the pointer is over the picture, or by keyboard. It hides it for
-  this stream on this device. "Show the counter" then stands with volume and full screen.
+  this stream on this device. "Show the counter" is then in "More" below the picture.
 - **The person who streams** sees it in their own preview too, with "Take it off" in the menu.
 - It has a dark background of its own, so it is readable on any picture. It gets smaller
   with the picture, down to 14 pixels for the text, and is left out below a width of 320.
 - **Nothing covers a warning.** Warnings about a stream stand above it, and the counter goes away while
   the picture is stopped or covered.
 
-![In a call, the list, the menu of a counter, and a stream with a counter on Android](android-counters.png)
+![In a call, the list, one counter opened, and a stream with a counter on Android](android-counters.png)
 
+- **During a call** what opens ends above the call panel, so mute, deafen and leave are always free.
 - **On Android** there are no hotkeys and no text file. Hiding the counter of a stream is a switch
   below the picture, because a phone has no pointer.
 
@@ -100,7 +108,7 @@ For [#584](https://github.com/Sinoffate/null9/issues/584).
 
 ![A pet looks up in a call, in the free corner beside the people](desktop-pet.png)
 
-- **It stands on the voice channel's page,** in the free corner at the bottom right, with its name below. It
+- **In a call it stands on the voice channel's page,** in the free corner at the bottom right, with its name below. It
   has a place of its own and never lies over anything.
 - **It gives way to everything else.** Beside a shared screen, a watched stream, cameras, a wheel, or
   if there are fewer than 180 by 200 pixels free, it is not there. It is never in the call panel, in full screen, in
@@ -109,7 +117,7 @@ For [#584](https://github.com/Sinoffate/null9/issues/584).
 
 ![An empty channel, opened without joining, where the pet sleeps](desktop-pet-empty.png)
 
-- **In an empty channel** it sleeps. Someone sees that with "Open without joining", because a click on a
+- **In an empty channel** it sleeps in the middle of the page, above "Join call". Someone sees that with "Open without joining", because a click on a
   voice channel joins it.
 
 ### Kinds and growing
@@ -177,13 +185,14 @@ For [#584](https://github.com/Sinoffate/null9/issues/584).
 - **The card** has the name, the kind and the number of game nights. "Rename" and "Take it away" are there
   only for someone who may change the channel. The kind can't be changed.
 - **"Hide pets for me"** hides them in all channels of all servers, on all of the person's devices. "Show
-  pets" is in the settings, on the page "Look". Nobody else is told.
+  pets" is in the settings, on the page "Look", beside the switches for what else others may show. Nobody else is told.
 - **Not loaded, or no connection:** there is no pet, and no message about it. It is not important
   enough for one.
 - **A screen reader** finds a button "Gravel, a pet, awake". Nothing is read out by itself.
 
 ![In a call, in an empty channel, adding one, and its card on Android](android-pet.png)
 
+- **Its card** ends above the call panel, so mute, deafen and leave stay free.
 - **On Android** it stands above the buttons if there is room below the people, and goes away with more
   people. The people never get less room because of it.
 
@@ -241,12 +250,31 @@ It has no issue for building yet, because it needs the [events](https://github.c
 - A picture that can't be loaded shows an empty frame with "Try again".
 - A screen reader reads the card in order, and each picture as "Picture by Tess, 22:14".
 
+### Which game someone played
+
+Today the server [never stores](../security-model.md#which-game-someone-plays) which game someone
+plays. A recap changes that, so `security-engineer` has to agree, and the security model and the table in
+[children's privacy](../childrens-privacy.md) have to say so when it is built. This is the proposal:
+
+- **A game is in the recap only if at least two people** who want to be in recaps showed it during the event.
+- **The recap has the game's name and never who played it.** Until the recap is made, the server keeps
+  in memory which of these people showed which game. Then it forgets that. A restart in between
+  loses the games.
+- **Who was there** is stored from the event on, and only for people with the switch on.
+- **How long:** the recap is a message, and its names and games stay until it is deleted, by a
+  moderator or together with its channel. Deleting an account takes the name out.
+- **If fewer than two names are left,** the games are taken out as well.
+- **Turning off "show which game"** stops it for the next recaps. It changes no earlier one, because
+  the server no longer knows whose game it was.
+- **The switch says this** in short: the name, the game, that it doesn't say whose it was, and that the server keeps the
+  recap until it is deleted.
+
 ![A recap, a picture, the menu and the settings on Android](android-recap.png)
 
 | From | What |
 | --- | --- |
 | The server | A message with the title, the date and what this person may see of it, live |
-| | Names and games only of people who have the switch on. It notes them during the event, and only them |
+| | Names only of people who have the switch on, and games as [above](#which-game-someone-played) |
 | | Whether this person said "I'm coming", for the offer |
 | | Taking out a name, a quote or a picture, and telling the person who posted it |
 | | A line of text for older apps |
@@ -259,7 +287,8 @@ Counters and recaps open in the normal view, with the usual way back. The comman
 
 ## Beyond the plan
 
-These points came up while drawing.
+These points came up while drawing. `planner` agreed to the first eight on 2026-12-30. The ninth waits
+for `security-engineer`.
 
 1. **A stream shows only counters of its own voice channel.** Otherwise someone could see the name
    and number of a counter from a channel that is closed to them.
@@ -270,8 +299,10 @@ These points came up while drawing.
    push people to come back.
 5. **Temporary channels and the away channel have no pet.** The first are gone after a call, and in the
    second nobody plays.
-6. **A recap takes only pictures from the photo wall and quotes from the quote book,** not everything that was
-   posted that evening.
+6. **A recap takes only pictures and clips from the photo wall and quotes from the quote book,** not
+   everything that was posted that evening.
 7. **Anyone can take out a picture that shows them,** without proof. The worst that can happen is a
    recap with one picture less.
 8. **"And others" always stands there,** also when it is not true. It gives nothing away then.
+9. **A recap stores which games were played,** which the server does not do today. The limits are under
+   [which game someone played](#which-game-someone-played).
