@@ -24,8 +24,10 @@ before opening a server to the public.
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
 | Messages, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
+| Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
+| Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
 | What others typed that they said, for the [quote book](server-api.md#quotes). It shows there only after their yes, and they can turn it off for a server | They, whoever typed it or a moderator take it out, they leave the server, or their account is deleted. Without a yes, the words go once they say no, and after 30 days at the latest |
 | Whom they asked about a quote, and when, so that nobody is asked too often | 30 days, or one of the two accounts is deleted |
 | Which quotes they saved, and when. A quote from a message keeps no copy of it | The quote is taken out, its message is deleted, or their account is deleted. A quote of someone else then stays without their name |

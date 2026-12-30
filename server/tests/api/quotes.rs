@@ -3,7 +3,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, Live, TestServer, text};
+use crate::{
+    common::{Client, Live, TestServer, text},
+    emoji,
+};
 
 async fn connect(person: &Client) -> Live {
     let mut live = person.live(json!({})).await;
@@ -148,6 +151,19 @@ async fn a_message_without_words_or_with_many_is_no_quote(db: PgPool) {
     let message = format!("/messages/{}", text(&messages[1]["id"]));
     ann.patch(&message, json!({ "body": "" })).await.ok(200);
     ann.delete(&path(&quote)).await.ok(404);
+}
+
+#[sqlx::test]
+async fn a_quote_keeps_the_emoji_of_its_message(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let party = emoji::add(&ann, &id, "party").await;
+    let message = ann.say(&channel, "We won :party:").await;
+    let quote = save(&ann, &message).await;
+    assert_eq!(quote["emoji"], json!({ "party": party }));
+    assert_eq!(quote["emoji"], message["emoji"]);
+    assert_eq!(type_in(&ann, &id, "We won").await.get("emoji"), None);
 }
 
 #[sqlx::test]

@@ -18,6 +18,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    emoji,
     error::{Error, Result, invalid},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
@@ -50,6 +51,9 @@ pub struct Quote {
     username: String,
     user_name: String,
     body: String,
+    /// The same as in the message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    emoji: Option<sqlx::types::Json<emoji::Names>>,
     #[serde(with = "time::serde::rfc3339")]
     said_at: OffsetDateTime,
     /// The nil id if they deleted their account.
@@ -68,7 +72,7 @@ macro_rules! select_quotes {
         concat!(
             "SELECT * FROM (
                  SELECT q.id, q.server_id, q.message_id, m.channel_id, u.id AS user_id, u.username,
-                     u.display_name AS user_name, coalesce(m.body, q.body) AS body,
+                     u.display_name AS user_name, coalesce(m.body, q.body) AS body, m.emoji,
                      coalesce(m.created_at, q.said_at) AS said_at,
                      coalesce(q.saved_by, '00000000-0000-0000-0000-000000000000') AS saved_by,
                      coalesce(s.display_name, 'Deleted account') AS saved_by_name, q.saved_at,

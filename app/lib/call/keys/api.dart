@@ -38,6 +38,10 @@ abstract class CallGroup implements RustOpaqueInterface {
   /// Six groups of five digits.
   Uint32List callCode();
 
+  /// The key for the picture from the camera of `sender` in this epoch. Overwrite it after
+  /// use.
+  Uint8List cameraKey({required String sender});
+
   NewCommit commit();
 
   Uint8List confirmationTag();
