@@ -199,8 +199,9 @@ copying.
 
 ![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
 
-There are 45 permissions, and the closed page still has 21 rows, as many as before. Every row can be ticked without opening it. Opening one shows, in this
-order: its parts if it has any, or else the choices, the limits and who may hand it on.
+There are 45 permissions, and the closed page still has 21 rows, as many as before. All but
+"Extras in calls" can be ticked without opening them. Opening one shows, in this order: its
+parts if it has any, or else the choices, the limits and who may hand it on.
 
 | Row | Its parts |
 | --- | --- |
