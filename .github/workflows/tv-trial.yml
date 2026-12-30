@@ -69,14 +69,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          image=$(grep 'x86_64$' /tmp/images | grep -v ps16k | tail -1 || true)
+          image=$(grep 'x86_64$' /tmp/images | grep 'android-tv' | tail -1 || true)
           if [ -n "$image" ]; then device=tv_1080p; else image='system-images;android-34;default;x86_64'; device=tv_1080p; echo "PLAIN=1" >> "$GITHUB_ENV"; fi
           echo "Using $image"
           yes | "$tools/sdkmanager" --install emulator "$image" > /dev/null
           export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name tv --package "$image" --device "$device"
           nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -writable-system -gpu swiftshader_indirect -memory 4096 -cores 4 > /tmp/emulator.log 2>&1 &
-          boot() { timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'; }
+          boot() { for _ in $(seq 200); do [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || { sleep 10; return 0; }; sleep 2; done; return 1; }
           boot
           if ! adb shell pm list features | grep -q leanback; then
             echo "Not a TV image, so it only says that it is one"
