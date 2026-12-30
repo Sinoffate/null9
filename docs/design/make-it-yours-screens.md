@@ -129,6 +129,8 @@ For [#588](https://github.com/Sinoffate/null9/issues/588).
 ![Sharing the sounds in use](desktop-packs-share.png)
 
 - **Only sounds that differ** from the original ones are in it. The names of the person's files are not.
+- **Never in a pack:** the sound that says someone records, the one for a whisper, and the personal join
+  sounds.
 
 ![Loading, refused, undo, sounds that are alike, too quiet, too long, limits and older servers](desktop-packs-states.png)
 
@@ -177,6 +179,8 @@ For [#591](https://github.com/Sinoffate/null9/issues/591).
 
 - **Two switches that don't know of each other.** The upper one shows others which game someone plays. The
   lower one tells nobody.
+- **While the upper one is on,** its games stand below it, with the switch "All games" above them. The
+  settings for each game follow after that list.
 
 ![The settings for one game](desktop-games-edit.png)
 
@@ -207,8 +211,8 @@ For the editor that follows [#593](https://github.com/Sinoffate/null9/issues/593
 
 - **Five parts:** channels, messages, people, streams and call controls. They go into up to three
   columns, above or below each other. The call controls can also be a row along the bottom.
-- **The call goes on.** Its controls are not dimmed here and work as always. The other parts rest
-  until "Done".
+- **The call goes on.** All of its controls stay, are not dimmed and work as always, so someone can still
+  turn off the camera or stop sharing. The other parts rest until "Done".
 - **"Hidden"** at the bottom holds what is hidden, one press from coming back.
 
 ![Moving a part without dragging](desktop-own-layout-menu.png)
@@ -230,9 +234,10 @@ For the editor that follows [#593](https://github.com/Sinoffate/null9/issues/593
 
 ![A small window, what can't be hidden, hidden parts, sharing, and refused files](desktop-own-layout-states.png)
 
-- **Messages and call controls can't be hidden.** A file without a place for them is refused.
-- **Warnings, questions and the sign for a recording** are not parts. They stand where they always do, above
-  every arrangement.
+- **Messages and call controls can't be hidden.** A file without a place for them is refused, and so is one
+  that names a part this version doesn't know. Nothing of a refused file is used.
+- **Warnings, questions, the sign for a recording and the sign that viewers hear the microphone** are not
+  parts. They stand where they always do, above every arrangement.
 - **In a window that is too small,** the normal arrangement takes over.
 
 ![The order of the first page, and a shared arrangement on Android](android-own-layout.png)
@@ -251,6 +256,8 @@ These choices are ours. The project owner may want them otherwise.
 - The side of the channel list, the spacing and the text size stay the same by day and night.
 - Two ready-made arrangements, "Stream in the middle" and "Mostly messages".
 - "Moderation" and "Direct messages" can't be hidden.
+- On Android people can also hide the lines above the channels. The plan has only the order of pages in
+  the first version, so that part can come later.
 
 ## In the other interfaces
 
