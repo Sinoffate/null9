@@ -103,7 +103,7 @@ impl App {
 
     fn expect(&self, kind: u8) -> Vec<u8> {
         let (found, body) = self.next().expect("the program goes on");
-        assert_eq!(found, kind);
+        assert_eq!(found, kind, "it begins with {:?}", body.first());
         body
     }
 
@@ -362,6 +362,8 @@ fn a_flood_never_holds_up_the_app() {
     let mut app = App::new("flood", &[]);
     app.expect(STARTED);
     app.agree();
+    // Only then has it looked whether all is still the same.
+    app.picture("call", true);
     app.tell("go");
     app.wait_for_text("call", "All work");
     let mut longest = Duration::ZERO;
