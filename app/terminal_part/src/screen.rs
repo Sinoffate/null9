@@ -12,8 +12,9 @@ use alacritty_terminal::term::{Config, Osc52, TermMode};
 use alacritty_terminal::vte::ansi::{self, Handler, Processor};
 
 use crate::answers::Answers;
+use crate::old_text::OldText;
 use crate::picture::{self, Cell, Color, LINES, Lines, Picture, Row, Style};
-use crate::protocol::{Side, Size};
+use crate::protocol::{Side, Size, Start};
 
 impl Dimensions for Size {
     fn total_lines(&self) -> usize {
@@ -43,6 +44,11 @@ pub struct Screen {
     shown: Option<Shown>,
     /// Whether that ended by itself, and the app doesn't know yet.
     is_news: bool,
+    /// The last picture that only the person who shares was shown, and how many there were.
+    looked_at: Option<Picture>,
+    looks: u32,
+    /// Only on Windows, which can bring back old text without saying so.
+    old_text: Option<OldText>,
 }
 
 #[derive(Clone, Copy)]
@@ -89,6 +95,9 @@ impl Screen {
             call: Seen { is_old: true, ..Seen::default() },
             shown: None,
             is_news: false,
+            looked_at: None,
+            looks: 0,
+            old_text: cfg!(windows).then(OldText::default),
         }
     }
 
@@ -107,7 +116,22 @@ impl Screen {
             return;
         }
         let had_whole_screen = self.has_whole_screen();
-        self.parser.advance(&mut self.term, bytes);
+        if let Some(old_text) = &mut self.old_text {
+            let last_row = self.term.screen_lines() - 1;
+            let mut waited = self.parser.sync_timeout().sync_timeout().is_some();
+            for byte in bytes {
+                self.parser.advance(&mut self.term, &[*byte]);
+                let waits = self.parser.sync_timeout().sync_timeout().is_some();
+                if waited && !waits {
+                    old_text.all_was_drawn(last_row);
+                }
+                waited = waits;
+                let place = self.term.grid().cursor.point;
+                old_text.follow(*byte, (place.line.0 as usize, place.column.0), last_row);
+            }
+        } else {
+            self.parser.advance(&mut self.term, bytes);
+        }
         self.after_print(had_whole_screen);
     }
 
@@ -120,6 +144,9 @@ impl Screen {
     pub fn end_wait(&mut self) {
         let had_whole_screen = self.has_whole_screen();
         self.parser.stop_sync(&mut self.term);
+        if let Some(old_text) = &mut self.old_text {
+            old_text.all_was_drawn(self.term.screen_lines() - 1);
+        }
         self.after_print(had_whole_screen);
     }
 
@@ -131,6 +158,26 @@ impl Screen {
             // before was not in any picture, and still isn't.
             gave_it_back && (shown.under_program || shown.system_has_more)
         });
+        self.look_for_old_text();
+    }
+
+    /// Remembers what is there while the call can't see it, and hides it when it comes back.
+    fn look_for_old_text(&mut self) {
+        if self.old_text.is_none() {
+            return;
+        }
+        if self.shown.is_none() {
+            // Those that left at the top just now, too.
+            self.collect_lines();
+        }
+        let Some(old_text) = &mut self.old_text else { return };
+        let drawn = old_text.drawn_rows();
+        let rows = |count: usize| (0..count as i32).map(|row| text(&read_row(&self.term, row)));
+        if self.shown.is_none() {
+            rows(self.term.screen_lines()).for_each(|row| old_text.add_hidden(&row));
+        } else if rows(drawn).any(|row| old_text.is_old(&row)) {
+            self.hide_if(|_| true);
+        }
     }
 
     pub fn resize(&mut self, size: Size) {
@@ -167,13 +214,39 @@ impl Screen {
         std::mem::take(&mut self.is_news)
     }
 
-    /// The call may see the screen from now on, and nothing that left it before.
-    pub fn show(&mut self, empty: bool) {
+    /// A picture that only the person who shares may see, so that they can agree to it. It has
+    /// every row, and no lines that left at the top.
+    pub fn look(&mut self) -> Vec<u8> {
+        // What was printed up to now belongs to it.
+        self.parser.stop_sync(&mut self.term);
+        self.looks = self.looks.wrapping_add(1);
+        let mut now = Picture { number: self.looks, is_whole: true, ..self.now() };
+        self.looked_at = Some(now.clone());
+        picture::write(&mut now, &[], Lines::Newest).0
+    }
+
+    /// The call may see the screen from now on, and nothing that left it before. Returns false,
+    /// and changes nothing, if the screen is no longer the one that the person agreed to.
+    pub fn show(&mut self, start: Start) -> bool {
         // What was printed up to now counts as before.
         self.parser.stop_sync(&mut self.term);
-        if empty {
-            self.term.clear_screen(ansi::ClearMode::All);
-            self.term.goto(0, 0);
+        let looked_at = self.looked_at.take();
+        match start {
+            Start::Empty => {
+                self.term.clear_screen(ansi::ClearMode::All);
+                self.term.goto(0, 0);
+            }
+            Start::LookedAt(number) => {
+                let now = self.now();
+                let is_same = looked_at.is_some_and(|then| {
+                    then.number == number
+                        && (then.columns, then.height) == (now.columns, now.height)
+                        && then.rows == now.rows
+                });
+                if !is_same {
+                    return false;
+                }
+            }
         }
         self.collect_lines();
         self.call.last = None;
@@ -184,9 +257,13 @@ impl Screen {
         }
         self.shown = Some(Shown {
             under_program: self.has_whole_screen(),
-            system_has_more: empty && cfg!(windows),
+            system_has_more: start == Start::Empty && cfg!(windows),
         });
+        if let Some(old_text) = &mut self.old_text {
+            old_text.drawn_rows();
+        }
         self.mark_old();
+        true
     }
 
     pub fn hide(&mut self) {
@@ -207,6 +284,11 @@ impl Screen {
         }
         for line in 1..=count {
             let row = read_row(&self.term, line as i32 - count as i32 - 1);
+            if self.shown.is_none()
+                && let Some(old_text) = &mut self.old_text
+            {
+                old_text.add_hidden(&text(&row));
+            }
             self.log.push_back(Some(picture::write_row(&row)));
         }
         self.term.grid_mut().clear_history();
@@ -230,7 +312,7 @@ impl Screen {
             return None;
         }
         self.collect_lines();
-        let mut now = self.look();
+        let mut now = self.now();
         let seen = match side {
             Side::Window => &mut self.window,
             Side::Call => &mut self.call,
@@ -273,6 +355,9 @@ impl Screen {
         };
         let (mut bytes, count) = picture::write(&mut changed, &lines, how);
         if side == Side::Call {
+            if let Some(old_text) = &mut self.old_text {
+                now.rows.iter().for_each(|(_, row)| old_text.add_known(&text(row)));
+            }
             picture::fill(&mut bytes);
             seen.line = end;
         } else {
@@ -286,7 +371,7 @@ impl Screen {
         Some(bytes)
     }
 
-    fn look(&self) -> Picture {
+    fn now(&self) -> Picture {
         let place = self.term.grid().cursor.point;
         let shows = self.term.mode().contains(TermMode::SHOW_CURSOR);
         let height = self.term.screen_lines() as u8;
@@ -321,6 +406,10 @@ fn read_row(term: &Term<Answers>, line: i32) -> Row {
     }
     picture::trim(&mut row);
     row
+}
+
+fn text(row: &Row) -> String {
+    row.iter().map(Cell::text).collect()
 }
 
 fn style(cell: &TermCell) -> Style {

@@ -80,6 +80,11 @@ fn nothing_unseen_or_misleading_goes_out() {
         '\u{e000}',
         '\u{e0041}',
         '\u{10ffff}',
+        '\u{13430}',
+        '\u{1343f}',
+        '\u{fdd0}',
+        '\u{ffff}',
+        '\u{1fffe}',
         '\u{301}',
     ] {
         assert_eq!(Cell::new(c, &['\u{301}'], false, Style::default()).text(), " ", "{c:?}");
@@ -256,6 +261,8 @@ fn a_changed_program_gets_nothing_past_the_reader() {
         ("turned", vec![raw('\u{202e}', &[], false)]),
         ("another space", vec![raw('\u{a0}', &[], false)]),
         ("a mark alone", vec![raw('\u{301}', &[], false)]),
+        ("a wide one as a narrow one", vec![raw('你', &[], false)]),
+        ("a narrow one as a wide one", vec![raw('a', &[], true)]),
         ("five marks", vec![raw('a', &['\u{301}'; 5], false)]),
         ("letters as marks", vec![raw('a', &['b'], false)]),
         ("an invisible mark", vec![raw('a', &['\u{200d}'], false)]),

@@ -195,9 +195,12 @@ fn can_show(c: char) -> bool {
             0xAD | 0x34F | 0x61C | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F
             | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0x2800 | 0x3164
             | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0x16FE4
-            | 0x1BCA0..=0x1BCAF | 0x1D159 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF
+            | 0x13430..=0x1343F | 0x1BCA0..=0x1BCAF | 0x1D159 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF
             // Every font shows something else here, or nothing.
-            | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF))
+            | 0xE000..=0xF8FF | 0xF0000..=0x10FFFF
+            // These will never be characters.
+            | 0xFDD0..=0xFDEF)
+        || c as u32 & 0xFFFE == 0xFFFE)
 }
 
 fn is_mark(c: char) -> bool {
@@ -522,6 +525,8 @@ impl<'a> Reader<'a> {
                 let is_fine = used <= columns
                     && can_show(c)
                     && !is_mark(c)
+                    // A hidden one leaves a wide space.
+                    && (c == ' ' || has(WIDE) == (c.width() == Some(2)))
                     && (c == ' ' || !style.hides_text());
                 is_fine.then(|| row.push(cell))
             };

@@ -49,6 +49,11 @@ fn shell(me: &str, arguments: &[String]) {
         std::fs::write(&draft, text).unwrap();
         std::fs::rename(draft, to).unwrap();
     };
+    let wait_for = |name: &str| {
+        while !std::path::Path::new(&arguments[1]).join(name).exists() {
+            sleep(Duration::from_millis(5));
+        }
+    };
     match arguments[0].as_str() {
         "say" => {
             for text in &arguments[1..] {
@@ -77,11 +82,44 @@ fn shell(me: &str, arguments: &[String]) {
         }
         // Prints a secret once the test says so, and says when all of it is out.
         "secret" => {
-            while !std::path::Path::new(&arguments[1]).join("go").exists() {
-                sleep(Duration::from_millis(5));
-            }
+            wait_for("go");
             print(&b"SECRET\r\n".repeat(5000));
             note("done", "");
+            sleep(Duration::from_secs(60));
+        }
+        // Prints a secret, and then runs a program with the whole screen until the test says so.
+        "under" => {
+            wait_for("go");
+            print(b"SECRET\r\n");
+            if arguments[3] == "slow" {
+                sleep(Duration::from_millis(300));
+            }
+            let run = |print: &mut dyn FnMut(&[u8])| {
+                print(b"\x1b[2J\x1b[HEDITOR");
+                note("runs", "");
+                wait_for("end");
+            };
+            match arguments[2].as_str() {
+                #[cfg(windows)]
+                "old" => system::on_another_screen(run),
+                _ => {
+                    print(b"\x1b[?1049h");
+                    run(&mut print);
+                    print(b"\x1b[?1049l");
+                }
+            }
+            print(b"after");
+            sleep(Duration::from_secs(60));
+        }
+        // Asks for an answer again and again, and reads none until the test says so.
+        "ask" => {
+            for _ in 0..200 {
+                print(&b"\x1b[c".repeat(10_000));
+            }
+            note("asked", "");
+            let mut byte = [0];
+            while std::io::stdin().read_exact(&mut byte).is_ok() && byte != [3] {}
+            note("ctrl_c", "");
             sleep(Duration::from_secs(60));
         }
         "look" => {
@@ -177,7 +215,7 @@ mod system {
 #[cfg(windows)]
 mod system {
     use super::*;
-    use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
+    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE};
     use windows_sys::Win32::System::Console::*;
     use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
     use windows_sys::Win32::System::Threading::SetEvent;
@@ -221,6 +259,28 @@ mod system {
             written: *mut u32,
             overlapped: *mut std::ffi::c_void,
         ) -> BOOL;
+    }
+
+    /// The older way to have the whole screen, without any sequence.
+    pub fn on_another_screen(run: impl Fn(&mut dyn FnMut(&[u8]))) {
+        // SAFETY: only this thread uses the two screens.
+        unsafe {
+            let old = GetStdHandle(STD_OUTPUT_HANDLE);
+            let access = GENERIC_READ | GENERIC_WRITE;
+            let new = CreateConsoleScreenBuffer(
+                access,
+                3,
+                std::ptr::null(),
+                CONSOLE_TEXTMODE_BUFFER,
+                std::ptr::null(),
+            );
+            SetConsoleMode(new, ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            SetConsoleActiveScreenBuffer(new);
+            SetStdHandle(STD_OUTPUT_HANDLE, new);
+            run(&mut |bytes| print(&mut std::io::stdout(), bytes).unwrap());
+            SetConsoleActiveScreenBuffer(old);
+            SetStdHandle(STD_OUTPUT_HANDLE, old);
+        }
     }
 
     pub fn ignore_the_end() {

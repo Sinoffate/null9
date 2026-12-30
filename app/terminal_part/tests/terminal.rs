@@ -25,6 +25,7 @@ const CALL: u8 = 2;
 const HIDDEN: u8 = 3;
 const BUSY: u8 = 4;
 const ENDED: u8 = 5;
+const LOOK: u8 = 6;
 
 struct App {
     program: Child,
@@ -110,6 +111,26 @@ impl App {
         self.say(&format!(r#"{{"picture":{{"for":"{side}","whole":{whole}}}}}"#));
         let body = self.expect(if side == "call" { CALL } else { WINDOW });
         picture::read(&body).expect("a picture that the app would take")
+    }
+
+    /// What the person would be shown before the call sees anything.
+    fn look(&mut self) -> Picture {
+        self.say(r#""look""#);
+        picture::read(&self.expect(LOOK)).expect("a picture that the app would take")
+    }
+
+    fn agree_to(&mut self, picture: &Picture) {
+        self.say(&format!(r#"{{"show":{{"looked_at":{}}}}}"#, picture.number));
+    }
+
+    /// The person agrees to what is there.
+    fn agree(&mut self) {
+        let picture = self.look();
+        self.agree_to(&picture);
+    }
+
+    fn tell(&self, name: &str) {
+        std::fs::write(self.folder.join(name), "").unwrap();
     }
 
     /// Takes whole pictures until one has this text.
@@ -234,7 +255,7 @@ fn the_call_sees_nothing_before_it_is_shown_or_after_it_is_hidden() {
     app.say(r#"{"picture":{"for":"call","whole":true}}"#);
     // The window still gets its own, and no picture for the call came before it.
     app.picture("window", true);
-    app.say(r#"{"show":{"empty":true}}"#);
+    app.say(r#"{"show":"empty"}"#);
     assert!(!text(&app.picture("call", false)).contains("SECRET"));
     app.say(r#"{"picture":{"for":"call"}}"#);
     app.say(r#""hide""#);
@@ -247,25 +268,101 @@ fn the_call_sees_nothing_before_it_is_shown_or_after_it_is_hidden() {
 fn what_was_printed_during_a_pause_never_goes_out_later() {
     let mut app = App::new("secret", &[]);
     app.expect(STARTED);
-    app.say(r#"{"show":{"empty":false}}"#);
+    app.agree();
     app.picture("call", true);
     app.say(r#""hide""#);
     app.expect(HIDDEN);
-    std::fs::write(app.folder.join("go"), "").unwrap();
+    app.tell("go");
     app.note("done");
     // Some of it may still be on its way to the program.
-    app.say(r#"{"show":{"empty":true}}"#);
+    app.say(r#"{"show":"empty"}"#);
     for _ in 0..10 {
         assert!(!text(&app.picture("call", true)).contains("SECRET"));
         sleep(Duration::from_millis(20));
     }
 }
 
+/// A secret from a pause is under a program with the whole screen, and comes back when that
+/// ends. The person agreed only to the program.
+#[test]
+fn a_secret_under_a_program_is_not_shown_when_that_ends() {
+    let kinds: &[&str] = if cfg!(windows) { &["new", "old"] } else { &["new"] };
+    for kind in kinds {
+        for speed in ["slow", "fast"] {
+            for empty in [false, true] {
+                let mut app = App::new("under", &[kind, speed]);
+                app.expect(STARTED);
+                app.agree();
+                app.picture("call", true);
+                app.say(r#""hide""#);
+                app.expect(HIDDEN);
+                app.tell("go");
+                app.note("runs");
+                app.wait_for_text("window", "EDITOR");
+                if empty {
+                    app.say(r#"{"show":"empty"}"#);
+                } else {
+                    let look = app.look();
+                    assert!(text(&look).contains("EDITOR") && !text(&look).contains("SECRET"));
+                    app.agree_to(&look);
+                }
+                assert_eq!(text(&app.picture("call", true)).contains("EDITOR"), !empty);
+                app.tell("end");
+                let what = format!("{kind}, {speed}, {empty}");
+                let start = Instant::now();
+                loop {
+                    app.say(r#"{"picture":{"for":"call","whole":true}}"#);
+                    let (found, body) = app.next().unwrap();
+                    if found == HIDDEN {
+                        assert_eq!(body, [1], "{what}");
+                        break;
+                    }
+                    let seen = text(&picture::read(&body).unwrap());
+                    assert!(!seen.contains("SEC"), "{what}: {seen}");
+                    assert!(start.elapsed() < SOON, "{what}: nobody was asked, {seen}");
+                    sleep(Duration::from_millis(5));
+                }
+                // The person is asked with all that would be seen now.
+                app.wait_for_text("window", "after");
+                let look = app.look();
+                assert!(text(&look).contains("SECRET"), "{what}");
+                app.agree_to(&look);
+                assert!(text(&app.picture("call", true)).contains("SECRET"), "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_changed_while_the_person_looked_is_not_shown() {
+    let mut app = App::new("secret", &[]);
+    app.expect(STARTED);
+    let look = app.look();
+    app.tell("go");
+    app.note("done");
+    app.agree_to(&look);
+    assert_eq!(app.expect(HIDDEN), [2]);
+    app.say(r#"{"picture":{"for":"call","whole":true}}"#);
+    app.picture("window", true);
+}
+
+/// Windows answers these itself.
+#[cfg(unix)]
+#[test]
+fn a_program_that_never_reads_answers_can_still_be_stopped() {
+    let mut app = App::new("ask", &[]);
+    app.expect(STARTED);
+    app.note("asked");
+    app.say(r#"{"key":{"name":{"char":"c"},"ctrl":true}}"#);
+    app.note("ctrl_c");
+}
+
 #[test]
 fn a_flood_never_holds_up_the_app() {
     let mut app = App::new("flood", &[]);
     app.expect(STARTED);
-    app.say(r#"{"show":{"empty":false}}"#);
+    // Nobody could agree to a screen that is another one at once.
+    app.say(r#"{"show":"empty"}"#);
     app.wait_for_text("call", "All work");
     let mut longest = Duration::ZERO;
     for _ in 0..50 {
@@ -367,6 +464,55 @@ fn a_program_that_can_say_nothing_ends_too() {
     let shell = app.process("shell");
     app.wait_for_end();
     assert_ends(&shell);
+}
+
+/// Someone may end all programs of this name, in the normal way.
+#[cfg(unix)]
+#[test]
+fn whoever_ends_it_by_name_ends_the_shell_too() {
+    let mut app = App::new("stubborn", &[]);
+    app.expect(STARTED);
+    let shell = app.process("shell");
+    let id = app.program.id();
+    let children = std::fs::read_to_string(format!("/proc/{id}/task/{id}/children")).unwrap();
+    let children: Vec<u32> = children.split_whitespace().map(|id| id.parse().unwrap()).collect();
+    let name = |id| std::fs::read_to_string(format!("/proc/{id}/comm")).unwrap();
+    let start = Instant::now();
+    let guard = loop {
+        if let Some(guard) = children.iter().find(|id| name(**id) == "null9-shell-end\n") {
+            break *guard;
+        }
+        assert!(start.elapsed() < SOON, "no second process");
+        sleep(Duration::from_millis(20));
+    };
+    for id in [guard, id] {
+        // SAFETY: both are ours.
+        assert_eq!(unsafe { libc::kill(id as i32, libc::SIGTERM) }, 0);
+    }
+    app.wait_for_end();
+    assert_ends(&shell);
+}
+
+/// Windows then looks for all of its libraries in its own folder only, from the first one on.
+#[cfg(windows)]
+#[test]
+fn the_finished_file_says_where_libraries_come_from() {
+    let file = std::fs::read(env!("CARGO_BIN_EXE_null9-terminal")).unwrap();
+    let short = |at: usize| u16::from_le_bytes(file[at..at + 2].try_into().unwrap()) as usize;
+    let long = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+    let head = long(0x3c);
+    assert_eq!(&file[head..head + 4], b"PE\0\0");
+    let optional = head + 24;
+    assert_eq!(short(optional), 0x20b, "a program with 64 bits");
+    // The settings for loading are the 11th entry of the directory.
+    let settings = long(optional + 112 + 10 * 8);
+    let sections = optional + short(head + 20);
+    let place = (0..short(head + 6))
+        .map(|n| sections + n * 40)
+        .find(|at| (long(at + 12)..long(at + 12) + long(at + 8)).contains(&settings))
+        .map(|at| settings - long(at + 12) + long(at + 20))
+        .expect("it has these settings");
+    assert_eq!(short(place + 0x4e), 0x800);
 }
 
 fn ends_only_the_program(what: &str) {

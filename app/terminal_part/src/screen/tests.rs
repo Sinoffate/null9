@@ -1,16 +1,23 @@
 use super::*;
-use crate::picture::Cell;
 
 const SIZE: Size = Size { columns: 40, rows: 6 };
-
-fn text(row: &Row) -> String {
-    row.iter().map(Cell::text).collect()
-}
 
 impl Screen {
     fn see(&mut self, side: Side, is_whole: bool) -> Option<Picture> {
         let bytes = self.picture(side, is_whole)?;
         Some(picture::read(&bytes).expect("our own picture is fine"))
+    }
+
+    /// The person agrees to what is there, or to an empty start.
+    fn go_on(&mut self, empty: bool) {
+        let start = if empty {
+            Start::Empty
+        } else {
+            let look = picture::read(&self.look()).expect("our own picture is fine");
+            assert!(look.is_whole && look.lines.is_empty());
+            Start::LookedAt(look.number)
+        };
+        assert!(self.show(start));
     }
 
     /// All text of the next picture for the call.
@@ -23,7 +30,7 @@ impl Screen {
 
 fn shown() -> Screen {
     let mut screen = Screen::new(SIZE);
-    screen.show(false);
+    screen.go_on(false);
     screen
 }
 
@@ -109,7 +116,7 @@ fn nothing_goes_to_the_call_before_it_is_shown_or_after_it_is_hidden() {
     screen.print(b"SECRET");
     assert_eq!(screen.see(Side::Call, false), None);
     assert_eq!(screen.see(Side::Call, true), None);
-    screen.show(false);
+    screen.go_on(false);
     assert!(screen.see(Side::Call, false).is_some());
     screen.hide();
     screen.print(b"SECRET");
@@ -126,7 +133,7 @@ fn lines_that_went_by_while_hidden_never_go_out() {
         screen.hide();
         screen.print(b"SECRET\r\n".repeat(20).as_slice());
         screen.print(b"now\r\n".repeat(6).as_slice());
-        screen.show(empty);
+        screen.go_on(empty);
         let first = screen.see(Side::Call, false).unwrap();
         assert!(first.is_whole && first.lines.is_empty());
         assert_eq!(first.first_line, 1, "it doesn't say how many went by");
@@ -141,7 +148,7 @@ fn lines_that_went_by_while_hidden_never_go_out() {
 fn an_empty_start_brings_back_nothing() {
     let mut screen = Screen::new(SIZE);
     screen.print(b"SECRET\r\nSECRET");
-    screen.show(true);
+    screen.go_on(true);
     let first = screen.see(Side::Call, false).unwrap();
     assert_eq!((first.cursor, first.lines.len()), (Some((0, 0)), 0));
     assert!(first.rows.iter().all(|(_, row)| row.is_empty()));
@@ -158,7 +165,7 @@ fn what_is_under_a_whole_screen_program_is_asked_about_when_it_ends() {
         screen.hide();
         screen.print(b"SECRET\r\n".repeat(20).as_slice());
         screen.print(b"\x1b[?1049h\x1b[Hprogram");
-        screen.show(empty);
+        screen.go_on(empty);
         assert_eq!(screen.call_sees().contains("program"), !empty);
         screen.resize(Size { columns: 50, rows: 10 });
         if screen.was_hidden() {
@@ -174,7 +181,7 @@ fn what_is_under_a_whole_screen_program_is_asked_about_when_it_ends() {
         assert!(screen.was_hidden() && !screen.was_hidden());
         assert_eq!(screen.see(Side::Call, true), None);
         // The person looked at it, and agreed.
-        screen.show(false);
+        screen.go_on(false);
         let first = screen.see(Side::Call, false).unwrap();
         assert!(first.lines.is_empty() && first.rows.iter().any(|(_, row)| text(row) == "SECRET"));
     }
@@ -197,7 +204,7 @@ fn what_a_program_holds_back_counts_as_printed_when_it_was() {
     screen.print(b"\x1b[?2026h");
     screen.print(b"SECRET\r\n".repeat(20).as_slice());
     assert!(screen.waits_until().is_some());
-    screen.show(true);
+    screen.go_on(true);
     screen.print(b"after");
     screen.end_wait();
     let seen = screen.call_sees();
@@ -304,7 +311,7 @@ fn pictures_of_any_output_add_up() {
             screen.resize(Size { columns: 20 + random(60) as u16, rows: 5 + random(20) as u8 });
         }
         if screen.was_hidden() {
-            screen.show(random(2) == 0);
+            screen.go_on(random(2) == 0);
         }
         if let Some(picture) = screen.see(Side::Call, false) {
             if picture.is_whole {
@@ -319,5 +326,127 @@ fn pictures_of_any_output_add_up() {
             let rows: Vec<Row> = whole.rows.into_iter().map(|(_, row)| row).collect();
             assert_eq!(built, rows, "round {round}");
         }
+    }
+}
+
+#[test]
+fn only_the_picture_that_the_person_agreed_to_goes_out() {
+    let mut screen = Screen::new(SIZE);
+    screen.print(b"$ ");
+    let looked_at = |screen: &mut Screen| picture::read(&screen.look()).unwrap().number;
+    let first = looked_at(&mut screen);
+    assert_eq!(screen.see(Side::Call, true), None, "looking shows nothing to the call");
+    screen.print(b"SECRET");
+    assert!(!screen.show(Start::LookedAt(first)));
+    assert_eq!(screen.see(Side::Call, true), None);
+    // It was asked about once, so the number is of no use now, even if all is as before.
+    screen.print(b"\r\x1b[2K$ ");
+    assert!(!screen.show(Start::LookedAt(first)));
+
+    let second = looked_at(&mut screen);
+    assert!(!screen.show(Start::LookedAt(first)), "another picture than the last");
+    let third = looked_at(&mut screen);
+    assert_eq!((second, third), (first + 1, first + 2));
+    screen.resize(Size { columns: 50, rows: 6 });
+    assert!(!screen.show(Start::LookedAt(third)));
+
+    // What went by while the person looked is left out.
+    let fourth = looked_at(&mut screen);
+    screen.print(b"\x1b[2J\x1b[H");
+    screen.print(b"SECRET\r\n".repeat(20).as_slice());
+    screen.print(b"\x1b[2J\x1b[H$ ");
+    assert!(screen.show(Start::LookedAt(fourth)));
+    assert!(!screen.call_sees().contains("SECRET"));
+}
+
+/// What Windows Server 2022 sent, word for word, for a program with the whole screen, and for
+/// its end. Here the terminal has 6 rows.
+const ALL_EMPTY: &str =
+    "\x1b[?25l\x1b[H\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[H\x1b[?25h";
+const PROGRAM_STARTS: &str = "\x1b[2J\x1b[?25lEDITOR\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[1;7H\x1b[?25h";
+const PROGRAM_ENDS: &str = "\x1b[?25l\x1b[HOLD ONE\x1b[K\r\nOLD TWO\x1b[K\r\nSECRET\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[4;1H\x1b[?25h";
+
+fn on_windows() -> Screen {
+    let mut screen = Screen::new(SIZE);
+    screen.old_text = Some(OldText::default());
+    screen
+}
+
+#[test]
+fn old_text_that_windows_brings_back_without_a_word_is_asked_about() {
+    // The answer can come in any two pieces.
+    for cut in 0..=PROGRAM_ENDS.len() {
+        for empty in [false, true] {
+            let mut screen = on_windows();
+            screen.go_on(false);
+            screen.print(b"OLD ONE\r\nOLD TWO\r\n");
+            screen.see(Side::Call, false);
+            screen.hide();
+            screen.print(b"SECRET\r\n");
+            screen.print(ALL_EMPTY.as_bytes());
+            screen.print(PROGRAM_STARTS.as_bytes());
+            screen.go_on(empty);
+            assert_eq!(screen.call_sees().contains("EDITOR"), !empty);
+            let (first, second) = PROGRAM_ENDS.split_at(cut);
+            screen.print(first.as_bytes());
+            let seen = screen.call_sees();
+            // One letter could be anything.
+            let is_leak = |seen: &str| seen.contains("SEC");
+            assert!(!is_leak(&seen), "{cut}: {seen}");
+            screen.print(second.as_bytes());
+            assert!(!is_leak(&screen.call_sees()), "{cut}");
+            assert!(screen.was_hidden(), "{cut}");
+            // The person agrees. After that, the same text is nothing new.
+            screen.go_on(false);
+            assert!(screen.call_sees().contains("SECRET"));
+            screen.print(ALL_EMPTY.as_bytes());
+            screen.print(PROGRAM_STARTS.as_bytes());
+            screen.print(PROGRAM_ENDS.as_bytes());
+            // After an empty start, nobody has seen the program yet.
+            assert_eq!(screen.was_hidden(), empty);
+        }
+    }
+}
+
+#[test]
+fn old_text_is_noticed_after_another_width_and_in_one_step() {
+    for (hidden, back) in [
+        ("the password is SECRET\r\n", "\x1b[Hthe password\x1b[K\r\nis SECRET\x1b[K\r\n"),
+        ("the password\r\nis SECRET\r\n", "\x1b[H\x1b[K\r\nthe password is SECRET\r\n"),
+        ("SECRET\r\n", "\x1b[?2026h\x1b[3;1HSECRET\x1b[?2026l"),
+    ] {
+        let mut screen = on_windows();
+        screen.print(hidden.as_bytes());
+        screen.print(b"\x1b[2J\x1b[Hprogram");
+        screen.go_on(false);
+        screen.print(back.as_bytes());
+        assert!(screen.was_hidden(), "{back:?}");
+        assert_eq!(screen.see(Side::Call, true), None);
+    }
+}
+
+#[test]
+fn on_windows_nobody_is_asked_about_new_or_known_text() {
+    let mut screen = on_windows();
+    screen.print(b"Welcome\r\nPS> ");
+    screen.go_on(false);
+    screen.see(Side::Call, false);
+    screen.hide();
+    screen.print(b"\r\x1b[KPS> login\r\nSECRET\r\nPS> ");
+    screen.print(b"\x1b[2J\x1b[HPS> ");
+    screen.go_on(false);
+    screen.see(Side::Call, false);
+    for output in [
+        "dir\r\n",
+        "a file\r\nanother file\r\n",
+        "\x1b[2J\x1b[H",
+        PROGRAM_STARTS,
+        "\x1b[Hpage 2\x1b[K\r\none\x1b[K\r\ntwo\x1b[K\r\nthree\x1b[K\r\nfour\x1b[K\r\nfive\x1b[K",
+        "\x1b[HWelcome\x1b[K\r\nPS> \x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K",
+        "many\r\nmore\r\nlines\r\nthat\r\nleave\r\nat\r\nthe\r\ntop\r\n",
+    ] {
+        screen.print(output.as_bytes());
+        screen.see(Side::Call, false);
+        assert!(!screen.was_hidden(), "{output:?}");
     }
 }

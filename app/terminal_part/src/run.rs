@@ -15,18 +15,21 @@ use polling::{Event, Events, PollMode, Poller};
 use crate::process::{self, Guard, LAST_WORDS};
 use crate::protocol::{self, Answer, Command, End, Side, Size, Why};
 use crate::screen::Screen;
-use crate::{keys, protocol::Command::Start};
+use crate::{keys, protocol::Command::Start as StartShell};
 
 /// How much is read before the app gets another turn.
 const AT_ONCE: usize = 64 * 1024;
 /// How much typed and pasted text waits for a program that doesn't read it. What is typed
 /// after that is lost.
 const MOST_WAITING: usize = 8 * 1024 * 1024;
+/// How much may wait before answers of the terminal are left out. A program that asks and
+/// asks, and never reads, would otherwise leave no room for a Ctrl+C.
+const MOST_ANSWERS: usize = 64 * 1024;
 /// How long to read what was printed before the shell ended, or before the call may look.
-const LAST_OUTPUT: Duration = Duration::from_millis(200);
+const LAST_OUTPUT: Duration = Duration::from_millis(500);
 /// Windows draws what programs print on a screen of its own first, about 60 times a second. So
 /// only after this long without anything new is there no more to come.
-const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 50 } else { 0 });
+const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 100 } else { 0 });
 
 pub struct Options {
     /// Another program than the person's shell, for tests: its path, and what comes after.
@@ -57,7 +60,7 @@ fn start(options: &Options, from_app: File, to_app: &mut File) -> Result<Termina
     }
     let mut from_app = BufReader::new(from_app);
     let size = match protocol::read(&mut from_app) {
-        Ok(Some(Start(size))) => size,
+        Ok(Some(StartShell(size))) => size,
         Ok(None) => process::end(),
         _ => return Err(End::Command),
     };
@@ -216,7 +219,10 @@ impl Terminal {
                 return Over::End(End::Shell);
             }
 
-            self.add_input(self.screen.take_answers());
+            let answers = self.screen.take_answers();
+            if self.to_shell.len() + answers.len() <= MOST_ANSWERS {
+                self.add_input(answers);
+            }
             self.write();
             if interest.writable == self.to_shell.is_empty() {
                 interest.writable = !self.to_shell.is_empty();
@@ -230,7 +236,7 @@ impl Terminal {
     /// Returns false if the command makes no sense now.
     fn obey(&mut self, command: Command, to_app: &mut File) -> io::Result<bool> {
         match command {
-            Start(_) => return Ok(false),
+            StartShell(_) => return Ok(false),
             Command::Size(size) => {
                 self.screen.resize(size);
                 // If the system refuses, the library ends the process, and so the terminal.
@@ -247,12 +253,18 @@ impl Terminal {
                 };
                 *waits = Some(whole || *waits == Some(true));
             }
-            Command::Show { empty } => {
+            Command::Look => {
+                self.read_the_rest(&mut vec![0; AT_ONCE]);
+                Answer::Look(self.screen.look()).write(to_app)?;
+            }
+            Command::Show(start) => {
                 self.call_waits = None;
                 self.screen.hide();
                 // What is on its way was printed before this, and must not count as new.
                 self.read_the_rest(&mut vec![0; AT_ONCE]);
-                self.screen.show(empty);
+                if !self.screen.show(start) {
+                    Answer::Hidden(Why::Changed).write(to_app)?;
+                }
             }
             Command::Hide => {
                 self.call_waits = None;

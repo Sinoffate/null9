@@ -35,11 +35,11 @@ pub enum Command {
         #[serde(default)]
         whole: bool,
     },
-    /// The call may see it from now on, beginning with what is on the screen, or without that.
-    /// Lines that left at the top before this are never in a picture for the call.
-    Show {
-        empty: bool,
-    },
+    /// Give the app a picture of what the call would see, for the person to agree to.
+    Look,
+    /// The call may see it from now on. Lines that left at the top before this are never in a
+    /// picture for the call.
+    Show(Start),
     /// Make no picture for the call until the next `Show`.
     Hide,
     /// Say whether something runs in the shell.
@@ -53,6 +53,17 @@ pub enum Side {
     Window,
     /// Everyone else.
     Call,
+}
+
+/// What the call sees first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Nothing, until something new is printed.
+    Empty,
+    /// The picture with this number, the last one that [`Command::Look`] gave. If anything on
+    /// the screen has changed since, the call sees nothing, and [`Why::Changed`] comes.
+    LookedAt(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -97,6 +108,8 @@ pub enum Answer {
     /// There is no picture for the call after this one, until the next `Show`.
     Hidden(Why),
     Busy(bool),
+    /// Only for the person who shares. It must never go to the call.
+    Look(Vec<u8>),
     /// The last answer. The program may also end without it.
     Ended(End),
 }
@@ -107,6 +120,8 @@ pub enum Why {
     /// Something can come back to the screen that was hidden when it was last shown, and that
     /// the person has not looked at. Ask them again.
     OldText = 1,
+    /// The screen is no longer the one that the person agreed to. Ask them again.
+    Changed = 2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +155,7 @@ impl Answer {
                 byte = [*end as u8];
                 (5, &byte)
             }
+            Answer::Look(picture) => (6, picture),
         };
         let mut all = vec![kind];
         all.extend((body.len() as u32).to_le_bytes());
@@ -170,7 +186,9 @@ mod tests {
 {"paste":"a\nb"}
 {"picture":{"for":"window"}}
 {"picture":{"for":"call","whole":true}}
-{"show":{"empty":false}}
+"look"
+{"show":"empty"}
+{"show":{"looked_at":7}}
 "hide"
 "busy"
 "#,
@@ -188,7 +206,9 @@ mod tests {
                 Command::Paste("a\nb".into()),
                 Command::Picture { side: Side::Window, whole: false },
                 Command::Picture { side: Side::Call, whole: true },
-                Command::Show { empty: false },
+                Command::Look,
+                Command::Show(Start::Empty),
+                Command::Show(Start::LookedAt(7)),
                 Command::Hide,
                 Command::Busy,
             ]
@@ -207,6 +227,8 @@ mod tests {
             "{\"size\":{\"columns\":301,\"rows\":24}}\n",
             "{\"size\":{\"columns\":80,\"rows\":24,\"x\":1}}\n",
             "{\"show\":{}}\n",
+            "\"show\"\n",
+            "{\"show\":{\"looked_at\":-1}}\n",
             "{\"key\":{\"name\":\"any\"}}\n",
         ] {
             assert!(read_all(line).is_err(), "{line:?}");

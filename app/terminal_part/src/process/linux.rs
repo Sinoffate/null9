@@ -130,8 +130,16 @@ impl Guard {
 
 /// All that the second process does.
 fn guard(wait: &OwnedFd, shell: &OwnedFd) -> ! {
-    // SAFETY: Ctrl+C where the app was started must not end us.
-    unsafe { libc::setsid() };
+    // Nothing that was meant for the program may end this one, or the shell could go on. So it
+    // has a name of its own too, for whoever ends programs by name.
+    // SAFETY: they change only this process, and there is room for the signs.
+    unsafe {
+        libc::setsid();
+        libc::prctl(libc::PR_SET_NAME, c"null9-shell-end".as_ptr());
+        let mut all = std::mem::zeroed();
+        libc::sigfillset(&mut all);
+        libc::sigprocmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+    }
     // Above all the terminal, which would otherwise never be gone.
     close_all_but(&[wait.as_raw_fd(), shell.as_raw_fd()]);
     wait_for(wait, -1);

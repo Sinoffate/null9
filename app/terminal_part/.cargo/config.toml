@@ -1,4 +1,3 @@
-# Windows then loads every library of the program from its own folder only, also those that it
-# loads before our first line runs. The C runtime is built in, because it isn't always there.
+# The C runtime is built in, because it isn't always there.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-Ctarget-feature=+crt-static", "-Clink-arg=/DEPENDENTLOADFLAG:0x800"]
+rustflags = ["-Ctarget-feature=+crt-static"]
