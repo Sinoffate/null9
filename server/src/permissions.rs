@@ -64,7 +64,7 @@ permissions! {
     SHARE_THEMES = 42, "share_themes";
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
-    PIN_MESSAGES = 45, "pin_messages";
+    PIN_MESSAGES = 46, "pin_messages";
 }
 
 impl Permissions {

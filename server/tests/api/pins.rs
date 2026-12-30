@@ -252,7 +252,7 @@ async fn the_update_gives_it_to_whoever_manages_messages(db: PgPool) {
     assert_eq!(after.len(), 1);
     raw_sql(after[0].sql.clone()).execute(&db).await.unwrap();
 
-    const PIN: i64 = 1 << 45;
+    const PIN: i64 = 1 << 46;
     let now: Vec<(String, i64, i64, i64)> = sqlx::query_as(
         "SELECT r.name, r.permissions, o.allow, o.deny
          FROM roles r JOIN overrides o ON o.role_id = r.id ORDER BY r.name",

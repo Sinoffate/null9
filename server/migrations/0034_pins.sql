@@ -11,11 +11,11 @@ CREATE TABLE pins (
 CREATE INDEX ON pins (channel_id, seq);
 CREATE INDEX ON pins (pinned_by);
 
--- Pinning is a new permission, number 45, and part of manage_messages (number 9). Whoever
+-- Pinning is a new permission, number 46, and part of manage_messages (number 9). Whoever
 -- was allowed or denied that gets the same for pinning.
-UPDATE roles SET permissions = permissions | (1::bigint << 45)
+UPDATE roles SET permissions = permissions | (1::bigint << 46)
     WHERE permissions & (1::bigint << 9) <> 0;
-UPDATE overrides SET allow = allow | (1::bigint << 45)
+UPDATE overrides SET allow = allow | (1::bigint << 46)
     WHERE allow & (1::bigint << 9) <> 0;
-UPDATE overrides SET deny = deny | (1::bigint << 45)
+UPDATE overrides SET deny = deny | (1::bigint << 46)
     WHERE deny & (1::bigint << 9) <> 0;
