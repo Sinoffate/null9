@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,8 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'debug_log/debug_log.dart';
+import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
@@ -79,6 +82,17 @@ Future<void> main(List<String> arguments) async {
   await settings.load();
   final version = (await loadPatchNotes()).first.version;
   settings.isTestVersion = version.isTest;
+  unawaited(debugLog.follow(settings));
+  logFaultsTo(debugLog);
+  debugLog.add(
+    AppStarted(
+      version: version,
+      system:
+          LogSystem.values.asNameMap()[Platform.operatingSystem] ??
+          LogSystem.other,
+      systemVersion: Platform.operatingSystemVersion,
+    ),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();

@@ -79,7 +79,7 @@ It is on from the start, because a fault rarely waits until someone turns a log 
 it off and deletes both files. The log says when this device was in a call, so removing an
 account from the device deletes it too.
 
-**The app never sends it.** Under "Debug log" in the settings, people read all of it, then copy
+**The app never sends it.** Under "Updates", also before signing in, people read all of it, then copy
 it, save it to a file, or delete it. What they save is exactly the text they saw. There is no
 button that sends it anywhere, and no server to send it to.
 
@@ -113,6 +113,6 @@ Each is a pull request of its own.
 1. This design, agreed with `security-engineer` (done)
 2. The server (done): numbers for requests, the version, live connections, health checks, crashes, and
    no address in errors from the media server
-3. The app: the log, its file, faults, and the page in the settings
+3. The app (done): the log, its file, faults, and the page in the settings
 4. The app: requests and the live connection
 5. The app: calls, sharing, sound and updates

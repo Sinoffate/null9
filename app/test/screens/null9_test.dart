@@ -41,6 +41,7 @@ import 'package:null9/theme/look.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/updates/updates_view.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -211,7 +212,17 @@ void main() {
       await tester.ensureVisible(find.text('Null9 9.0.0 is out'));
       await tapOn(tester, find.text('Null9 9.0.0 is out'));
       expect(find.text('Check for updates'), findsOneWidget);
-      expect(find.text('Patch notes'), findsOneWidget);
+      // What helps when signing in fails.
+      final list = find
+          .descendant(
+            of: find.byType(UpdatesView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      for (final text in ['Open the debug log', 'Patch notes']) {
+        await tester.scrollUntilVisible(find.text(text), 100, scrollable: list);
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('leads to the channels', (tester) async {
