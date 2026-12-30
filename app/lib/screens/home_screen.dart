@@ -27,6 +27,8 @@ import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../sleep_timer/sleep_parts.dart';
+import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -59,6 +61,7 @@ import 'channel_list.dart';
 import 'channel_settings.dart';
 import '../requests/requests_view.dart';
 import 'join_call.dart';
+import 'message_tile.dart' show timeOf;
 import 'more_below.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
@@ -154,6 +157,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final VoicePlayer _voicePlayer;
   bool _isBoardOpen = false;
 
+  late final SleepTimer _sleepTimer;
+  late final StreamSubscription<SleepAnswer> _fromSleepNotice;
+
   /// Null where the system never says how long nobody has used it.
   AwayWatch? _away;
   var _isAsking = false;
@@ -232,6 +238,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       output: widget.app.voiceOutput,
     );
     _beside = Beside(_session, widget.settings);
+    _sleepTimer = SleepTimer(
+      _session,
+      widget.settings,
+      clock: widget.app.now,
+      keepAwake: widget.notifications.keepAwake,
+    )..addListener(_onSleepTimer);
+    _fromSleepNotice = widget.notifications.sleepAnswers.listen(
+      (answer) => switch (answer) {
+        SleepAnswer.stay => _sleepTimer.stay(),
+        SleepAnswer.leave => _sleepTimer.leaveNow(),
+      },
+    );
     if (widget.app.idleTime case final idleTime?) {
       _away = AwayWatch(
         session: _session,
@@ -295,6 +313,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }, speakerId: choices.speakerId);
   }
 
+  /// Tells someone who does not look at Null9.
+  void _onSleepTimer() {
+    final left = _sleepTimer.left;
+    widget.notifications.sleepTimer(
+      secondsLeft: _sleepTimer.secondsLeft,
+      leftAt: left == null || !mounted ? null : timeOf(context, left.at),
+    );
+  }
+
   void _onAway() {
     final isAsking = _away!.secondsLeft != null;
     widget.notifications.stillThere(
@@ -330,6 +357,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
+    unawaited(_fromSleepNotice.cancel());
+    _sleepTimer.dispose();
     _volumes.dispose();
     _priority.dispose();
     _recordings.dispose();
@@ -369,6 +398,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _onSleepTimer();
     if (state != AppLifecycleState.resumed) return;
     _session.tryNow();
     unawaited(_recordings.confirmSeen());
@@ -732,13 +762,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Widget _notices() => ListenableBuilder(
+  /// An edge bar shows the call only when asked, so [hasSleepNews] opens it for that.
+  Widget _notices({bool hasSleepNews = false}) => ListenableBuilder(
     listenable: Listenable.merge([
       _session.liveStatus,
       widget.app,
       widget.updates,
       _session.voice,
       _watching.state,
+      if (hasSleepNews) _sleepTimer,
     ]),
     // With large text, several of them would push everything else off a phone.
     builder: (context, _) => ConstrainedBox(
@@ -771,6 +803,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ).leave(),
                 ),
               ),
+              if (hasSleepNews)
+                SleepNews(
+                  timer: _sleepTimer,
+                  session: _session,
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                ),
               if (_whispers case final whispers?)
                 WhisperNotes(whispers: whispers),
               for (final (notice, onDismiss) in [
@@ -1492,7 +1530,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ? null
             : () => widget.settings.interface = null,
       ),
-      notices: _notices(),
+      notices: _notices(hasSleepNews: interface.isEdgeBar && !isPhone),
       board: _boardCard(),
       giveUp: (why) => _giveUp(interface, why),
     );
@@ -1744,6 +1782,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   recordings: _recordings,
                   whispers: _whispers,
                   settings: widget.settings,
+                  sleepTimer: _sleepTimer,
                   openCall: _openCall,
                   openVerified: _openVerified,
                   watch: _watch,

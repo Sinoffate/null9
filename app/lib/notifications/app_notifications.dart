@@ -18,6 +18,11 @@ import 'phone_notifications.dart';
 import 'server_settings.dart';
 import 'system_notices.dart';
 
+/// A button of the notification of the sleep timer.
+enum SleepAnswer { stay, leave }
+
+enum _SleepNotice { leaving, left }
+
 /// Notifications for whoever is signed in to the app.
 class AppNotifications {
   /// [system] is null where the app can't show notifications yet. The settings
@@ -44,6 +49,8 @@ class AppNotifications {
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
         isHeldBack: () => _app.streamerMode.holdsBack,
+        onSleepAnswer: ({required stays}) =>
+            _sleepAnswers.add(stays ? SleepAnswer.stay : SleepAnswer.leave),
       );
       unawaited(_notifier!.start());
       if (_phone case final phone?) {
@@ -121,6 +128,7 @@ class AppNotifications {
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
+    _sleep = null;
     _waiting.clear();
     _unopened = null;
     if (_session != null) unawaited(_notifier?.clearAll());
@@ -190,6 +198,41 @@ class AppNotifications {
     );
   }
 
+  /// What the notification of the sleep timer says now.
+  _SleepNotice? _sleep;
+  final _sleepAnswers = StreamController<SleepAnswer>.broadcast();
+
+  /// What the person pressed in the notification of the sleep timer.
+  Stream<SleepAnswer> get sleepAnswers => _sleepAnswers.stream;
+
+  /// Keeps a phone from sleeping, at most this long. Null on a computer.
+  void Function(Duration time)? get keepAwake => switch (_phone) {
+    final phone? => (time) => unawaited(phone.stayAwake(time)),
+    null => null,
+  };
+
+  /// Follows the sleep timer, for someone who is not looking at Null9. [secondsLeft] is set
+  /// in its last minute, and [leftAt] once it left the call. A computer says the second only
+  /// in its window.
+  void sleepTimer({int? secondsLeft, String? leftAt}) {
+    final wanted = _isInFront() || phone?.isOn == false
+        ? null
+        : secondsLeft != null
+        ? _SleepNotice.leaving
+        : leftAt != null && phone != null
+        ? _SleepNotice.left
+        : null;
+    if (wanted == _sleep) return;
+    _sleep = wanted;
+    unawaited(switch (wanted) {
+      null => _notifier?.clearSleep(),
+      _SleepNotice.leaving => _notifier?.leavingToSleep(
+        isWholeMinute: secondsLeft! > 50,
+      ),
+      _SleepNotice.left => _notifier?.leftToSleep(leftAt!),
+    });
+  }
+
   /// Tells someone who is looking at another app that a viewer waits for an answer.
   void _onWatching() {
     final asks =
@@ -245,5 +288,6 @@ class AppNotifications {
     phone?.dispose();
     _store.use(null);
     unawaited(_opened.close());
+    unawaited(_sleepAnswers.close());
   }
 }

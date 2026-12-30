@@ -19,11 +19,17 @@ class LinuxNotices implements SystemNotices {
   bool _readsMarkup = true;
 
   @override
-  Future<void> start({required void Function(int id) onOpened}) async {
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String action) onAction,
+  }) async {
     await _plugin.initialize(
       settings: const LinuxInitializationSettings(defaultActionName: 'Open'),
-      onDidReceiveNotificationResponse: (response) =>
-          openNotice(response.id, onOpened),
+      onDidReceiveNotificationResponse: (response) {
+        final id = response.id, action = response.actionId;
+        if (id != null && action != null) return onAction(id, action);
+        openNotice(id, onOpened);
+      },
     );
     await _plugin.cancelAll();
     _readsMarkup = (await _plugin.getCapabilities()).bodyMarkup;
@@ -35,6 +41,14 @@ class LinuxNotices implements SystemNotices {
     id: notice.id,
     title: notice.title,
     body: _readsMarkup ? escapeMarkup(notice.body) : notice.body,
+    notificationDetails: LinuxNotificationDetails(
+      suppressSound: notice.isSilent,
+      urgency: notice.isSilent ? LinuxNotificationUrgency.low : null,
+      actions: [
+        for (final NoticeAction(:id, :label) in notice.actions)
+          LinuxNotificationAction(key: id, label: label),
+      ],
+    ),
   );
 
   @override
@@ -48,7 +62,10 @@ class WindowsNotices implements SystemNotices {
   final _plugin = FlutterLocalNotificationsWindows();
 
   @override
-  Future<void> start({required void Function(int id) onOpened}) async {
+  Future<void> start({
+    required void Function(int id) onOpened,
+    required void Function(int id, String action) onAction,
+  }) async {
     final ready = await _plugin.initialize(
       settings: const WindowsInitializationSettings(
         appName: 'Null9',
@@ -58,8 +75,11 @@ class WindowsNotices implements SystemNotices {
         groupName: 'messages',
       ),
       // Windows gives back the payload, but not the id.
-      onDidReceiveNotificationResponse: (response) =>
-          openNotice(int.tryParse(response.payload ?? ''), onOpened),
+      onDidReceiveNotificationResponse: (response) => answerNotice(
+        response.payload ?? '',
+        onOpened: onOpened,
+        onAction: onAction,
+      ),
     );
     if (!ready) throw StateError('Windows refused to start notifications.');
     await _plugin.cancelAll();
@@ -71,6 +91,13 @@ class WindowsNotices implements SystemNotices {
     title: notice.title,
     body: notice.body,
     payload: '${notice.id}',
+    notificationDetails: WindowsNotificationDetails(
+      audio: notice.isSilent ? WindowsNotificationAudio.silent() : null,
+      actions: [
+        for (final NoticeAction(:id, :label) in notice.actions)
+          WindowsAction(content: label, arguments: '${notice.id} $id'),
+      ],
+    ),
   );
 
   @override
@@ -78,6 +105,19 @@ class WindowsNotices implements SystemNotices {
 
   @override
   Future<void> clearAll() => _plugin.cancelAll();
+}
+
+/// What Windows gives back: the id of a notice, and that of its button if one was pressed.
+@visibleForTesting
+void answerNotice(
+  String payload, {
+  required void Function(int id) onOpened,
+  required void Function(int id, String action) onAction,
+}) {
+  final parts = payload.split(' ');
+  final id = int.tryParse(parts.first);
+  if (id != null && parts.length == 2) return onAction(id, parts.last);
+  openNotice(id, onOpened);
 }
 
 @visibleForTesting

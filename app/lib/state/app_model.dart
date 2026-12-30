@@ -48,6 +48,7 @@ class AppModel extends ChangeNotifier {
     this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
+    this.now = DateTime.now,
     this.games,
     this.plex,
     this.gameSwitcher,
@@ -99,6 +100,9 @@ class AppModel extends ChangeNotifier {
 
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
+
+  /// The time of the day, for the sleep timer.
+  final DateTime Function() now;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;

@@ -5,6 +5,7 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../sleep_timer/sleep_timer.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
@@ -18,6 +19,7 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
     required this.watch,
@@ -30,6 +32,7 @@ class CallPlaces extends InheritedWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final Settings settings;
+  final SleepTimer sleepTimer;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -78,6 +81,7 @@ Future<void> showCallWindow(
       recordings: places.recordings,
       whispers: places.whispers,
       settings: places.settings,
+      sleepTimer: places.sleepTimer,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
       watch: (channelId, userId) =>

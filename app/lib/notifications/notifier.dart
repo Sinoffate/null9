@@ -28,6 +28,7 @@ class Notifier {
     required this._open,
     required this._textOf,
     this._isHeldBack = _never,
+    this._onSleepAnswer,
     this._now = DateTime.now,
   });
 
@@ -47,6 +48,9 @@ class Notifier {
   final bool Function() _isHeldBack;
   final DateTime Function() _now;
 
+  /// Gets whether the person stays in the call that the sleep timer is about to leave.
+  final void Function({required bool stays})? _onSleepAnswer;
+
   static bool _never() => false;
 
   final _ids = <String, int>{};
@@ -63,7 +67,8 @@ class Notifier {
   /// without a notification service.
   ValueListenable<bool> get working => _working;
 
-  Future<void> start() => _inOrder(() => _system.start(onOpened: _opened));
+  Future<void> start() =>
+      _inOrder(() => _system.start(onOpened: _opened, onAction: _onAction));
 
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
@@ -214,6 +219,53 @@ class Notifier {
   }
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
+
+  static const _sleepId = -4;
+  static const _stay = 'stay';
+  static const _leave = 'leave';
+
+  /// Says that the sleep timer is about to leave the call. This and [leftToSleep] name no
+  /// channel and nobody in it, and ignore do not disturb: they make no sound.
+  Future<void> leavingToSleep({required bool isWholeMinute}) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: isWholeMinute
+            ? 'Leaving in 1 minute'
+            : 'Leaving in less than a minute',
+        body: 'Your sleep timer ends.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+        actions: const [
+          NoticeAction(_stay, 'Stay'),
+          NoticeAction(_leave, 'Leave now'),
+        ],
+      ),
+    ),
+  );
+
+  /// [time] is in words.
+  Future<void> leftToSleep(String time) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _sleepId,
+        title: 'You left the call at $time',
+        body: 'Your sleep timer ended.',
+        alerts: false,
+        isPrivate: false,
+        isSilent: true,
+      ),
+    ),
+  );
+
+  Future<void> clearSleep() => _inOrder(() => _system.clear(_sleepId));
+
+  void _onAction(int id, String action) {
+    if (id == _sleepId && const [_stay, _leave].contains(action)) {
+      _onSleepAnswer?.call(stays: action == _stay);
+    }
+  }
 
   static const _pokeId = -3;
 

@@ -17,6 +17,8 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
+import '../sleep_timer/sleep_parts.dart';
+import '../sleep_timer/sleep_window.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../theme/palette.dart';
@@ -435,12 +437,20 @@ class CallBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
+    final sleepTimer = CallPlaces.of(context).sleepTimer;
+    // The last minute before it leaves, or that it did.
+    final sleepNews = SleepNews(timer: sleepTimer, session: session);
     if (channel == null) {
       return ValueListenableBuilder(
         valueListenable: session.calls.viewerVoice.state,
         builder: (context, voice, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SleepNews(
+              timer: sleepTimer,
+              session: session,
+              padding: const EdgeInsets.all(10),
+            ),
             // Nobody should have to look for the way to turn it off.
             if (!isStreamOpen || voice.isOn) StreamingPanel(session: session),
             if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
@@ -459,6 +469,8 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        sleepTimer,
+        settings,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -493,13 +505,20 @@ class CallBar extends StatelessWidget {
         final mayAskToRecord =
             isIn && calls.canRecord && recordings.own == null;
         final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
+        // Whatever is set can be changed, also without the switch for new things.
+        final mayTimeSleep =
+            isIn && (settings.triesLater || sleepTimer.plan != null);
         final more =
-            togglePriority == null &&
+            !mayTimeSleep &&
+                togglePriority == null &&
                 openSoundboard == null &&
                 !mayAskToRecord &&
                 !hasWhispers
             ? null
             : _MoreButton(
+                openSleepTimer: mayTimeSleep
+                    ? () => showSleepWindow(context, sleepTimer)
+                    : null,
                 isPriority: priority.isOn,
                 togglePriority: togglePriority,
                 openSoundboard: openSoundboard,
@@ -573,6 +592,13 @@ class CallBar extends StatelessWidget {
                 colour: palette.listAccent,
               )
             : null;
+        final isLastMinute = sleepTimer.secondsLeft != null;
+        // In the last minute the question says it.
+        final sleeps =
+            !isLastMinute &&
+                (sleepTimer.plan != null || sleepTimer.note != null)
+            ? SleepSign(timer: sleepTimer)
+            : null;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -623,6 +649,8 @@ class CallBar extends StatelessWidget {
             if (isIn) microphone,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
+            // A phone has it above, where it has the whole width.
+            if (!isTitleAbove) ?sleeps,
             ?whisperReady,
             ArrivalNews(checks: session.codeChecks),
             ?prioritySign,
@@ -662,7 +690,9 @@ class CallBar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (isLastMinute) sleepNews,
                 ?recorded,
+                if (!isTyping) ?sleeps,
                 if (!isTyping)
                   ...shares
                 else if (calls.streaming.state.value.isOn)
@@ -731,8 +761,10 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 10,
                   children: [
+                    if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?sleeps,
                     Column(
                       children: [
                         Row(
@@ -763,6 +795,7 @@ class CallBar extends StatelessWidget {
                   spacing: 12,
                   children: [
                     if (isPhone) ...[
+                      if (isLastMinute) sleepNews,
                       // The channel above needs some of the screen too.
                       ConstrainedBox(
                         constraints: BoxConstraints(
@@ -771,14 +804,17 @@ class CallBar extends StatelessWidget {
                         child: SingleChildScrollView(child: about),
                       ),
                       ...panels,
-                    ] else if (MediaQuery.sizeOf(context).height < 480)
-                      // A phone held sideways. The buttons stay in view, and the rest
-                      // scrolls.
+                    ] else if (isLarge ||
+                        MediaQuery.sizeOf(context).height < 480)
+                      // Large text, or a phone held sideways. The buttons stay in view,
+                      // and the rest scrolls.
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: max(
                             80,
-                            MediaQuery.sizeOf(context).height - 230,
+                            isLarge
+                                ? MediaQuery.sizeOf(context).height * 0.4
+                                : MediaQuery.sizeOf(context).height - 230,
                           ),
                         ),
                         child: MoreBelow(
@@ -788,12 +824,17 @@ class CallBar extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               spacing: 12,
-                              children: [about, ...panels],
+                              children: [
+                                if (isLastMinute) sleepNews,
+                                about,
+                                ...panels,
+                              ],
                             ),
                           ),
                         ),
                       )
                     else ...[
+                      if (isLastMinute) sleepNews,
                       about,
                       ...panels,
                     ],
@@ -835,6 +876,7 @@ class _CallPanel extends StatelessWidget {
 /// Everything else to do in a call. What this person can't use is left out.
 class _MoreButton extends StatelessWidget {
   const _MoreButton({
+    required this.openSleepTimer,
     required this.isPriority,
     required this.togglePriority,
     required this.openSoundboard,
@@ -844,6 +886,7 @@ class _MoreButton extends StatelessWidget {
     required this.record,
   });
 
+  final VoidCallback? openSleepTimer;
   final bool isPriority;
   final VoidCallback? togglePriority;
   final VoidCallback? openSoundboard;
@@ -861,6 +904,12 @@ class _MoreButton extends StatelessWidget {
       // Beside the button, so that it does not cover the one to leave.
       style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
+        if (openSleepTimer case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(sleepIcon),
+            onPressed: open,
+            child: const Text('Sleep timer…'),
+          ),
         if (openSoundboard case final open?)
           MenuItemButton(
             leadingIcon: const Icon(Icons.play_circle_outline),
