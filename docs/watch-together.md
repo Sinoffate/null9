@@ -90,12 +90,16 @@ server's time at which that was true, and a number that grows with each change.
 
 - **Each viewer signs in to Plex once, in their browser,** and their app gets a token. It stays in
   the system's key store. The Null9 server never gets it.
-- **The token of the account goes only to Plex, and never to a Plex server.** It opens the whole
-  account, and the group's Plex server usually belongs to someone else. Plex's list of the servers
-  that an account can use has another token for each of them. A server gets only its own.
-- **The app takes a server's address only from that list.** It connects over HTTPS with a checked
-  certificate, and follows no redirect. The Null9 server and other members send the id of a Plex
-  server and of a film, never an address.
+- **The token of the account goes only to Plex, and never to a Plex server of someone else.** It
+  opens the whole account, and the group's Plex server usually belongs to someone else. Plex's
+  list of the servers that an account can use has another token for each of them. A server gets
+  only its own. If Plex lists the account's token for someone else's server, the app leaves that
+  server out. For a server that the person owns, it may use it, because nobody new gets it that
+  way.
+- **The app takes a server's address only from that list.** It connects only over HTTPS with a
+  checked certificate, and follows no redirect. An address with a name or password in it is
+  refused, and so is one with a path. The app adds only the paths of Plex's own interface. The
+  Null9 server and other members send the id of a Plex server and of a film, never an address.
 - **Ids have a fixed form,** because the app puts them into an address that it calls with a token.
   A film's is up to 10 digits, and a server's is 40 characters from `0` to `9` and `a` to `f`. The
   Null9 server and the app both refuse anything else.
@@ -184,5 +188,5 @@ Sharing the window that plays one works today.
    signed in to it.
 6. The server restarts, and the video goes on at the right moment.
 7. No Plex token is in a log, a file or a request to the Null9 server. No request to a Plex server
-   has the account's token, or goes to an address that Plex doesn't list.
+   of someone else has the account's token, and none goes to an address that Plex doesn't list.
 8. Someone without access to the Plex server sees why nothing plays.

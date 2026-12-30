@@ -31,6 +31,8 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
+[Private messages](#private-messages) have a few codes of their own.
+
 ## Who runs the server
 
 `GET /about` needs no account, so that people can read it before they make one:
@@ -199,7 +201,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -319,6 +321,9 @@ see it, in the account, the profile and the list of members:
 - The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
   `reason` in entries about them.
 - What other people wrote stays as it is. A mention then holds an id that leads to nobody.
+- Private conversations between two people go at once, for both. In a group the person is gone at
+  once, and an empty entry takes the place of each message that some device had not fetched yet. Their
+  devices stay in the list of the group until someone's app has made the next commit.
 
 ## Servers and members
 
@@ -491,6 +496,9 @@ or name of a person.
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `badge_created`, `badge_deleted` | `emoji`, `name` |
+| `badge_updated` | Changed: `emoji`, `name` |
+| `badge_given`, `badge_taken` | `emoji`, `name`. Never what it was for, or what the person answered |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
@@ -521,6 +529,55 @@ Entries about a channel or group that the reader cannot see are left out without
 so an app should always say that such entries are not listed. After a channel or group is
 deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
 of it. Otherwise only the owner and administrators still see them.
+
+### Badges
+
+A server can make up badges and give them to its members. They show on a person's profile in that
+server.
+
+| Request | Body | Permission |
+| --- | --- | --- |
+| `GET /servers/{server}/badges` | | `give_badges` |
+| `POST /servers/{server}/badges` | `emoji` or `custom_id`, `name` | `give_badges` |
+| `PATCH /servers/{server}/badges/{badge}` | `emoji`? or `custom_id`?, `name`? | `give_badges` |
+| `DELETE /servers/{server}/badges/{badge}` | | `give_badges` |
+| `GET /servers/{server}/badges/{badge}/people` | | `give_badges` |
+| `GET /servers/{server}/members/{user}/badges` | | |
+| `PUT /servers/{server}/members/{user}/badges/{badge}` | `reason` | `give_badges` |
+| `DELETE /servers/{server}/members/{user}/badges/{badge}` | | `give_badges` |
+| `PUT /me/badges/{badge}` | `shown` | |
+| `DELETE /me/badges/{badge}` | | |
+
+- **A badge** has an `id`, a single `emoji`, `custom_id`, a `name` of 1 to 30 characters and `is_given`. No two in a server
+  have the same name, and a server has up to 50. They come in the order in which they were made.
+- **An emoji of the [server](#emoji)** goes in `custom_id`, as in a reaction. In the answers, `emoji` is then
+  the name between colons that it had. Show that if the id is not in the list of the server. Without one,
+  `custom_id` is `null`.
+- **It can't change once someone was given it:** `PATCH` then answers `409`. Otherwise someone who agreed to
+  one badge could end up with another.
+- **Giving one** takes a `reason` of 1 to 150 characters, which says what it is for. One can give
+  oneself a badge.
+- **It waits for the person.** Until they send `shown: true`, it is on no profile. `shown: false` hides it,
+  and `DELETE /me/badges/{badge}` refuses it or gives it back for good.
+- **A profile** has `badges`, the oldest first, each with `id`, `emoji`, `custom_id`, `name`, `state`, `reason`, `given_by`,
+  `given_by_name` and `given_at`. `given_by` and `given_by_name` are `null` once that person deleted their account.
+  Others get only those with the state `shown`. The person also gets those that are `waiting` or
+  `hidden`.
+- **Nobody gets the same badge twice.** For people with `give_badges`, the answer also has
+  `given_before`, the ids of badges that the person has or had. Giving one of those answers `409`.
+- **A no looks like no answer.** `people` lists each `user_id` with `shown`, and with `given_at` if it is
+  shown. One that the person refused, gave back or hid stays there with `shown: false`, like one they did
+  not answer. No event tells others about it either. An app must not let the
+  difference show.
+- **Someone who is blocked** by the person gets the same answers, but the badge counts as refused and the
+  person hears nothing. So nobody else can give them that badge either. Telling others why would give
+  the block away.
+- **Rank does not matter.** Anyone with `give_badges` can give a badge to every member and take it away,
+  also from the owner.
+- `reason` and `name` are untrusted, like a message, and an app opens no link in them.
+- **Leaving the server** deletes the person's badges. Deleting a badge takes it from everyone, and
+  `server_updated` announces that.
+- An older server answers `404` to all of this, so an app then leaves badges out.
 
 ### Requests for films and series
 
@@ -563,7 +620,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -571,6 +628,8 @@ A few reach further than their name says:
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
+- `give_badges` covers making, changing and deleting [badges](#badges) too. At first only the owner
+  and administrators have it.
 
 These hold for all of them:
 
@@ -609,8 +668,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke` belongs to none either, but
-  any app can change it.
+  screen, and denied it wherever `share_screen` was denied. `poke` and `give_badges` belong to none either, but
+  any app can change them.
 
 ### Limits for roles
 
@@ -982,6 +1041,34 @@ To share a file:
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
 
+Files in [private messages](#private-messages) work the same, with a few
+[differences](direct-message-interface.md#files).
+
+## Private messages
+
+Between two people or in a group, and never readable for the server.
+[direct-messages.md](direct-messages.md) explains how, and
+[direct-message-interface.md](direct-message-interface.md) has every request, answer, error and
+limit.
+
+- Everything is under `/me/direct`, `/me/key-packages` and `/conversations`, apart from files.
+- An app that never sends key packages, such as one of 0.4, gets none of it: no live message, no notice,
+  and nobody can write to it.
+- It needs `NULL9_CALL_SIGNING_KEY`, like calls. Without it, the answer is `503`.
+- The locked backup and calls from a conversation are not built yet.
+
+### Blocked people
+
+| Request | Answer |
+| --- | --- |
+| `GET /me/blocks` | `blocked`, a list of user ids |
+| `PUT` or `DELETE /me/blocks/{user}` | `204` |
+
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges) and [whispers](#whispers) alike. It holds for every
+  server and every device of the person, and nobody is told that they are on it.
+- `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
+  someone who can't write to a person whether that account is still there.
+
 ## Notifications
 
 | Request | Body | Needs |
@@ -992,16 +1079,21 @@ To share a file:
 | `POST /servers/{server}/members/{user}/poke` | `message` | `poke` |
 | `PUT /servers/{server}/notifications` | `level` | Membership |
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
+| `PUT /servers/{server}/notifications/mute` | `on` | Membership |
+| `PUT /channels/{channel}/notifications/mute` | `on` | `view_channel` |
 
 These settings are the same on all of a person's devices, and nobody else can see them.
 The app decides from them which live updates to show as notifications.
 
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
-- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers` and `channels`. The last two hold
-  levels by id.
+- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers`, `channels`, `muted_servers` and
+  `muted_channels`. `servers` and `channels` hold levels by id. The last two are lists of ids.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
+- A muted channel notifies about nothing, not even mentions, and neither does any channel of a
+  muted server. The levels stay as they are, and count again once the mute ends. Messages still
+  count as unread.
 - Do not disturb silences everything. A poke then only opens its window.
 - A [status](#status) of `do_not_disturb` turns it on, and lets others see it. Turning it on here
   does not, and turning it off here ends such a status.
@@ -1018,7 +1110,7 @@ A poke asks for the attention of someone who is online. Everyone may do it until
   `poke`. The server never stores or logs it. A phone with only the quiet connection does not
   hear of it.
 - The answer is `409` if they are not online, or turned pokes off with `PUT /me/pokes`.
-- Whoever is on their [list of blocked people](#whispers) gets the usual answer, and nothing
+- Whoever is on their [list of blocked people](#blocked-people) gets the usual answer, and nothing
   arrives.
 
 ### The quiet connection for phones
@@ -1049,6 +1141,8 @@ kind of message, at the start and whenever it changes:
 - `notices` is everything to show now. Clear any notification that is not in it.
 - It has one entry for each channel or thread: the newest unread message there that the
   person wants to hear about. It holds at most 20, from the last day.
+- `direct` comes next to `notices` when there are
+  [private messages](direct-message-interface.md#live-updates) to show. It never has their text.
 - The server applies the settings above, and checks what the person may see each time it
   sends something.
 - Changes are sent after 3 seconds, together. A message that is read at once on another
@@ -1297,9 +1391,10 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
   [the extra connection](call-key-messages.md#the-extra-connection) to a channel that this
   device is not in. It returns `url`, `room` and `token`. It answers `409` while nobody
   there listens to this device, or when the device is in that channel's call.
-- `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, a list of user
-  ids. These hold for every server and every device of the person. A change reaches
-  running whispers within about a second. `blocked` also stops [pokes](#pokes).
+- `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, the list of
+  [blocked people](#blocked-people). `/me/whispers/blocked/{user}` is an older address for it. These
+  hold for every server and every device of the person. A change reaches running whispers within
+  about a second.
 - Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
   it looks as if the person were not there.
 - A whisper connection never shows in `presence`. It does not count as being in the call.
@@ -1364,14 +1459,16 @@ start from now. The server then sends:
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
+| `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, picture, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
 
@@ -1607,8 +1704,9 @@ nobody else, not even the person themselves:
 | Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person | 20, then 2 a second |
+| Messages and edits by one person, private ones too | 20, then 2 a second |
 | Reactions and pins added or removed by one person, together | 20, then 1 a second |
+| Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
@@ -1627,6 +1725,8 @@ nobody else, not even the person themselves:
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
+| Private conversations made by one person | 20, then 1 every 5 minutes |
+| Everything else about private messages | See [their limits](direct-message-interface.md#limits) |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out
 of their account. It also means that guesses from many addresses are not stopped
