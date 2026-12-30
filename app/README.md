@@ -19,6 +19,9 @@ You need Flutter 3.50.4, its
 `libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
 with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
 On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
+OpenSSL is built along with the call key library, which needs Perl. On Windows, install
+[Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
+repository in a folder with a short path there, because OpenSSL's own paths are long.
 
 ```sh
 flutter run

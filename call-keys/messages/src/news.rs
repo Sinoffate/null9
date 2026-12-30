@@ -1,0 +1,241 @@
+//! What happened between the messages, as the app shows it.
+
+use std::collections::BTreeSet;
+
+use null9_call_keys::{
+    Person,
+    direct::{Changes, Kind, WhyRemoved},
+};
+use rusqlite::params;
+use uuid::Uuid;
+
+use crate::{
+    conversation::Conversation, error::Result, line::Entry, store::Change, trust::Standing,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewsKind {
+    /// `by` added the people in `about`.
+    Added,
+    /// `by` took the people in `about` out.
+    TakenOut,
+    /// `by` left.
+    Left,
+    /// `by` gave the group a new name.
+    Renamed,
+    /// The people in `about` may take others out from now on. Only the app knows that.
+    RunsGroup,
+    /// Another device of `by` vouched for a new one of theirs.
+    DeviceConfirmed,
+    /// `by` is on a new device that none of their devices vouched for.
+    StartedOver,
+    /// The server ended the sign-in of a device of the people in `about`.
+    DeviceEnded,
+    /// A message from `by` may be missing.
+    Missing,
+    /// This device could not read anything from then until `until`.
+    Gap,
+    /// A message from `by` that can't be opened.
+    Unreadable,
+    /// A message from `by` that needs a newer app.
+    NewerApp,
+    /// The server erased a message.
+    Erased,
+    /// This device came in here, and has nothing from before.
+    NoOlder,
+}
+
+impl NewsKind {
+    const STORED: [Self; 10] = [
+        Self::Added,
+        Self::TakenOut,
+        Self::Left,
+        Self::RunsGroup,
+        Self::DeviceConfirmed,
+        Self::StartedOver,
+        Self::DeviceEnded,
+        Self::Missing,
+        Self::Gap,
+        Self::NoOlder,
+    ];
+
+    fn text(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::TakenOut => "taken_out",
+            Self::Left => "left",
+            Self::Renamed => "renamed",
+            Self::RunsGroup => "runs_group",
+            Self::DeviceConfirmed => "device_confirmed",
+            Self::StartedOver => "started_over",
+            Self::DeviceEnded => "device_ended",
+            Self::Missing => "missing",
+            Self::Gap => "gap",
+            Self::Unreadable => "unreadable",
+            Self::NewerApp => "newer_app",
+            Self::Erased => "erased",
+            Self::NoOlder => "no_older",
+        }
+    }
+
+    pub(crate) fn read(text: &str) -> Option<Self> {
+        Self::STORED.into_iter().find(|kind| kind.text() == text)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct News {
+    /// Its place in the line. A message can have the same one, and then stands behind this.
+    pub number: u64,
+    pub sent_at: i64,
+    pub kind: NewsKind,
+    /// Whose device did it. `None` for the server.
+    pub by: Option<Uuid>,
+    pub about: Vec<Uuid>,
+    /// The new name of the group.
+    pub name: String,
+    pub until: Option<i64>,
+}
+
+type Devices = Vec<(Uuid, Vec<u8>)>;
+
+fn users<'a>(devices: impl IntoIterator<Item = &'a (Uuid, Vec<u8>)>) -> BTreeSet<Uuid> {
+    devices.into_iter().map(|(user, _)| *user).collect()
+}
+
+fn device(person: &Person) -> (Uuid, Vec<u8>) {
+    (person.identity.user, person.device_key.clone())
+}
+
+impl Change<'_> {
+    #[allow(clippy::too_many_arguments)] // One for each column.
+    pub fn add_news(
+        &self,
+        id: Uuid,
+        number: u64,
+        at: i64,
+        kind: NewsKind,
+        by: Option<Uuid>,
+        about: &[Uuid],
+        until: Option<i64>,
+    ) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO news (conversation, number, at, kind, by_user, about, until)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, number, at, kind.text(), by, serde_json::to_string(about)?, until],
+        )?;
+        Ok(())
+    }
+
+    pub fn tell(
+        &self,
+        id: Uuid,
+        entry: &Entry,
+        kind: NewsKind,
+        by: Option<Uuid>,
+        about: &[Uuid],
+    ) -> Result<()> {
+        self.add_news(id, entry.number, entry.sent_at, kind, by, about, None)
+    }
+
+    /// Every device that was in the last group.
+    pub fn who_was_here(&self, id: Uuid) -> Result<Devices> {
+        let mut found = self
+            .db
+            .prepare_cached("SELECT user, key FROM device WHERE conversation = ?1 AND here = 1")?;
+        let all = found.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Says what this device has not seen when it comes into a group.
+    pub fn tell_entering(
+        &self,
+        before: Option<&Conversation>,
+        id: Uuid,
+        kind: Kind,
+        missed: u64,
+        now: i64,
+    ) -> Result<()> {
+        if matches!(kind, Kind::Own(_)) {
+            return Ok(());
+        }
+        let Some(before) = before else {
+            if missed > 0 {
+                self.add_news(id, missed + 1, now, NewsKind::NoOlder, None, &[], None)?;
+            }
+            return Ok(());
+        };
+        if missed > before.number {
+            let since = before.seen_at.unwrap_or(now);
+            self.add_news(id, missed + 1, since, NewsKind::Gap, None, &[], Some(now))?;
+        }
+        Ok(())
+    }
+
+    /// Says what a commit changed for the people here. `before` is who was here until then.
+    pub fn tell_change(
+        &self,
+        before: &Devices,
+        conversation: &Conversation,
+        entry: &Entry,
+        changes: &Changes,
+    ) -> Result<()> {
+        // The first commit of a group brings in those whom it was made with.
+        if matches!(conversation.kind, Kind::Own(_)) || entry.epoch == 0 {
+            return Ok(());
+        }
+        let id = conversation.id;
+        let by = changes.by.identity.user;
+        let added: Devices = changes.added.iter().map(|new| device(&new.person)).collect();
+        let gone: Devices = (changes.taken_out.iter())
+            .chain(changes.by_proposal.iter().map(|(person, _)| person))
+            .map(device)
+            .collect();
+        let after: Devices =
+            before.iter().filter(|one| !gone.contains(one)).chain(&added).cloned().collect();
+        let (users_before, users_after) = (users(before), users(&after));
+
+        for (person, why) in &changes.by_proposal {
+            let user = person.identity.user;
+            match why {
+                WhyRemoved::Left if !users_after.contains(&user) => {
+                    self.tell(id, entry, NewsKind::Left, Some(user), &[])?;
+                }
+                // One that was put back is there again.
+                WhyRemoved::Server if !after.contains(&device(person)) => {
+                    self.tell(id, entry, NewsKind::DeviceEnded, None, &[user])?;
+                }
+                _ => {}
+            }
+        }
+        let taken_out: Devices = changes.taken_out.iter().map(device).collect();
+        let taken_out: Vec<_> = (&users(&taken_out) - &users_after).into_iter().collect();
+        if !taken_out.is_empty() {
+            self.tell(id, entry, NewsKind::TakenOut, Some(by), &taken_out)?;
+        }
+        let new: Vec<_> = (&users(&added) - &users_before).into_iter().collect();
+        if !new.is_empty() {
+            self.tell(id, entry, NewsKind::Added, Some(by), &new)?;
+        }
+        for new in &changes.added {
+            let person = &new.person;
+            let user = person.identity.user;
+            if user == self.me.identity.user
+                || !users_before.contains(&user)
+                || before.contains(&device(person))
+            {
+                continue;
+            }
+            match self.standing(id, person)? {
+                Standing::Confirmed => {
+                    self.tell(id, entry, NewsKind::DeviceConfirmed, Some(user), &[])?;
+                }
+                Standing::Unvouched { .. } => {
+                    self.tell(id, entry, NewsKind::StartedOver, Some(user), &[])?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
