@@ -17,7 +17,10 @@ You need Flutter 3.50.4, its
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
 `libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
-Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`. OpenSSL is built along
+with the library, which needs Perl. On Windows, install [Strawberry Perl](https://strawberryperl.com) to
+its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
+repository in a folder with a short path there, because OpenSSL's own paths are long.
 
 ```sh
 flutter run
@@ -62,6 +65,9 @@ lifts, the call reconnects, or anything else takes its place.
 | Keyboard key | Works | Works | GNOME and KDE, with the limits below |
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
+
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
 
 What does not work, and what to do instead:
 
@@ -205,6 +211,9 @@ first.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/direct_connection/` connects to a device of someone else without the server in between, as in
+  [direct connections](../docs/direct-connections.md). Nothing uses it yet. Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -222,6 +231,9 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has no voice
+  yet.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
@@ -396,6 +408,9 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
+tests of its own that cut the network, as below.
 
 `cameras_load.dart` is no test. It measures what 5 and 10 cameras of others cost the app, and
 prints a line for each. Two copies of it run at once, on screens of their own.

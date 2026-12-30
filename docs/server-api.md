@@ -29,6 +29,7 @@ wording:
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
+| 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
 [Private messages](#private-messages) have a few codes of their own.
@@ -395,7 +396,8 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
+and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -548,7 +550,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -757,7 +759,7 @@ means none. `more_people` is true when there are more than the 200 that are list
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `make_channels` in the group, if there is one. Overrides also need `change_channel_permissions`, and a sound `change_channel_sound` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `arrange_channels` |
@@ -1091,6 +1093,26 @@ channels can both have them.
   `counter_id` and `corner`, and each app draws the number itself. It has to be a counter of the
   stream's own channel. It is left out when there is none, once the counter is removed, and when the
   stream ends. A removed counter sends no `message_updated`, only `counters`.
+
+### Slow mode
+
+In a channel with slow mode, each person can write once every so many seconds.
+
+- `slow_mode_seconds` of a channel is from 5 to 21,600 (6 hours), or 0 when it is off, as it is
+  at first. Change it with `PATCH /channels/{channel}`. That takes `manage_messages` there, and
+  managing the channel is not enough. `channels_changed` announces it.
+- It holds for messages, replies and files, together for all of a person's devices. In a voice
+  channel, it holds for the chats of streams. Editing, reactions and starting a stream are free.
+- People with `manage_messages` in the channel are not slowed. `permissions` of the channel says
+  whether someone has it.
+- `slow_mode_wait` of a channel is how many seconds the caller still has to wait, or 0. After
+  that, an app counts by itself: a new message by the caller, also from another device, starts
+  the time again.
+- A message that comes too early answers `429` with the code `slow_mode`, and `wait_seconds` in
+  the error. So does announcing a file, so that nobody uploads one for nothing. Don't send it
+  again by yourself, but let the person do it. An app that does not know the code shows `message`.
+- Sending the same `nonce` again after a lost answer still answers `200`.
+- Deleting the message, or leaving and coming back, does not end the wait.
 
 ## Files
 

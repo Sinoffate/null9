@@ -16,6 +16,8 @@ use crate::{
     content::{self, Content},
     conversation::{Conversation, State},
     error::{Error, Result},
+    history::Kept,
+    news::NewsKind,
     store::Change,
     trust::people,
 };
@@ -118,7 +120,7 @@ impl Change<'_> {
                 return Err(Error::Gap(conversation.number + 1));
             }
             match self.take(&conversation, entry, now, &mut events) {
-                Ok(()) => self.set_number(id, entry.number)?,
+                Ok(()) => self.set_number(id, entry.number, entry.sent_at)?,
                 Err(Trouble::Ours(error)) => return Err(error),
                 Err(Trouble::Entry(why)) if why.breaks_a_rule() => {
                     self.stop(&conversation, State::NotPrivate, entry.number)?;
@@ -142,7 +144,7 @@ impl Change<'_> {
         events: &mut Vec<Event>,
     ) -> Used<()> {
         if entry.kind == EntryKind::Erased {
-            self.keep(conversation.id, entry, None, None, None)?;
+            self.keep(conversation, entry, None, &Kept::ERASED)?;
             events.push(Event::Erased { number: entry.number, sent_at: entry.sent_at });
             return Ok(());
         }
@@ -185,7 +187,7 @@ impl Change<'_> {
     ) -> Used<()> {
         match entry.kind {
             EntryKind::Message => {
-                let id = self.keep_sent(conversation.id, entry.nonce, entry)?;
+                let id = self.keep_sent(conversation, entry.nonce, entry)?;
                 let (number, sent_at) = (entry.number, entry.sent_at);
                 events.push(Event::Sent { number, sent_at, id });
                 return Ok(());
@@ -282,6 +284,8 @@ impl Change<'_> {
         if !is_out {
             return self.changed(conversation, group, entry, changes, events);
         }
+        let before = self.who_was_here(conversation.id)?;
+        self.tell_change(&before, conversation, entry, &changes)?;
         self.leave_behind(conversation, entry)?;
         events.push(changed_event(entry, changes));
         events.push(Event::Out { number: entry.number });
@@ -306,6 +310,8 @@ impl Change<'_> {
         changes: Changes,
         events: &mut Vec<Event>,
     ) -> Used<()> {
+        // Who is new depends on who was there until now.
+        let before = self.who_was_here(conversation.id)?;
         self.note_members(conversation.id, group)?;
         let by = &changes.by;
         let is_me = |user: Uuid| user == self.me.identity.user;
@@ -316,6 +322,7 @@ impl Change<'_> {
                 self.claim(user, &by.device_key, &new.person.device_key)?;
             }
         }
+        self.tell_change(&before, conversation, entry, &changes)?;
         if !(changes.added.is_empty()
             && changes.taken_out.is_empty()
             && changes.by_proposal.is_empty())
@@ -353,10 +360,14 @@ impl Change<'_> {
             None => true,
         };
         let id = opened.id.filter(|_| is_new);
-        self.keep(conversation.id, entry, Some(&from), id, is_new.then_some(text.as_slice()))?;
         if !is_new {
+            self.keep(conversation, entry, Some(&from), &Kept::TWICE)?;
             return Ok(());
         }
+        if missing > 0 {
+            self.tell(conversation.id, entry, NewsKind::Missing, Some(from.identity.user), &[])?;
+        }
+        self.keep(conversation, entry, Some(&from), &Kept::new(&text, &opened))?;
         if let Some(content) = &opened.content {
             self.hear(conversation, group, &from, content)?;
             if let Content::DeviceRevoked { device_keys } = content {
@@ -376,7 +387,7 @@ impl Change<'_> {
         Ok(())
     }
 
-    fn has_message(&self, conversation: Uuid, id: Uuid) -> Result<bool> {
+    pub fn has_message(&self, conversation: Uuid, id: Uuid) -> Result<bool> {
         Ok(self
             .db
             .prepare_cached("SELECT 1 FROM message WHERE conversation = ?1 AND id = ?2")?
@@ -425,43 +436,25 @@ impl Change<'_> {
         Ok(count.saturating_sub(before).saturating_sub(1).saturating_sub(erased))
     }
 
-    /// Puts an entry into the history.
-    fn keep(
-        &self,
-        conversation: Uuid,
-        entry: &Entry,
-        from: Option<&Person>,
-        id: Option<Uuid>,
-        content: Option<&[u8]>,
-    ) -> Result<()> {
-        self.db.execute(
-            "INSERT INTO message (conversation, number, sent_at, user, session, key, id, content)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                conversation,
-                entry.number,
-                entry.sent_at,
-                from.map(|from| from.identity.user),
-                from.map(|from| from.identity.session),
-                from.map(|from| &from.device_key),
-                id,
-                content,
-            ],
-        )?;
-        Ok(())
-    }
-
     /// Moves a message of this device from the outbox into the history.
-    fn keep_sent(&self, conversation: Uuid, nonce: Option<Uuid>, entry: &Entry) -> Result<Uuid> {
+    fn keep_sent(
+        &self,
+        conversation: &Conversation,
+        nonce: Option<Uuid>,
+        entry: &Entry,
+    ) -> Result<Uuid> {
         let (id, content): (Uuid, String) = self.db.query_row(
             "SELECT id, content FROM outbox WHERE conversation = ?1 AND nonce = ?2",
-            params![conversation, nonce],
+            params![conversation.id, nonce],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         // Someone may have used its id for theirs, if this one was put back in between. That
         // must not stop the line, and the id stays with whoever came first here.
-        let free = (!self.has_message(conversation, id)?).then_some(id);
-        self.keep(conversation, entry, Some(self.me), free, Some(content.as_bytes()))?;
+        let mut opened = content::open(content.as_bytes());
+        if self.has_message(conversation.id, id)? {
+            opened.id = None;
+        }
+        self.keep(conversation, entry, Some(self.me), &Kept::new(content.as_bytes(), &opened))?;
         self.db.execute("DELETE FROM outbox WHERE nonce = ?1", [nonce])?;
         Ok(id)
     }
@@ -491,7 +484,7 @@ impl Change<'_> {
             sent_at: now,
             data: vec![],
         };
-        self.keep_sent(conversation.id, Some(nonce), &entry).map(drop)
+        self.keep_sent(conversation, Some(nonce), &entry).map(drop)
     }
 
     pub fn members(&self, id: Uuid) -> Result<Vec<(Person, crate::Standing)>> {
