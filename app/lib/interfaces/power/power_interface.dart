@@ -28,6 +28,8 @@ final powerInterface = AppInterface(
     fonts: const [SceneFont.dotGothic16, SceneFont.zenOldMincho],
     child: PowerInterface(host: host),
   ),
+  pages: PowerLook.pages.of,
+  fonts: const [SceneFont.dotGothic16],
 );
 
 /// The app as a dark room with old screens. Outside the window, voice channels are wires,
