@@ -4,6 +4,7 @@ import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
+import 'parts.dart';
 
 /// Says in the call panel that others may hear this person badly, and leads to the settings.
 class TroubleNote extends StatelessWidget {
@@ -40,6 +41,21 @@ class TroubleNote extends StatelessWidget {
         'Your microphone is set too loud.',
       ),
     };
+    // Side by side they fit only like this.
+    const padding = EdgeInsets.symmetric(horizontal: 8);
+    final close = OutlinedButton(
+      style: OutlinedButton.styleFrom(padding: padding),
+      onPressed: calls.closeMicrophoneTrouble,
+      child: const Text('Close'),
+    );
+    final look = FilledButton(
+      style: FilledButton.styleFrom(padding: padding),
+      onPressed: () {
+        calls.closeMicrophoneTrouble();
+        CallPlaces.of(context).openSound();
+      },
+      child: const Text('Look at it'),
+    );
     return Semantics(
       container: true,
       liveRegion: true,
@@ -63,26 +79,20 @@ class TroubleNote extends StatelessWidget {
             ),
             Text(why, style: TextStyle(fontSize: 14, color: palette.muted)),
             const SizedBox(height: 8),
-            Row(
-              spacing: 8,
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: calls.closeMicrophoneTrouble,
-                    child: const Text('Close'),
-                  ),
-                ),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () {
-                      calls.closeMicrophoneTrouble();
-                      CallPlaces.of(context).openSound();
-                    },
-                    child: const Text('Look at it'),
-                  ),
-                ),
-              ],
-            ),
+            if (hasLargeText(context))
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [look, close],
+              )
+            else
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: close),
+                  Expanded(child: look),
+                ],
+              ),
           ],
         ),
       ),
