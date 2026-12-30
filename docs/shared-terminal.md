@@ -2,7 +2,7 @@
 
 How someone can show a terminal to the people in a call as real text, while nobody can type into it and nothing that a program prints can harm those who watch. This is the security
 design for "Share a terminal" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**Only [the program of its own](#a-program-of-its-own) is built,** in [app/terminal_part](../app/terminal_part/README.md), and the app doesn't use it yet. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
+**Built so far are [the program of its own](#a-program-of-its-own),** in [app/terminal_part](../app/terminal_part/README.md), **and the [server's half](#on-the-server).** The app doesn't use them yet. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
 
 ## The idea
 
@@ -80,6 +80,21 @@ Its setting for the clipboard has to be turned off, because by default programs 
 - **After each change of the group,** the sharer sends a whole screen, and once more 5 seconds later for those who got the change late. [Never during a pause](#showing-it). A viewer's app keeps messages that came before their change for 2 seconds. It keeps no old keys for those that came too late.
 - **A connection of its own,** not the one for live updates. The messages that change the keys of a call go there, and a program that prints a lot must not hold those up.
 
+## On the server
+
+`server/src/terminals.rs` passes the messages on, and `server/src/keys/watch.rs` decides who gets them.
+[Call key messages](call-key-messages.md#sharing-a-terminal) and the
+[server's interface](server-api.md#the-connection-of-a-terminal) have the details.
+
+- It checks each message from the outside: a sealed MLS message for this group, from the
+  connection of the device that shares, and for the newest epoch. It can't check the rest.
+- A device gets a message only while it is in the group and may watch. Its connection closes in the
+  moment it loses its place, before the sharer has changed the keys.
+- A sharer who sends more than 50 KB a second for long is slowed down. A slow viewer misses
+  messages, so nobody holds up the others.
+- With a detailed log of everything, the library for WebSockets would log whole messages. So it stays
+  quiet even then.
+
 ## What is sent
 
 | Part | Limits |
@@ -94,7 +109,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 - **A whole screen,** except [during a pause](#showing-it), goes out when someone starts to watch, and every 5 seconds while something changes. So a viewer who missed something waits for the next one, and never has to ask.
 - **Someone who comes later** gets the current screen, or "Paused". Not the lines before, and not what came before they were in the group.
 - **Lengths say something.** The size of a message could show how much was typed, and compressing it could give away more. So messages are not compressed, and are filled up to 1, 4, 8, 16 or 60 KB.
-- **No message is larger than 60 KB.** A large screen with a color of its own for each character would need 361 KB. Then the sharer's side takes fewer colors, then none and no marks, and at last leaves out rows, until it fits. After each step it looks again for text that now has the color behind it, and sends spaces for it. The window of the person who shares says so.
+- **No message is larger than 60 KB,** before sealing adds up to 1 KB. A large screen with a color of its own for each character would need 361 KB. Then the sharer's side takes fewer colors, then none and no marks, and at last leaves out rows, until it fits. After each step it looks again for text that now has the color behind it, and sends spaces for it. The window of the person who shares says so.
 
 ## What the viewer's app does
 

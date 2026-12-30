@@ -51,8 +51,8 @@ const MESSAGE_BYTES: usize = 192 * 1024;
 const READ_BYTES: usize = 4 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
-const PING_EVERY: Duration = Duration::from_secs(30);
-const SILENCE_LIMIT: Duration = Duration::from_secs(75);
+pub const PING_EVERY: Duration = Duration::from_secs(30);
+pub const SILENCE_LIMIT: Duration = Duration::from_secs(75);
 
 // Close codes from 4000 up are ours to define.
 const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");

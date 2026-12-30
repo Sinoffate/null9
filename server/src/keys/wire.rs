@@ -305,6 +305,13 @@ pub enum WatchAsk {
         #[serde(default)]
         outside: bool,
     },
+    /// A message of its own, so that a server from before does not take it for a picture.
+    WatchStartTerminal {
+        channel_id: Uuid,
+        group_info: Bytes,
+        #[serde(default)]
+        without: HashSet<Uuid>,
+    },
     WatchAsk {
         key_package: Bytes,
     },
@@ -334,7 +341,7 @@ pub enum WatchAsk {
 }
 
 impl WatchAsk {
-    pub const TYPES: [&str; 9] = [
+    pub const TYPES: [&str; 10] = [
         "watch_start",
         "watch_ask",
         "watch_let_in",
@@ -344,6 +351,7 @@ impl WatchAsk {
         "watch_sending",
         "watch_leave",
         "watch_resume",
+        "watch_start_terminal",
     ];
 
     pub fn name(&self) -> &'static str {
@@ -357,6 +365,7 @@ impl WatchAsk {
             Self::WatchSending { .. } => 6,
             Self::WatchLeave => 7,
             Self::WatchResume { .. } => 8,
+            Self::WatchStartTerminal { .. } => 9,
         }]
     }
 }

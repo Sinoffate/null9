@@ -17,6 +17,7 @@ use tokio::{
     sync::{Notify, Semaphore, broadcast, watch},
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
+use tracing_subscriber::EnvFilter;
 
 pub mod about;
 mod access;
@@ -86,6 +87,7 @@ mod streams;
 mod table;
 mod talking;
 mod temporary;
+mod terminals;
 pub mod text;
 mod themes;
 mod threads;
@@ -101,6 +103,15 @@ mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
+/// A host may ask for a detailed log of everything. The library for WebSockets stays quiet even
+/// then, because it would log whole messages.
+pub fn log_filter(asked: EnvFilter) -> EnvFilter {
+    ["tungstenite=info", "tokio_tungstenite=info"]
+        .into_iter()
+        .filter_map(|quiet| quiet.parse().ok())
+        .fold(asked, EnvFilter::add_directive)
+}
+
 /// What every request handler shares.
 #[derive(Clone)]
 pub struct App(Arc<Shared>);
@@ -114,6 +125,7 @@ pub struct Shared {
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
     phones: live::Connections,
+    terminals: live::Connections,
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
@@ -180,6 +192,7 @@ impl App {
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
+            terminals: live::Connections::default(),
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
@@ -431,6 +444,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))
+        .route("/terminals/{group}/live", get(terminals::connect))
         .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
         .route("/me/key-packages", put(direct::store_key_packages))
         .route("/me/direct/ask", post(direct::ask))

@@ -1870,6 +1870,8 @@ start from now. The server then sends:
   out otherwise. People outside the call can't get the picture.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
+- `terminals` has the group of each [terminal](#the-connection-of-a-terminal) that others in the call can
+  ask to watch. It is left out when there is none, and doesn't count for `sharing_screen`.
 - `streams` has the streams that others can ask to watch, whether the person is in the call or
   not. It is left out when there are none. Only `calls` says who is in the call.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
@@ -1980,6 +1982,36 @@ While someone writes, their app sends this over the same connection:
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
 | 4002 | The account was deleted |
+
+### The connection of a terminal
+
+A [shared terminal](shared-terminal.md) has a connection of its own, so that a program that prints a
+lot never holds up the keys of a call. Open a WebSocket at `/terminals/{group}/live`, with the id
+of the terminal's [group](call-key-messages.md#sharing-a-terminal).
+
+- **The sharer** opens it after `watch_started`, and sends each sealed message as one binary frame.
+  It gets nothing back.
+- **A viewer** opens it after `watch_ask`, or later. The first message comes once they are in the group. A
+  viewer never sends anything: any frame but a ping, a pong or a close ends the connection.
+- Any other device gets `404`, as for a terminal that isn't there. So does a viewer whose
+  `watch_ask` the server hasn't handled yet, so try again after a moment.
+- The server takes only a sealed MLS message for this group. It passes it on, unchanged, to those
+  who watch at that moment, if it was sealed for the newest epoch. It drops one for another epoch
+  without a word. It can't read any of them, and keeps and logs nothing.
+- **Limits:** 61 KB for a message, which is 60 KB of content and what sealing adds. A device can send
+  600 KB at once and then 50 KB a second, and each message counts as at least 2 KB. If it sends more,
+  the server reads more slowly. So send only the newest state, and wait while the connection is full.
+- For each viewer, up to 8 messages wait. A viewer who is slower misses some, which the number in
+  the next message shows. The others get all of them.
+- A new connection of the same device takes the place of the old one.
+- It ends when the device leaves the group, asks to watch again, or loses the right to it. The
+  reason comes over `/live`, as `watch_ended`. It doesn't make anyone online.
+
+| Close code | Meaning |
+| --- | --- |
+| 1000 | The device has no part in this terminal any more, or has a newer connection for it |
+| 4003 | It sent something that it may not send |
+| Others | As for `/live` |
 
 ### Talking
 

@@ -1,0 +1,122 @@
+//! Passes the sealed messages of a shared terminal on to those who watch it, as described in
+//! `docs/shared-terminal.md`. This server can't read them. It keeps none and logs none, not
+//! even in an error. They have connections of their own, so that a program that prints a lot
+//! never holds up the keys of a call.
+
+use std::time::Duration;
+
+use axum::{
+    body::Bytes,
+    extract::{
+        WebSocketUpgrade,
+        ws::{Message as Frame, WebSocket, rejection::WebSocketUpgradeRejection},
+    },
+    response::Response,
+};
+use futures_util::StreamExt;
+use tokio::{
+    sync::{broadcast::error::RecvError, mpsc},
+    time,
+};
+use uuid::Uuid;
+
+use crate::{
+    App,
+    auth::Caller,
+    error::{Error, Result},
+    events::Wake,
+    extract::Path,
+    keys::{Part, sealed_epoch},
+    live::{self, End, PING_EVERY, RESTARTING, SILENCE_LIMIT, Wire},
+};
+
+/// What a message shows is at most 60 KB. Sealing adds a signature and a few hundred bytes.
+const LARGEST_MESSAGE: usize = 61 * 1024;
+/// How soon to look again whether someone who sent too much may go on.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+/// `/live` tells the app why.
+const OVER: (u16, &str) = (1000, "no part in this terminal any more");
+const NOT_ALLOWED: (u16, &str) = (4003, "not a message that this device may send");
+
+pub async fn connect(
+    app: axum::extract::State<App>,
+    caller: Caller,
+    Path(group_id): Path<Uuid>,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response> {
+    let app = app.0;
+    // Counted apart: this does not make anyone online.
+    let slot = app.terminals.open(caller.user_id)?;
+    let device = (caller.user_id, caller.session_id);
+    let (part, messages) = app.keys.open_terminal(device, group_id).ok_or(Error::NotFound)?;
+    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
+        run(app, caller, group_id, part, messages, socket)
+    })
+}
+
+async fn run(
+    app: App,
+    caller: Caller,
+    group_id: Uuid,
+    part: Part,
+    mut messages: mpsc::Receiver<Bytes>,
+    socket: WebSocket,
+) {
+    let mut wakes = app.wakes.subscribe();
+    let (sink, mut incoming) = socket.split();
+    let mut wire = Wire { db: app.db.clone(), caller, sink };
+    let work = async {
+        let mut ping = time::interval(PING_EVERY);
+        let mut heard = time::Instant::now();
+        // Sent faster than allowed. Until it may go on, nothing more is read, so the
+        // sharer's connection fills up.
+        let mut held: Option<(u64, Bytes)> = None;
+        loop {
+            if let Some((epoch, message)) = &held
+                && app.limits.terminal(caller.session_id, message.len()).is_ok()
+            {
+                let device = (caller.user_id, caller.session_id);
+                app.keys.pass_on(device, group_id, *epoch, message);
+                held = None;
+            }
+            tokio::select! {
+                message = messages.recv() => match message {
+                    Some(message) => wire.send_frame(Frame::Binary(message)).await?,
+                    None => return Err(End::Close(OVER)),
+                },
+                wake = wakes.recv() => {
+                    if let Ok(Wake::Stopping) | Err(RecvError::Closed) = wake {
+                        return Err(End::Close(RESTARTING));
+                    }
+                }
+                frame = incoming.next(), if held.is_none() => {
+                    heard = time::Instant::now();
+                    match frame {
+                        Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                        Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => {}
+                        Some(Ok(Frame::Binary(message))) if part == Part::Sharer => {
+                            let epoch = sealed_epoch(group_id, &message, LARGEST_MESSAGE)
+                                .map_err(|_| End::Close(NOT_ALLOWED))?;
+                            held = Some((epoch, message));
+                        }
+                        // There is no way back from a viewer to the terminal.
+                        Some(Ok(_)) => return Err(End::Close(NOT_ALLOWED)),
+                    }
+                }
+                () = time::sleep(LOOK_AGAIN), if held.is_some() => {}
+                _ = ping.tick() => {
+                    if heard.elapsed() > SILENCE_LIMIT {
+                        return Err(End::Gone);
+                    }
+                    wire.require_session().await?;
+                    wire.send_frame(Frame::Ping(Default::default())).await?;
+                }
+            }
+        }
+    };
+    let ended: Result<(), End> = work.await;
+    if let Err(End::Close(reason)) = ended {
+        wire.close(reason).await;
+    }
+}

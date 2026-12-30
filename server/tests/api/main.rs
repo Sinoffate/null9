@@ -52,6 +52,7 @@ mod streams;
 mod table;
 mod talking;
 mod temporary;
+mod terminals;
 mod themes;
 mod timeouts;
 mod two_factor;

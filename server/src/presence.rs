@@ -68,6 +68,10 @@ pub struct InCall {
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     watch_groups: BTreeSet<Uuid>,
+    /// The same for the terminals they share. Apart, because an app from before would take
+    /// them for screens.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    terminals: BTreeSet<Uuid>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -293,6 +297,11 @@ fn list(
         if let Some(person) = calls.get_mut(&channel).and_then(|people| people.get_mut(&user)) {
             person.sharing_screen = true;
             person.watch_groups.insert(group);
+        }
+    }
+    for (channel, user, group) in keys.terminals() {
+        if let Some(person) = calls.get_mut(&channel).and_then(|people| people.get_mut(&user)) {
+            person.terminals.insert(group);
         }
     }
     // The second part still has a call's keys.

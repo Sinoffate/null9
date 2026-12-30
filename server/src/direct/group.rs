@@ -8,9 +8,9 @@ use null9_call_keys::{
     rules::read,
 };
 use openmls::prelude::{
-    ContentType, ExternalProposal, KeyPackage, LeafNodeIndex, MlsMessageBodyIn, OpenMlsCrypto,
-    OpenMlsProvider, ProcessedMessageContent, Proposal, ProtocolMessage, PublicGroup,
-    QueuedProposal, Sender, SenderExtensionIndex, StagedCommit, tls_codec::Serialize as _,
+    ExternalProposal, KeyPackage, LeafNodeIndex, MlsMessageBodyIn, OpenMlsCrypto, OpenMlsProvider,
+    ProcessedMessageContent, Proposal, ProtocolMessage, PublicGroup, QueuedProposal, Sender,
+    SenderExtensionIndex, StagedCommit, tls_codec::Serialize as _,
 };
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use uuid::Uuid;
@@ -80,14 +80,7 @@ fn reference(crypto: &impl OpenMlsCrypto, package: &KeyPackage) -> Result<Vec<u8
 
 /// Checks the outside of a sealed message. Nobody but the members can check the inside.
 pub fn check_message(group_id: Uuid, epoch: u64, message: &[u8]) -> Result<()> {
-    let MlsMessageBodyIn::PrivateMessage(message) = read(message, MAX_SEALED)? else {
-        return invalid("not a sealed message");
-    };
-    let message = ProtocolMessage::PrivateMessage(message);
-    if message.content_type() != ContentType::Application {
-        return invalid("a sealed commit or proposal");
-    }
-    if message.group_id().as_slice() != group_id.as_bytes() || message.epoch().as_u64() != epoch {
+    if group::sealed_epoch(group_id, message, MAX_SEALED)? != epoch {
         return invalid("a message for another group or epoch");
     }
     Ok(())

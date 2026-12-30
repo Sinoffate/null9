@@ -99,7 +99,8 @@ pub struct Limits {
     put_back: Bucket<(Uuid, Uuid)>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
-    /// These two count bytes.
+    /// These three count bytes.
+    terminals: Bucket<Uuid>,
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
 }
@@ -159,6 +160,8 @@ impl Default for Limits {
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
+            // The app sends 30 KB a second on average, and fills up small messages.
+            terminals: Bucket::new(600_000.0, 50_000.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -246,6 +249,13 @@ impl Limits {
     /// Every app that can see the channel hears of each change.
     pub fn count(&self, user: Uuid) -> Result<()> {
         self.counters.take(user)
+    }
+
+    /// For a message of a shared terminal. Small ones count as `LEAST`, because each of them
+    /// goes to everyone who watches.
+    pub fn terminal(&self, session: Uuid, bytes: usize) -> Result<()> {
+        const LEAST: usize = 2000;
+        self.terminals.take_many(session, bytes.max(LEAST) as f64)
     }
 
     pub fn typing(&self, session: Uuid) -> Result<()> {

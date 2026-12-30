@@ -5,7 +5,8 @@ use std::{
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
+    App, MIGRATOR, accounts, auth, config, deletion, error::Error, log_filter, serve, setup, text,
+    two_factor,
 };
 use sqlx::{
     ConnectOptions, Connection, PgPool,
@@ -37,7 +38,9 @@ Settings come from the environment. docs/server-api.md lists them.";
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(log_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        ))
         .with_ansi(std::io::stderr().is_terminal())
         .with_writer(std::io::stderr)
         .init();

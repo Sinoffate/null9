@@ -23,7 +23,7 @@ use sqlx::PgPool;
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
+    tungstenite::{self, Message, client::IntoClientRequest},
 };
 
 pub const PASSWORD: &str = "a long test password";
@@ -381,15 +381,26 @@ impl Client {
     }
 
     pub async fn open(&self, path: &str) -> Live {
+        Live(self.connect(path).await.unwrap())
+    }
+
+    /// A WebSocket, or the status that the server answers instead.
+    pub async fn connect(&self, path: &str) -> Result<Socket, u16> {
         let mut request =
             format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
         let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
         request.headers_mut().insert("authorization", header);
-        Live(connect_async(request).await.unwrap().0)
+        match connect_async(request).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(tungstenite::Error::Http(answer)) => Err(answer.status().as_u16()),
+            Err(error) => panic!("{error}"),
+        }
     }
 }
 
-pub struct Live(WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>);
+pub type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+pub struct Live(Socket);
 
 impl Live {
     pub async fn say(&mut self, message: Value) {
