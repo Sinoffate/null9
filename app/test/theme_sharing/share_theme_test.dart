@@ -11,10 +11,10 @@ void main() {
   setUp(() => it = OpenApp());
 
   Future<void> openLook(WidgetTester tester) async {
-    // High enough for the buttons at the end.
-    await it.open(tester, size: const Size(1440, 2600));
+    await it.open(tester);
     await tapOn(tester, find.byTooltip('Null9 settings'));
     await tapOn(tester, find.text('Look'));
+    await findOnLook(tester, find.text('Post in a channel'));
   }
 
   testDesktop('posts the theme in the channel that was chosen', (tester) async {

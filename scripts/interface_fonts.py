@@ -34,7 +34,7 @@ WANTED = [
         "6.0.0",
         "d1a434c979853cf169f26463347f6ff2b3c656dec4f1ead5fea89c9e0581f765",
         500,
-        "PixelifySans-Medium.ttf",
+        "PixelifySans.ttf",
         None,
         # Its 5 looks like an S and its 2 like a Z, so numbers show in the app's font.
         "0123456789",
@@ -89,7 +89,7 @@ def main() -> None:
         font.recalcTimestamp = False
         font.save(FONTS / file)
         licence = files.extractfile("package/LICENSE").read()
-        (FONTS / f"OFL-{file.split('-')[0]}.txt").write_bytes(licence)
+        (FONTS / f"OFL-{file.split('.')[0]}.txt").write_bytes(licence)
         print(f"{file}: {(FONTS / file).stat().st_size} bytes")
 
 

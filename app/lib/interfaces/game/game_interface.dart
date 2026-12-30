@@ -1,14 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 import '../app_interface.dart';
-import '../interface_font.dart';
 import 'game_view.dart';
 import 'pixel_art.dart';
 import 'scenery.dart';
-
-final gameFont = InterfaceFont('Pixelify Sans', [
-  'fonts/PixelifySans-Medium.ttf',
-], licence: 'fonts/OFL-PixelifySans.txt');
 
 final gameInterface = AppInterface(
   id: 'role_playing_game',

@@ -9,6 +9,7 @@ import 'package:null9/interfaces/game/game_parts.dart';
 import 'package:null9/interfaces/game/game_party.dart';
 import 'package:null9/interfaces/game/game_scroll.dart';
 import 'package:null9/interfaces/game/pixel_art.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/screens/trust_sign.dart';
 
 import '../permissions/open_app.dart';
@@ -47,7 +48,7 @@ CallPerson _person(
 void main() {
   late OpenApp it;
 
-  setUpAll(gameFont.load);
+  setUpAll(SceneFont.pixelifySans.load);
   setUp(() {
     it = OpenApp()..watcher = FakeWatcher();
     it.settings.interface = gameInterface.id;

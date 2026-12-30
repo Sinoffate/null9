@@ -6,15 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/models.dart';
 import '../../call/call_service.dart';
 import '../../screens/caller_menu.dart';
-import '../../screens/call_bar.dart' show canShare;
+import '../../screens/call_bar.dart' show callControls;
 import '../../screens/channel_list.dart' show channelSections;
 import '../../soundboard/board_sound.dart';
 import '../../soundboard/soundboard.dart';
 import '../../soundboard/soundboard_scope.dart';
 import '../interface_host.dart';
 import '../scene_beat.dart';
+import '../scene_fonts.dart';
 import 'game_colours.dart';
-import 'game_interface.dart';
 import 'game_parts.dart';
 import 'game_party.dart';
 import 'game_scroll.dart';
@@ -99,7 +99,7 @@ class _GameViewState extends State<GameView> {
   @override
   void initState() {
     super.initState();
-    unawaited(gameFont.load());
+    unawaited(SceneFont.pixelifySans.load());
     _host.session.calls.state.addListener(_onCall);
   }
 
@@ -447,65 +447,32 @@ class _GameViewState extends State<GameView> {
     onPressed: () => _go(spot),
   );
 
+  /// The usual four. Outside a call they stand there too, dim, so that the menu keeps its
+  /// shape.
   List<Widget> _callOptions() {
     final session = _host.session;
-    final state = session.calls.state.value;
-    final call = _host.call;
     final channel = session.callChannel;
-    // While joining, this decides how the call begins, as in the normal view.
-    final isIn = state.phase != CallPhase.idle || channel != null;
-    VoidCallback? press(Future<void> Function()? action) => !isIn
-        ? null
-        : action == null
-        ? null
-        : () => unawaited(action());
-    final isLeaving =
-        state.phase == CallPhase.inCall ||
-        state.phase == CallPhase.reconnecting ||
-        !isIn;
-    return [
-      if (isIn && channel != null && !call.maySpeak)
+    if (channel == null) {
+      return const [
+        GameOption('Mute', onPressed: null),
+        GameOption('Deafen', onPressed: null),
+        GameOption('Share', onPressed: null),
         GameOption(
-          'Muted',
-          spoken: session.muteReason(channel),
+          'Run',
+          spoken: 'Leave call',
+          colour: GameColours.danger,
           onPressed: null,
-        )
-      else
-        GameOption(
-          state.isMuted && isIn ? 'Unmute' : 'Mute',
-          onPressed: press(call.mute),
         ),
-      GameOption(
-        state.isDeafened && isIn ? 'Undeafen' : 'Deafen',
-        spoken: state.isDeafened && isIn
-            ? 'Undeafen, to hear the call again, and be heard unless you were '
-                  'muted before'
-            : 'Deafen, to hear nothing and be muted',
-        onPressed: press(call.deafen),
-      ),
-      if (call.isSharing)
+      ];
+    }
+    return [
+      for (final one in callControls(_host.call, session, channel))
         GameOption(
-          'Stop',
-          spoken: 'Stop sharing',
-          onPressed: press(call.stopSharing),
-        )
-      else
-        GameOption(
-          'Share',
-          spoken: 'Share your screen',
-          onPressed: !canShare(session.calls)
-              ? null
-              : press(switch (call.share) {
-                  final share? => () => _host.pick(share),
-                  null => null,
-                }),
+          one.isLeave && one.text == 'Leave' ? 'Run' : one.text,
+          spoken: one.label,
+          colour: one.isLeave ? GameColours.danger : GameColours.text,
+          onPressed: one.onTap,
         ),
-      GameOption(
-        isLeaving ? 'Run' : 'Cancel',
-        spoken: isLeaving ? 'Leave the call' : 'Cancel joining',
-        colour: GameColours.danger,
-        onPressed: press(call.leave),
-      ),
     ];
   }
 

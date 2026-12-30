@@ -18,8 +18,8 @@ import 'notifications/phone.dart';
 import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
-import 'interfaces/app_interface.dart' show interfaceFonts;
 import 'interfaces/interface_frame.dart';
+import 'interfaces/scene_fonts.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
@@ -53,12 +53,8 @@ Future<void> main() async {
         await rootBundle.loadString('fonts/OFL-AtkinsonHyperlegible$font.txt'),
       );
     }
-    for (final font in interfaceFonts) {
-      yield LicenseEntryWithLineBreaks([
-        font.family,
-      ], await rootBundle.loadString(font.licence));
-    }
   });
+  SceneFont.registerLicences();
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();

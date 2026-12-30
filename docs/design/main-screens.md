@@ -715,10 +715,28 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 `app_interface.dart`. `InterfaceHost` is what it gets to work with. The tests in
 `app/test/interfaces/every_interface_test.dart` then run for it too.
 
-Fonts and colours that only one interface uses stay out of the themes. A font is loaded when
-its interface opens for the first time, with `InterfaceFont`. What moves in a drawn scene does
-so through `SceneBeat`, which rests while Null9 is not in front, while nobody else is in the
-call, and for people who want less motion.
+An interface that is a picture of something, such as the old radio, has fixed colours of its
+own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
+read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`). What
+moves in a drawn scene does so through `SceneBeat`, which rests while Null9 is not in front and
+for people who want less motion.
+
+### Old radio
+
+![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
+
+- Rooms are stations on the dial. Drag the needle, click a room, or use the arrow keys to look
+  into one. That never joins a call. Only the "Join" key does, and it says first who records.
+- Each person in the room at the needle is a tube on top. It glows brighter while they talk,
+  with a sign of sound waves beside it. Mutes, recordings and warnings have the same signs as in
+  the list of channels. A click opens the usual menu about them.
+- When there are more people than places, whoever records or has a warning always gets one, then
+  whoever talks. "and 20 more" opens the usual page of the call.
+- The usual panel about the call stands on the loudspeaker, with the encryption, and the keys
+  below the dial are the usual four buttons.
+- Text channels are the keys below the paper. When there are many, unread ones get a key first,
+  and "All channels" lists the rest.
+- Nothing in it moves by itself.
 
 ### Role-playing game
 
@@ -734,7 +752,7 @@ read everything, or came back to this interface. Once all is read, a chest stand
 - **Menu.** Read, Travel (the voice channels), Items (the person's own soundboard), Volume,
   People and More are above a line. Mute, Deafen, Share and Run are below it, and stay there
   however large the text or small the window is. "Run" leaves the call at once, and its
-  tooltip and spoken name say "Leave the call". The arrow keys and Enter work all of it.
+  tooltip and spoken name say "Leave call". The arrow keys and Enter work all of it.
 - **Lines.** What happened is told in one line, such as "The Backlog takes 5 damage." It is
   told after the app did it, and goes away once it is no longer true.
 - **Call.** The window at the top left is the call panel of the normal view without its four

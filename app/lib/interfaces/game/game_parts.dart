@@ -3,13 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../recording/recording_parts.dart';
 import '../../theme/palette.dart';
 import 'game_colours.dart';
-import 'game_interface.dart';
+import '../scene_fonts.dart';
 
 /// The letters of the game, for its own words. Their dots are 2 pixels wide in this size, so
 /// they stay sharp. For numbers, and for letters that they lack, the app's stand in.
 TextStyle gameText({double size = 22, Color color = GameColours.text}) =>
     TextStyle(
-      fontFamily: gameFont.family,
+      fontFamily: SceneFont.pixelifySans.family,
       fontFamilyFallback: const [Palette.textFont],
       fontSize: size,
       fontWeight: FontWeight.w500,

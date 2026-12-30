@@ -73,8 +73,12 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
-    # Only its own interface loads this one, see lib/interfaces/interface_font.dart.
-    - fonts/PixelifySans-Medium.ttf
+    # Fonts of single interfaces, which the app reads only when one is shown.
+    - fonts/Limelight.ttf
+    - fonts/OFL-Limelight.txt
+    - fonts/JosefinSans.ttf
+    - fonts/OFL-JosefinSans.txt
+    - fonts/PixelifySans.ttf
     - fonts/OFL-PixelifySans.txt
 
   fonts:
