@@ -981,7 +981,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
-| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect`, `share_screen` and `start_streams` |
+| `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
@@ -1025,6 +1025,9 @@ time, because saying it only sometimes would give a hidden channel away.
   - `GET` lists the `running` streams and those that `ended`, the newest first, in the
     channels that the person can see. Page with the `seq` of the last one in `ended`.
   - Deleting the message of a running stream answers `409`.
+  - With `tell_followers` set to `true`, the server tells
+    [the people who follow](#following-someones-streams) the one who streams. Without it, nobody
+    is told. The answer never shows whether anyone was. The choice is not kept.
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
@@ -1181,14 +1184,17 @@ limit.
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
 | `PUT /servers/{server}/notifications/mute` | `on` | Membership |
 | `PUT /channels/{channel}/notifications/mute` | `on` | `view_channel` |
+| `PUT` or `DELETE /me/stream-follows/{user}` | | Sharing a server, for `PUT` |
 
 These settings are the same on all of a person's devices, and nobody else can see them.
 The app decides from them which live updates to show as notifications.
 
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
-- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers`, `channels`, `muted_servers` and
-  `muted_channels`. `servers` and `channels` hold levels by id. The last two are lists of ids.
+- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers`, `channels`, `muted_servers`,
+  `muted_channels` and `stream_follows`. `servers` and `channels` hold levels by id. The last three
+  are lists of ids. `stream_follows` has the people [whose streams](#following-someones-streams)
+  the person wants to hear of. An older server leaves it out.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
 - A muted channel notifies about nothing, not even mentions, and neither does any channel of a
@@ -1212,6 +1218,24 @@ A poke asks for the attention of someone who is online. Everyone may do it until
 - The answer is `409` if they are not online, or turned pokes off with `PUT /me/pokes`.
 - Whoever is on their [list of blocked people](#blocked-people) gets the usual answer, and nothing
   arrives.
+
+### Following someone's streams
+
+Someone can ask to be told when another person starts to stream.
+
+- `PUT` answers `404` for someone who shares no server with the person, and `409` with 1,000
+  followed people. Both requests can be repeated. Changes count towards the limit of
+  [friends](#friends).
+- When a followed person starts a stream with `tell_followers`, each device with an open
+  [live connection](#live-updates) gets `stream_started`. A phone gets a notice over
+  [the quiet connection](#the-quiet-connection-for-phones), if it asked for those.
+- **The server only tells people who can see the channel at that moment.** It leaves out those
+  with do not disturb on, those for whom the channel is muted or set to `nothing`, and everyone
+  when one of the two [blocked](#blocked-people) the other. Nobody is told later instead.
+- It tells each follower at most once in 10 minutes about the same person.
+- **The person who is followed is never told,** and no answer shows it. `PUT` also succeeds for
+  someone who blocked the person, because nobody is told that they are blocked.
+- Leaving a server doesn't end it. Deleting either account does.
 
 ### The quiet connection for phones
 
@@ -1254,6 +1278,10 @@ kind of message, at the start and whenever it changes:
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
   drops an app that is silent for two and a half times as long, and the app should do the
   same.
+- **Streams.** With `?streams=true`, `notices` also has each running stream that the person
+  [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
+  `body`, which can be empty. There can be several for one channel. One goes away when the
+  stream ends, or when the channel is read up to its `seq`. Without the parameter there are none.
 - For accounts with `is_admin`, `warnings` comes too while there are any about the
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
@@ -1595,6 +1623,7 @@ start from now. The server then sends:
 | `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |

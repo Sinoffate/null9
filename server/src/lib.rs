@@ -78,6 +78,7 @@ mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
+mod stream_follows;
 mod streams;
 mod talking;
 mod temporary;
@@ -274,6 +275,7 @@ fn router(app: App) -> Router {
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
+        .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         // From before there was one list for everything. Older apps still use it.
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))

@@ -45,6 +45,7 @@ mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
+mod stream_follows;
 mod streams;
 mod talking;
 mod temporary;
