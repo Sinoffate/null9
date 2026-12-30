@@ -595,26 +595,31 @@ enum ChannelKind { text, voice }
 /// What a channel has that goes away by itself, 5 minutes after the last person leaves.
 @immutable
 class Temporary {
-  const Temporary({this.madeBy, this.maxPeople});
+  const Temporary({this.madeBy, this.maxPeople, this.splitFrom});
 
   Temporary.fromJson(Json json)
     : madeBy = json['made_by'] as String?,
-      maxPeople = json['max_people'] as int?;
+      maxPeople = json['max_people'] as int?,
+      splitFrom = json['split_from'] as String?;
 
-  /// Null once they have deleted their account.
+  /// Null once they have deleted their account, and for the channel of a team.
   final String? madeBy;
 
   /// Null without a limit.
   final int? maxPeople;
 
+  /// The channel that was split, if this belongs to one of its teams.
+  final String? splitFrom;
+
   @override
   bool operator ==(Object other) =>
       other is Temporary &&
       other.madeBy == madeBy &&
-      other.maxPeople == maxPeople;
+      other.maxPeople == maxPeople &&
+      other.splitFrom == splitFrom;
 
   @override
-  int get hashCode => Object.hash(madeBy, maxPeople);
+  int get hashCode => Object.hash(madeBy, maxPeople, splitFrom);
 
   @override
   String toString() => 'Temporary($madeBy, $maxPeople)';
@@ -1856,13 +1861,15 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasTeams = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
-      hasSigns = json['has_signs'] as bool? ?? false;
+      hasSigns = json['has_signs'] as bool? ?? false,
+      hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
   final String token;
@@ -1870,6 +1877,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether the server can split a call into teams. Older ones can't.
+  final bool hasTeams;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

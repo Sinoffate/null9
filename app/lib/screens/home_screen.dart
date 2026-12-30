@@ -93,6 +93,8 @@ import '../tabletop/call_table.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/table_panel.dart';
 import '../tabletop/table_parts.dart';
+import '../teams/move_question.dart';
+import '../teams/team_notes.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
@@ -498,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         SleepAnswer.leave => _sleepTimer.leaveNow(),
       },
     );
+    _session.addListener(_onTeams);
     _visited = VisitedPlaces(_session, widget.settings);
     if (widget.app.idleTime case final idleTime?) {
       _away = AwayWatch(
@@ -826,6 +829,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  var _isAskedToMove = false;
+
+  void _onTeams() {
+    if (_isAskedToMove || _session.teams.question == null) return;
+    _isAskedToMove = true;
+    // Not in the middle of a build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _inside.currentContext;
+      if (!mounted || context == null || _session.teams.question == null) {
+        _isAskedToMove = false;
+        return;
+      }
+      unawaited(
+        showMoveQuestion(
+          context,
+          _session,
+        ).whenComplete(() => _isAskedToMove = false),
+      );
+    });
+  }
+
   /// Below [CallPlaces], which the windows about a call need.
   final _inside = GlobalKey();
 
@@ -836,6 +860,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_otherCall?.home.bar == _callBelowPass) _otherCall?.home.bar = null;
     WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_onSettings);
+    _session.removeListener(_onTeams);
     _watching.state.removeListener(_onWatching);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
@@ -2076,6 +2101,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               if (widget.notifications.taskNews case final news?)
                 GivenCard(news: news, onOpen: _openGiven),
               MovedAwayNote(session: _session),
+              TeamNotes(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.
               if (_pane != _Pane.watching)

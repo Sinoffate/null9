@@ -4,6 +4,7 @@ import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'call_bar.dart' show attemptCall;
 import 'encryption_sign.dart';
 import 'parts.dart';
 
@@ -186,6 +187,7 @@ class CallEnded extends StatelessWidget {
           runSpacing: 8,
           children: [
             ...buttons,
+            if (session.isArrival) _Unmute(session: session),
             OutlinedButton(
               onPressed: session.dismissCallNotice,
               child: const Text('OK'),
@@ -195,6 +197,33 @@ class CallEnded extends StatelessWidget {
       ),
     };
   }
+}
+
+/// For someone who arrived in a call muted. Goes away with the message once they unmute.
+class _Unmute extends StatelessWidget {
+  const _Unmute({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: session.calls.state,
+    builder: (context, state, _) =>
+        state.phase != CallPhase.inCall ||
+            !state.isMuted ||
+            state.isDeafened ||
+            !state.maySpeak ||
+            (session.callChannel?.isMutedHere ?? false)
+        ? const SizedBox.shrink()
+        : FilledButton.icon(
+            onPressed: () => attemptCall(context, () async {
+              await session.calls.setMuted(false);
+              session.dismissCallNotice();
+            }),
+            icon: const Icon(Icons.mic_none, size: 18),
+            label: const Text('Unmute'),
+          ),
+  );
 }
 
 /// Says whose sound or shared screen stays closed. Each goes away when it passes the check.

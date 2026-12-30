@@ -199,6 +199,7 @@ class CommandPlaces {
     required this.decisions,
     required this.soundboard,
     required this.sleepTimer,
+    required this.teams,
     required this.settings,
     required this.normal,
     this.fillIn,
@@ -247,6 +248,9 @@ class CommandPlaces {
 
   /// Null without the switch for what comes after 0.5.0.
   final SleepTimer? sleepTimer;
+
+  /// Opens the window that splits the call into teams, or says why not.
+  final ({String? whyNot, void Function() open})? teams;
   final void Function() settings;
 
   /// Goes back to the normal view.
@@ -753,6 +757,13 @@ List<Command> commandsFor(
                 : roll(typed.trim()),
           ),
         ],
+      ),
+    if (to.teams case (:final whyNot, :final open)?)
+      Command(
+        'teams',
+        'Split the call into teams',
+        () => whyNot == null ? go(open, '') : _cannot('$whyNot.'),
+        isOffered: whyNot == null,
       ),
     if (session.showsStatuses) ...[
       status(

@@ -158,6 +158,11 @@ without the switch "Try what comes after 0.5.0", which
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
+- **Split a call into teams.** Open "Activities" in a call, or "More" on a phone, and shuffle people
+  into 2 to 8 teams, or put them where you want them. Everyone moves to their team's own channel,
+  and "Bring everyone back" ends it. This needs the permission to move people.
+- Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
+- Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
 
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a

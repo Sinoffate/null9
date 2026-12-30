@@ -793,6 +793,11 @@ class _ChannelListState extends State<ChannelList> {
         : channel.id == firstToWrite?.id
         ? TourStop.write
         : null;
+    // The channels of teams stand a little to the right, below the one that was split.
+    String? splitNameOf(Channel channel) => switch (channel.temporary) {
+      Temporary(splitFrom: _?) => session.teams.around(channel)?.channel.name,
+      _ => null,
+    };
     Widget newChannelRow(
       Channel channel,
       Group? group, {
@@ -806,67 +811,71 @@ class _ChannelListState extends State<ChannelList> {
           ? Place.channel(channel.id)
           : null,
       isLast: isLast,
-      child: Column(
-        key: _callKey(channel.id),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TourTarget(
-            stop: tourStopOf(channel),
-            child: ListenableBuilder(
-              // It is about this person's own call, and changes with everything in it.
-              listenable: Listenable.merge([
-                if (channel.id == session.callChannel?.id) widget.recordings,
-              ]),
-              builder: (_, _) => _ChannelRow(
-                focusNode: _focusOf(Place.channel(channel.id)),
-                channel: channel,
-                people: session.callers(channel.id).length,
-                isRecorded:
-                    session
-                        .callers(channel.id)
-                        .values
-                        .any((caller) => caller.isRecording) ||
-                    channel.id == session.callChannel?.id &&
-                        widget.recordings.isRecorded,
-                // Whoever is there sees the message itself.
-                hasVoiceDraft:
-                    !isSelected(channel) && session.hasVoiceDraft(channel.id),
-                isMuted: switch (muteOf(channel)) {
-                  Mute.channel || Mute.server => true,
-                  Mute.none || null => false,
-                },
-                isSelected: isSelected(channel),
-                isInCall: channel.id == session.callChannel?.id,
-                isJoining: session.isJoining(channel),
-                joins: session.canJoin(channel),
-                moves: session.callChannel != null,
-                onTap: () => widget.onSelected(channel),
-                onShown: () => widget.onShown(channel),
-                onBeside: opensBeside(channel)
-                    ? () => widget.onBeside?.call(channel)
-                    : null,
-                actions: channelActions(channel, group),
-                deleter: channel.may('delete_channels')
-                    ? deleter(Place.channel(channel.id), channel.name)
-                    : null,
+      child: Padding(
+        padding: EdgeInsets.only(left: splitNameOf(channel) == null ? 0 : 18),
+        child: Column(
+          key: _callKey(channel.id),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TourTarget(
+              stop: tourStopOf(channel),
+              child: ListenableBuilder(
+                // It is about this person's own call, and changes with everything in it.
+                listenable: Listenable.merge([
+                  if (channel.id == session.callChannel?.id) widget.recordings,
+                ]),
+                builder: (_, _) => _ChannelRow(
+                  focusNode: _focusOf(Place.channel(channel.id)),
+                  channel: channel,
+                  people: session.callers(channel.id).length,
+                  splitName: splitNameOf(channel),
+                  isRecorded:
+                      session
+                          .callers(channel.id)
+                          .values
+                          .any((caller) => caller.isRecording) ||
+                      channel.id == session.callChannel?.id &&
+                          widget.recordings.isRecorded,
+                  // Whoever is there sees the message itself.
+                  hasVoiceDraft:
+                      !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                  isMuted: switch (muteOf(channel)) {
+                    Mute.channel || Mute.server => true,
+                    Mute.none || null => false,
+                  },
+                  isSelected: isSelected(channel),
+                  isInCall: channel.id == session.callChannel?.id,
+                  isJoining: session.isJoining(channel),
+                  joins: session.canJoin(channel),
+                  moves: session.callChannel != null,
+                  onTap: () => widget.onSelected(channel),
+                  onShown: () => widget.onShown(channel),
+                  onBeside: opensBeside(channel)
+                      ? () => widget.onBeside?.call(channel)
+                      : null,
+                  actions: channelActions(channel, group),
+                  deleter: channel.may('delete_channels')
+                      ? deleter(Place.channel(channel.id), channel.name)
+                      : null,
+                ),
               ),
             ),
-          ),
-          for (final (id, name, caller) in _callersOf(channel))
-            ListenableBuilder(
-              // An open menu stays with its person when others come and go.
-              key: ValueKey(id),
-              listenable: Listenable.merge([
-                session.codeChecks,
-                session.talking,
-                session.connections,
-                widget.recordings,
-                widget.whispers,
-              ]),
-              builder: (context, _) =>
-                  _callerRow(context, channel, id, name, caller),
-            ),
-        ],
+            for (final (id, name, caller) in _callersOf(channel))
+              ListenableBuilder(
+                // An open menu stays with its person when others come and go.
+                key: ValueKey(id),
+                listenable: Listenable.merge([
+                  session.codeChecks,
+                  session.talking,
+                  session.connections,
+                  widget.recordings,
+                  widget.whispers,
+                ]),
+                builder: (context, _) =>
+                    _callerRow(context, channel, id, name, caller),
+              ),
+          ],
+        ),
       ),
     );
 
@@ -1382,6 +1391,7 @@ class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
     required this.people,
+    required this.splitName,
     required this.isSelected,
     required this.isInCall,
     required this.isRecorded,
@@ -1402,6 +1412,9 @@ class _ChannelRow extends StatelessWidget {
 
   /// How many are in its call.
   final int people;
+
+  /// The name of the channel that was split, if this belongs to one of its teams.
+  final String? splitName;
   final bool isSelected;
   final bool isInCall;
 
@@ -1434,6 +1447,7 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    final isTeam = splitName != null;
     Widget status(String text) =>
         Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
     return ListButton(
@@ -1444,13 +1458,15 @@ class _ChannelRow extends StatelessWidget {
       ),
       text: channel.name,
       mayCut: true,
-      sign: temporary != null
+      sign: temporary != null && !isTeam
           ? TemporarySign(temporary, people: people)
           : isJoining || isInCall
           ? status(isJoining ? 'Joining…' : "You're here")
           : null,
       label: [
-        if (temporary == null)
+        if (splitName case final first?)
+          '${channel.name}, a team of $first'
+        else if (temporary == null)
           '${channel.name}, $kind channel'
         else ...[
           '${channel.name}, temporary $kind channel',
@@ -1468,7 +1484,7 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? CountBadge(channel.mentions)
-          : isJoining && temporary != null
+          : isJoining && temporary != null && !isTeam
           ? status('Joining…')
           : isRecorded
           ? RecordingMark(colour: palette.listDanger)

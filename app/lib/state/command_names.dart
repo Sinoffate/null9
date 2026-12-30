@@ -32,6 +32,7 @@ const commandNames = {
   'status',
   'stop',
   'streams',
+  'teams',
   'threads',
   'time',
   'tournaments',

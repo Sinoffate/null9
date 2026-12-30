@@ -16,6 +16,7 @@ import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../teams/team_models.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -169,6 +170,16 @@ sealed class LiveUpdate {
           userId: GameActivity.fromJson(activity as Json),
       },
       idle: {for (final id in json['idle'] as List? ?? const []) id as String},
+      splits: {
+        for (final MapEntry(key: channelId, value: split)
+            in (json['splits'] as Json? ?? const {}).entries)
+          channelId: SplitNow.fromJson(split as Json),
+      },
+      shownTeams: {
+        for (final MapEntry(key: channelId, value: shown)
+            in (json['shown_teams'] as Json? ?? const {}).entries)
+          channelId: ShownTeams.fromJson(shown as Json),
+      },
       guests: {
         for (final MapEntry(key: channelId, value: guests)
             in (json['guests'] as Json? ?? const {}).entries)
@@ -315,6 +326,8 @@ class LivePresence extends LiveUpdate {
     this.streams = const {},
     this.activities = const {},
     this.idle = const {},
+    this.splits = const {},
+    this.shownTeams = const {},
     this.guests = const {},
   });
 
@@ -330,6 +343,12 @@ class LivePresence extends LiveUpdate {
 
   /// Those who use none of their devices, and want others to know.
   final Set<String> idle;
+
+  /// The channels that are split into teams.
+  final Map<String, SplitNow> splits;
+
+  /// Teams that someone shows, by channel. Only for the people in that call.
+  final Map<String, ShownTeams> shownTeams;
 
   /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
   final Map<String, Map<String, Guest>> guests;

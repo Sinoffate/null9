@@ -23,6 +23,7 @@ import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
@@ -539,6 +540,20 @@ abstract interface class Null9Api implements FileSource {
   Future<void> cancelFile(String fileId);
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// Moves people of the call in a channel into teams, each in a channel of its own. Answers
+  /// what came of each of them.
+  Future<Map<String, MoveResult>> splitCall(String channelId, List<Team> teams);
+
+  /// Brings back everyone from the teams of a channel.
+  Future<Map<String, MoveResult>> endTeams(String channelId);
+
+  /// Says whether this person moves too, after being asked.
+  Future<void> answerTeams(String channelId, {required bool go});
+
+  /// Shows [teams] to everyone in the call, and moves nobody.
+  Future<void> showTeams(String channelId, List<Team> teams);
+  Future<void> hideTeams(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
