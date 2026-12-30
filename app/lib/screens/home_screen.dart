@@ -52,6 +52,7 @@ import 'channel_list.dart';
 import 'channel_settings.dart';
 import 'join_call.dart';
 import 'menu_parts.dart';
+import 'more_below.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'people_sidebar.dart';
@@ -670,111 +671,116 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.35,
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            // The first one, so that no other message can push it out of sight.
-            RecordingNotes(
-              recordings: _recordings,
-              calls: _session.calls,
-              onMute: () => CallActions(
-                context,
-                _session,
-                widget.settings,
-                _priority,
-              ).mute,
-              onLeave: () => unawaited(
-                CallActions(
+      child: MoreBelow(
+        background: context.palette.main,
+        hasButton: true,
+        builder: (scroll) => SingleChildScrollView(
+          controller: scroll,
+          child: Column(
+            children: [
+              // The first one, so that no other message can push it out of sight.
+              RecordingNotes(
+                recordings: _recordings,
+                calls: _session.calls,
+                onMute: () => CallActions(
                   context,
                   _session,
                   widget.settings,
                   _priority,
-                ).leave(),
+                ).mute,
+                onLeave: () => unawaited(
+                  CallActions(
+                    context,
+                    _session,
+                    widget.settings,
+                    _priority,
+                  ).leave(),
+                ),
               ),
-            ),
-            if (_whispers case final whispers?)
-              WhisperNotes(whispers: whispers),
-            for (final (notice, onDismiss) in [
-              (widget.app.notice, widget.app.dismissNotice),
-              (_session.voice.notice, _session.voice.dismissNotice),
-            ])
-              if (notice != null)
+              if (_whispers case final whispers?)
+                WhisperNotes(whispers: whispers),
+              for (final (notice, onDismiss) in [
+                (widget.app.notice, widget.app.dismissNotice),
+                (_session.voice.notice, _session.voice.dismissNotice),
+              ])
+                if (notice != null)
+                  Padding(
+                    padding: context.palette.notice,
+                    child: Note(
+                      text: notice,
+                      action: OutlinedButton(
+                        onPressed: onDismiss,
+                        child: const Text('OK'),
+                      ),
+                    ),
+                  ),
+              if (_session.callNotice != null)
+                Padding(
+                  padding: context.palette.notice,
+                  child: CallEnded(session: _session, onGoBack: _goBackToCall),
+                ),
+              MovedAwayNote(session: _session),
+              ViewerQuestion(session: _session),
+              // Beside the picture it says so in place of it.
+              if (_pane != _Pane.watching)
+                for (final share in _watching.state.value.watched)
+                  if (share.phase == WatchPhase.ended &&
+                      (share.streamId == null ||
+                          share.streamId != _shownStream?.id))
+                    if (noteOf(
+                          share,
+                          isInCall: _session.callChannel?.id == share.channelId,
+                        )
+                        case final note?)
+                      Padding(
+                        padding: context.palette.notice,
+                        child: Note(
+                          icon: Icons.monitor,
+                          text: ['${screenOf(share)}: ', note.title].join(),
+                          action: OutlinedButton(
+                            onPressed: () => _watching.close(share),
+                            child: const Text('Close'),
+                          ),
+                        ),
+                      ),
+              BlockedNotes(session: _session),
+              TrustNote(checks: _session.codeChecks),
+              PriorityNote(
+                priority: _priority,
+                onSettings: () => _showSettings(soundPage),
+              ),
+              if (widget.updates.hasNews)
                 Padding(
                   padding: context.palette.notice,
                   child: Note(
-                    text: notice,
-                    action: OutlinedButton(
-                      onPressed: onDismiss,
-                      child: const Text('OK'),
-                    ),
-                  ),
-                ),
-            if (_session.callNotice != null)
-              Padding(
-                padding: context.palette.notice,
-                child: CallEnded(session: _session, onGoBack: _goBackToCall),
-              ),
-            MovedAwayNote(session: _session),
-            ViewerQuestion(session: _session),
-            // Beside the picture it says so in place of it.
-            if (_pane != _Pane.watching)
-              for (final share in _watching.state.value.watched)
-                if (share.phase == WatchPhase.ended &&
-                    (share.streamId == null ||
-                        share.streamId != _shownStream?.id))
-                  if (noteOf(
-                        share,
-                        isInCall: _session.callChannel?.id == share.channelId,
-                      )
-                      case final note?)
-                    Padding(
-                      padding: context.palette.notice,
-                      child: Note(
-                        icon: Icons.monitor,
-                        text: ['${screenOf(share)}: ', note.title].join(),
-                        action: OutlinedButton(
-                          onPressed: () => _watching.close(share),
-                          child: const Text('Close'),
+                    icon: Icons.system_update_outlined,
+                    text: 'Null9 ${widget.updates.found.first.version} is out.',
+                    action: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _showUpdate,
+                          child: const Text('See'),
                         ),
-                      ),
+                        IconButton(
+                          tooltip: 'Not now',
+                          onPressed: widget.updates.dismiss,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
                     ),
-            BlockedNotes(session: _session),
-            TrustNote(checks: _session.codeChecks),
-            PriorityNote(
-              priority: _priority,
-              onSettings: () => _showSettings(soundPage),
-            ),
-            if (widget.updates.hasNews)
-              Padding(
-                padding: context.palette.notice,
-                child: Note(
-                  icon: Icons.system_update_outlined,
-                  text: 'Null9 ${widget.updates.found.first.version} is out.',
-                  action: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      OutlinedButton(
-                        onPressed: _showUpdate,
-                        child: const Text('See'),
-                      ),
-                      IconButton(
-                        tooltip: 'Not now',
-                        onPressed: widget.updates.dismiss,
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
                   ),
                 ),
-              ),
-            if (_session.liveStatus.value
-                case LiveStatus(isConnected: false, :final retryAt?)
-                when _session.problem == null)
-              Padding(
-                padding: context.palette.notice,
-                child: _OfflineNote(session: _session, retryAt: retryAt),
-              ),
-          ],
+              if (_session.liveStatus.value
+                  case LiveStatus(isConnected: false, :final retryAt?)
+                  when _session.problem == null)
+                Padding(
+                  padding: context.palette.notice,
+                  child: _OfflineNote(session: _session, retryAt: retryAt),
+                ),
+            ],
+          ),
         ),
       ),
     ),
@@ -1262,6 +1268,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         hasTopic: hasTopic,
       ),
       callBar: _callBar,
+      notifications: widget.notifications.store,
     );
     return Column(
       children: [

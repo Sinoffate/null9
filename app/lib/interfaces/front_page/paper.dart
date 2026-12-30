@@ -1,0 +1,96 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/look.dart';
+import '../../theme/palette.dart';
+import '../../theme/people_look.dart';
+import '../scene_fonts.dart';
+
+/// Every colour of the front page, which has two editions. It has its own instead of those
+/// of the theme, because the paper is the point of it.
+@immutable
+class Paper {
+  const Paper._({
+    required this.name,
+    required this.sheet,
+    required this.ink,
+    required this.faded,
+    required this.red,
+  });
+
+  static const day = Paper._(
+    name: 'Morning',
+    sheet: Color(0xFFECEAE6),
+    ink: Color(0xFF141414),
+    faded: Color(0xFF55524D),
+    red: Color(0xFFB3200F),
+  );
+  static const night = Paper._(
+    name: 'Evening',
+    sheet: Color(0xFF141414),
+    ink: Color(0xFFF0EFEC),
+    faded: Color(0xFFB4B0A8),
+    red: Color(0xFFFF7A68),
+  );
+
+  /// Behind what is new or live, with [onStamp] on it, in both editions.
+  static const stamp = Color(0xFFE4412F), onStamp = Color(0xFF160504);
+
+  final String name;
+  final Color sheet;
+  final Color ink;
+
+  /// For what matters less.
+  final Color faded;
+
+  /// For a few words on the sheet.
+  final Color red;
+
+  /// What the app's own parts on the page are drawn with. Made once, because the app's
+  /// buttons fade from one theme to the next, even if both are the same.
+  ThemeData get theme => _themes[this] ??= _makeTheme();
+
+  ThemeData _makeTheme() {
+    final theme = Palette.of(
+      Look(
+        name: 'Front page',
+        list: sheet,
+        background: sheet,
+        text: ink,
+        accent: red,
+        corners: Corners.square,
+      ),
+    ).theme;
+    return theme.copyWith(
+      extensions: [
+        ...theme.extensions.values,
+        PeopleLook(name: labelText(17, ink)),
+      ],
+    );
+  }
+
+  static final _themes = <Paper, ThemeData>{};
+}
+
+const mastheadFont = SceneFont.masthead;
+const headlineFont = SceneFont.oldStandard;
+const labelFont = SceneFont.oswald;
+
+/// For headlines. The app's letters stand in for those that the font lacks.
+TextStyle headlineText(double size, Color colour) => TextStyle(
+  fontFamily: headlineFont.family,
+  fontFamilyFallback: const [Palette.textFont],
+  fontWeight: FontWeight.w700,
+  fontSize: size,
+  height: 1.08,
+  color: colour,
+);
+
+/// For the page's own words.
+TextStyle labelText(double size, Color colour) => TextStyle(
+  fontFamily: labelFont.family,
+  fontFamilyFallback: const [Palette.textFont],
+  fontWeight: FontWeight.w600,
+  fontSize: size,
+  height: 1.25,
+  color: colour,
+);

@@ -10,7 +10,10 @@ enum SceneFont {
   limelight('Limelight', 'Limelight'),
   josefinSans('Josefin Sans', 'JosefinSans'),
   baloo2('Baloo 2', 'Baloo2'),
-  pixelifySans('Pixelify Sans', 'PixelifySans');
+  pixelifySans('Pixelify Sans', 'PixelifySans'),
+  masthead('Null9 Masthead', 'Null9Masthead'),
+  oldStandard('Old Standard TT', 'OldStandardTT'),
+  oswald('Oswald', 'Oswald');
 
   const SceneFont(this.family, this._file);
 

@@ -17,6 +17,7 @@ import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
+import '../theme/people_look.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
@@ -371,13 +372,17 @@ class MessageFrame extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: authorId == deletedAccountId
-                            ? palette.muted
-                            : nameColour,
-                      ),
+                      style:
+                          (PeopleLook.of(context)?.name ??
+                                  const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ))
+                              .copyWith(
+                                color: authorId == deletedAccountId
+                                    ? palette.muted
+                                    : nameColour,
+                              ),
                     ),
                     Text(timeOf(context, time), style: small),
                     if (detail case final detail?) Text(detail, style: small),

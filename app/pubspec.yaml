@@ -80,6 +80,12 @@ flutter:
     - fonts/OFL-JosefinSans.txt
     - fonts/Baloo2.ttf
     - fonts/OFL-Baloo2.txt
+    - fonts/Null9Masthead.ttf
+    - fonts/OFL-Null9Masthead.txt
+    - fonts/OldStandardTT.ttf
+    - fonts/OFL-OldStandardTT.txt
+    - fonts/Oswald.ttf
+    - fonts/OFL-Oswald.txt
     - fonts/PixelifySans.ttf
     - fonts/OFL-PixelifySans.txt
 

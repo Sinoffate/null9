@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../theme/palette.dart';
+import '../theme/people_look.dart';
 
 /// The Null9 sign: a crossed zero and a nine.
 class Mark extends StatelessWidget {
@@ -70,8 +71,10 @@ class Avatar extends StatelessWidget {
   final double size;
 
   /// The rounding of a picture of this size.
-  static BorderRadius cornersOf(double size) =>
-      BorderRadius.circular(size * 0.28);
+  static BorderRadius cornersOf(BuildContext context, double size) =>
+      PeopleLook.of(context) == null
+      ? BorderRadius.circular(size * 0.28)
+      : BorderRadius.zero;
 
   static const _colours = [
     Color(0xFFFF9F80),
@@ -97,7 +100,7 @@ class Avatar extends StatelessWidget {
           color: isGone
               ? context.palette.line
               : _colours[sum % _colours.length],
-          borderRadius: cornersOf(size),
+          borderRadius: cornersOf(context, size),
         ),
         child: Text(
           isGone ? '' : name.characters.firstOrNull?.toUpperCase() ?? '?',

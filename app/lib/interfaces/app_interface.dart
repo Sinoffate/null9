@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../state/settings.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
+import 'front_page/front_page_interface.dart';
 import 'game/game_interface.dart';
 import 'interface_host.dart';
 import 'radio/radio_interface.dart';
@@ -54,6 +55,7 @@ final interfaces = <AppInterface>[
   radioInterface,
   diveInterface,
   gameInterface,
+  frontPageInterface,
 ];
 
 /// Whether there is anything to choose from. A phone has its own layout.
