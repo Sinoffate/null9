@@ -22,7 +22,7 @@ before opening a server to the public.
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
-| Messages, files and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Messages, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
@@ -34,7 +34,10 @@ before opening a server to the public.
 | The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
-The server does not record calls. Backups hold copies of everything in the database, for as long as
+The server does not record calls. A [voice message](security-model.md#voice-messages) in a channel
+is different: it is a recording that the host keeps and can listen to, until someone deletes it.
+COPPA counts a recording of a child's voice as personal information. The app says who can listen
+each time someone records one. Backups hold copies of everything in the database, for as long as
 the host keeps them. People's own devices keep what they saved, and a host cannot delete that.
 
 ## Rules for every feature
