@@ -1,0 +1,113 @@
+# Extension trial
+
+This tries whether add-ons that people write for Null9 can run without being able to reach
+anything, for [#598](https://github.com/Sinoffate/null9/issues/598). The
+[plan](../../docs/plans/saves-looks-and-extensions.md#extensions) has the rules. Nothing here is
+part of the app.
+
+- `null9-extension` is the locked program. It takes one add-on, answers once and ends.
+- `launch.rs` is the app's side. It starts that program and believes nothing that it says.
+- `break-out` stands for an add-on that has broken out of the engine. Only the tests use it.
+
+## Result
+
+**It works on Linux and Windows, and a run is too short to notice.** What speaks against it is
+that nobody has audited this version of the engine, see [below](#the-engine).
+
+WINDOWS_RESULTS
+
+## How it is locked in
+
+```text
+app: launch.rs ──add-on, text──▶ null9-extension: Wasmi ──▶ add-on
+     checks    ◀──plain text───
+```
+
+There are two walls. The first is WebAssembly: an add-on only has its own memory and the
+functions that we give it. The second is for the day when someone finds a hole in the first. The
+system then stops what the program itself tries:
+
+| | Linux | Windows |
+| --- | --- | --- |
+| How | The program gives up all calls to the system but nine, before it says that it is ready | The app starts it in an AppContainer without any permission |
+| Files, network, other programs | No call that opens, connects or starts | Refused by the container and the job |
+| New machine code | Refused | Refused |
+| Memory | 128 MB | 128 MB |
+| What is left | Two pipes to the app | Two pipes to the app, and the part of Windows that every program needs |
+
+- **No lock, no add-on.** The app sends nothing before the program has said that it is locked in.
+- **The app's environment** stays out, and so does everything else that the app has open.
+- **Each run is a new program,** so nothing stays from the one before.
+- **After 5 seconds** the app ends the program, whatever it is doing.
+
+## What an add-on can do
+
+An add-on is one WebAssembly file of up to 1 MB. [shout.wat](tests/shout.wat) is a whole one. It
+exports its `memory` and a function `run`, and imports what it needs from `null9`:
+
+| Import | Is it a right? | What it does |
+| --- | --- | --- |
+| `typed_text(at, room) -> size` | Yes | Writes what the person typed to `at`, up to `room` bytes, and says how long all of it is |
+| `message_text(at, room) -> size` | Yes | The same with the words of one message |
+| `answer(at, size)` | No, every add-on may | Takes the answer |
+
+**The imports are the rights.** An add-on can't use what it doesn't import, so what the app shows
+can't be wrong or left out. Anything else that it imports makes the program refuse it, before any
+of it runs. The locked program reads the imports, too, because a strange file should not be taken
+apart inside the app.
+
+| Limit | Value | What happens |
+| --- | --- | --- |
+| Work | 500 million steps, under a second | Stopped |
+| Memory | 16 MB | Stopped |
+| Text for it | 64 KB | The rest is cut off |
+| Answer | 16 KB of plain text | Refused if it is longer, or has control or invisible characters |
+
+## The engine
+
+[Wasmi](https://github.com/wasmi-labs/wasmi) 2.0.6 runs the add-on step by step and makes no
+machine code. That is why the system can forbid new machine code.
+
+- **Licences:** Wasmi and all that it brings in are under MIT or Apache 2.0. `seccompiler`, for the
+  lock on Linux, is under Apache 2.0 or BSD 3-Clause. `cargo deny` allows only these.
+- **Known problems:** none in RustSec for these versions, checked on 2026-12-30.
+- **Audits:** its page names two, of versions 0.31 and 0.36 to 0.38. Version 2 has a new core, and
+  we found no audit of it. So the second wall is not optional.
+- **What it brings in:** 7 small packages, and none that is for one system only.
+- **Left out:** its reader for add-ons as text, which only the tests use.
+
+## Size and speed
+
+Measured on 2026-12-30. Linux was a cloud machine with 4 cores, Windows one of GitHub's.
+
+| | Linux | Windows |
+| --- | --- | --- |
+SPEED_ROWS
+
+## Not known yet
+
+- **A real computer with Windows 10 or 11.** The tests ran on Windows Server 2025.
+- **Virus protection.** Windows [distrusted other programs of
+  ours](../../docs/plans/saves-looks-and-extensions.md) before. This one is not signed yet.
+- **How it looks inside a Flatpak or Snap.** The lock on Linux needs nothing from the desktop, but
+  we have not tried.
+- **Add-ons in other languages.** Rust and C can make files like this. We only wrote them by hand.
+
+## What a real version needs
+
+- A guide and a way to try an add-on without a server, as the plan says.
+- `security-engineer` decides whether an engine without a fresh audit is good enough behind the
+  second wall.
+- On Linux, writing to a program that has ended can end the app too, unless the app ignores the
+  signal for that. Rust programs do, Flutter's may not.
+
+## Test it
+
+```sh
+cd tests/extensions
+cargo test --release
+cargo build --release && cargo run --release --example measure
+```
+
+Each attempt to break out also runs without the lock, where it has to work. Otherwise the test
+would prove nothing.
