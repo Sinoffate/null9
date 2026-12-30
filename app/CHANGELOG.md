@@ -28,7 +28,7 @@ The first version of the app, for testing calls between a few people.
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
-  games to show. Discord may miss a game's details while this is on.
+  games to show, one by one or all at once. Discord may miss a game's details while this is on.
 - Poke someone who is online, with a few words if you like: right-click them in the list of
   people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
   pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
@@ -81,6 +81,9 @@ The first version of the app, for testing calls between a few people.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
+- Mute the notifications of one text channel, or of all text channels at once: right-click a
+  channel or the "Text" heading, or press the bell at the top of a channel. Unmuting brings your
+  earlier choices back. The person who runs the server has to update it first.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
 - Click a voice channel to join it, and click another one to move there, as muted as you
@@ -254,6 +257,8 @@ The first version of the app, for testing calls between a few people.
   brings you back.
 - Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
   with who is in the call and the call buttons. Not under Wayland.
+- The settings, search, streams and every menu and window now match the interface you chose,
+  with its colors, headings and backdrop.
 
 ### For people who run a server
 

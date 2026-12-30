@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../page_look.dart';
 
 /// Every colour and font of the campfire. They are its own and not those of the theme,
 /// because a fire needs the night around it.
@@ -68,5 +70,19 @@ abstract final class CampfireLook {
       text: ink,
       accent: gold,
     ),
+  );
+
+  /// The app's own pages.
+  static final pages = PageLook(
+    look: (_) => const Look(
+      name: 'Campfire pages',
+      list: branch,
+      background: Color(0xFF1C1322),
+      text: ink,
+      accent: gold,
+      scene: Scene.embers,
+      sceneColour: glowEdge,
+    ),
+    lettering: const Lettering(title: title, label: label),
   );
 }
