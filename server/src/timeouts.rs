@@ -17,13 +17,14 @@ use crate::{
     log::Entry,
     overrides,
     permissions::Permissions,
+    role_limits::Limit,
     text,
 };
 
 type State = axum::extract::State<App>;
 
 /// 28 days.
-const MAX_MINUTES: i32 = 28 * 24 * 60;
+pub const MAX_MINUTES: i64 = 28 * 24 * 60;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Timeout {
@@ -38,7 +39,7 @@ pub struct Timeout {
 
 #[derive(Deserialize)]
 pub struct Give {
-    minutes: i32,
+    minutes: i64,
     #[serde(default)]
     reason: String,
 }
@@ -76,6 +77,8 @@ pub async fn give(
     let reason = text::line("The reason", &body.reason, 200)?;
     let mut tx = app.db.begin().await?;
     let access = require_control(&mut tx, server_id, caller, user_id).await?;
+    let refusal = "That is longer than your roles let you time someone out.";
+    access.limits.require(Limit::TimeoutMinutes, body.minutes, refusal)?;
     Access::load(&mut tx, server_id, user_id).await?;
     let replaced: Option<(OffsetDateTime, String)> = sqlx::query_as(
         "SELECT until, reason FROM timeouts
@@ -88,7 +91,7 @@ pub async fn give(
     let (old_until, old_reason) = replaced.unzip();
     let timeout: Timeout = sqlx::query_as(
         "INSERT INTO timeouts (server_id, user_id, given_by, reason, until)
-         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))
+         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5::int))
          ON CONFLICT (server_id, user_id) DO UPDATE
              SET given_by = excluded.given_by, reason = excluded.reason,
                  created_at = excluded.created_at, until = excluded.until

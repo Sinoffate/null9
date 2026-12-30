@@ -87,7 +87,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// cannot search. It has a test of its own in `keys.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go.
 const OTHERS: &str = "
-    bans: server_id created_at
+    bans: server_id created_at until
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
     certificates: id public_key created_at last_used_at
@@ -113,11 +113,13 @@ const OTHERS: &str = "
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
-    roles: id server_id name position permissions color
+    roles: id server_id name position permissions color limit_timeout_minutes
+        limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
+        limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
-        max_cameras camera_max_height
+        max_cameras camera_max_height seerr_address
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
     settings: change

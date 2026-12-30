@@ -16,13 +16,15 @@ use crate::{
     extract::{Json, Path},
     log::Entry,
     permissions::Permissions,
+    role_limits::Limit,
     roles,
 };
 
 type State = axum::extract::State<App>;
 
 const INVITES_PER_SERVER: i64 = 200;
-const MAX_HOURS: i32 = 24 * 30;
+pub const MAX_HOURS: i64 = 24 * 30;
+pub const MAX_USES: i64 = 1000;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Invite {
@@ -41,8 +43,8 @@ pub struct Invite {
 #[derive(Deserialize)]
 #[serde(default)]
 pub struct Create {
-    expires_in_hours: i32,
-    max_uses: i32,
+    expires_in_hours: i64,
+    max_uses: i64,
     role_id: Option<Uuid>,
 }
 
@@ -84,7 +86,8 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
     }
     deletion::hold_off(db, user_id).await?;
     let banned: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM bans WHERE server_id = $1 AND user_id = $2)",
+        "SELECT EXISTS (SELECT FROM bans WHERE server_id = $1 AND user_id = $2
+             AND (until IS NULL OR until > now()))",
     )
     .bind(server_id)
     .bind(user_id)
@@ -139,16 +142,21 @@ pub async fn create(
     if !(1..=MAX_HOURS).contains(&body.expires_in_hours) {
         return invalid(format!("An invite lasts 1 to {MAX_HOURS} hours."));
     }
-    if !(1..=1000).contains(&body.max_uses) {
-        return invalid("An invite can be used 1 to 1000 times.");
+    if !(1..=MAX_USES).contains(&body.max_uses) {
+        return invalid(format!("An invite can be used 1 to {MAX_USES} times."));
     }
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, server_id).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     access.require(Permissions::CREATE_INVITES)?;
     if let Some(role_id) = body.role_id {
-        roles::require_giving(&mut tx, &access, role_id).await?;
+        let role = roles::require_giving(&mut tx, &access, role_id).await?;
+        roles::require_for_newcomers(&mut tx, &access, &role).await?;
     }
+    let refusal = "That is longer than your roles let an invite of yours last.";
+    access.limits.require(Limit::InviteHours, body.expires_in_hours, refusal)?;
+    let refusal = "That is more uses than your roles let an invite of yours have.";
+    access.limits.require(Limit::InviteUses, body.max_uses, refusal)?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM invites WHERE server_id = $1 AND expires_at > now()",
     )
@@ -160,7 +168,7 @@ pub async fn create(
     }
     let invite: Invite = sqlx::query_as(
         "INSERT INTO invites (id, code, server_id, created_by, expires_at, max_uses, role_id)
-         VALUES ($1, $2, $3, $4, now() + make_interval(hours => $5), $6, $7)
+         VALUES ($1, $2, $3, $4, now() + make_interval(hours => $5::int), $6::int, $7)
          RETURNING id, code, created_by, expires_at, max_uses, uses, role_id",
     )
     .bind(Uuid::now_v7())
