@@ -22,7 +22,6 @@ use uuid::Uuid;
 use crate::{
     App, accounts,
     auth::Caller,
-    config::Config,
     error::{Error, Result},
     extract::Json,
     presence::Everywhere,
@@ -31,6 +30,8 @@ use crate::{
 type State = axum::extract::State<App>;
 
 const EVERY: Duration = Duration::from_secs(60);
+/// For how many rounds a number may be missing before its warning ends.
+const MISSING: u32 = 10;
 /// How many of those make one row of the history.
 const ROUNDS_PER_ROW: u32 = 10;
 
@@ -86,14 +87,21 @@ const UPLOAD: Limits = Limits { watch: 15.0, act: 5.0, fine: 25.0, minutes: 10 }
 struct Gauge {
     limits: Limits,
     recent: VecDeque<f64>,
+    /// For how many rounds the server couldn't tell.
+    missing: u32,
 }
 
 impl Gauge {
     fn new(limits: Limits) -> Self {
-        Self { limits, recent: VecDeque::new() }
+        Self { limits, recent: VecDeque::new(), missing: 0 }
     }
 
-    fn hear(&mut self, left: f64) -> Level {
+    fn hear(&mut self, left: Option<f64>) -> Level {
+        let Some(left) = left else {
+            self.missing = self.missing.saturating_add(1);
+            return self.level();
+        };
+        self.missing = 0;
         if self.recent.len() == self.limits.minutes {
             self.recent.pop_front();
         }
@@ -117,12 +125,18 @@ impl Gauge {
 
     /// Adds a warning if this got worse, and takes it away once this is fine again.
     fn update(&self, about: About, warnings: &mut Vec<Warning>) {
+        if self.missing >= MISSING {
+            // Nobody knows any more, such as after a change to the settings.
+            warnings.retain(|warning| warning.about != about);
+            return;
+        }
         let level = self.level();
         let before = warnings.iter().find(|warning| warning.about == about);
         if level > before.map_or(Level::Fine, |warning| warning.level) {
             tracing::warn!(?about, ?level, "this machine is running short");
             warnings.retain(|warning| warning.about != about);
-            let at = OffsetDateTime::now_utc();
+            // The database keeps no more than this.
+            let at = OffsetDateTime::now_utc().truncate_to_microsecond();
             warnings.push(Warning { about, id: Uuid::now_v7(), level, at });
         } else if self.has_all(|left| left >= self.limits.fine) {
             warnings.retain(|warning| warning.about != about);
@@ -132,9 +146,9 @@ impl Gauge {
 
 /// In bytes, as `df` and `free` count it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-struct Space {
-    used: u64,
-    free: u64,
+pub struct Space {
+    pub used: u64,
+    pub free: u64,
 }
 
 impl Space {
@@ -149,22 +163,22 @@ fn percent(part: u64, all: u64) -> f64 {
 
 /// What only ever goes up while the machine runs.
 #[derive(Clone, Copy)]
-struct Counters {
-    at: Instant,
-    processor: Option<Ticks>,
-    network: Option<Bytes>,
+pub struct Counters {
+    pub at: Instant,
+    pub processor: Option<Ticks>,
+    pub network: Option<Bytes>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Ticks {
-    idle: u64,
-    all: u64,
+pub struct Ticks {
+    pub idle: u64,
+    pub all: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Bytes {
-    sent: u64,
-    received: u64,
+pub struct Bytes {
+    pub sent: u64,
+    pub received: u64,
 }
 
 impl Counters {
@@ -190,13 +204,36 @@ impl Counters {
     }
 }
 
+/// The machine to look at. Tests use one that is made up, because how full the real one is
+/// must not change what they find.
+#[derive(Clone)]
+pub struct Machine {
+    pub look: Arc<dyn Fn() -> Look + Send + Sync>,
+    pub every: Duration,
+    /// How much its line can send, as its owner says.
+    pub upload_mbps: Option<i64>,
+}
+
+impl Machine {
+    /// This one. `database` is a folder on the disk that holds the database.
+    pub fn real(
+        files: Option<PathBuf>,
+        database: Option<PathBuf>,
+        upload_mbps: Option<i64>,
+    ) -> Self {
+        let look = move || Look::take(files.as_deref(), database.as_deref());
+        Self { look: Arc::new(look), every: EVERY, upload_mbps }
+    }
+}
+
 /// One look at the machine.
-struct Look {
-    files: Option<Space>,
-    database: Option<Space>,
-    same_disk: bool,
-    memory: Option<Space>,
-    counters: Counters,
+#[derive(Clone)]
+pub struct Look {
+    pub files: Option<Space>,
+    pub database: Option<Space>,
+    pub same_disk: bool,
+    pub memory: Option<Space>,
+    pub counters: Counters,
 }
 
 impl Look {
@@ -406,12 +443,12 @@ pub async fn history(app: State, caller: Caller) -> Result<Json<Vec<Row>>> {
 /// Looks at the machine again and again, for ever.
 pub async fn watch(app: App) {
     let mut has_failed = false;
-    let mut ticks = clock::interval(EVERY);
+    let mut ticks = clock::interval(app.config.machine.every);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut watcher = loop {
         ticks.tick().await;
         match load(&app.db).await {
-            Ok(warnings) => break Watcher::new(&app.config, warnings),
+            Ok(warnings) => break Watcher::new(app.config.machine.clone(), warnings),
             Err(error) => tracing::warn!(?error, "could not load what the host was warned about"),
         }
     };
@@ -426,8 +463,7 @@ pub async fn watch(app: App) {
 }
 
 struct Watcher {
-    files_dir: Option<PathBuf>,
-    database_disk: Option<PathBuf>,
+    machine: Machine,
     /// In bytes a second.
     most_upload: Option<u64>,
     files: Gauge,
@@ -446,11 +482,10 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn new(config: &Config, warnings: Vec<Warning>) -> Self {
+    fn new(machine: Machine, warnings: Vec<Warning>) -> Self {
         Self {
-            files_dir: config.files.as_ref().map(|files| files.dir.clone()),
-            database_disk: config.database_disk.clone(),
-            most_upload: config.upload_mbps.map(|mbps| mbps.unsigned_abs() * 1_000_000 / 8),
+            most_upload: machine.upload_mbps.map(|mbps| mbps.unsigned_abs() * 1_000_000 / 8),
+            machine,
             files: Gauge::new(DISK),
             database: Gauge::new(DISK),
             memory: Gauge::new(MEMORY),
@@ -466,9 +501,8 @@ impl Watcher {
     }
 
     async fn round(&mut self, app: &App) -> Result<()> {
-        let (files, database) = (self.files_dir.clone(), self.database_disk.clone());
-        let look = move || Look::take(files.as_deref(), database.as_deref());
-        let look = tokio::task::spawn_blocking(look)
+        let look = Arc::clone(&self.machine.look);
+        let look = tokio::task::spawn_blocking(move || look())
             .await
             .map_err(|_| Error::Internal("could not look at the machine".into()))?;
         let calls = InCalls::count(&app.presence.borrow());
@@ -494,24 +528,24 @@ impl Watcher {
         let processor = before.and_then(|before| look.counters.processor_used(&before));
         let network = before.and_then(|before| look.counters.network(&before));
         let rate = |gauge: &mut Gauge, space: Option<Space>| {
-            space.map(|amount| Rated { amount, state: gauge.hear(amount.left()) })
+            let state = gauge.hear(space.map(Space::left));
+            space.map(|amount| Rated { amount, state })
         };
+        let processor_state = self.processor.hear(processor.map(|used| 100.0 - used));
+        let sent = network.zip(self.most_upload);
+        let upload_state =
+            self.upload.hear(sent.map(|(bytes, most)| 100.0 - percent(bytes.sent, most)));
         let now = Now {
             at: OffsetDateTime::now_utc(),
             files: rate(&mut self.files, look.files),
             database: rate(&mut self.database, look.database),
             same_disk: look.same_disk,
             memory: rate(&mut self.memory, look.memory),
-            processor: processor.map(|used| Rated {
-                amount: Processor { used },
-                state: self.processor.hear(100.0 - used),
-            }),
+            processor: processor
+                .map(|used| Rated { amount: Processor { used }, state: processor_state }),
             network: network.map(|Bytes { sent, received }| Rated {
                 amount: Network { sent, received, most: self.most_upload },
-                state: match self.most_upload {
-                    Some(most) => self.upload.hear(100.0 - percent(sent, most)),
-                    None => Level::Fine,
-                },
+                state: upload_state,
             }),
             calls,
         };
@@ -523,9 +557,6 @@ impl Watcher {
             self.warnings.retain(|warning| warning.about != About::Files);
         } else {
             self.files.update(About::Files, &mut self.warnings);
-        }
-        if self.most_upload.is_none() {
-            self.warnings.retain(|warning| warning.about != About::Upload);
         }
         now
     }
@@ -595,7 +626,7 @@ mod tests {
         let levels = left
             .iter()
             .map(|left| {
-                gauge.hear(*left);
+                gauge.hear(Some(*left));
                 gauge.update(About::Files, &mut warnings);
                 ids.extend(warnings.iter().map(|warning| warning.id));
                 assert!(warnings.len() <= 1);
@@ -643,9 +674,8 @@ mod tests {
             memory: None,
             counters: none,
         };
-        let config = config();
         let about = |same_disk| {
-            let mut watcher = Watcher::new(&config, Vec::new());
+            let mut watcher = Watcher::new(machine(), Vec::new());
             let now = watcher.judge(&look(same_disk), InCalls::default());
             assert_eq!(now.files.unwrap().state, Level::Watch);
             watcher.warnings.iter().map(|warning| warning.about).collect::<Vec<_>>()
@@ -669,7 +699,7 @@ mod tests {
                 network: Some(Bytes { sent: minute * 60 * 900_000, received: 0 }),
             },
         };
-        let mut watcher = Watcher::new(&config(), Vec::new());
+        let mut watcher = Watcher::new(machine(), Vec::new());
         for minute in 0..10 {
             watcher.judge(&look(minute), InCalls::default());
         }
@@ -680,20 +710,22 @@ mod tests {
         assert_eq!(watcher.warnings[0].about, About::Upload);
     }
 
-    fn config() -> Config {
-        Config {
-            listen: ([127, 0, 0, 1], 0).into(),
-            trusted_proxies: Vec::new(),
-            calls: None,
-            files: None,
-            about: Default::default(),
-            setup_code: None,
-            two_factor_key: None,
-            update_dir: None,
-            domain: None,
-            database_disk: None,
-            upload_mbps: Some(8),
-        }
+    fn machine() -> Machine {
+        Machine::real(None, None, Some(8))
+    }
+
+    #[test]
+    fn a_warning_ends_when_nobody_can_tell_any_more() {
+        let (mut gauge, mut warnings) = (Gauge::new(DISK), Vec::new());
+        gauge.hear(Some(10.0));
+        let mut left = || {
+            gauge.update(About::Files, &mut warnings);
+            gauge.hear(None);
+            warnings.len()
+        };
+        // Not when it fails once.
+        assert!((0..MISSING).all(|_| left() == 1));
+        assert_eq!(left(), 0);
     }
 
     #[test]

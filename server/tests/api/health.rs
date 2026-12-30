@@ -1,10 +1,18 @@
-use std::{process::Command, time::Duration};
+use std::{
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+    time::Duration,
+};
 
+use null9_server::health::Machine;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::time;
 
-use crate::common::{Client, TestServer};
+use crate::common::{Client, TestServer, machine_with};
 
 /// The first look at the machine takes a moment.
 async fn health(client: &Client) -> Value {
@@ -34,7 +42,9 @@ async fn warned_before(db: &PgPool) -> Value {
 
 #[sqlx::test]
 async fn only_people_who_run_the_machine_see_how_it_does(db: PgPool) {
-    let server = TestServer::start(db).await;
+    let disk = std::env::temp_dir();
+    let machine = Machine::real(Some(disk.clone()), Some(disk.clone()), None);
+    let server = TestServer::start_on(db, machine).await;
     let ann = server.admin("ann").await;
     let (id, _) = ann.create_server().await;
     let ben = server.join(&ann, &id, "ben").await;
@@ -49,7 +59,7 @@ async fn only_people_who_run_the_machine_see_how_it_does(db: PgPool) {
     assert!(shown["memory"]["free"].as_i64().unwrap() > 0);
 
     // The same as the machine's own tool says, give or take what other programs do meanwhile.
-    let df = Command::new("df").args(["-B1", "--output=used,avail"]).arg(&server.files).output();
+    let df = Command::new("df").args(["-B1", "--output=used,avail"]).arg(&disk).output();
     let df = String::from_utf8(df.unwrap().stdout).unwrap();
     let df: Vec<i64> = df.split_whitespace().skip(2).map(|n| n.parse().unwrap()).collect();
     for (name, theirs) in [("used", df[0]), ("free", df[1])] {
@@ -105,4 +115,42 @@ async fn do_not_disturb_keeps_warnings_from_the_phone(db: PgPool) {
     health(&ann).await;
     ann.put("/me/do-not-disturb", json!({ "on": true })).await.ok(204);
     assert_eq!(ann.quiet().await.next().await, json!({ "notices": [] }));
+}
+
+#[sqlx::test]
+async fn a_disk_that_fills_up_is_told_at_once_and_only_once(db: PgPool) {
+    let free = Arc::new(AtomicU64::new(50));
+    let machine = {
+        let free = Arc::clone(&free);
+        machine_with(move || free.load(Relaxed))
+    };
+    let mut server = TestServer::start_on(db.clone(), machine.clone()).await;
+    let ann = server.admin("ann").await;
+    let mut live = ann.live(json!({})).await;
+    live.next_of("ready").await;
+
+    free.store(10, Relaxed);
+    let told = live.next_of("health").await["warnings"].take();
+    assert_eq!((&told[0]["about"], &told[0]["level"]), (&json!("database"), &json!("watch")));
+    assert_eq!(told.as_array().unwrap().len(), 1);
+
+    // Wait until it is saved, and more: 11 looks make a row of the history.
+    let rows = async || ann.get("/health/history").await.ok(200).as_array().unwrap().clone();
+    while rows().await.is_empty() {
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(rows().await[0]["people"], 0);
+    server.stop().await;
+    let server = TestServer::start_on(db, machine).await;
+    let ann = ann.on(&server);
+    assert_eq!(health(&ann).await["warnings"], told);
+
+    let mut live = ann.live(json!({})).await;
+    live.next_of("ready").await;
+    assert_eq!(live.next_of("health").await["warnings"], told);
+    free.store(50, Relaxed);
+    assert_eq!(live.next_of("health").await["warnings"], json!([]));
+    free.store(10, Relaxed);
+    let again = live.next_of("health").await["warnings"].take();
+    assert_ne!(again[0]["id"], told[0]["id"]);
 }

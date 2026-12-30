@@ -39,7 +39,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
-mod health;
+pub mod health;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -202,12 +202,13 @@ pub async fn serve(
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
-        tokio::spawn(health::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
     }
+    // After the folder for files is there.
+    background.push(tokio::spawn(health::watch(app.clone())));
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, service)

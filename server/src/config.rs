@@ -1,6 +1,6 @@
 use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
-use crate::{about::About, setup::Code};
+use crate::{about::About, health::Machine, setup::Code};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -21,10 +21,7 @@ pub struct Config {
     pub update_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
-    /// A folder on the disk that holds the database, to see how full that is.
-    pub database_disk: Option<PathBuf>,
-    /// How much the line of this machine can send, as its owner says.
-    pub upload_mbps: Option<i64>,
+    pub machine: Machine,
 }
 
 #[derive(Clone)]
@@ -109,6 +106,8 @@ impl Config {
             Some(_) => Some(amount("NULL9_UPLOAD_MBPS", 1)?),
             None => None,
         };
+        let files_dir = files.as_ref().map(|files| files.dir.clone());
+        let machine = Machine::real(files_dir, database_disk, upload_mbps);
         Ok(Self {
             listen,
             trusted_proxies,
@@ -120,8 +119,7 @@ impl Config {
             two_factor_key,
             update_dir,
             domain,
-            database_disk,
-            upload_mbps,
+            machine,
         })
     }
 }

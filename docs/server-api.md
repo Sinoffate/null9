@@ -123,7 +123,7 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 - A part is `null` where the server can't tell. `processor` and `network` need a second look,
   so they are missing in the first minute. Until the first look, the answer is `503`.
 - Disks are counted like `df` does. The network is the machine's connection to the internet,
-  with everything else that uses it.
+  with everything else that uses it. It is `null` on a machine that reaches the internet only over IPv6.
 - `GET /health/history` is a list, oldest first, with a row for every 10 minutes: `at`,
   `files_free`, `database_free`, `memory_free`, `processor_used`, `sent`, `received`, `people` and
   `streams`. The disks and the memory are as they were at that moment, the processor and the network the average, and
@@ -132,13 +132,14 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `about` | `watch` | `act` | Over again |
 | --- | --- | --- | --- |
 | `files`, `database` | 15% free or less | 5% or less | 17% or more |
-| `memory` | 10% free or less for 10 minutes | 5% or less | 15% or more for 10 minutes |
-| `upload` | 85% of `most` or more for 10 minutes | 95% or more | 75% or less for 10 minutes |
+| `memory` | 10% free or less for 10 minutes | 5% or less for 10 minutes | 15% or more for 10 minutes |
+| `upload` | 85% of `most` or more for 10 minutes | 95% or more for 10 minutes | 75% or less for 10 minutes |
 
 Each warning has `about`, `id`, `level`, which is `watch` or `act`, and `at`. It keeps its `id`, also after a
 restart, until it is over or gets worse. So an app shows each `id` once. If both disks are the same one, only
 `database` comes. Devices of accounts with `is_admin` hear of warnings at once, over `/live` and the
-[quiet connection](#the-quiet-connection-for-phones).
+[quiet connection](#the-quiet-connection-for-phones). If no `health` message follows `ready`, there are no
+warnings, so forget the ones from before.
 
 ### Two-factor sign-in
 

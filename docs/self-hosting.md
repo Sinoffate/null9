@@ -422,10 +422,20 @@ NULL9_UPLOAD_MBPS=40
 ```
 
 - It counts everything that the machine sends, also to other devices at home and from other programs.
-- The numbers stay in the database for 7 days. They never say who was in a call, and nothing leaves the machine.
+- The numbers stay in the database for 7 days. They say how many people were in calls, never who, and nothing leaves the machine.
 - If the whole machine is off, it can't warn you.
+- On a disk with ZFS, Linux counts its cache as used memory, so a warning about memory can come too early.
 - The disk of the database is measured where Docker keeps its volumes. If you moved the `database` volume alone to
-  another disk, set `NULL9_DATABASE_DISK` to a folder that the server can see on that disk.
+  another disk, put this in `deploy/compose.override.yaml`, with any folder on that disk:
+
+  ```yaml
+  services:
+    server:
+      environment:
+        NULL9_DATABASE_DISK: /database-disk
+      volumes:
+        - /mnt/other-disk/empty-folder:/database-disk:ro
+  ```
 
 ### Say who runs it
 

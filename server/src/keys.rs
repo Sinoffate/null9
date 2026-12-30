@@ -911,8 +911,7 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
-            database_disk: None,
-            upload_mbps: None,
+            machine: crate::health::Machine::real(None, None, None),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
