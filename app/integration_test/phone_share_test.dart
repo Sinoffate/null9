@@ -58,6 +58,14 @@ Future<void> _join(LiveKitCallService person, String token) {
   return joined.future;
 }
 
+Map<dynamic, dynamic> _short(Map<dynamic, dynamic> report) => {
+  for (final MapEntry(:key, :value) in report.entries)
+    if (RegExp(
+      '^(frame|key|packets(Sent|Rec)|pli|nack|qualityLim.*n\$|enc.*Impl|active|width|height)',
+    ).hasMatch('\$key'))
+      key: value,
+};
+
 extension on LiveKitCallService {
   VideoTrack? get _picture => room?.remoteParticipants.values
       .expand((person) => person.videoTrackPublications)
@@ -128,10 +136,18 @@ void main() {
       'b sees the share',
       () => b.state.value.shares.any((share) => share.isEncrypted),
     );
-    await _until(
-      'b gets a picture held upright, of 720 columns',
-      () => b.seesPicture((width, height) => height > width && width == 720),
-    );
+    var looks = 0;
+    await _until('b gets a picture held upright, of 720 columns', () async {
+      if (++looks % 25 == 0) {
+        final sent = a.room!.localParticipant!.videoTrackPublications.first;
+        debugPrint(
+          'COMES ${_short(await b.pictureReport())}\n'
+          'GOES ${[for (final report in await sent.track!.sender!.getStats())
+            if (report.type == 'outbound-rtp' || report.type == 'media-source') _short(report.values)]}',
+        );
+      }
+      return b.seesPicture((width, height) => height > width && width == 720);
+    });
   }
 
   Future<void> expectEnd(String? why) async {
