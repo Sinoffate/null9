@@ -13,6 +13,7 @@ pub mod obs;
 pub mod previews;
 mod process;
 pub mod protocol;
+pub mod rebuild;
 mod recorder;
 pub mod run;
 pub mod share;
