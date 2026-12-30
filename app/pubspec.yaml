@@ -82,6 +82,10 @@ flutter:
     - fonts/OFL-Baloo2.txt
     - fonts/Grandstander.ttf
     - fonts/OFL-Grandstander.txt
+    - fonts/DotGothic16-Regular.ttf
+    - fonts/OFL-DotGothic16.txt
+    - fonts/ZenOldMincho-Medium.ttf
+    - fonts/OFL-ZenOldMincho.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

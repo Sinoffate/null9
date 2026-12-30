@@ -5,6 +5,7 @@ import '../state/settings.dart';
 import 'interface_host.dart';
 import 'campfire/campfire_interface.dart';
 import 'dive/dive_interface.dart';
+import 'power/power_interface.dart';
 import 'radio/radio_interface.dart';
 
 /// Another way to lay out the whole app on a computer.
@@ -52,6 +53,7 @@ final interfaces = <AppInterface>[
   radioInterface,
   diveInterface,
   campfireInterface,
+  powerInterface,
 ];
 
 /// Whether there is anything to choose from. A phone has its own layout.

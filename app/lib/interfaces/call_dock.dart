@@ -14,6 +14,7 @@ class CallDock extends StatelessWidget {
     required this.host,
     this.leaveWord = 'Leave',
     this.style,
+    this.buttonBuilder,
   });
 
   final InterfaceHost host;
@@ -22,6 +23,9 @@ class CallDock extends StatelessWidget {
   /// say "Leave call".
   final String leaveWord;
   final TextStyle? style;
+
+  /// Draws a button in another way. Null for the usual one.
+  final Widget Function(CallControl control)? buttonBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -66,50 +70,51 @@ class CallDock extends StatelessWidget {
     Palette palette,
     Channel channel,
   ) => [
-    for (final (:icon, :text, :label, :isOn, :isLeave, :onTap) in callControls(
-      host.call,
-      host.session,
-      channel,
-    ))
+    for (final control in callControls(host.call, host.session, channel))
       Tooltip(
-        message: label ?? text,
+        message: control.label ?? control.text,
         excludeFromSemantics: true,
-        child: FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: isLeave
-                ? palette.leave
-                : isOn
-                ? palette.accent
-                : palette.selection,
-            foregroundColor: isLeave
-                ? palette.onLeave
-                : isOn
-                ? palette.onAccent
-                : palette.listText,
-            disabledBackgroundColor: Colors.transparent,
-            disabledForegroundColor: palette.listMuted,
-            side: onTap == null ? BorderSide(color: palette.selection) : null,
-            shape: const StadiumBorder(),
-            minimumSize: const Size(48, 52),
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-          ),
-          onPressed: onTap,
-          icon: Icon(icon, size: 20),
-          label: Text(
-            isLeave && text == 'Leave' ? leaveWord : text,
-            semanticsLabel: label,
-            style: (style ?? const TextStyle()).copyWith(
-              fontSize: 17,
-              color: onTap == null
-                  ? palette.listMuted
-                  : isLeave
-                  ? palette.onLeave
-                  : isOn
-                  ? palette.onAccent
-                  : palette.listText,
-            ),
-          ),
-        ),
+        child: buttonBuilder?.call(control) ?? _button(palette, control),
       ),
   ];
+
+  Widget _button(Palette palette, CallControl control) {
+    final (:icon, :text, :label, :isOn, :isLeave, :onTap) = control;
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: isLeave
+            ? palette.leave
+            : isOn
+            ? palette.accent
+            : palette.selection,
+        foregroundColor: isLeave
+            ? palette.onLeave
+            : isOn
+            ? palette.onAccent
+            : palette.listText,
+        disabledBackgroundColor: Colors.transparent,
+        disabledForegroundColor: palette.listMuted,
+        side: onTap == null ? BorderSide(color: palette.selection) : null,
+        shape: const StadiumBorder(),
+        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+      ),
+      onPressed: onTap,
+      icon: Icon(icon, size: 20),
+      label: Text(
+        isLeave && text == 'Leave' ? leaveWord : text,
+        semanticsLabel: label,
+        style: (style ?? const TextStyle()).copyWith(
+          fontSize: 17,
+          color: onTap == null
+              ? palette.listMuted
+              : isLeave
+              ? palette.onLeave
+              : isOn
+              ? palette.onAccent
+              : palette.listText,
+        ),
+      ),
+    );
+  }
 }
