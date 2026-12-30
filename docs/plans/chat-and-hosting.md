@@ -1,8 +1,8 @@
 # Chat, new people and hosting
 
-Twenty-two features that the project owner picked on 30 December 2026. **Nothing of it is built,** and
-nothing starts before the owner has said yes to this plan. Each group then gets its issues, with an
-owner and a "done when" line for each, when its turn comes. The order among everything else that is
+Twenty-two features that the project owner picked on 30 December 2026. The owner approved this plan the
+same day. **Nothing of it is built yet.** Each group gets its issues, with an owner and a "done when" line for each, when its
+turn comes. The order among everything else that is
 planned is on [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 
 ## The groups
