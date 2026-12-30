@@ -30,7 +30,7 @@ class DirectConnection {
   @visibleForTesting
   static const mostWaiting = 1024 * 1024;
 
-  /// The most addresses that we try in all, also after breaks.
+  /// The most addresses that we try until the connection is there, or there again.
   static const _mostTried = 5 * SetupMessage.mostAddresses;
 
   final rtc.RTCPeerConnection _connection;
@@ -146,8 +146,7 @@ class DirectConnection {
       case Answer(:final description) when _isOurs:
         await _learn('answer', description);
       case Addresses(:final all):
-        _tried += all.length;
-        if (_tried > _mostTried) throw StateError('Too many addresses.');
+        _count(all.length);
         _early.addAll(all);
         await _tryAddresses();
       case End():
@@ -158,6 +157,7 @@ class DirectConnection {
   });
 
   Future<void> _offer({bool isAgain = false}) async {
+    _otherKnows = false;
     final offer = await _connection.createOffer({
       if (isAgain) 'mandatory': {'IceRestart': true},
     });
@@ -168,6 +168,7 @@ class DirectConnection {
   }
 
   Future<void> _take(Offer offer) async {
+    _otherKnows = false;
     await _learn('offer', offer.description);
     final answer = await _connection.createAnswer();
     await _connection.setLocalDescription(answer);
@@ -176,7 +177,13 @@ class DirectConnection {
     _tellAddresses();
   }
 
+  void _count(int addresses) {
+    _tried += addresses;
+    if (_tried > _mostTried) throw StateError('Too many addresses.');
+  }
+
   Future<void> _learn(String kind, String description) async {
+    _count('a=candidate'.allMatches(description).length);
     await _connection.setRemoteDescription(
       rtc.RTCSessionDescription(description, kind),
     );
@@ -241,6 +248,7 @@ class DirectConnection {
       return;
     }
     _deadline?.cancel();
+    _tried = 0;
     _state.value = DirectState.open;
     if (!_opened.isCompleted) _opened.complete();
   }
