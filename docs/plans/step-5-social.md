@@ -72,6 +72,11 @@ work for 0.5 merges like any other, under these rules:
 - Once 0.4.0 is tagged, one pull request removes the switch and moves the patch notes to
   `app/CHANGELOG.md`.
 
+What comes after 0.5.0 is being built already, and must not hold up 0.5.0. It follows the same
+rules with a switch of its own, "Try what comes after 0.5.0", which is `triesLater` in the
+settings. Each switch works whether the other is on or off. Its patch notes go in
+[another file](later-patch-notes.md), and the switch goes away once 0.5.0 is out.
+
 ## Out of scope
 
 GIF search, which would send searches to another company, stickers, blurred backgrounds, and
