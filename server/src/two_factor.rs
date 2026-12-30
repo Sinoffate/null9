@@ -75,9 +75,9 @@ pub struct Proof {
 /// What a change to the second step takes.
 #[derive(Deserialize)]
 pub struct Change {
-    password: String,
+    pub password: String,
     #[serde(flatten)]
-    proof: Proof,
+    pub proof: Proof,
 }
 
 /// Empty if the account already had some, from another kind of second step.

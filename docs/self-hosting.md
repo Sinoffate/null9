@@ -62,6 +62,9 @@ limit on a home connection. These are estimates, not measurements yet:
 - **Screen sharing:** about 5 Mbit/s for each viewer of a sharp, moving picture.
   One share to nine viewers needs about 45 Mbit/s, which is beyond many home
   connections.
+- **Cameras:** measured, about 0.1 Mbit/s for each camera in a small tile and each person who sees
+  it. Ten people who all have a camera on need about 11 Mbit/s. A camera that someone makes large
+  is up to 2.5 Mbit/s more for them. [More numbers](cameras.md).
 
 ## Start it
 
@@ -228,7 +231,7 @@ ones from last time:
 ```sh
 cd /mnt/user/appdata/null9/deploy
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ls -lh null9.backup null9-files.tar
 ```
@@ -404,6 +407,36 @@ join calls. `docker compose logs --tail 5 livekit` says why. "Address already in
 that another program has the port in that line. In versions from before 27 December 2026, it
 can also mean that "Host access to custom networks" is on in Unraid. Update, or turn it off.
 
+### Before the machine runs full
+
+The server looks once a minute at how full its disks and memory are, how busy the processor and the
+network are, and how many people are in calls. It warns accounts that can create servers when a disk has 15%
+left, and again at 5%, and when memory stays short. **The app part is not built yet.** Until then, `docker compose logs
+server | grep "running short"` shows the warnings.
+
+To be warned before the upload is full too, say in `deploy/settings.env` how much your line can send, in Mbit/s,
+then run `docker compose up -d`:
+
+```sh
+NULL9_UPLOAD_MBPS=40
+```
+
+- It counts everything that the machine sends, also to other devices at home and from other programs.
+- The numbers stay in the database for 7 days. They say how many people were in calls, never who, and nothing leaves the machine.
+- If the whole machine is off, it can't warn you.
+- On a disk with ZFS, Linux counts its cache as used memory, so a warning about memory can come too early.
+- The disk of the database is measured where Docker keeps its volumes. If you moved the `database` volume alone to
+  another disk, put this in `deploy/compose.override.yaml`, with any folder on that disk:
+
+  ```yaml
+  services:
+    server:
+      environment:
+        NULL9_DATABASE_DISK: /database-disk
+      volumes:
+        - /mnt/other-disk/empty-folder:/database-disk:ro
+  ```
+
 ### Say who runs it
 
 Before people make an account, the app shows who runs the server, how to reach them and the
@@ -429,8 +462,9 @@ NULL9_PRIVACY_URL="https://example.org/privacy"
 ### Let people ask for films and series
 
 If you run [Seerr](https://docs.seerr.dev/) with a Plex server, a Null9 server can tell its members
-where it is, so that they can [ask for films and series](media-requests.md) in the app. **The app
-part is not built yet.** What it will need:
+where it is, so that they can [ask for films and series](media-requests.md) in the app. Until 0.5.0,
+only test versions of the app have this, behind the switch "Try what is coming in 0.5.0". Enter the
+address in the server's settings, under "Server". What it needs:
 
 - **An HTTPS address for Seerr that members can reach,** without a path, such as
   `https://requests.example.com`.
@@ -475,13 +509,16 @@ NULL9_MAX_FILES_GB=10
 
 If another web proxy is in front, it may have an upload limit of its own.
 
+The emoji that people add to a server are in the database, with 50 MB for each server. The
+line `NULL9_MAX_EMOJI_MB=50` changes that.
+
 ### Back up and restore
 
 Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
@@ -535,6 +572,8 @@ nobody can send traffic to other machines through it. The exact versions of all 
 are fixed in [compose.yaml](../deploy/compose.yaml).
 
 ## Test a change to the packaging
+
+`deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports

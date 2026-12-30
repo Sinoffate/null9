@@ -57,7 +57,7 @@ picture. The sign for streamer mode is there only while it is on.
 
 | Feature | Where |
 | --- | --- |
-| Quick switcher | "Search", and Ctrl+K |
+| Quick switcher | "Search", Ctrl+K, and "Jump to a channel or person" on the empty search page |
 | Catch up | The tray |
 | Your own tasks, saved messages, reminders, drafts and scheduled messages | Tabs in Catch up |
 | Host an evening, move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
@@ -87,6 +87,8 @@ these, in this order:
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
   to hear about updates (patch day).
+- **People can hide a line** for themselves, with "Arrange the app". It is then still in "Search".
+  "Moderation" and "Direct messages" can't be hidden, because they say what waits for the person.
 - **"Something broke"** is also on the page of game servers, beside a server that doesn't answer.
 
 Below them come these parts. Each can be closed like a group of channels, and the device remembers it:
@@ -99,11 +101,11 @@ Below them come these parts. Each can be closed like a group of channels, and th
    yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
    History, warnings and notes are on "People".
 3. **Favorites,** if there are any.
-4. **The channels.** A channel that belongs to a linked server has a mark. A channel for something
-   that broke stands first while it is open.
+4. **The channels.** A channel that belongs to a linked server has a mark. What broke stands
+   first, under "Broken now", with its text and voice channel, while it is open.
 
 What stands with a voice channel in the list is its line of what is going on, and the people with
-[their signs](https://github.com/Sinoffate/null9/pull/663). The mood, the pet, the timer
+[their signs](everyday-call-screens.md). The mood, the pet, the timer
 and the music are only on the page of the call.
 
 **On Android** the order is the same.
@@ -118,6 +120,7 @@ to favorites".
 | --- | --- |
 | Mute a channel | "Notifications" |
 | Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts | Channel settings |
+| "AI allowed here", a press on it explains it | Beside the name of the channel. On Android, below it |
 | What is going on in a call | Below the title of the call's page |
 | Knock | On the page of a channel that the person can't join |
 
@@ -139,6 +142,7 @@ Android it is a page. Without this, a text channel would have up to eight button
 - **A private conversation** has none either. Its files are in "Details", because they would be the only tab.
 - **"Make wider"** gives the panel the room of the channel, for many pictures or files. Closing it goes
   back to the same message.
+- **The channel of something that broke** has "Timeline" as its first tab, and no counters.
 - The panel opens on the tab that was used last in this channel.
 
 ## The plus in the message box
@@ -159,7 +163,8 @@ server offers to go directly to the other person, in the same window as other fi
 
 React, reply, copy, edit, pin, report and delete stand in the menu itself. What takes a message somewhere is
 in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", and from
-step 6 "Save for me" and "Remind me".
+step 6 "Save for me" and "Remind me". While something is broken, its channel has "Add to the
+timeline" there too.
 
 ## Menu of a person
 
@@ -171,7 +176,7 @@ someone who watches the person's own stream. Three groups take the rest:
 - **"Roles and badges":** roles, "Give a badge", and "Why can they do this?". Without the
   permission to give badges, it is called "Roles".
 - **"Moderate":** mute, stop the camera, lower their hand, move, take out of the call, turn off the join sound, time
-  out, remove, ban. It is there only for people who may do one of these. With just one, that entry
+  out, turn off their banner, remove, ban. It is there only for people who may do one of these. With just one, that entry
   stands in the menu itself.
 
 Badges, the banner and the frame show in the profile.
@@ -188,8 +193,8 @@ The page has five parts, from the top. None of them grows into another.
 | **The people** | With the pet in the free corner, if there is room |
 | **Five buttons** | Microphone, Speaker, Raise hand, Be right back, Activities |
 
-What asks this person for an answer stands in the call panel, one at a time, in the order of [pull request
-663](https://github.com/Sinoffate/null9/pull/663).
+What asks this person for an answer stands in the call panel, one at a time, in the order of [everyday
+calls](everyday-call-screens.md#rules-for-these-screens).
 
 | Button | What it opens |
 | --- | --- |
@@ -204,7 +209,7 @@ What asks this person for an answer stands in the call panel, one at a time, in 
 - **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the
   tooltip and for screen readers. "Dice and turns" opens in that panel.
 - **On Android** the row above the call panel is Camera, Share, Raise hand, Be right back and "More". "More" starts
-  with "Activities" and holds the rest under the same names.
+  with "Activities", "Microphone" and "Speaker", and holds the rest under the same names. It is full with these.
 
 ### Activities
 
@@ -243,7 +248,7 @@ There are 15 pages today, in one row. They get four headings, and new features j
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent |
+| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game |
 | **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
@@ -254,11 +259,11 @@ The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad"
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space, move in. Welcome: the page, its questions, the message of the day, rules to accept, approval |
+| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in. Welcome: the page, its questions, the message of the day, rules to accept, approval |
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
 | **Connections** | Game servers, Plex, Linked server, Bots and webhooks | Each only where the host set it up |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice |
+| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice. Health: the host's own AI |
 
 ## In the other interfaces
 
@@ -279,6 +284,8 @@ drawn again for each feature:
 | --- | --- |
 | Celebrations, recaps, patch day, news, live alerts | A message or a notification. The page above says where each is turned on |
 | Overlay, control pad, big screen, the Android widget | Their own surface, with the settings above |
+| The control pad on a phone | A card at the bottom, where the call panel would be, while the computer is in a call and the phone is not |
+| A badge someone gave you | A small notice with "Look at it", and your own profile. No window opens by itself |
 | Several Null9 addresses at once | Each server is a tab in the top bar, whatever its address. "Add a server" adds one |
 | Forum channels | A third kind of channel, in the list like the others. The kind is chosen when a channel is made |
 | Restart notice | The shared notices at the top of the window |

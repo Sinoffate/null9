@@ -193,6 +193,11 @@ impl Change<'_> {
         Ok(())
     }
 
+    /// Whether this device was in none of the groups of the conversation.
+    pub fn was_never_in(&self, conversation: Uuid) -> Result<bool> {
+        Ok(!self.has("SELECT 1 FROM device WHERE conversation = ?1", [conversation])?)
+    }
+
     /// Whether this person was in the last group of the conversation.
     pub fn was_here(&self, conversation: Uuid, user: Uuid) -> Result<bool> {
         self.has(

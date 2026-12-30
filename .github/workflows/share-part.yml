@@ -3,6 +3,7 @@ name: Share part
 on:
   pull_request:
     paths: &paths
+      - "app/native/av1_frames/**"
       - "app/native/hdr_share/**"
       - "app/native/hw_share/**"
       - "app/native/share_sound/**"

@@ -223,4 +223,61 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(field('Server name'), findsOneWidget);
   });
+
+  testDesktop('sets the address of Seerr, and takes it away', (tester) async {
+    final it = OpenApp();
+    it.settings
+      ..isTestVersion = true
+      ..triesNext = true;
+    await it.openSettings(tester, 'Server');
+    const label = 'Address of your Seerr';
+    for (final wrong in ['requests.example.com', 'https://a.example/seerr']) {
+      await tester.enterText(field(label), wrong);
+      await tester.pump();
+      expect(isEnabled(tester, 'Save'), isFalse, reason: wrong);
+      expect(
+        find.textContaining('It must start with https://'),
+        findsOneWidget,
+      );
+    }
+    await tester.enterText(field(label), ' https://Requests.example.com/ ');
+    await tester.pump();
+    const address = 'https://requests.example.com';
+    it.api.serverList = [serverWith(seerrAddress: address)];
+    await tapOn(tester, find.text('Save'));
+    expect(it.api.log, contains('change server {"seerr":"$address"}'));
+    expect(tester.widget<EditableText>(field(label)).controller.text, address);
+    expect(isEnabled(tester, 'Save'), isFalse);
+
+    await tester.enterText(field(label), '');
+    await tester.pump();
+    it.api.serverList = [serverWith()];
+    await tapOn(tester, find.text('Save'));
+    expect(it.api.log, contains('change server {"seerr":null}'));
+  });
+
+  testDesktop('has no Seerr without the right, the switch or the server', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    it.settings.isTestVersion = true;
+    await it.openSettings(tester, 'Server');
+    expect(find.text('Films and series'), findsNothing);
+    it.settings.triesNext = true;
+    for (final server in [
+      serverWith(knowsSeerr: false),
+      serverWith(held: {...all}..remove('manage_server')),
+      serverWith(),
+    ]) {
+      it.api.serverList = [server];
+      await it.session.reload();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Films and series').evaluate().length,
+        server.knowsSeerr && server.permissions.contains('manage_server')
+            ? 1
+            : 0,
+      );
+    }
+  });
 }

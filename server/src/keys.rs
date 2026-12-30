@@ -3,7 +3,7 @@
 //! group, but it never holds a key that decrypts a call.
 
 mod call;
-mod group;
+pub mod group;
 mod recording;
 mod watch;
 mod whisper;
@@ -53,7 +53,7 @@ type Loaded = Arc<tokio::sync::Mutex<Option<Call>>>;
 
 #[derive(Default)]
 pub struct Calls {
-    server: Option<Arc<ServerKey>>,
+    pub server: Option<Arc<ServerKey>>,
     calls: Mutex<HashMap<Uuid, Loaded>>,
     lines: Mutex<HashMap<u64, mpsc::Sender<String>>>,
     /// The people in each call who have to go, but who still have its keys.
@@ -115,6 +115,12 @@ impl Calls {
     pub fn is_in_call(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
         self.whispers.as_ref().is_some_and(|all| lock(all).is_in_call(device, channel_id))
+    }
+
+    /// Everyone with a device in that call.
+    pub fn people_in(&self, channel_id: Uuid) -> HashSet<Uuid> {
+        let places = self.whispers.as_ref().map(|all| lock(all).places(channel_id));
+        places.unwrap_or_default().keys().map(|device| device.user).collect()
     }
 
     /// True if this device is in the group of that call, and not only on its way in.
@@ -721,6 +727,8 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
+    app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
+    app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
@@ -905,11 +913,13 @@ mod tests {
             trusted_proxies: Vec::new(),
             calls: Some(calls),
             files: None,
+            max_emoji_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            machine: crate::health::Machine::real(None, None, None),
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

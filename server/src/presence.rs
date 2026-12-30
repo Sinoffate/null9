@@ -59,6 +59,12 @@ pub struct InCall {
     priority: bool,
     /// They record the call on their own device, as their app says.
     recording: bool,
+    /// Their place among the raised hands, from 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raised_hand: Option<usize>,
+    /// For how many full minutes they have been on a break. Only while they are muted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    break_minutes: Option<u64>,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     watch_groups: BTreeSet<Uuid>,
@@ -106,6 +112,19 @@ impl Present {
 
     pub fn channels_with_calls(&self) -> impl Iterator<Item = &Uuid> {
         self.calls.keys()
+    }
+
+    /// How many are in calls, and how many screens and streams they send.
+    pub fn count_in_calls(&self) -> (usize, usize) {
+        let mut sending = HashSet::new();
+        for (channel, people) in &self.calls {
+            let sharing = people.iter().filter(|(_, person)| person.sharing_screen);
+            sending.extend(sharing.map(|(user, _)| (channel, user)));
+        }
+        for (channel, streams) in &self.streams {
+            sending.extend(streams.values().map(|stream| (channel, &stream.user_id)));
+        }
+        (self.calls.values().map(BTreeMap::len).sum(), sending.len())
     }
 
     /// Those in `talking`, by channel and user, whom the others in a call can hear.
@@ -336,6 +355,21 @@ async fn find(
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
+            }
+            let signs = app.signs.show(channel, Instant::now(), |user| {
+                people.get(&user).is_some_and(|person| person.self_muted)
+            });
+            let mut place = 0;
+            for user in signs.hands {
+                if let Some(in_call) = people.get_mut(&user) {
+                    place += 1;
+                    in_call.raised_hand = Some(place);
+                }
+            }
+            for (user, minutes) in signs.breaks {
+                if let Some(in_call) = people.get_mut(&user) {
+                    in_call.break_minutes = Some(minutes);
+                }
             }
             present.calls.insert(channel, people);
         }

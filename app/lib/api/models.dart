@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:convert';
 import 'dart:ui';
 
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
+import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
 import '../theme/theme_file.dart';
 
@@ -177,7 +179,11 @@ class ServerDetails extends ServerSummary {
     this.away,
     this.knowsAway = true,
     this.maxViewers,
+    this.cameraLimits,
     this.hasPermissionParts = false,
+    this.limits,
+    this.seerrAddress,
+    this.knowsSeerr = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -203,7 +209,14 @@ class ServerDetails extends ServerSummary {
       },
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
+      cameraLimits = switch (json['camera_limits']) {
+        final Json limits => CameraLimits.fromJson(limits),
+        _ => null,
+      },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      limits = json['limits'] == null ? null : limitsIn(json['limits']),
+      seerrAddress = seerrAddressIn(json['seerr_address']),
+      knowsSeerr = json.containsKey('seerr_address'),
       super.fromJson();
 
   final String? ownerId;
@@ -263,8 +276,36 @@ class ServerDetails extends ServerSummary {
   /// too old for that.
   final int? maxViewers;
 
+  /// Null if this server is too old for cameras.
+  final CameraLimits? cameraLimits;
+
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// The most that the person's roles let them do. Null if this server is too old for that,
+  /// and then its bans can't end either.
+  final Map<String, int>? limits;
+
+  /// What this person may send of their screen: the lower of what the server and their roles
+  /// allow.
+  ScreenLimits get myScreenLimits {
+    int? lower(int? server, String name) => switch ((server, limits?[name])) {
+      (final server?, final own?) => min(server, own),
+      (final server, final own) => server ?? own,
+    };
+    return ScreenLimits(
+      maxHeight: lower(screenLimits.maxHeight, 'share_height'),
+      maxFps: lower(screenLimits.maxFps, 'share_fps'),
+      maxKbps: lower(screenLimits.maxKbps, 'share_kbps'),
+    );
+  }
+
+  /// Where members can ask for films and series. The app checked how it is written, and nobody
+  /// can check who runs it.
+  final String? seerrAddress;
+
+  /// Whether the server is new enough to keep such an address.
+  final bool knowsSeerr;
 
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
@@ -312,7 +353,11 @@ class ServerDetails extends ServerSummary {
     away: away,
     knowsAway: knowsAway,
     maxViewers: maxViewers,
+    cameraLimits: cameraLimits,
+    seerrAddress: seerrAddress,
+    knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    limits: limits,
   );
 }
 
@@ -346,6 +391,33 @@ class ScreenLimits {
 
   @override
   int get hashCode => Object.hash(maxHeight, maxFps, maxKbps);
+}
+
+/// What a server allows for the cameras in one call.
+@immutable
+class CameraLimits {
+  const CameraLimits({required this.maxCameras, this.maxHeight});
+
+  CameraLimits.fromJson(Json json)
+    : maxCameras = json['max_cameras'] as int,
+      maxHeight = json['max_height'] as int?;
+
+  /// How many may be on in one call. None with 0.
+  final int maxCameras;
+
+  /// The most lines of a picture. Null means no limit.
+  final int? maxHeight;
+
+  Json toJson() => {'max_cameras': maxCameras, 'max_height': maxHeight};
+
+  @override
+  bool operator ==(Object other) =>
+      other is CameraLimits &&
+      other.maxCameras == maxCameras &&
+      other.maxHeight == maxHeight;
+
+  @override
+  int get hashCode => Object.hash(maxCameras, maxHeight);
 }
 
 @immutable
@@ -467,6 +539,7 @@ class Channel implements ListRow {
     this.followsGroup = false,
     this.temporary,
     this.isMutedHere = false,
+    this.isCameraStoppedHere = false,
     this.isTakenOut = false,
     this.readSeq = 0,
     this.unread = 0,
@@ -493,6 +566,7 @@ class Channel implements ListRow {
         _ => null,
       },
       isMutedHere = json['muted'] as bool? ?? false,
+      isCameraStoppedHere = json['camera_stopped'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
       unread = json['unread'] as int,
@@ -528,6 +602,9 @@ class Channel implements ListRow {
   /// Whether a moderator muted this person in calls here.
   final bool isMutedHere;
 
+  /// Whether a moderator stopped this person's camera in calls here.
+  final bool isCameraStoppedHere;
+
   /// Whether a moderator took this person out of the call here.
   final bool isTakenOut;
   final int readSeq;
@@ -560,6 +637,7 @@ class Channel implements ListRow {
     followsGroup: followsGroup,
     temporary: temporary,
     isMutedHere: isMutedHere,
+    isCameraStoppedHere: isCameraStoppedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
     unread: unread ?? this.unread,
@@ -580,6 +658,8 @@ class Caller {
     this.isSharing = false,
     this.isPriority = false,
     this.isRecording = false,
+    this.hasCameraOn = false,
+    this.isCameraStopped = false,
     this.watchGroups = const [],
   });
 
@@ -592,6 +672,8 @@ class Caller {
       // An older server has none.
       isPriority = json['priority'] as bool? ?? false,
       isRecording = json['recording'] as bool? ?? false,
+      hasCameraOn = json['has_camera_on'] as bool? ?? false,
+      isCameraStopped = json['camera_stopped'] as bool? ?? false,
       watchGroups = [
         for (final id in json['watch_groups'] as List? ?? const [])
           id as String,
@@ -618,6 +700,12 @@ class Caller {
   /// Whether any of their devices records the call, as its app says.
   final bool isRecording;
 
+  /// Whether any of their devices sends a camera.
+  final bool hasCameraOn;
+
+  /// Whether a moderator stopped their camera here.
+  final bool isCameraStopped;
+
   /// Names each of their shares that others can ask to watch.
   final List<String> watchGroups;
 
@@ -631,6 +719,8 @@ class Caller {
       other.isSharing == isSharing &&
       other.isPriority == isPriority &&
       other.isRecording == isRecording &&
+      other.hasCameraOn == hasCameraOn &&
+      other.isCameraStopped == isCameraStopped &&
       listEquals(other.watchGroups, watchGroups);
 
   @override
@@ -642,13 +732,15 @@ class Caller {
     isSharing,
     isPriority,
     isRecording,
+    hasCameraOn,
+    isCameraStopped,
     Object.hashAll(watchGroups),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
-      '$isPriority, $isRecording, $watchGroups)';
+      '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups)';
 }
 
 @immutable
@@ -699,6 +791,7 @@ class Member {
 class Reaction {
   const Reaction({
     required this.emoji,
+    this.customId,
     required this.count,
     this.mine = false,
     this.people = const [],
@@ -706,6 +799,7 @@ class Reaction {
 
   Reaction.fromJson(Json json)
     : emoji = json['emoji'] as String,
+      customId = json['custom_id'] as String?,
       count = json['count'] as int,
       mine = json['mine'] as bool,
       people = listOf(
@@ -714,7 +808,11 @@ class Reaction {
             (id: person['user_id'] as String, name: person['name'] as String),
       );
 
+  /// For an emoji of the server, its name between colons, which can have a number.
   final String emoji;
+
+  /// The id of an emoji of the server. Null for the ones that everyone has.
+  final String? customId;
   final int count;
 
   /// Whether this person is one of them.
@@ -741,6 +839,62 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+}
+
+/// A picture of a server's own, for messages and reactions there.
+@immutable
+class ServerEmoji {
+  const ServerEmoji({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+  });
+
+  ServerEmoji.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  /// Its picture never changes.
+  final String id;
+
+  /// Without the colons that people type around it.
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+}
+
+/// All emoji of a server.
+@immutable
+class EmojiList {
+  EmojiList(this.all, {required this.maxBytes});
+
+  EmojiList.fromJson(Json json)
+    : all = listOf(json['emoji'], ServerEmoji.fromJson),
+      maxBytes = json['max_bytes'] as int;
+
+  /// By name.
+  final List<ServerEmoji> all;
+
+  /// How much room they can take together.
+  final int maxBytes;
+
+  late final Map<String, ServerEmoji> byId = {
+    for (final one in all) one.id: one,
+  };
+  late final Map<String, ServerEmoji> byName = {
+    for (final one in all) one.name: one,
+  };
+  late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
 }
 
 /// A look for the app that someone shared with everyone on a server.
@@ -788,6 +942,7 @@ class Message {
     this.files = const [],
     this.isStream = false,
     this.streamEndedAt,
+    this.emoji = const {},
   });
 
   Message.fromJson(Json json)
@@ -811,6 +966,10 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      emoji = switch (json['emoji']) {
+        final Json names => names.cast<String, String>(),
+        _ => const {},
+      },
       streamEndedAt = switch (json['stream_ended_at']) {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
@@ -848,6 +1007,10 @@ class Message {
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
+  /// The emoji of the server in [body]: the name of each, and the id of what it stood for
+  /// when this was sent.
+  final Map<String, String> emoji;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -873,6 +1036,7 @@ class Message {
       files: files,
       isStream: isStream,
       streamEndedAt: streamEndedAt,
+      emoji: emoji,
     );
   }
 }

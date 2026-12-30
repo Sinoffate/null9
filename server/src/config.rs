@@ -1,6 +1,6 @@
 use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
-use crate::{about::About, setup::Code};
+use crate::{about::About, health::Machine, setup::Code};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -10,6 +10,8 @@ pub struct Config {
     pub trusted_proxies: Vec<IpAddr>,
     pub calls: Option<CallConfig>,
     pub files: Option<FileConfig>,
+    /// For the emoji of each server together.
+    pub max_emoji_bytes: i64,
     pub about: About,
     /// Lets its owner make the first account in the app.
     pub setup_code: Option<Code>,
@@ -19,6 +21,7 @@ pub struct Config {
     pub update_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
+    pub machine: Machine,
 }
 
 #[derive(Clone)]
@@ -88,6 +91,7 @@ impl Config {
             }),
             None => None,
         };
+        let max_emoji_bytes = amount("NULL9_MAX_EMOJI_MB", 50)? * 1_000_000;
         let setup_code = setting("NULL9_SETUP_CODE")?
             .map(|code| {
                 Code::choose(&code).ok_or("NULL9_SETUP_CODE must be at least 16 characters")
@@ -97,16 +101,25 @@ impl Config {
         let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
+        let database_disk = setting("NULL9_DATABASE_DISK")?.map(PathBuf::from);
+        let upload_mbps = match setting("NULL9_UPLOAD_MBPS")? {
+            Some(_) => Some(amount("NULL9_UPLOAD_MBPS", 1)?),
+            None => None,
+        };
+        let files_dir = files.as_ref().map(|files| files.dir.clone());
+        let machine = Machine::real(files_dir, database_disk, upload_mbps);
         Ok(Self {
             listen,
             trusted_proxies,
             calls,
             files,
+            max_emoji_bytes,
             about,
             setup_code,
             two_factor_key,
             update_dir,
             domain,
+            machine,
         })
     }
 }

@@ -211,10 +211,7 @@ class _StreamPageState extends State<StreamPage> {
                       streamTitle(stream),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: palette.titleSize,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: palette.heading(palette.titleSize),
                     ),
                   ),
                   Text(

@@ -62,6 +62,8 @@ const _onServer = {
   'set_away_channel',
   'manage_invites',
   'poke',
+  'manage_emoji',
+  'use_camera',
 };
 
 void main() {
@@ -186,6 +188,8 @@ void main() {
           'set_away_channel',
           'manage_invites',
           'poke',
+          'manage_emoji',
+          'use_camera',
         }),
       );
       expect(

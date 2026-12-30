@@ -41,6 +41,8 @@ would warn us.
 | rusqlite | 0.41 | MIT | None found | Reads and writes that file. `openmls_sqlite_storage` already uses it |
 | SQLCipher | 4.19.0, from `sqlcipher-src` 419.0.6 | BSD 3-Clause style, and SQLite is in the public domain | None found | Seals that file. The package comes from one person, so see [below](#sqlcipher) |
 | OpenSSL | 4.1.1, from `openssl-src` | Apache 2.0 | None found | For SQLCipher only, built into the app |
+| aead-stream | 0.6.0 | MIT or Apache 2.0 | None found | Seals files for private messages piece by piece, in the STREAM construction. By the RustCrypto project |
+| aes-gcm | 0.11 | MIT or Apache 2.0 | None found | The cipher for those pieces. By the RustCrypto project. OpenMLS already uses it |
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
@@ -79,12 +81,19 @@ would warn us.
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
+| windows | 0.101.0 | MIT or Apache 2.0 | None found | By Microsoft. Lets the app use the voices of Windows, which turn text into sound on the device. Brings in only its own parts, all from the same project. The "Speech" workflow checks it |
+| alacritty_terminal | 0.26.0 | Apache 2.0 | None found | Works out the screen of a [shared terminal](shared-terminal.md), and starts the shell, in a [program of its own](../app/terminal_part/README.md). By the Alacritty project, released in April 2026. Its clipboard is off. Brings in about 40 crates under MIT, Apache 2.0 or Unicode 3.0. Not in the app yet. The "Terminal part" workflow checks it |
+| polling | 3.12 | MIT or Apache 2.0 | None found | Waits for the shell and the app at once. alacritty_terminal already uses it, and takes nothing else |
+| unicode-width | 0.2 | MIT or Apache 2.0 | None found | Says which characters are marks on another one, for a shared terminal. alacritty_terminal already uses it |
+| Flite, with its voice "slt" | Commit `6c9f20d` | Like BSD, with [a few notices](../app/licenses/flite.txt) | Not in a database we could reach | The voice on Linux, which has none of its own that every system has. The build downloads the source, checks its hash and compiles only what we need, unchanged. The GPL files in it are for a build system that we don't use. eSpeak NG and Piper are under the GPL, so we can't build them in. The [security model](security-model.md#speech) says how we keep odd text away from it |
+| unicode-normalization | 0.1.26 | MIT or Apache 2.0, and Unicode 3.0 | None found | Takes the accents off letters for that voice. The call keys already use it |
+| cc | 1.16 | MIT or Apache 2.0 | None found | Compiles Flite. It runs only while building |
 | flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
 | opusic-sys | 0.7.9 | BSD 3-Clause | None found | Records and plays voice messages, on every system. It builds the unchanged C code of Opus 1.6.1, which comes with it. WebRTC has Opus inside, but gives no access to it. Our own code around it is small. The "Voice messages" workflow checks it |
 | ogg | 0.9.2 | BSD 3-Clause | None found | Reads and writes the container of voice messages. It is all Rust, so a damaged file can't break memory. Brings in only `byteorder` (MIT or Unlicense) |
 | fs4 | 1.1.1 | MIT or Apache 2.0 | None found | Says how much room a disk has, before a recording starts |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
-| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
+| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model and the source of Flite. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
 | webauthn-rs | 0.6.3 | MPL 2.0 | None found | Checks security keys at sign-in, on the server. By the Kanidm project, which released it this month. Used unchanged. Brings in four more MPL 2.0 crates of theirs, about 35 others under licences we allow, and no C code. |
@@ -92,6 +101,7 @@ would warn us.
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
@@ -127,6 +137,12 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
+- **Our change to `webrtc-sys`.** This part of the LiveKit Rust kit holds WebRTC. The
+  [patch](../app/share_part/patches/webrtc-sys-0.4.2.patch) puts
+  [two steps of ours](../app/native/av1_frames/README.md) around the encryption, without which
+  encrypted AV1 gives no picture. The same steps are in
+  [our build of the media library](../app/native/webrtc/README.md). Check whether they are still
+  needed when WebRTC or LiveKit can encrypt AV1 themselves.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the
@@ -194,4 +210,4 @@ diff sqlite3.c ~/.cargo/registry/src/*/sqlcipher-src-*/sqlcipher/sqlcipher.c
 
 - The package also has libtomcrypt from 2018. Only builds for browsers use it. Ours use OpenSSL.
 - `cargo deny` leaves out what only runs while building, and counts these two packages as that. Their
-  licences were read by hand. The app has to show both notices once it holds the library.
+  licences were read by hand. `scripts/rust_notices.py` names both, so that the app shows their notices.

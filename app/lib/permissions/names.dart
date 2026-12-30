@@ -116,8 +116,8 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
-    // No server without the parts knows poking.
-    if (parts.first.name == _poke) return const [];
+    // No server without the parts knows poking or cameras.
+    if (const {_poke, _camera}.contains(parts.first.name)) return const [];
     if (!hasParts) return [this];
     final first = parts.first;
     return [
@@ -169,6 +169,7 @@ class PermissionGroup {
 /// Permissions that everyone had before there was a name for them.
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
+const _camera = 'use_camera';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -288,6 +289,15 @@ const _groups = [
       'Send the sound of a share',
       detail: 'Also takes Talk in calls',
       alsoFor: 'audio screen',
+    ),
+  ]),
+  PermissionGroup._(_calls, 'Use a camera', [
+    PermissionInfo._(
+      _camera,
+      _Reach.voice,
+      'Use a camera',
+      detail: 'Everyone in the call sees it',
+      alsoFor: 'video webcam',
     ),
   ]),
   PermissionGroup._(_calls, 'Mute people in a call', [
@@ -524,6 +534,13 @@ const _groups = [
       "Everyone's invites",
       detail: 'Also takes Invite people',
       alsoFor: 'delete see manage',
+    ),
+    PermissionInfo._(
+      'manage_emoji',
+      _Reach.serverOnly,
+      "The server's own emoji",
+      detail: 'Add, rename and remove them',
+      alsoFor: 'emoji custom pictures manage',
     ),
   ]),
   PermissionGroup._(

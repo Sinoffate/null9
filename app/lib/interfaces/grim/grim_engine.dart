@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
 import '../../screens/menu_parts.dart';
@@ -41,6 +42,9 @@ final grimEngine = AppInterface(
     call: (settings) => grimPalette(GrimColours.plainLook, settings),
     page: (settings) => grimPalette(GrimColours.paperLook, settings),
   ),
+  pages: GrimColours.pages.of,
+  trim: grimTrim,
+  fonts: const [SceneFont.grenze, SceneFont.grenzeGotisch],
 );
 
 class GrimEngine extends StatefulWidget {
@@ -933,6 +937,8 @@ class _Pages extends StatelessWidget {
         if (host.session.server case final server?
             when host.session.streams.of(server.id) != null)
           (InterfacePage.streams, Icons.podcasts, 'Streams'),
+        if (host.session.seerrAddress != null)
+          (InterfacePage.requests, Icons.movie_outlined, 'Requests on Plex'),
         (InterfacePage.people, Icons.people_outline, 'People'),
       ])
         MenuRow(icon: icon, text: text, onPressed: () => host.openPage(page)),

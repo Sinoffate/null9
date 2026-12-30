@@ -76,6 +76,10 @@ impl ServerKey {
         &self.public
     }
 
+    pub fn pair(&self) -> &SignatureKeyPair {
+        &self.pair
+    }
+
     /// What everyone in the call has to agree on about its group.
     pub fn call(&self, group_id: Uuid) -> Call {
         Call { group_id, server_key: self.public }
@@ -130,7 +134,7 @@ impl Group {
             return rule("not alone in the group, or under another name");
         }
         for member in group.public.members() {
-            group.check_encryption_key(&member.encryption_key)?;
+            check_encryption_key(group.provider.crypto(), &member.encryption_key)?;
             if let Some(leaf) = group.public.leaf(member.index) {
                 check_leaf(leaf)?;
             }
@@ -138,22 +142,19 @@ impl Group {
         Ok(group)
     }
 
+    /// For the group of a conversation, which goes by other rules from here on.
+    pub fn into_parts(self) -> (OpenMlsRustCrypto, PublicGroup) {
+        (self.provider, self.public)
+    }
+
     /// Everything needed to follow the group after a restart, except for open proposals.
     pub fn save(&self) -> Option<Vec<u8>> {
-        let values = self.provider.storage().values.read().ok()?;
-        let values: Vec<(VLBytes, VLBytes)> =
-            values.iter().map(|(k, v)| (k.clone().into(), v.clone().into())).collect();
-        values.tls_serialize_detached().ok()
+        save(&self.provider)
     }
 
     /// `None` if the saved copy is damaged, or of another group.
     pub fn load(id: Uuid, saved: &[u8]) -> Option<Self> {
-        let saved = Vec::<(VLBytes, VLBytes)>::tls_deserialize_exact(saved).ok()?;
-        let provider = OpenMlsRustCrypto::default();
-        *provider.storage().values.write().ok()? =
-            saved.into_iter().map(|(k, v)| (k.into(), v.into())).collect::<HashMap<_, _>>();
-        let id = GroupId::from_slice(id.as_bytes());
-        let mut public = PublicGroup::load(provider.storage(), &id).ok()??;
+        let (provider, mut public) = load(id, saved)?;
         for (reference, _) in public.queued_proposals(provider.storage()).ok()? {
             public.remove_proposal(provider.storage(), &reference).ok()?;
         }
@@ -279,9 +280,9 @@ impl Group {
             return rule("a commit with nothing to do");
         }
         if let Some(after) = staged.update_path_leaf_node() {
-            self.check_encryption_key(&encryption_key(after)?)?;
+            check_encryption_key(self.provider.crypto(), &encryption_key(after)?)?;
         }
-        self.check_welcome(&staged, welcome)?;
+        check_welcome(self.provider.crypto(), &staged, welcome)?;
         Ok(Checked { sender: Identity::from_credential(before.credential())?, staged })
     }
 
@@ -292,37 +293,7 @@ impl Group {
             .merge_commit(self.provider.storage(), *commit.staged)
             .map_err(|_| Refusal::Invalid("could not use the commit"))?;
         self.proposals.clear();
-        // A commit also brings new keys for the places that members share. OpenMLS shows
-        // them only now.
-        for shared in self.public.export_ratchet_tree().parents() {
-            let encoded = shared.tls_serialize_detached().unwrap_or_default();
-            // The key is the first thing in it.
-            let key = VLBytes::tls_deserialize(&mut encoded.as_slice())
-                .map_err(|_| Refusal::Invalid("a broken encryption key"))?;
-            self.check_encryption_key(key.as_slice())?;
-        }
-        Ok(())
-    }
-
-    /// Whoever is added needs a way in, and nobody else may get one.
-    fn check_welcome(&self, commit: &StagedCommit, welcome: Option<&[u8]>) -> Result<()> {
-        let mut added = HashSet::new();
-        for proposal in commit.add_proposals() {
-            let package = proposal.add_proposal().key_package();
-            let id = package.hash_ref(self.provider.crypto());
-            added.insert(id.map_err(|_| Refusal::Invalid("a broken key package"))?);
-        }
-        let Some(welcome) = welcome else {
-            return if added.is_empty() { Ok(()) } else { rule("no welcome for a new device") };
-        };
-        let MlsMessageBodyIn::Welcome(welcome) = read(welcome, MAX_MESSAGE)? else {
-            return rule("not a welcome");
-        };
-        let welcomed: HashSet<_> = welcome.secrets().iter().map(|s| s.new_member()).collect();
-        if added.is_empty() || welcomed != added || welcome.secrets().len() != added.len() {
-            return rule("a welcome for other devices than those added");
-        }
-        Ok(())
+        check_shared_keys(self.provider.crypto(), &self.public)
     }
 
     /// Whether this device could be let in, once an older entry of its own is gone.
@@ -338,8 +309,8 @@ impl Group {
         // one bad device could hold up a removal.
         let encryption = &encryption_key(leaf)?;
         let init = package.hpke_init_key().as_slice();
-        self.check_encryption_key(encryption)?;
-        self.check_encryption_key(init)?;
+        check_encryption_key(self.provider.crypto(), encryption)?;
+        check_encryption_key(self.provider.crypto(), init)?;
         let mut taken: HashSet<Vec<u8>> = HashSet::new();
         let members = self.public.members();
         for member in members.filter(|member| member.credential != device.credential()) {
@@ -365,15 +336,6 @@ impl Group {
         reference
             .map(|reference| reference.as_slice().to_vec())
             .map_err(|_| Refusal::Invalid("a broken key package"))
-    }
-
-    /// Some values look like a key, but nothing can be encrypted to them.
-    fn check_encryption_key(&self, key: &[u8]) -> Result<()> {
-        self.provider
-            .crypto()
-            .hpke_seal(CIPHERSUITE.hpke_config(), key, b"", b"", b"")
-            .map(|_| ())
-            .map_err(|_| Refusal::Invalid("a broken encryption key"))
     }
 
     /// Takes back a proposal, if there is one about this device.
@@ -419,8 +381,73 @@ impl Group {
     }
 }
 
+/// Everything that OpenMLS keeps about a group.
+pub fn save(provider: &OpenMlsRustCrypto) -> Option<Vec<u8>> {
+    let values = provider.storage().values.read().ok()?;
+    let values: Vec<(VLBytes, VLBytes)> =
+        values.iter().map(|(k, v)| (k.clone().into(), v.clone().into())).collect();
+    values.tls_serialize_detached().ok()
+}
+
+/// `None` if the saved copy is damaged, or of another group.
+pub fn load(id: Uuid, saved: &[u8]) -> Option<(OpenMlsRustCrypto, PublicGroup)> {
+    let saved = Vec::<(VLBytes, VLBytes)>::tls_deserialize_exact(saved).ok()?;
+    let provider = OpenMlsRustCrypto::default();
+    *provider.storage().values.write().ok()? =
+        saved.into_iter().map(|(k, v)| (k.into(), v.into())).collect::<HashMap<_, _>>();
+    let id = GroupId::from_slice(id.as_bytes());
+    let public = PublicGroup::load(provider.storage(), &id).ok()??;
+    Some((provider, public))
+}
+
+/// A commit also brings new keys for the places that members share. OpenMLS shows them only
+/// once it was used.
+pub fn check_shared_keys(crypto: &impl OpenMlsCrypto, public: &PublicGroup) -> Result<()> {
+    for shared in public.export_ratchet_tree().parents() {
+        let encoded = shared.tls_serialize_detached().unwrap_or_default();
+        // The key is the first thing in it.
+        let key = VLBytes::tls_deserialize(&mut encoded.as_slice())
+            .map_err(|_| Refusal::Invalid("a broken encryption key"))?;
+        check_encryption_key(crypto, key.as_slice())?;
+    }
+    Ok(())
+}
+
+/// Some values look like a key, but nothing can be encrypted to them.
+pub fn check_encryption_key(crypto: &impl OpenMlsCrypto, key: &[u8]) -> Result<()> {
+    crypto
+        .hpke_seal(CIPHERSUITE.hpke_config(), key, b"", b"", b"")
+        .map(|_| ())
+        .map_err(|_| Refusal::Invalid("a broken encryption key"))
+}
+
+/// Whoever is added needs a way in, and nobody else may get one.
+pub fn check_welcome(
+    crypto: &impl OpenMlsCrypto,
+    commit: &StagedCommit,
+    welcome: Option<&[u8]>,
+) -> Result<()> {
+    let mut added = HashSet::new();
+    for proposal in commit.add_proposals() {
+        let package = proposal.add_proposal().key_package();
+        let id = package.hash_ref(crypto);
+        added.insert(id.map_err(|_| Refusal::Invalid("a broken key package"))?);
+    }
+    let Some(welcome) = welcome else {
+        return if added.is_empty() { Ok(()) } else { rule("no welcome for a new device") };
+    };
+    let MlsMessageBodyIn::Welcome(welcome) = read(welcome, MAX_MESSAGE)? else {
+        return rule("not a welcome");
+    };
+    let welcomed: HashSet<_> = welcome.secrets().iter().map(|s| s.new_member()).collect();
+    if added.is_empty() || welcomed != added || welcome.secrets().len() != added.len() {
+        return rule("a welcome for other devices than those added");
+    }
+    Ok(())
+}
+
 /// Everyone who joins later has to fetch this and find it valid.
-fn check_leaf(leaf: &LeafNode) -> Result<()> {
+pub fn check_leaf(leaf: &LeafNode) -> Result<()> {
     rules::check_leaf(leaf)?;
     if leaf.tls_serialized_len() > MAX_KEY_PACKAGE {
         return Err(Refusal::TooLarge);
@@ -433,7 +460,7 @@ fn check_leaf(leaf: &LeafNode) -> Result<()> {
     Ok(())
 }
 
-fn encryption_key(leaf: &LeafNode) -> Result<Vec<u8>> {
+pub fn encryption_key(leaf: &LeafNode) -> Result<Vec<u8>> {
     // OpenMLS gives this one out only in its encoded form.
     let encoded = leaf.encryption_key().tls_serialize_detached();
     encoded
