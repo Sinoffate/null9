@@ -7,11 +7,13 @@ use sqlx::{PgConnection, PgPool};
 use tokio::{sync::broadcast::error::RecvError, time};
 use uuid::Uuid;
 
-use super::{Entry, News, Now, append, load_group, lock, news, saved};
+use super::{Contents, Entry, News, Now, append, load_group, lock, news, places, saved};
 use crate::{App, error::Result, events::Wake, keys::ServerKey};
 
 /// How often to look for sign-ins that ran out.
 const EVERY: Duration = Duration::from_secs(60);
+/// How often to look for places that nobody has filled.
+const PLACES_EVERY: Duration = Duration::from_secs(5);
 /// What may wait in one conversation for the device that is furthest behind.
 const MOST_ENTRIES: i64 = 10_000;
 const MOST_BYTES: i64 = 50_000_000;
@@ -68,7 +70,7 @@ pub async fn settle(db: &mut PgConnection, server: &ServerKey, id: Uuid) -> Resu
             from: None,
             nonce: None,
             is_quiet: true,
-            data: &proposal,
+            contents: Contents::Here(&proposal),
             file_ids: &[],
         };
         append(db, id, entry).await?;
@@ -192,10 +194,18 @@ pub async fn watch(app: App) {
     let Some(server) = app.keys.server.clone() else { return };
     let mut wakes = app.wakes.subscribe();
     let mut ticks = time::interval(EVERY);
+    let mut places = time::interval(PLACES_EVERY);
+    places.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     ticks.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     loop {
         let whose = tokio::select! {
             _ = ticks.tick() => None,
+            _ = places.tick() => {
+                if let Err(error) = places::end_old(&app.db).await {
+                    tracing::warn!(?error, "could not look for old places, trying again");
+                }
+                continue;
+            }
             wake = wakes.recv() => match wake {
                 Ok(Wake::User(user)) => Some(user),
                 Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => None,
@@ -258,7 +268,7 @@ pub async fn account_closes(db: &mut PgConnection, user: Uuid) -> Result<()> {
         // Empty ones stay, or the numbers would have gaps. Commits stay as they are, because
         // nobody could go on without them.
         "UPDATE direct_entries SET kind = 'erased', user_id = NULL, session_id = NULL,
-             nonce = NULL, data = '', file_ids = '{}' WHERE user_id = $1 AND kind = 'message'",
+             nonce = NULL, data = '', sha256 = NULL, size = NULL, file_ids = '{}' WHERE user_id = $1 AND kind = 'message'",
         "DELETE FROM files WHERE uploader_id = $1 AND conversation_id IS NOT NULL",
         "DELETE FROM conversations c USING conversation_people p
          WHERE p.conversation_id = c.id AND p.user_id = $1 AND c.kind <> 'group'",
@@ -301,6 +311,12 @@ pub async fn clean_up(db: &PgPool) -> sqlx::Result<()> {
         // Copies of the history for a new device.
         "DELETE FROM files f USING conversations c WHERE c.id = f.conversation_id
              AND c.kind = 'own' AND f.created_at < now() - interval '7 days'",
+        // Every device has them, or they waited long enough.
+        concat!(
+            "DELETE FROM files f WHERE f.sent_direct AND (NOT ",
+            is_waited_for!(),
+            " OR f.created_at < now() - interval '30 days')"
+        ),
     ] {
         while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
     }

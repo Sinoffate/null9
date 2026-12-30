@@ -11,11 +11,28 @@ use crate::{auth::Caller, error::Result, events};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum News {
-    Entry { conversation_id: Uuid, number: i64 },
-    Changed { conversation_id: Uuid },
-    Read { conversation_id: Uuid, number: i64 },
-    Device { session_id: Uuid },
-    StartedOver { session_id: Uuid },
+    Entry {
+        conversation_id: Uuid,
+        number: i64,
+    },
+    Changed {
+        conversation_id: Uuid,
+    },
+    Read {
+        conversation_id: Uuid,
+        number: i64,
+    },
+    /// A file that was sent before its contents were here.
+    File {
+        conversation_id: Uuid,
+        file_id: Uuid,
+    },
+    Device {
+        session_id: Uuid,
+    },
+    StartedOver {
+        session_id: Uuid,
+    },
     Blocks,
 }
 
@@ -27,6 +44,7 @@ pub enum ToApp {
     DirectEntry { conversation_id: Uuid, entry: Entry },
     DirectChanged { conversation_id: Uuid },
     DirectRead { conversation_id: Uuid, number: i64 },
+    DirectFile { conversation_id: Uuid, file_id: Uuid },
     DirectDevice { session_id: Uuid, name: String, state: String },
     DirectStartedOver { session_id: Uuid, name: String },
     BlocksChanged,
@@ -67,6 +85,23 @@ pub async fn tell_everywhere(db: &mut PgConnection, user: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Tells those whom this person writes with, and nobody whose request is still open, that
+/// they may connect directly now or no longer. It never says which of the two did it.
+pub async fn tell_direct_changed(db: &mut PgConnection, user: Uuid) -> Result<()> {
+    let conversations: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.id FROM conversations c WHERE c.kind = 'pair' AND $1 IN (c.pair_low, c.pair_high)
+             AND NOT EXISTS (SELECT FROM conversation_people p
+                 WHERE p.conversation_id = c.id AND (NOT p.accepted OR p.declined))",
+    )
+    .bind(user)
+    .fetch_all(&mut *db)
+    .await?;
+    for conversation_id in conversations {
+        tell_all(db, conversation_id, News::Changed { conversation_id }).await?;
+    }
+    Ok(())
+}
+
 async fn takes_part(db: &mut PgConnection, caller: Caller) -> Result<bool> {
     let query = "SELECT EXISTS (SELECT FROM direct_devices WHERE session_id = $1)";
     Ok(sqlx::query_scalar(query).bind(caller.session_id).fetch_one(db).await?)
@@ -86,6 +121,9 @@ pub async fn about(db: &mut PgConnection, caller: Caller, news: News) -> Result<
         News::Changed { conversation_id } => Some(ToApp::DirectChanged { conversation_id }),
         News::Read { conversation_id, number } => {
             Some(ToApp::DirectRead { conversation_id, number })
+        }
+        News::File { conversation_id, file_id } => {
+            Some(ToApp::DirectFile { conversation_id, file_id })
         }
         News::Device { session_id } => {
             let found: Option<(String, String)> = sqlx::query_as(

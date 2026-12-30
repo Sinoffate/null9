@@ -112,6 +112,11 @@ enum ToApp {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+    /// Another device wants to connect directly.
+    DirectSignal {
+        #[serde(flatten)]
+        news: Arc<direct::SignalNews>,
+    },
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -209,6 +214,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut signals = app.signals.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -294,6 +300,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(signal) = signals.recv() => {
+                    if signal.to == feed.wire.caller.session_id {
+                        feed.wire.send(&ToApp::DirectSignal { news: signal.news }).await?;
+                    }
+                }
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;

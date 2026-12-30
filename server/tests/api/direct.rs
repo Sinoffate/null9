@@ -16,6 +16,7 @@ use openmls::prelude::{
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -256,7 +257,9 @@ impl Device {
         let number = entry["number"].as_i64().unwrap();
         assert_eq!(number, self.has[id] + 1, "a gap");
         self.has.insert(id.into(), number);
-        if entry["from"]["session_id"] == json!(self.me.session) || entry["kind"] == "erased" {
+        if entry["from"]["session_id"] == json!(self.me.session)
+            || ["erased", "ended"].iter().any(|kind| entry["kind"] == *kind)
+        {
             return;
         }
         let group = self.groups.get_mut(id).unwrap();
@@ -1477,4 +1480,350 @@ async fn a_conversation_that_is_started_twice_is_there_once(db: PgPool) {
     // The app knows its own commit by this.
     let entries = desk.fetch(&text(&made["id"]), 0).await;
     assert_eq!((entries.len(), &entries[0]["nonce"]), (1, &json!(nonce)));
+}
+
+async fn connect_directly(person: &Client, on: bool) {
+    person.put("/me/direct", json!({ "connect_directly": on })).await.ok(204);
+}
+
+/// Two people with one device each, who may connect directly.
+async fn connected(ann: &Client, tess: &Client) -> (Device, Device, String) {
+    let mut desk = Device::first(ann.clone()).await;
+    let mut hers = Device::first(tess.clone()).await;
+    let id = desk.pair_with(tess).await;
+    accept(&hers, &id).await;
+    hers.sync(&id).await;
+    for person in [ann, tess] {
+        connect_directly(person, true).await;
+    }
+    (desk, hers, id)
+}
+
+impl Device {
+    /// Takes a place for a message, and gives the sealed bytes that go there.
+    async fn place_for(&mut self, id: &str, words: &str, files: Value) -> (Value, Vec<u8>, Reply) {
+        let mut body = self.seal(id, words);
+        let sealed = bytes(&body["message"]);
+        body.as_object_mut().unwrap().remove("message");
+        body["sha256"] = base64(Sha256::digest(&sealed));
+        body["size"] = json!(sealed.len());
+        body["file_ids"] = files;
+        let reply = self.send(id, body.clone()).await;
+        (body, sealed, reply)
+    }
+
+    async fn fill(&self, id: &str, number: &Value, sealed: &[u8]) -> (u16, String) {
+        let path = format!("/conversations/{id}/entries/{number}/message");
+        let request = self.client.raw(reqwest::Method::PUT, &path).body(sealed.to_vec());
+        let reply = request.send().await.unwrap();
+        let status = reply.status().as_u16();
+        let body: Value = serde_json::from_str(&reply.text().await.unwrap()).unwrap_or(Value::Null);
+        (status, body["error"]["code"].as_str().unwrap_or_default().into())
+    }
+}
+
+#[sqlx::test]
+async fn devices_can_only_find_each_other_when_both_people_want_it(db: PgPool) {
+    let Setup { server, id: place, ann, tess } = setup(db.clone()).await;
+    let bob = server.join(&ann, &place, "bob").await;
+    let bobs = Device::first(bob.clone()).await;
+    let mut desk = Device::first(ann.clone()).await;
+    let mut hers = Device::first(tess.clone()).await;
+    let id = desk.pair_with(&tess).await;
+    let group = text(&desk.write_to("group", &[&tess]).await.ok(201)["id"]);
+    assert_eq!(ann.get("/me/direct").await.ok(200)["connect_directly"], Value::Null);
+    // Someone's device that no other one has approved.
+    let new = Device::new(server.sign_in("tess").await).await;
+    new.publish(1).await;
+    let mut live = tess.live(json!({})).await;
+    next_of(&mut live, "direct").await;
+    let mut news = new.client.live(json!({})).await;
+    next_of(&mut news, "direct").await;
+
+    let mut sent = 0;
+    // Whoever sends one gets the same answer each time. `None` when it must not arrive.
+    let mut signal = async |live: &mut Live, id: &str, from: &Device, to: &Device, hears: bool| {
+        sent += 1;
+        let data = format!("candidate {sent}");
+        let body = json!({ "to": to.me.session, "connection": Uuid::new_v4(), "data": data });
+        let reply = from.client.post(&format!("/conversations/{id}/signal"), body.clone()).await;
+        assert_eq!((reply.status, reply.body), (204, json!("")));
+        let heard =
+            tokio::time::timeout(Duration::from_millis(500), next_of(live, "direct_signal")).await;
+        if !hears {
+            assert!(heard.is_err(), "{heard:?}");
+            return;
+        }
+        let mut wanted = json!({
+            "type": "direct_signal", "conversation_id": id, "from": from.me.session, "data": data,
+        });
+        wanted["connection"] = body["connection"].clone();
+        assert_eq!(heard.unwrap(), wanted);
+    };
+
+    // A request, and then a person who has not chosen.
+    connect_directly(&ann, true).await;
+    signal(&mut live, &id, &desk, &hers, false).await;
+    connect_directly(&tess, true).await;
+    signal(&mut live, &id, &desk, &hers, false).await;
+    accept(&hers, &id).await;
+    accept(&hers, &group).await;
+    assert_eq!(desk.show(&id).await["direct"], true);
+    signal(&mut live, &id, &desk, &hers, true).await;
+    // Not in a group, not to a device that waits, and not to someone else's or one's own.
+    assert_eq!(desk.show(&group).await["direct"], false);
+    signal(&mut live, &group, &desk, &hers, false).await;
+    signal(&mut news, &id, &desk, &new, false).await;
+    signal(&mut news, &id, &new, &desk, false).await;
+    signal(&mut live, &id, &desk, &bobs, false).await;
+    signal(&mut live, &id, &desk, &desk, false).await;
+    // Someone who is not in the conversation learns nothing about it.
+    let body = json!({ "to": hers.me.session, "connection": Uuid::new_v4(), "data": "x" });
+    let path = format!("/conversations/{id}/signal");
+    bob.post(&path, body.clone()).await.ok(404);
+    let mut large = body;
+    large["data"] = json!("x".repeat(16 * 1024 + 1));
+    ann.post(&path, large).await.ok(400);
+
+    // Either of the two can end it, and the other one can't tell who did, or why.
+    let mut anns = ann.live(json!({})).await;
+    next_of(&mut anns, "direct").await;
+    connect_directly(&tess, false).await;
+    assert_eq!(next_of(&mut anns, "direct_changed").await["conversation_id"], id);
+    let off = desk.show(&id).await;
+    assert_eq!((&off["direct"], &off["state"]), (&json!(false), &json!("open")));
+    signal(&mut live, &id, &desk, &hers, false).await;
+    connect_directly(&tess, true).await;
+    connect_directly(&ann, false).await;
+    assert_eq!(desk.show(&id).await, off);
+    signal(&mut live, &id, &desk, &hers, false).await;
+    connect_directly(&ann, true).await;
+    let block = format!("/me/blocks/{}", ann.id);
+    tess.put(&block, Value::Null).await.ok(204);
+    assert_eq!(desk.show(&id).await["direct"], false);
+    signal(&mut live, &id, &desk, &hers, false).await;
+    tess.delete(&block).await.ok(204);
+    signal(&mut live, &id, &desk, &hers, true).await;
+
+    // The other setting stays as it was, and an app that knows only that one changes nothing.
+    tess.put("/me/direct", json!({ "who_may_write": "nobody" })).await.ok(204);
+    let settings = tess.get("/me/direct").await.ok(200);
+    assert_eq!(
+        (&settings["who_may_write"], &settings["connect_directly"]),
+        (&json!("nobody"), &json!(true))
+    );
+    hers.sync(&id).await;
+}
+
+#[sqlx::test]
+async fn a_message_sent_directly_leaves_a_place_without_contents(db: PgPool) {
+    let Setup { ann, tess, server: _server, .. } = setup(db.clone()).await;
+    let (mut desk, mut hers, id) = connected(&ann, &tess).await;
+    let mut live = tess.live(json!({})).await;
+    next_of(&mut live, "direct").await;
+
+    let (_, sealed, reply) = desk.place_for(&id, "straight to you", json!([])).await;
+    let number = reply.ok(200)["number"].clone();
+    let entry = next_of(&mut live, "direct_entry").await["entry"].clone();
+    assert_eq!((&entry["kind"], &entry["data"]), (&json!("message"), &Value::Null));
+    assert_eq!(entry["size"], sealed.len());
+    assert_eq!(entry["sha256"], base64(Sha256::digest(&sealed)));
+    assert_eq!(count(&db, "direct_entries WHERE kind = 'message' AND data IS NOT NULL").await, 0);
+    assert_eq!(desk.show(&id).await["last_message"], number);
+
+    // It did not arrive, so the sender brings it here. Nobody else can, and nothing else.
+    assert_eq!(hers.fill(&id, &number, &sealed).await, (403, "forbidden".into()));
+    let mut other = sealed.clone();
+    *other.last_mut().unwrap() ^= 1;
+    assert_eq!(desk.fill(&id, &number, &other).await, (400, "invalid".into()));
+    for _ in 0..2 {
+        assert_eq!(desk.fill(&id, &number, &sealed).await.0, 204);
+    }
+    let entry = next_of(&mut live, "direct_entry").await["entry"].clone();
+    assert_eq!((&entry["number"], bytes(&entry["data"])), (&number, sealed));
+    assert!(entry.get("sha256").is_none() && entry.get("size").is_none());
+    hers.sync(&id).await;
+    assert_eq!(hers.read, ["straight to you"]);
+
+    // This one arrived everywhere, so it is gone, and the upload is not needed any more.
+    let (_, sealed, reply) = desk.place_for(&id, "again", json!([])).await;
+    let number = reply.ok(200)["number"].clone();
+    for device in [&desk, &hers] {
+        let have = json!({ "number": number });
+        device.client.post(&format!("/conversations/{id}/have"), have).await.ok(204);
+    }
+    assert_eq!(count(&db, &format!("direct_entries WHERE number = {number}")).await, 0);
+    assert_eq!(desk.fill(&id, &number, &sealed).await.0, 204);
+
+    // Contents and a hash together, half of it, too large, and where nobody wants it.
+    let both = {
+        let mut body = desk.seal(&id, "both");
+        body["sha256"] = base64(vec![0; 32]);
+        body["size"] = json!(10);
+        body
+    };
+    let without = |name: &str, value: Value| {
+        let mut body = both.clone();
+        body.as_object_mut().unwrap().remove("message");
+        body[name] = value;
+        body
+    };
+    let bad = [
+        both.clone(),
+        without("size", Value::Null),
+        without("size", json!(0)),
+        without("size", json!(44 * 1024 + 1)),
+        without("sha256", base64(vec![0; 31])),
+    ];
+    for body in bad {
+        assert_eq!(code(desk.send(&id, body).await, 400), "invalid");
+    }
+    connect_directly(&tess, false).await;
+    let (_, _, reply) = desk.place_for(&id, "no", json!([])).await;
+    assert_eq!(code(reply, 409), "stale");
+}
+
+#[sqlx::test]
+async fn a_place_that_stays_empty_ends_and_holds_up_nobody(db: PgPool) {
+    let Setup { ann, tess, server: _server, .. } = setup(db.clone()).await;
+    let (mut desk, mut hers, id) = connected(&ann, &tess).await;
+    let read = desk.say(&id, "one").await.ok(200)["number"].clone();
+    hers.sync(&id).await;
+    let mut anns = ann.live(json!({})).await;
+    next_of(&mut anns, "direct").await;
+
+    // A commit ends it at once.
+    let made = ann.post(&format!("/conversations/{id}/files"), json!({ "size": 5 })).await;
+    let file = text(&made.ok(201)["id"]);
+    let (mut body, sealed, reply) = desk.place_for(&id, "lost", json!([file])).await;
+    let number = reply.ok(200)["number"].clone();
+    assert_eq!(next_of(&mut anns, "direct_entry").await["entry"]["file_ids"], json!([file]));
+    // The sender says that it has it, and still hears of the end.
+    desk.client
+        .post(&format!("/conversations/{id}/have"), json!({ "number": number }))
+        .await
+        .ok(204);
+    sqlx::query("UPDATE direct_members SET last_key_change = now() - interval '7 days'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let commit = hers.commit(&id, &json!([]), &[]);
+    let placed = hers.send_commit(&id, commit).await.ok(200);
+    let entry = next_of(&mut anns, "direct_entry").await["entry"].clone();
+    assert_eq!((&entry["number"], &entry["kind"]), (&number, &json!("ended")));
+    assert_eq!((&entry["data"], &entry["file_ids"]), (&Value::Null, &json!([])));
+    assert_eq!(placed["number"].as_i64(), number.as_i64().map(|n| n + 1));
+    assert_eq!(desk.show(&id).await["last_message"], read);
+    assert_eq!(desk.fill(&id, &number, &sealed).await, (409, "stale".into()));
+
+    // The same message goes again, with the same nonce and file.
+    desk.has.insert(id.clone(), number.as_i64().unwrap());
+    desk.sync(&id).await;
+    let nonce = body["nonce"].clone();
+    body = desk.seal(&id, "lost");
+    body["nonce"] = nonce;
+    body["file_ids"] = json!([file]);
+    assert_eq!(ann.upload(&file, b"12345".to_vec()).await, 204);
+    let again = desk.send(&id, body).await.ok(200)["number"].clone();
+    assert!(again.as_i64() > placed["number"].as_i64());
+    hers.sync(&id).await;
+    assert_eq!(hers.read, ["one", "lost"]);
+
+    // Two of them, with nothing else going on. Neither counts as unread afterwards.
+    let mut places = Vec::new();
+    for words in ["two", "three"] {
+        places.push(desk.place_for(&id, words, json!([])).await.2.ok(200)["number"].clone());
+    }
+    assert_eq!(desk.show(&id).await["last_message"], places[1]);
+    sqlx::query("UPDATE direct_entries SET sent_at = now() - interval '31 seconds'")
+        .execute(&db)
+        .await
+        .unwrap();
+    wait_until(async || count(&db, "direct_entries WHERE kind = 'ended'").await >= 2).await;
+    assert_eq!(desk.show(&id).await["last_message"], again);
+    // They can still be passed by everyone.
+    hers.sync(&id).await;
+    assert_eq!(hers.has[&id], places[1].as_i64().unwrap());
+
+    // An old one ends with the next request, also when nobody looked yet.
+    desk.place_for(&id, "four", json!([])).await.2.ok(200);
+    sqlx::query("UPDATE direct_entries SET sent_at = now() - interval '31 seconds'")
+        .execute(&db)
+        .await
+        .unwrap();
+    desk.say(&id, "five").await.ok(200);
+    assert_eq!(count(&db, "direct_entries WHERE data IS NULL AND kind = 'message'").await, 0);
+    hers.sync(&id).await;
+    assert_eq!(hers.read, ["one", "lost", "five"]);
+}
+
+#[sqlx::test]
+async fn a_file_goes_once_every_device_has_it(db: PgPool) {
+    let Setup { server, ann, tess, .. } = setup(db.clone()).await;
+    let mut desk = Device::first(ann.clone()).await;
+    let mut hers = Device::first(tess.clone()).await;
+    let mut laptop = hers.approve(server.sign_in("tess").await).await;
+    let id = desk.pair_with(&tess).await;
+    accept(&hers, &id).await;
+    for person in [&ann, &tess] {
+        connect_directly(person, true).await;
+    }
+    for device in [&mut hers, &mut laptop] {
+        device.sync(&id).await;
+    }
+    let mut live = tess.live(json!({})).await;
+    next_of(&mut live, "direct").await;
+    let announce = async || {
+        let made = ann.post(&format!("/conversations/{id}/files"), json!({ "size": 5 })).await;
+        text(&made.ok(201)["id"])
+    };
+    let has = async |device: &Device, file: &str| {
+        device.client.post(&format!("/files/{file}/have"), Value::Null).await.ok(204);
+    };
+
+    // Its contents come after the message, because one device was not there.
+    let file = announce().await;
+    desk.place_for(&id, "a file", json!([file])).await.2.ok(200);
+    has(&hers, &file).await;
+    tess.get(&format!("/files/{file}")).await.ok(404);
+    assert_eq!(ann.upload(&file, b"12345".to_vec()).await, 204);
+    let news = next_of(&mut live, "direct_file").await;
+    assert_eq!((&news["conversation_id"], &news["file_id"]), (&json!(id), &json!(file)));
+    let load = laptop.client.raw(reqwest::Method::GET, &format!("/files/{file}"));
+    assert_eq!(load.send().await.unwrap().bytes().await.unwrap().as_ref(), b"12345");
+    // Again, and from someone whom nobody waits for.
+    has(&hers, &file).await;
+    has(&desk, &file).await;
+    assert_eq!(count(&db, "files").await, 1);
+    has(&laptop, &file).await;
+    assert_eq!(count(&db, "files").await, 0);
+    wait_until(async || count(&db, "removed_files").await == 0).await;
+
+    // One that nobody waits for, because that device was signed out.
+    let gone = announce().await;
+    desk.place_for(&id, "another", json!([gone])).await.2.ok(200);
+    has(&hers, &gone).await;
+    tess.delete(&format!("/me/sessions/{}", laptop.me.session)).await.ok(204);
+    let clean = async || null9_server::events::clean_up_once(&db).await.unwrap();
+    clean().await;
+    assert_eq!(count(&db, "files").await, 0);
+
+    // One that a device never fetches goes after 30 days.
+    desk.sync(&id).await;
+    desk.add_waiting(&id).await.ok(200);
+    let old = announce().await;
+    desk.place_for(&id, "large", json!([old])).await.2.ok(200);
+    let age = async |days: i32| {
+        sqlx::query("UPDATE files SET created_at = now() - make_interval(days => $1)")
+            .bind(days)
+            .execute(&db)
+            .await
+            .unwrap();
+    };
+    age(29).await;
+    clean().await;
+    assert_eq!(count(&db, "files").await, 1);
+    age(31).await;
+    clean().await;
+    assert_eq!(count(&db, "files").await, 0);
 }

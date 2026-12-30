@@ -90,6 +90,7 @@ pub struct Limits {
     new_key_packages: Bucket<Uuid>,
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
+    signals: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
     /// These two count bytes.
@@ -142,6 +143,8 @@ impl Default for Limits {
             key_packages: Bucket::new(10.0, 1.0 / 3600.0),
             new_key_packages: Bucket::new(20.0, 0.1),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
+            // Each address that a device finds can be one.
+            signals: Bucket::new(60.0, 2.0),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
             // One check by the app sends about 3 MB, and at most twice that.
@@ -321,6 +324,10 @@ impl Limits {
     /// Everyone else in the conversation has to do work for this.
     pub fn put_back(&self, session: Uuid, conversation: Uuid) -> Result<()> {
         self.put_back.take((session, conversation))
+    }
+
+    pub fn signal(&self, session: Uuid) -> Result<()> {
+        self.signals.take(session)
     }
 
     /// Everyone whom this person writes with is warned about it.

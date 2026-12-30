@@ -50,6 +50,8 @@ enum DeviceState {
 pub struct Settings {
     server_key: Bytes,
     who_may_write: WhoMayWrite,
+    /// Nothing until the person has chosen.
+    connect_directly: Option<bool>,
     state: DeviceState,
     own_conversation: Option<Uuid>,
     devices: Vec<Device>,
@@ -66,10 +68,11 @@ struct Device {
 pub async fn settings(app: State, caller: Caller) -> Result<Json<Settings>> {
     let server_key = server_key(&app)?.public().to_vec().into();
     let mut db = app.db.acquire().await?;
-    let who_may_write = sqlx::query_scalar("SELECT who_may_write FROM users WHERE id = $1")
-        .bind(caller.user_id)
-        .fetch_one(&mut *db)
-        .await?;
+    let (who_may_write, connect_directly) =
+        sqlx::query_as("SELECT who_may_write, connect_directly FROM users WHERE id = $1")
+            .bind(caller.user_id)
+            .fetch_one(&mut *db)
+            .await?;
     let devices: Vec<Device> = sqlx::query_as(
         "SELECT d.session_id, s.device_name AS name, d.state FROM direct_devices d
          JOIN sessions s ON s.id = d.session_id
@@ -82,6 +85,7 @@ pub async fn settings(app: State, caller: Caller) -> Result<Json<Settings>> {
     Ok(Json(Settings {
         server_key,
         who_may_write,
+        connect_directly,
         state: own.map_or(DeviceState::New, |device| device.state),
         own_conversation: own_conversation(&mut db, caller.user_id).await?,
         packages_left: packages_left(&mut db, caller).await?,
@@ -111,23 +115,37 @@ async fn packages_left(db: &mut PgConnection, caller: Caller) -> Result<i64> {
     Ok(left)
 }
 
+/// What is missing stays as it is.
 #[derive(Deserialize)]
 pub struct Set {
-    who_may_write: WhoMayWrite,
+    who_may_write: Option<WhoMayWrite>,
+    connect_directly: Option<bool>,
 }
 
-pub async fn set_who_may_write(
+pub async fn change_settings(
     app: State,
     caller: Caller,
     Json(body): Json<Set>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    sqlx::query("UPDATE users SET who_may_write = $2 WHERE id = $1")
-        .bind(caller.user_id)
-        .bind(body.who_may_write)
-        .execute(&mut *tx)
-        .await?;
+    let connected: Option<bool> =
+        sqlx::query_scalar("SELECT connect_directly FROM users WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(caller.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    sqlx::query(
+        "UPDATE users SET who_may_write = coalesce($2, who_may_write),
+             connect_directly = coalesce($3, connect_directly) WHERE id = $1",
+    )
+    .bind(caller.user_id)
+    .bind(body.who_may_write)
+    .bind(body.connect_directly)
+    .execute(&mut *tx)
+    .await?;
     news::tell(&mut tx, caller.user_id, News::Device { session_id: caller.session_id }).await?;
+    if body.connect_directly.is_some_and(|on| on != connected.unwrap_or(false)) {
+        news::tell_direct_changed(&mut tx, caller.user_id).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

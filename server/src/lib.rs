@@ -109,6 +109,7 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    signals: broadcast::Sender<direct::Signal>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -167,6 +168,7 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            signals: broadcast::Sender::new(256),
             erase: Notify::new(),
             started: Instant::now(),
         }))
@@ -356,8 +358,9 @@ fn router(app: App) -> Router {
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
-        .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
+        .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
@@ -375,6 +378,8 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/entries", get(direct::entries))
         .route("/conversations/{conversation}/welcome", get(direct::welcome))
         .route("/conversations/{conversation}/messages", post(direct::send))
+        .route("/conversations/{conversation}/signal", post(direct::send_signal))
+        .route("/conversations/{conversation}/entries/{number}/message", put(direct::fill))
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
