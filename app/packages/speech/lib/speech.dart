@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -13,6 +14,17 @@ import 'src/resample.dart';
 
 /// Samples a second, in all speech. It has one channel of 16-bit samples.
 const speechRate = 48000;
+
+/// The most characters of a text that are spoken, about 40 seconds. The rest is left out,
+/// because the sound comes all at once.
+const longestText = 500;
+
+String _shortened(String text) {
+  if (text.length <= longestText) return text;
+  // Not in the middle of a character that takes two places.
+  final isSplit = text.codeUnitAt(longestText - 1) & 0xfc00 == 0xd800;
+  return text.substring(0, isSplit ? longestText - 1 : longestText);
+}
 
 /// A voice that works without a network.
 @immutable
@@ -59,7 +71,7 @@ abstract interface class SpeechMaker {
   /// Speaks [text] with the voice that has the id [voiceId], or with the system's own choice
   /// if that is null or gone. [speed] is how many times faster than usual, from 0.5 to 3.
   ///
-  /// Keep texts short, because the sound comes all at once. Throws a [SpeechProblem].
+  /// Only the first [longestText] characters are spoken. Throws a [SpeechProblem].
   Future<Int16List> speak(String text, {String? voiceId, double speed = 1});
 }
 
@@ -88,7 +100,7 @@ class _DesktopSpeechMaker implements SpeechMaker {
   @override
   Future<Int16List> speak(String text, {String? voiceId, double speed = 1}) =>
       Isolate.run(
-        () => _speak(text, voiceId ?? '', speed),
+        () => _speak(_shortened(text), voiceId ?? '', speed),
         debugName: 'speech',
       );
 
@@ -126,6 +138,9 @@ class PhoneSpeechMaker implements SpeechMaker {
 
   static const _channel = MethodChannel('null9/speech');
 
+  /// SpeechChannel.kt gives up after 20 seconds.
+  static const _longestWait = Duration(seconds: 25);
+
   @override
   Future<List<SpeechVoice>> voices() async {
     final voices = await _ask<List<Object?>>('voices');
@@ -146,7 +161,7 @@ class PhoneSpeechMaker implements SpeechMaker {
     double speed = 1,
   }) async {
     final spoken = await _ask<Map<Object?, Object?>>('speak', {
-      'text': text,
+      'text': _shortened(text),
       'voice': voiceId,
       'speed': speed.clamp(0.5, 3.0),
     });
@@ -168,13 +183,17 @@ class PhoneSpeechMaker implements SpeechMaker {
     Object? arguments,
   ]) async {
     try {
-      final answer = await _channel.invokeMethod<T>(method, arguments);
+      final answer = await _channel
+          .invokeMethod<T>(method, arguments)
+          .timeout(_longestWait);
       return answer ?? (throw SpeechProblem.failed);
     } on PlatformException catch (error) {
       throw error.code == 'no_voice'
           ? SpeechProblem.noVoice
           : SpeechProblem.failed;
     } on MissingPluginException {
+      throw SpeechProblem.failed;
+    } on TimeoutException {
       throw SpeechProblem.failed;
     }
   }

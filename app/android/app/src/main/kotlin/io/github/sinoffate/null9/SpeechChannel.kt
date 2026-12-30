@@ -24,8 +24,8 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
     private val main = Handler(Looper.getMainLooper())
     private var speech: TextToSpeech? = null
 
-    /** What waits for the phone's speech service. Null once it has answered. */
-    private var waiting: MutableList<() -> Unit>? = null
+    /** What waits for the phone's speech service, and gets the voices that need no network. */
+    private var waiting: MutableList<(List<Voice>) -> Unit>? = null
     private val texts = HashMap<String, Text>()
     private var count = 0
 
@@ -41,8 +41,8 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
 
     private fun onCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "voices" -> whenReady { answer(result) { result.success(voices().map(::describe)) } }
-            "speak" -> whenReady { answer(result) { speak(call, result) } }
+            "voices" -> withVoices { answer(result) { result.success(it.map(::describe)) } }
+            "speak" -> withVoices { answer(result) { speak(call, it, result) } }
             else -> result.notImplemented()
         }
     }
@@ -58,34 +58,57 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
         }
     }
 
-    private fun whenReady(work: () -> Unit) {
+    /**
+     * Asks for the voices each time, because one that was removed from the phone must not be used:
+     * the speech service could take one that needs a network in its place.
+     */
+    private fun withVoices(work: (List<Voice>) -> Unit) {
         waiting?.let {
             it.add(work)
             return
         }
-        if (speech != null) {
-            work()
+        val voices = speech?.let(::voicesOf)
+        if (voices != null) {
+            work(voices)
             return
         }
-        waiting = mutableListOf(work)
-        speech = TextToSpeech(context) { status -> main.post { onReady(status) } }
+        // The service is another app, which the phone can end or update at any time. Nobody tells
+        // us about that.
+        disconnect()
+        connect(work)
     }
 
-    private fun onReady(status: Int) {
+    private fun connect(work: (List<Voice>) -> Unit) {
+        waiting = mutableListOf(work)
+        var made: TextToSpeech? = null
+        made = TextToSpeech(context) { status -> main.post { onReady(made, status) } }
+        speech = made
+        main.postDelayed({ onReady(made, TextToSpeech.ERROR) }, LONGEST_START)
+    }
+
+    /** Only the first answer about each connection counts. */
+    private fun onReady(from: TextToSpeech?, status: Int) {
+        if (from !== speech) return
         val work = waiting ?: return
         waiting = null
-        if (status == TextToSpeech.SUCCESS) {
-            speech?.setOnUtteranceProgressListener(Listener())
-        } else {
-            // The phone has no speech service now. The next call looks again.
-            speech?.shutdown()
-            speech = null
-        }
-        work.forEach { it() }
+        val isFine = status == TextToSpeech.SUCCESS
+        if (isFine) from?.setOnUtteranceProgressListener(Listener())
+        val voices = if (isFine) from?.let(::voicesOf) else null
+        // The next call tries again.
+        if (voices == null) disconnect()
+        work.forEach { it(voices.orEmpty()) }
     }
 
-    private fun voices(): List<Voice> = try {
-        speech?.voices.orEmpty().filter(::worksOffline).sortedBy { it.name }
+    /** Ends every text that still waits for its sound. */
+    private fun disconnect() {
+        speech?.shutdown()
+        speech = null
+        texts.keys.toList().forEach { finish(it, false) }
+    }
+
+    /** Null if the service is gone. */
+    private fun voicesOf(speech: TextToSpeech): List<Voice>? = try {
+        speech.voices?.filter(::worksOffline)?.sortedBy { it.name }
     } catch (error: RuntimeException) {
         // Some speech services fail here when they have no voices.
         emptyList()
@@ -100,8 +123,7 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
         "language" to voice.locale.toLanguageTag(),
     )
 
-    private fun choose(wanted: String?): Voice? {
-        val voices = voices()
+    private fun choose(voices: List<Voice>, wanted: String?): Voice? {
         val usual = speech?.defaultVoice?.name
         val language = Locale.getDefault().language
         return voices.find { it.name == wanted }
@@ -110,8 +132,8 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
             ?: voices.firstOrNull()
     }
 
-    private fun speak(call: MethodCall, result: MethodChannel.Result) {
-        val voice = choose(call.argument("voice"))
+    private fun speak(call: MethodCall, voices: List<Voice>, result: MethodChannel.Result) {
+        val voice = choose(voices, call.argument("voice"))
         val speech = speech
         if (voice == null || speech == null) {
             result.error("no_voice", null, null)
@@ -135,7 +157,12 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
         } finally {
             file.delete()
         }
-        if (status != TextToSpeech.SUCCESS) finish(id, false)
+        if (status != TextToSpeech.SUCCESS) {
+            finish(id, false)
+            return
+        }
+        // A service that stopped halfway never answers. Later texts get a new connection.
+        main.postDelayed({ if (id in texts) disconnect() }, LONGEST_WORK)
     }
 
     private fun finish(id: String, isFine: Boolean) {
@@ -182,7 +209,13 @@ class SpeechChannel(private val context: Context, messenger: BinaryMessenger) {
     }
 
     fun close() {
-        speech?.shutdown()
-        speech = null
+        waiting = null
+        disconnect()
+    }
+
+    private companion object {
+        /** In milliseconds. Dart waits a little longer than both together. */
+        const val LONGEST_START = 8_000L
+        const val LONGEST_WORK = 12_000L
     }
 }

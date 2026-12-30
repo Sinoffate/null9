@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:speech/speech.dart';
@@ -115,6 +117,35 @@ void main() {
         'voice': 'x',
         'speed': 3,
       });
+    });
+
+    test('gives up on a phone that never answers', () {
+      fakeAsync((time) {
+        messenger.setMockMethodCallHandler(
+          channel,
+          (_) => Completer<Object?>().future,
+        );
+        final problems = <Object>[];
+        maker.speak('Left').then<void>((_) {}, onError: problems.add);
+        maker.voices().then<void>((_) {}, onError: problems.add);
+        time.elapse(const Duration(seconds: 24));
+        expect(problems, isEmpty);
+        time.elapse(const Duration(seconds: 2));
+        expect(problems, [SpeechProblem.failed, SpeechProblem.failed]);
+      });
+    });
+
+    test('gets no more than the longest text', () async {
+      answer = () => {'rate': 24000, 'sound': Uint8List(4)};
+      Future<String> sent(String text) async {
+        await maker.speak(text);
+        return (calls.last.arguments as Map)['text'] as String;
+      }
+
+      expect(await sent('a' * longestText), hasLength(longestText));
+      expect(await sent('a' * 9000), hasLength(longestText));
+      final split = 'a' * (longestText - 1);
+      expect(await sent('$split🎉🎉'), split);
     });
 
     test('says what is wrong, without the text', () async {
