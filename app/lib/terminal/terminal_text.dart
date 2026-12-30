@@ -263,6 +263,19 @@ class TerminalTextState extends State<TerminalText> {
     );
   }
 
+  /// Moves the view by some lines, up if [lines] is positive.
+  void scrollBy(int lines) {
+    if (!_down.hasClients) return;
+    final position = _down.position;
+    final place = (_down.offset + lines * widget.font.height).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _down.jumpTo(place);
+    final follows = place - _place() < widget.font.height / 2;
+    if (follows != _follows) setState(() => _follows = follows);
+  }
+
   /// Goes along with the cursor again.
   void backToNow() {
     if (_follows) return;

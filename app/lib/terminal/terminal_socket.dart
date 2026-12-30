@@ -16,15 +16,16 @@ abstract interface class TerminalSocket {
 }
 
 /// Opens the connection of the terminal that has [groupId]. Null if there is none right now, or
-/// if this device has no part in that terminal yet.
+/// if this device has no part in that terminal yet. Guests have an address of their own.
 Future<TerminalSocket?> connectTerminal(
   ServerAddress address,
   String token,
-  String groupId,
-) async {
+  String groupId, {
+  bool isGuest = false,
+}) async {
   try {
     final socket = await WebSocket.connect(
-      '${address.terminal(groupId)}',
+      '${isGuest ? address.guestTerminal(groupId) : address.terminal(groupId)}',
       headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
       // It could show how much of a message is alike. They are sealed, so it gains nothing.
       compression: CompressionOptions.compressionOff,

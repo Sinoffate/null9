@@ -14,8 +14,8 @@ class StreamWindows extends ChangeNotifier {
       switch (window?.source) {
         case null:
           break;
-        case final WindowPage page:
-          page.askToClose();
+        case final WindowPage page when !page.askToClose():
+          break;
         case final source:
           close(source);
       }
@@ -255,7 +255,11 @@ class _StreamWindowsLayerState extends State<StreamWindowsLayer>
                               onFullScreen: (isFullScreen) =>
                                   windows.setFullScreen(window, isFullScreen),
                             ),
-                            final WindowPage page => page.page(),
+                            final WindowPage page => page.page(
+                              isFullScreen: window.isFullScreen,
+                              onFullScreen: (isFullScreen) =>
+                                  windows.setFullScreen(window, isFullScreen),
+                            ),
                             _ => const SizedBox.shrink(),
                           },
                         ),

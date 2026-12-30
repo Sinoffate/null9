@@ -361,4 +361,39 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(program.isClosed, isTrue);
   });
+
+  testTerminal('says whether others just saw something new', (tester) async {
+    await goLive(tester);
+    call(2, 'a', whole: true);
+    await tester.pump();
+    expect(sent(), ['whole a']);
+    expect(terminal.wasJustSeen, isFalse);
+    terminal.stopSharing();
+    expect(terminal.wasJustSeen, isTrue);
+
+    // A new share is a new question.
+    hidden(WhyHidden.asked);
+    share = FakeSharedWatch();
+    await goLive(tester);
+    call(2, 'a', whole: true);
+    await tester.pump();
+    expect(terminal.wasJustSeen, isFalse);
+    await tester.pump(const Duration(seconds: 11));
+    terminal.stopSharing();
+    expect(terminal.wasJustSeen, isFalse);
+  });
+
+  testTerminal('says that the connection is lost, until there is a new one', (
+    tester,
+  ) async {
+    await goLive(tester);
+    var changes = 0;
+    terminal.addListener(() => changes++);
+    expect(terminal.isReconnecting, isFalse);
+    unawaited(host.sockets['g']!.last.incoming.close());
+    await tester.pump();
+    expect((terminal.isReconnecting, changes), (true, 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect((terminal.isReconnecting, changes), (false, 2));
+  });
 }

@@ -34,6 +34,7 @@ import '../sleep_timer/sleep_window.dart';
 import '../start/start_parts.dart';
 import '../start/starter.dart';
 import '../terminal/terminal_places.dart';
+import '../terminal/watched_terminal_view.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../tabletop/table_parts.dart';
@@ -540,6 +541,9 @@ List<Widget> _shares(
       OwnSharePanel(session: session, onStop: stopSharing)
     else if (session.streamLog case final log? when log.news != null)
       StreamEndedLine(log: log),
+    for (final opened in calls.watching.terminals.watched)
+      if (!opened.isEnded)
+        WatchedTerminalPanel(session: session, opened: opened),
     if (calls.watching.terminals.own case final own? when own.isShared)
       OwnTerminalPanel(terminals: calls.watching.terminals),
   ];

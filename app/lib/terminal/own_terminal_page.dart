@@ -45,10 +45,16 @@ class OwnTerminalWindow implements WindowPage {
   final _asked = _Asked();
 
   @override
-  void askToClose() => _asked.hasPage ? _asked.ask() : _terminals.closeOwn();
+  bool askToClose() {
+    _asked.hasPage ? _asked.ask() : _terminals.closeOwn();
+    return false;
+  }
 
   @override
-  Widget page() => _places(
+  Widget page({
+    required bool isFullScreen,
+    required ValueChanged<bool> onFullScreen,
+  }) => _places(
     ListenableBuilder(
       // The session says how many people are in the call.
       listenable: Listenable.merge([_terminals, _session]),
@@ -188,11 +194,7 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
 
   // What the keyboard asks for
 
-  void _readLine() {
-    final rows = _own.screen.rows;
-    final last = rows.lastWhere((row) => row.isNotEmpty, orElse: () => []);
-    _say(last.isEmpty ? 'Empty' : last.map((run) => run.text).join());
-  }
+  void _readLine() => _say(_own.screen.lastRow);
 
   void _copy() {
     if (_marked case final text?) {

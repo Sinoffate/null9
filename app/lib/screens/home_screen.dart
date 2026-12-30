@@ -95,6 +95,8 @@ import '../tabletop/table_panel.dart';
 import '../tabletop/table_parts.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
+import '../terminal/terminals.dart';
+import '../terminal/watched_terminal_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -168,6 +170,7 @@ enum _Pane {
   settings,
   server,
   watching,
+  terminal,
   direct,
   friends,
 }
@@ -406,6 +409,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
+    _watching.terminals.addListener(_onTerminals);
     _volumes = CallVolumes(
       _session.calls,
       widget.settings,
@@ -837,6 +841,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
+    _watching.terminals.removeListener(_onTerminals);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     if (widget.app.headset case final headset?
@@ -1408,6 +1413,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Whose terminal is on screen, by the ids of the channel and the person.
+  (String, String)? _terminalOf;
+
+  /// Also one that ended, until the person puts it away.
+  OpenTerminal? get _shownTerminal => _watching.terminals.watched
+      .where((one) => (one.channelId, one.userId) == _terminalOf)
+      .firstOrNull;
+
+  void _watchTerminal(String channelId, String userId) {
+    _watching.terminals.watch(channelId, userId);
+    _terminalOf = (channelId, userId);
+    _show(_Pane.terminal);
+  }
+
+  void _onTerminals() {
+    if (_pane != _Pane.terminal) return;
+    setState(() {
+      if (_shownTerminal == null) _pane = _Pane.channel;
+    });
+  }
+
   void _openWatched() {
     _enlarge(null);
     _show(_Pane.watching);
@@ -1810,6 +1836,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       openSummary: (summary) => open(() => _openSummary(summary)),
       watch: (channelId, userId) => open(() => _watch(channelId, userId)),
       openWatched: () => open(_openWatched),
+      watchTerminal: (channelId, userId) =>
+          open(() => _watchTerminal(channelId, userId)),
       openStream: (id) {
         if (_session.streams.find(id) case final stream?) {
           open(() => _openStream(stream));
@@ -2474,6 +2502,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onLarge: _enlarge,
         onBack: isPhone ? _back : null,
       );
+    }
+    if (_pane == _Pane.terminal) {
+      if (_shownTerminal case final opened?) {
+        return WatchedTerminalView(
+          key: ObjectKey(opened),
+          session: _session,
+          opened: opened,
+          onBack: isPhone ? _back : null,
+        );
+      }
     }
     if (_pane == _Pane.direct) {
       final direct = _session.direct;

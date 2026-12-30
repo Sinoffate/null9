@@ -21,10 +21,14 @@ abstract interface class WindowSource {
 
 /// A window with a page that is no stream.
 abstract interface class WindowPage implements WindowSource {
-  Widget page();
+  Widget page({
+    required bool isFullScreen,
+    required ValueChanged<bool> onFullScreen,
+  });
 
-  /// The person wants to close the window. It stays until there is an [end].
-  void askToClose();
+  /// The person wants to close the window. If this gives false, it stays until there is an
+  /// [end].
+  bool askToClose();
 }
 
 /// Someone's shared screen, which the app and the windows show.

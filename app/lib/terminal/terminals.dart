@@ -135,15 +135,26 @@ class Terminals extends ChangeNotifier {
   }
 
   /// Everyone who can see our terminal.
-  List<ShareDevice> get ownViewers => _describe(_own?.share?.viewers);
+  List<ShareDevice> get ownViewers =>
+      _describe(_own?.share?.channelId, _own?.share?.viewers);
 
   /// Devices with a warning. They stay out until the person lets them in.
-  List<ShareDevice> get ownQuestions => _describe(_own?.share?.questions);
+  List<ShareDevice> get ownQuestions =>
+      _describe(_own?.share?.channelId, _own?.share?.questions);
 
-  List<ShareDevice> _describe(List<WatchDevice>? devices) => [
-    for (final device in devices ?? const <WatchDevice>[])
-      _host.describe(_own!.share!.channelId, device),
-  ];
+  /// Everyone who can see the terminal of someone else.
+  List<ShareDevice> viewersOf(OpenTerminal opened) =>
+      _describe(opened.channelId, opened.terminal.watch?.viewers);
+
+  /// The device that shows it. Null before that is known.
+  ShareDevice? sharerOf(OpenTerminal opened) =>
+      _describe(opened.channelId, [?opened.terminal.watch?.sharer]).firstOrNull;
+
+  List<ShareDevice> _describe(String? channelId, List<WatchDevice>? devices) =>
+      [
+        for (final device in devices ?? const <WatchDevice>[])
+          _host.describe(channelId!, device),
+      ];
 
   bool isTakingOut(String userId) => _own?.share?.isTakingOut(userId) ?? false;
 
@@ -168,6 +179,10 @@ class Terminals extends ChangeNotifier {
       channelId == _host.callChannelId &&
       _host.sharesOf(channelId, userId).isNotEmpty &&
       _find(channelId, userId) == null;
+
+  /// The one of someone that this person watches. Null once it ended.
+  OpenTerminal? find(String channelId, String userId) =>
+      _find(channelId, userId);
 
   OpenTerminal? _find(String channelId, String userId) => _watched
       .where(

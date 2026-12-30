@@ -131,6 +131,7 @@ void main() {
           'ann': {
             'sharing_screen': true,
             'watch_groups': ['g', 'h'],
+            'terminals': ['t'],
           },
           'ben': <String, Object?>{},
         },
@@ -147,7 +148,9 @@ void main() {
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
+    expect(calls['ann']!.terminals, ['t']);
     expect(calls['ben']!.watchGroups, isEmpty);
+    expect(calls['ben']!.terminals, isEmpty);
     // So that the app notices another share by the same person.
     expect(calls['ann'], isNot(const Caller(isSharing: true)));
     live.stop();

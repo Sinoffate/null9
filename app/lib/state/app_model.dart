@@ -283,6 +283,8 @@ class AppModel extends ChangeNotifier {
   late final _visitTools = VisitTools(
     makeApi: makeApi,
     connect: connectGuest,
+    connectTerminal: (address, token, groupId) =>
+        connectTerminal(address, token, groupId, isGuest: true),
     voice: voice,
     store: guestStore,
     makeRoom: _makeRoom,

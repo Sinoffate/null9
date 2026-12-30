@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/terminals.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/call_key_link.dart';
@@ -281,6 +282,9 @@ class FakeWatch extends Fake implements Watch {
   String channelId = 'here';
   @override
   String userId = 'ben';
+  bool isAccepted = false;
+  @override
+  void accept() => isAccepted = true;
   int joins = 0;
   bool isStopped = false;
   int count = 0;
@@ -321,7 +325,7 @@ class FakeTerminalAgreement extends Fake implements WatchAgreement {
   @override
   FakeSharedWatch? shared;
   @override
-  final watches = <FakeWatch>[];
+  final List<FakeWatch> watches = [];
 
   @override
   SharedWatch? share(

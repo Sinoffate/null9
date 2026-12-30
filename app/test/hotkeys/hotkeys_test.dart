@@ -354,6 +354,24 @@ void main() {
       });
     });
 
+    test('leaves the other keys to a terminal, but not those of the call', () {
+      run((time) {
+        watcher.results[ctrlM.id] = const CannotWatch(
+          CannotWatchReason.noShortcutService,
+        );
+        join(time);
+        bool pressInTerminal(PhysicalKeyboardKey key) => hotkeys.pressInWindow(
+          down(key),
+          {PhysicalKeyboardKey.controlLeft, key},
+          onlyInCall: true,
+        );
+        expect(pressInTerminal(PhysicalKeyboardKey.keyK), isFalse);
+        expect(pressInTerminal(PhysicalKeyboardKey.keyM), isTrue);
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.mute]);
+      });
+    });
+
     test('sets off nothing while a key is being chosen', () {
       run((time) {
         hotkeys.beginChoosing((_) {});

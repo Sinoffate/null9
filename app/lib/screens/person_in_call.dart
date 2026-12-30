@@ -99,7 +99,8 @@ class PersonInCall {
       person.isSilent && !person.isMuted ||
       recordings.isMissing(person.id) ||
       (_caller?.isSharing ?? false) ||
-      (_caller?.watchGroups.isNotEmpty ?? false);
+      (_caller?.watchGroups.isNotEmpty ?? false) ||
+      session.triesLater && (_caller?.terminals.isNotEmpty ?? false);
 
   String _about() {
     final volume = (person.volume * 100).round();
