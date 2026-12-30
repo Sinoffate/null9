@@ -11,6 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    emoji,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
@@ -38,6 +39,9 @@ pub struct Message {
     pub thread_root_id: Option<Uuid>,
     /// Empty once deleted.
     pub body: String,
+    /// Which emoji the names in the body stand for, by name. Left out without any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<sqlx::types::Json<emoji::Names>>,
     /// The id the sender chose, so their app can match this to what it sent.
     pub nonce: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -67,7 +71,7 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.nonce, m.created_at,
+                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
@@ -321,12 +325,13 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(message)));
     }
 
+    let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
     let seq = events::emit(&mut tx, access.server_id, event).await?;
     let inserted = sqlx::query(
-        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, nonce)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, emoji, nonce)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(channel_id)
@@ -334,6 +339,7 @@ pub async fn create(
     .bind(caller.user_id)
     .bind(body.thread_root_id)
     .bind(&body.body)
+    .bind(emoji)
     .bind(body.nonce)
     .execute(&mut *tx)
     .await;
@@ -377,18 +383,22 @@ pub async fn update(
         text::message(&body.body, !message.files.is_empty())?.to_owned()
     };
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
+    // The title of a stream tells nobody, and is only text.
+    let text = if message.is_stream { "" } else { &new };
+    let before = message.emoji.map(|names| names.0).unwrap_or_default();
+    let emoji = emoji::in_text(&mut tx, access.server_id, text, &before).await?;
     let changed = sqlx::query(
-        "UPDATE messages SET body = $2, edited_at = now() WHERE id = $1 AND deleted_at IS NULL",
+        "UPDATE messages SET body = $2, emoji = $3, edited_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message_id)
     .bind(&new)
+    .bind(emoji)
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    // The title of a stream tells nobody.
-    let text = if message.is_stream { "" } else { &new };
     let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
@@ -418,7 +428,8 @@ pub async fn delete(
         return Err(Error::Conflict("That stream is still running."));
     }
     let deleted = sqlx::query(
-        "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
+        "UPDATE messages SET body = '', emoji = NULL, deleted_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message_id)
     .execute(&mut *tx)

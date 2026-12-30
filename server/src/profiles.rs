@@ -1,16 +1,13 @@
 //! What people show about themselves: their name, a few words and a picture. Only people
 //! who share a server with them can see it.
 
-use std::time::Duration;
-
 use axum::{
-    body::{self, Bytes, HttpBody},
+    body::Bytes,
     extract::Request,
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::{
@@ -19,7 +16,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path},
+    extract::{Json, Path, Upload},
     files, members, png, text,
 };
 
@@ -27,7 +24,6 @@ type State = axum::extract::State<App>;
 
 /// In bytes. Many web proxies refuse more than this unless told otherwise.
 const LARGEST_PICTURE: usize = 1_000_000;
-const SLOWEST_UPLOAD: Duration = Duration::from_secs(30);
 
 const CHANGED: Error = Error::Conflict("Your account was just changed. Try again.");
 
@@ -92,16 +88,9 @@ pub async fn receive(
     what: &str,
     largest: usize,
 ) -> Result<Bytes> {
-    let body = request.into_body();
-    // From `Content-Length`, which the web server then holds the app to.
-    if body.size_hint().exact().is_none_or(|size| size > largest as u64) {
-        return invalid(format!("A {what} can have at most {largest} bytes."));
-    }
+    let upload = Upload::new(request, what, largest)?;
     app.limits.profile_change(caller.user_id)?;
-    timeout(SLOWEST_UPLOAD, body::to_bytes(body, largest))
-        .await
-        .map_err(|_| Error::Invalid("The upload took too long.".into()))?
-        .map_err(|_| Error::Invalid("The upload was cut off.".into()))
+    upload.read().await
 }
 
 /// Takes the picture itself, not JSON.

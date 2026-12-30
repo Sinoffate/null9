@@ -32,6 +32,7 @@ mod channels;
 mod color;
 pub mod config;
 pub mod deletion;
+mod emoji;
 pub mod error;
 pub mod events;
 mod extract;
@@ -253,6 +254,8 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
+        .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
+        .route("/emoji/{emoji}", get(emoji::picture))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -329,6 +332,7 @@ fn router(app: App) -> Router {
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
+        .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))

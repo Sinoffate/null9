@@ -41,6 +41,7 @@ permissions! {
     MAKE_TEMPORARY_CHANNELS = 19, "make_temporary_channels";
     WHISPER = 20, "whisper";
     PRIORITY_SPEAKER = 21, "priority_speaker";
+    MANAGE_EMOJI = 46, "manage_emoji";
 }
 
 impl Permissions {

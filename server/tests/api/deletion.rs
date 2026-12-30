@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
+    emoji,
     files::wait_until_empty,
     profiles::picture,
     security_keys::add_with_code,
@@ -49,6 +50,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
@@ -95,9 +97,11 @@ const OTHERS: &str = "
     members: server_id joined_at joined_seq notify join_sound_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
+        emoji
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
-    reactions: message_id emoji created_at
+    emoji: id server_id name image created_at
+    reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
@@ -192,6 +196,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
+    emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);

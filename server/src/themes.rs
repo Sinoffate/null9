@@ -1,10 +1,7 @@
 //! Looks for the app that people share with everyone on a server. The server keeps each
 //! theme as a file, and never uses what is in it.
 
-use std::time::Duration;
-
 use axum::{
-    body::{self, HttpBody},
     extract::Request,
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -12,16 +9,15 @@ use axum::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::{
     App,
     access::Access,
     auth::Caller,
-    error::{Error, Result, invalid},
+    error::{Error, Result},
     events,
-    extract::{Json, Path},
+    extract::{Json, Path, Upload},
     files,
     log::Entry,
     permissions::Permissions,
@@ -37,7 +33,6 @@ const LARGEST_PLAIN: usize = 64 * 1024;
 const NAME_CHARS: usize = 40;
 const PER_SERVER: i64 = 100;
 const PER_PERSON: i64 = 10;
-const SLOWEST_UPLOAD: Duration = Duration::from_secs(30);
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Theme {
@@ -75,19 +70,12 @@ pub async fn share(
     Path(server_id): Path<Uuid>,
     request: Request,
 ) -> Result<(StatusCode, Json<Theme>)> {
-    let body = request.into_body();
-    // From `Content-Length`, which the web server then holds the app to.
-    if body.size_hint().exact().is_none_or(|size| size > LARGEST as u64) {
-        return invalid(format!("A theme can have at most {LARGEST} bytes."));
-    }
+    let upload = Upload::new(request, "theme", LARGEST)?;
     app.limits.theme(caller.user_id)?;
     // Before the file arrives, and again once nobody can change it.
     let access = Access::load(&mut *app.db.acquire().await?, server_id, caller.user_id).await?;
     require_sharing(&access)?;
-    let file = timeout(SLOWEST_UPLOAD, body::to_bytes(body, LARGEST))
-        .await
-        .map_err(|_| Error::Invalid("The upload took too long.".into()))?
-        .map_err(|_| Error::Invalid("The upload was cut off.".into()))?;
+    let file = upload.read().await?;
     let file = std::str::from_utf8(&file).map_err(|_| not_a_theme())?;
     let name = name_of(file).ok_or_else(not_a_theme)?;
 
