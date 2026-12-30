@@ -157,7 +157,7 @@ void main() {
       'mako': {'muted': true},
       'tess': {},
     });
-    expect(find.bySemanticsLabel('Mako, muted by a moderator'), findsOne);
+    expect(find.bySemanticsLabel('Mako. Muted by a moderator'), findsOne);
     expect(find.bySemanticsLabel('Tess'), findsOne);
     semantics.dispose();
   });

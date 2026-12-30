@@ -5,6 +5,7 @@ import '../recording/recording_parts.dart';
 import '../screens/caller_menu.dart';
 import '../screens/caller_sign.dart';
 import '../screens/closed_sign.dart';
+import '../screens/person_in_call.dart';
 import '../screens/trust_sign.dart';
 import '../state/closed.dart';
 import '../theme/palette.dart';
@@ -27,7 +28,21 @@ class SceneCaller {
       isPriority = caller.isPriority,
       isSharing = caller.isSharing,
       volume = host.volumes.of(id),
-      sign = callerSignOf(host.session, channel, id);
+      sign = callerSignOf(host.session, channel, id),
+      _devices = channel.id != host.session.callChannel?.id
+          ? const []
+          : [
+              for (final person in host.session.calls.state.value.people)
+                if (person.userId == id)
+                  PersonInCall(
+                    session: host.session,
+                    channel: channel,
+                    person: person,
+                    state: host.session.calls.state.value,
+                    priority: host.priority,
+                    recordings: host.recordings,
+                  ),
+            ];
 
   final Channel channel;
   final String id;
@@ -53,21 +68,30 @@ class SceneCaller {
   bool get mustShow =>
       isRecording || (sign != null && sign!.words != 'Connecting');
 
-  /// Everything about them, for a screen reader.
+  /// Their devices in this person's own call. The page of the call says the same of them.
+  final List<PersonInCall> _devices;
+
+  /// Everything about them, for a screen reader and whoever points at them.
   String get inWords => [
-    isMe ? '$name, you' : name,
-    if (isRecording) 'recording this call',
-    if (isPriority) 'priority speaker',
-    if (isTalking) 'talking',
-    ?sign?.words,
-    if (isSharing) 'sharing a screen',
-    if (isMutedByModerator)
-      'muted by a moderator'
-    else if (closed != Closed.nothing)
-      'muted',
-    if (closed == Closed.everything) 'deafened',
-    if (isInMyCall && !isMe && volume != 1) 'volume ${(volume * 100).round()}%',
-  ].join(', ');
+    isMe ? '$name (you)' : name,
+    if (isRecording) 'Recording this call',
+    if (isPriority) 'Priority speaker',
+    if (isSharing) 'Sharing a screen',
+    if (_devices.isNotEmpty) ...{
+      for (final device in _devices) ...[
+        if (device.isBlocked) soundBlocked,
+        if (device.about.isNotEmpty) device.about,
+      ],
+    } else ...[
+      if (isTalking) 'Talking',
+      ?sign?.words,
+      if (closed == Closed.everything) 'Deafened',
+      if (isMutedByModerator)
+        'Muted by a moderator'
+      else if (closed == Closed.microphone)
+        'Muted',
+    ],
+  ].join('. ');
 }
 
 /// Everyone in the call in [channel], by name, and this person last.
@@ -217,7 +241,7 @@ class CallerFigure extends StatelessWidget {
         container: true,
         label: caller.inWords,
         excludeSemantics: true,
-        child: child,
+        child: Tooltip(message: caller.inWords, child: child),
       );
     }
     return CallerMenu(
@@ -239,7 +263,7 @@ class CallerFigure extends StatelessWidget {
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: open,
-                child: child,
+                child: Tooltip(message: caller.inWords, child: child),
               ),
             ),
           );
