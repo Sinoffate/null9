@@ -3,6 +3,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
@@ -10,6 +11,7 @@ import 'package:soundboard/soundboard.dart';
 
 import 'loudness.dart';
 import 'microphone_use.dart';
+import 'own_loop.dart';
 import 'share_sound.dart';
 import 'steady_recording.dart';
 
@@ -206,6 +208,33 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     source: TrackSource.screenShareAudio,
   );
 
+  /// The same for a voice message, without a call. WebRTC hands over sound only while it
+  /// sends it somewhere, so this sends it to the app itself, which does not play it.
+  static Future<GatedMicrophone> openForMessage(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+    String? deviceId,
+  }) async {
+    final stream = await LocalTrack.createStream(
+      _options(builtInNoiseRemoval, deviceId),
+    );
+    final loop = OwnLoop();
+    final microphone = GatedMicrophone(
+      stream,
+      stream.getAudioTracks().first,
+      isAllowed,
+      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    ).._loop = loop;
+    try {
+      await loop.open(microphone.mediaStreamTrack, stream, isHeard: false);
+      return microphone;
+    } catch (_) {
+      await microphone.stop();
+      await microphone.dispose();
+      rethrow;
+    }
+  }
+
   static Future<GatedMicrophone> _open(
     bool Function() isAllowed,
     bool builtInNoiseRemoval, {
@@ -232,6 +261,7 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   }
 
   SteadyRecording? _recording;
+  OwnLoop? _loop;
 
   /// Closes the track first. WebRTC only counts open ones, and would go on recording
   /// without any if one goes away while it is open.
@@ -240,10 +270,13 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     mediaStreamTrack.enabled = false;
     final recording = _recording;
     _recording = null;
+    final loop = _loop;
+    _loop = null;
     try {
       return await super.stop();
     } finally {
       await recording?.stop();
+      await loop?.close();
     }
   }
 
@@ -297,19 +330,24 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   Future<void> Function() listenToLevel(void Function(double level) onLevel) {
     // Sound arrives in pieces of 10 ms.
     double? previous;
-    return addAudioRenderer(
-      options: const AudioRendererOptions(sampleRate: 48000),
-      onFrame: (piece) {
-        final level = loudness(piece.data);
-        if (previous case final other?) {
-          onLevel(max(level, other));
-          previous = null;
-        } else {
-          previous = level;
-        }
-      },
-    );
+    return listen((sound) {
+      final level = loudness(sound);
+      if (previous case final other?) {
+        onLevel(max(level, other));
+        previous = null;
+      } else {
+        previous = level;
+      }
+    });
   }
+
+  /// Hands over what the microphone picks up, also while closed or muted: one channel of
+  /// little-endian 16-bit samples, 48000 a second. Ends as [listenToLevel] does.
+  Future<void> Function() listen(void Function(Uint8List sound) onSound) =>
+      addAudioRenderer(
+        options: const AudioRendererOptions(sampleRate: 48000),
+        onFrame: (piece) => onSound(piece.data),
+      );
 
   @override
   final bool Function() isAllowed;

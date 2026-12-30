@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "../parts.h"
 #include "encoder.h"
 #include "h264_headers.h"
 
@@ -26,6 +27,7 @@ namespace {
 
 using hw_share::Encoder;
 using hw_share::Failure;
+using hw_share::Format;
 using hw_share::Frame;
 using hw_share::Planes;
 using hw_share::Wanted;
@@ -145,7 +147,7 @@ void TakeRest(Encoder* encoder, size_t sent, std::vector<Frame>* frames) {
 }
 
 // Gives every picture to `look`. Returns how many there were, or below 0 without ffmpeg.
-int Decode(const std::vector<Frame>& frames, size_t size,
+int Decode(const std::vector<Frame>& frames, Format format, size_t size,
            const std::function<void(int, const uint8_t*)>& look) {
   if (std::system("ffmpeg -version > /dev/null 2>&1") != 0) return -1;
   char path[] = "/tmp/hw-share-test-XXXXXX";
@@ -161,7 +163,8 @@ int Decode(const std::vector<Frame>& frames, size_t size,
   }
   // The rate itself doesn't matter. Without one, older versions of ffmpeg work it out wrongly, and
   // leave out or repeat pictures.
-  const std::string command = std::string("ffmpeg -v error -xerror -r 30 -f h264 -i ") + path +
+  const std::string command = std::string("ffmpeg -v error -xerror -r 30 -f ") +
+                              (format == Format::kH265 ? "hevc" : "h264") + " -i " + path +
                               " -f rawvideo -pix_fmt nv12 -";
   FILE* const pipe = popen(command.c_str(), "r");
   int count = 0;
@@ -215,12 +218,13 @@ void CheckPictures(const Open& open, const Wanted& wanted, double least_at_first
   }
   Expect(is_in_order, "frames have to come out in order");
   Expect(keys == " 0 45 46", "key frames have to come when asked for only");
+  if (wanted.format == Format::kH265) hw_share::PrintParts(frames, wanted.format);
 
   const size_t light = static_cast<size_t>(wanted.width) * wanted.height;
   double worst_at_first = 99;
   double worst = 99;
   double sum = 0;
-  const int decoded = Decode(frames, light * 3 / 2, [&](int i, const uint8_t* picture) {
+  const int decoded = Decode(frames, wanted.format, light * 3 / 2, [&](int i, const uint8_t* picture) {
     const std::vector<uint8_t> original = scene.Whole(drawn(i));
     const double likeness = std::min(Likeness(original.data(), picture, light),
                                      Likeness(&original[light], picture + light, light / 2));
@@ -325,20 +329,23 @@ void Try(const char* what, Part part) {
 }
 
 // Whether this encoder works at all.
-bool IsThere(const char* what, const Open& open) {
+bool IsThere(const char* what, const Open& open, Format format = Format::kH264) {
   Failure failure = {};
-  if (open({1920, 1080, 60, 12000}, &failure)) return true;
+  if (open({1920, 1080, 60, 12000, format}, &failure)) return true;
   std::printf("%s: not here (\"%s\", %d)\n", what, failure.where ? failure.where : "none found",
               failure.code);
   return false;
 }
 
-void TestCard(const Open& open, bool is_measured) {
-  Try("the check of the pictures", [&] { CheckPictures(open, {1920, 1080, 60, 8000}, 13, 30); });
+void TestCard(const Open& open, bool is_measured, Format format = Format::kH264) {
+  Try("the check of the pictures",
+      [&] { CheckPictures(open, {1920, 1080, 60, 8000, format}, 13, 30); });
   if (!is_measured) return;
   // Neither a multiple of 16.
-  Try("the check of a small picture", [&] { CheckPictures(open, {854, 482, 30, 4000}, 13, 30); });
-  for (const Wanted& wanted : {Wanted{1920, 1080, 60, 12000}, Wanted{3840, 2160, 60, 40000}}) {
+  Try("the check of a small picture",
+      [&] { CheckPictures(open, {854, 482, 30, 4000, format}, 13, 30); });
+  for (const Wanted& wanted : {Wanted{1920, 1080, 60, 12000, format},
+                               Wanted{3840, 2160, 60, 40000, format}}) {
     Try("the measurement", [&] { Measure(open, wanted); });
   }
 }
@@ -365,6 +372,8 @@ int TestMadeUp() {
   Try("other sizes", [&] { CheckPictures(open, {322, 182, 30, 8000}, 99, 99); });
   Failure failure = {};
   Expect(!open({8192, 4320, 60, 8000}, &failure), "a picture can be too large");
+  Expect(!open({320, 192, 60, 8000, Format::kH265}, &failure) && failure.where,
+         "VA-API only makes H.264 so far");
   Expect(!hw_share::OpenVaapiOn("/dev/none", {320, 192, 60, 8000}, &failure) && failure.where,
          "a card can be missing");
   std::printf(problems ? "%d things are wrong.\n" : "Everything is right.\n", problems);
@@ -382,6 +391,12 @@ int TestCards() {
     ++working;
     for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
       TestCard(nvenc(preset), preset == hw_share::kBestPreset);
+    }
+    if (IsThere("NVENC with H.265", nvenc(hw_share::kBestPreset), Format::kH265)) {
+      std::printf("H.265\n");
+      for (const int preset : {hw_share::kFastestPreset, hw_share::kBestPreset}) {
+        TestCard(nvenc(preset), preset == hw_share::kBestPreset, Format::kH265);
+      }
     }
   }
   for (int number = 128; number < 136; ++number) {

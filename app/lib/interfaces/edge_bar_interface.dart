@@ -17,16 +17,21 @@ import '../screens/who_is_here.dart';
 import '../theme/palette.dart';
 import '../ui/edge_window.dart';
 import 'app_interface.dart';
+import 'edge_face.dart';
+import 'edge_strip.dart';
 import 'interface_host.dart';
 import 'scene_people.dart';
 
 final edgeBarInterface = AppInterface(
   id: 'edge_bar',
   name: 'Edge bar',
-  about: 'A slim bar at the side of the screen, above other windows.',
+  about: usesPhoneInterfaces
+      ? 'A slim strip at the side, with the people in the call and its buttons.'
+      : 'A slim bar at the side of the screen, above other windows.',
   picture: (_) => const _Picture(),
   build: (_, host) => EdgeBarView(host: host),
   isEdgeBar: true,
+  phone: PhoneInterface.strip(build: (_, host) => EdgeStrip(host: host)),
 );
 
 const _isLeftName = 'edge_bar.left';
@@ -821,7 +826,7 @@ class _SmallButton extends StatelessWidget {
   );
 }
 
-/// Someone in the call. Whoever talks has a ring and a wave.
+/// Someone in the call, with a panel about them behind a click.
 class _Face extends StatelessWidget {
   const _Face({
     required this.caller,
@@ -835,7 +840,6 @@ class _Face extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return Tooltip(
       message: caller.inWords,
       excludeFromSemantics: true,
@@ -847,53 +851,7 @@ class _Face extends StatelessWidget {
         onTap: onTap,
         child: InkWell(
           onTap: onTap,
-          child: Center(
-            child: SizedBox(
-              width: 52,
-              height: 58,
-              child: Stack(
-                alignment: Alignment.topCenter,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        width: 3,
-                        color: caller.isTalking
-                            ? palette.listAccent
-                            : isOpen
-                            ? palette.listText
-                            : Colors.transparent,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: PersonPicture(
-                        id: caller.id,
-                        name: caller.name,
-                        size: 38,
-                        takesFocus: false,
-                      ),
-                    ),
-                  ),
-                  if (caller.isTalking)
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      child: TalkingSign(
-                        colour: palette.listAccent,
-                        ink: palette.bar,
-                        size: 20,
-                      ),
-                    ),
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: CallerSigns(caller),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          child: Center(child: EdgeFace(caller, isOpen: isOpen)),
         ),
       ),
     );

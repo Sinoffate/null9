@@ -50,6 +50,8 @@ import '../cameras/camera_choices.dart';
 import '../cameras/camera_signs.dart';
 import '../updates/update_checks.dart';
 import '../voice_input/voice_settings.dart';
+import '../voice_messages/voice_player.dart';
+import '../voice_messages/voice_message_scope.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'beside.dart';
@@ -143,6 +145,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Null where Null9 can't play sounds into a call.
   Soundboard? _board;
+  late final VoicePlayer _voicePlayer;
   bool _isBoardOpen = false;
 
   /// Null where the system never says how long nobody has used it.
@@ -218,6 +221,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         files: widget.app.soundFiles,
       );
     }
+    _voicePlayer = VoicePlayer(
+      calls: _session.calls,
+      speakerId: () => _session.voice.settings.speakerId,
+      settings: widget.settings,
+      output: widget.app.voiceOutput,
+    );
     _beside = Beside(_session, widget.settings);
     if (widget.app.idleTime case final idleTime?) {
       _away = AwayWatch(
@@ -334,6 +343,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _recordings.dispose();
     _whispers?.dispose();
     _board?.dispose();
+    _voicePlayer.dispose();
     _beside.dispose();
     super.dispose();
   }
@@ -1161,7 +1171,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// With [interface] in place of the list of channels, and in its colours. Null for the
   /// normal view.
   Widget _phone(Palette palette, [AppInterface? interface]) {
-    final phone = interface?.phone;
+    final strip = interface?.phone?.isStrip ?? false ? interface : null;
+    // With a strip, every page is as in the normal view.
+    final phone = strip == null ? interface?.phone : null;
+    final hasStrip = strip != null && _session.server != null;
     final hasThread = _session.thread != null;
     final isList = !_isChannelOpen && _pane == _Pane.channel;
     final scene =
@@ -1233,9 +1246,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : _channelView(isPhone: true);
       if (phone != null) {
         page = SceneTheme(
-          palette: phone.page(widget.settings),
+          palette: phone.page!(widget.settings),
           child: ColoredBox(
-            color: phone.page(widget.settings).main,
+            color: phone.page!(widget.settings).main,
             child: page,
           ),
         );
@@ -1245,6 +1258,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isPhone: true,
       isTyping: _isKeyboardOpen,
       isLow: MediaQuery.sizeOf(context).height < 480,
+      hasButtons: !hasStrip,
       isStreamOpen: !isList && _shownStream != null,
       isCallOpen:
           !isList &&
@@ -1259,7 +1273,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       child: Column(
         children: [
-          if (scene != null && isList)
+          if ((scene != null || hasStrip) && isList)
             InterfaceBar(
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
@@ -1277,7 +1291,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
-          if (isList && phone == null)
+          if (isList && phone == null && strip == null)
             if (chosenInterface(widget.settings) case final chosen?
                 when chosen == _broken)
               NormalForNow(
@@ -1287,36 +1301,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onBack: _backToInterface,
               ),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) => Column(
-                children: [
-                  // They scroll rather than push the buttons of the call off the screen.
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: box.maxHeight),
-                    child: _notices(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, box) => Column(
+                            children: [
+                              // They scroll rather than push the buttons of the call off the screen.
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: box.maxHeight,
+                                ),
+                                child: _notices(),
+                              ),
+                              Expanded(
+                                // Pages such as the settings keep the person's own theme.
+                                child: phone == null || _pane != _Pane.channel
+                                    ? Backdrop(child: page)
+                                    : page,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (_boardCard() case final card?)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: card,
+                          ),
+                        ),
+                      // Not a part of the scene, so that nothing drawn there can hide it.
+                      if (phone == null)
+                        callBar
+                      else
+                        SceneTheme(
+                          palette: phone.call!(widget.settings),
+                          child: callBar,
+                        ),
+                    ],
                   ),
-                  Expanded(
-                    // Pages such as the settings keep the person's own theme.
-                    child: phone == null || _pane != _Pane.channel
-                        ? Backdrop(child: page)
-                        : page,
+                ),
+                if (hasStrip)
+                  InterfaceGuard(
+                    key: ValueKey(strip.id),
+                    onBroken: () => _isBroken(strip),
+                    child: Builder(
+                      builder: (context) => strip.phone!.build(
+                        context,
+                        _hostFor(strip, isPhone: true),
+                      ),
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
-          if (_boardCard() case final card?)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.45,
-              ),
-              child: Padding(padding: const EdgeInsets.all(8), child: card),
-            ),
-          // Not a part of the scene, so that nothing drawn there can hide it.
-          if (phone == null)
-            callBar
-          else
-            SceneTheme(palette: phone.call(widget.settings), child: callBar),
           ColoredBox(
             color: palette.main,
             child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
@@ -1689,77 +1735,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         listenable: Listenable.merge([_session, widget.settings]),
         builder: (context, _) => ServerNavigation(
           open: _openServer,
-          child: SoundboardScope(
-            board: _board,
-            hotkeys: _hotkeys,
-            child: WhisperScope(
-              whispers: _whispers,
-              child: CallPlaces(
-                session: _session,
-                priority: _priority,
-                recordings: _recordings,
+          child: VoiceMessageScope(
+            isOn: widget.settings.triesNext,
+            voice: _session.voice,
+            player: _voicePlayer,
+            child: SoundboardScope(
+              board: _board,
+              hotkeys: _hotkeys,
+              child: WhisperScope(
                 whispers: _whispers,
-                settings: widget.settings,
-                openCall: _openCall,
-                openVerified: _openVerified,
-                watch: _watch,
-                openWatched: _openWatched,
-                openStream: (id) {
-                  if (_session.streams.find(id) case final stream?) {
-                    _openStream(stream);
-                  }
-                },
-                child: LeftBehindQuestion(
+                child: CallPlaces(
                   session: _session,
-                  child: LayoutBuilder(
-                    key: _inside,
-                    builder: (context, box) {
-                      _session.hasRoomForThread = box.maxWidth >= 1040;
-                      final isNarrow = box.maxWidth < phoneWidth;
-                      if (usesPhoneInterfaces) {
-                        final chosen = chosenInterface(widget.settings);
-                        if (chosen != null && chosen != _broken) {
-                          final isInSettings =
-                              _pane == _Pane.settings || _pane == _Pane.server;
-                          // On a tablet the settings stay as they are, also while someone
-                          // tries one interface after the other in them.
-                          return isInSettings && !isNarrow
-                              ? _desktop(palette, box.maxWidth)
-                              : _phone(palette, chosen);
+                  priority: _priority,
+                  recordings: _recordings,
+                  whispers: _whispers,
+                  settings: widget.settings,
+                  openCall: _openCall,
+                  openVerified: _openVerified,
+                  watch: _watch,
+                  openWatched: _openWatched,
+                  openStream: (id) {
+                    if (_session.streams.find(id) case final stream?) {
+                      _openStream(stream);
+                    }
+                  },
+                  child: LeftBehindQuestion(
+                    session: _session,
+                    child: LayoutBuilder(
+                      key: _inside,
+                      builder: (context, box) {
+                        _session.hasRoomForThread = box.maxWidth >= 1040;
+                        final isNarrow = box.maxWidth < phoneWidth;
+                        if (usesPhoneInterfaces) {
+                          final chosen = chosenInterface(widget.settings);
+                          if (chosen != null && chosen != _broken) {
+                            final isInSettings =
+                                _pane == _Pane.settings ||
+                                _pane == _Pane.server;
+                            // On a tablet the settings stay as they are, also while someone
+                            // tries one interface after the other in them.
+                            return isInSettings && !isNarrow
+                                ? _desktop(palette, box.maxWidth)
+                                : _phone(palette, chosen);
+                          }
                         }
-                      }
-                      final (shown, chosen) = _interfaceFor(box.biggest);
-                      if (shown != null) {
-                        _isEdgeBack = shown.isEdgeBar;
-                        return _interface(palette, shown, box.biggest);
-                      }
-                      if (_isEdgeBack && box.maxWidth < 300) {
-                        return _EdgeGoesBack(
-                          onLate: () => setState(() => _isEdgeBack = false),
+                        final (shown, chosen) = _interfaceFor(box.biggest);
+                        if (shown != null) {
+                          _isEdgeBack = shown.isEdgeBar;
+                          return _interface(palette, shown, box.biggest);
+                        }
+                        if (_isEdgeBack && box.maxWidth < 300) {
+                          return _EdgeGoesBack(
+                            onLate: () => setState(() => _isEdgeBack = false),
+                          );
+                        }
+                        _isEdgeBack = false;
+                        if (isNarrow) return _phone(palette);
+                        final normal = _desktop(palette, box.maxWidth);
+                        // While a server loads or can't be reached, it says so itself.
+                        if (chosen == null ||
+                            chosen != _broken &&
+                                (_session.server == null ||
+                                    _session.problem != null)) {
+                          return normal;
+                        }
+                        return Column(
+                          children: [
+                            NormalForNow(
+                              interface: chosen,
+                              problem: chosen == _broken ? _whyBroken : null,
+                              fits: _fits(chosen, box.biggest),
+                              onBack: _backToInterface,
+                            ),
+                            Expanded(child: normal),
+                          ],
                         );
-                      }
-                      _isEdgeBack = false;
-                      if (isNarrow) return _phone(palette);
-                      final normal = _desktop(palette, box.maxWidth);
-                      // While a server loads or can't be reached, it says so itself.
-                      if (chosen == null ||
-                          chosen != _broken &&
-                              (_session.server == null ||
-                                  _session.problem != null)) {
-                        return normal;
-                      }
-                      return Column(
-                        children: [
-                          NormalForNow(
-                            interface: chosen,
-                            problem: chosen == _broken ? _whyBroken : null,
-                            fits: _fits(chosen, box.biggest),
-                            onBack: _backToInterface,
-                          ),
-                          Expanded(child: normal),
-                        ],
-                      );
-                    },
+                      },
+                    ),
                   ),
                 ),
               ),

@@ -62,6 +62,11 @@ impl Talking {
         self.lock().in_calls = devices.collect();
     }
 
+    /// The channel, user and session of each device in a call.
+    pub fn devices(&self) -> Vec<(Uuid, Uuid, Uuid)> {
+        self.lock().in_calls.iter().copied().collect()
+    }
+
     /// To call when the live connection of a device ends.
     pub fn forget(&self, session: Uuid) {
         self.lock().said.remove(&session);
