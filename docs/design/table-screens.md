@@ -109,7 +109,8 @@ the server stores boards, so that part can change.
 ![Drawing, opening, the call, and kept boards on Android](android-board.png)
 
 - **One finger draws, two fingers move and enlarge.** A pen draws while fingers move the board.
-- **The board opens as its own page,** with the call panel below, so that "Mute" stays in reach.
+- **The board opens as its own page.** Like every page opened from a call, it has the call panel below, so that
+  "Mute", "Deafen" and "Leave" stay in reach.
   "Turn and fill the screen" uses the phone sideways, with the tools in a row that can be hidden. "Back" goes
   to the call and closes nothing.
 - "Keep" is in the menu there.
