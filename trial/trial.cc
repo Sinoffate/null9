@@ -185,18 +185,21 @@ int main(int argc, char** argv) {
     src.push_back(factory->CreateAudioSource("mic", RTCAudioSource::kMicrophone, on)); tr.push_back(factory->CreateAudioTrack(src[3], "voice9"));
     std::vector<string> ids{string("mic")}; a->AddTrack(tr[3], ids);
   }
-  std::string offer = Describe(a, true, cons); Set(a, true, offer, "offer"); Set(b, false, offer, "offer");
-  std::string answer = Describe(b, false, cons);
-  if (g_inplace || getenv("STEREO")) for (size_t p = 0; (p = answer.find("useinbandfec=1", p)) != std::string::npos; p += 23) answer.insert(p + 14, ";stereo=1");
-  Set(b, true, answer, "answer");
-  if (getenv("KBPS")) { std::string more = ";maxaveragebitrate=" + std::string(getenv("KBPS")) + "000"; for (size_t p = 0; (p = answer.find("useinbandfec=1", p)) != std::string::npos; p += 14 + more.size()) answer.insert(p + 14, more); }
+  // Each side gets the other's description only once all its candidates are in it.
+  auto wait = [](auto pc) { for (int w = 0; w < 100 && pc->ice_gathering_state() != RTCIceGatheringStateComplete; w++) std::this_thread::sleep_for(std::chrono::milliseconds(100)); printf("sinks: gathering %d\n", pc->ice_gathering_state()); };
+  auto local = [](auto pc) { std::atomic<bool> done{false}; std::string sdp;
+    pc->GetLocalDescription([&](const char* x, const char*) { sdp = x; done = true; }, [&](const char* e) { printf("get failed %s\n", e); done = true; });
+    while (!done) std::this_thread::sleep_for(std::chrono::milliseconds(5)); return sdp; };
+  Set(a, true, Describe(a, true, cons), "offer"); wait(a); std::string offer = local(a);
+  Set(b, false, offer, "offer"); std::string answer = Describe(b, false, cons);
+  auto add = [&](std::string more) { for (size_t p = 0; (p = answer.find("useinbandfec=1", p)) != std::string::npos; p += 14 + more.size()) answer.insert(p + 14, more); };
+  if (g_inplace || getenv("STEREO")) add(";stereo=1");
+  Set(b, true, answer, "answer"); wait(b); answer = local(b);
+  if (getenv("KBPS")) add(";maxaveragebitrate=" + std::string(getenv("KBPS")) + "000");
   Set(a, false, answer, "answer");
-  std::this_thread::sleep_for(std::chrono::milliseconds(4000));
-  printf("sinks: candidates %d %d\n", (int)oa.cands.size(), (int)ob.cands.size());
-  for (auto& c : oa.cands) b->AddCandidate(c->sdp_mid(), c->sdp_mline_index(), c->candidate());
-  for (auto& c : ob.cands) a->AddCandidate(c->sdp_mid(), c->sdp_mline_index(), c->candidate());
-  for (int w = 0; w < 150 && b->peer_connection_state() != RTCPeerConnectionStateConnected; w++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  printf("sinks: state %d\n", b->peer_connection_state());
+  { size_t p = 0; std::string all = offer + answer; int n = 0; while ((p = all.find("candidate:", p)) != std::string::npos) { p++; n++; } printf("sinks: candidates %d, stereo %d\n", n, answer.find("stereo=1") != std::string::npos); }
+  for (int w = 0; w < 100 && b->ice_connection_state() != RTCIceConnectionStateConnected && b->ice_connection_state() != RTCIceConnectionStateCompleted; w++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  printf("sinks: ice %d %d connection %d %d tracks %d\n", a->ice_connection_state(), b->ice_connection_state(), a->peer_connection_state(), b->peer_connection_state(), (int)ob.tracks.size());
   std::map<std::string, int> place;
   if (mode == "placed" || g_inplace) for (auto& t : ob.tracks) {
     int i = t->id().std_string().back() - '0'; if (i > 2) continue;

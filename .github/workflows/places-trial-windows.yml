@@ -45,9 +45,12 @@ jobs:
           copy webrtc\libwebrtc-x64-release\lib\libwebrtc.dll . || exit /b 1
           cl /nologo /std:c++17 /O2 /EHsc /MD /DWIN32 /D_WINDOWS /DWEBRTC_WIN /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /FIcstdint /FImap /FIstring /FIvector /external:W0 /external:I webrtc\libwebrtc-x64-release\include trial\trial.cc /Fe:trial.exe webrtc\libwebrtc-x64-release\lib\libwebrtc.dll.lib ole32.lib || exit /b 1
           cl /nologo /std:c++17 /O2 /EHsc /MD /DNOMINMAX /DUNICODE /D_UNICODE /I app\native\share_sound trial\record.cc app\native\share_sound\mixer.cc app\native\share_sound\windows.cc /Fe:record.exe mmdevapi.lib ole32.lib runtimeobject.lib user32.lib winmm.lib || exit /b 1
+      - name: Let the two sides reach each other
+        shell: powershell
+        run: Set-NetFirewallProfile -All -DefaultInboundAction Allow
       - name: Try
         run: |
-          one() { echo "== $*"; ./record.exe $(($3 + 12)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | grep -E 'speakers|sinks|sink added|hook:|mic:|failed' || true; wait; }
+          one() { echo "== $*"; ./record.exe $(($3 + 12)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | grep -E 'speakers|sinks|sink added|state|hook:|mic:|failed' || true; wait; }
           one plain plain 6 sides; python -I trial/ears.py plain.raw
           one placed inplace 6 sides; python -I trial/ears.py placed.raw
           one hookvoice hook 5 sides
@@ -55,5 +58,3 @@ jobs:
           one hookmic hook 5 high
           export LOOK=1; one silence inplace 8 sides; unset LOOK
           one delay inplace 24 delay; python -I trial/delay.py delay.raw | awk 'NR%2==0'
-
-# second try
