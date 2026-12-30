@@ -21,7 +21,14 @@ inline const GUID& PresetOf(int preset) {
 }
 
 inline const GUID& CodecOf(Format format) {
-  return format == Format::kH265 ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID;
+  switch (format) {
+    case Format::kH265:
+      return NV_ENC_CODEC_HEVC_GUID;
+    case Format::kAv1:
+      return NV_ENC_CODEC_AV1_GUID;
+    default:
+      return NV_ENC_CODEC_H264_GUID;
+  }
 }
 
 // Gets NVIDIA's settings for a preset, which Fill() then changes. Fails if the card can't make
@@ -46,7 +53,7 @@ inline void SetRate(int kbps, NV_ENC_INITIALIZE_PARAMS* settings, NV_ENC_CONFIG*
   rate.vbvInitialDelay = rate.vbvBufferSize;
 }
 
-// What we make of the picture, and what the viewers' side expects. Both formats say it alike.
+// What we make of the picture, and what the viewers' side expects. H.264 and H.265 say it alike.
 inline void FillColors(NV_ENC_CONFIG_H264_VUI_PARAMETERS* about) {
   about->videoSignalTypePresentFlag = 1;
   about->videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
@@ -93,6 +100,21 @@ void Fill(const Wanted& wanted, int preset, NV_ENC_INITIALIZE_PARAMS* settings,
     h265.pixelBitDepthMinus8 = 0;
     h265.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
     FillColors(&h265.hevcVUIParameters);
+    return;
+  }
+  if (wanted.format == Format::kAv1) {
+    config->profileGUID = NV_ENC_AV1_PROFILE_MAIN_GUID;
+    auto& av1 = config->encodeCodecConfig.av1Config;
+    av1.idrPeriod = NVENC_INFINITE_GOPLENGTH;
+    av1.repeatSeqHdr = 1;
+    av1.chromaFormatIDC = 1;
+    av1.inputPixelBitDepthMinus8 = 0;
+    av1.pixelBitDepthMinus8 = 0;
+    av1.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
+    av1.colorPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+    av1.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+    av1.matrixCoefficients = NV_ENC_VUI_MATRIX_COEFFS_SMPTE170M;
+    av1.colorRange = 0;
     return;
   }
   config->profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;

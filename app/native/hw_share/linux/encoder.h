@@ -1,4 +1,4 @@
-// Encodes the pictures of a share on the graphics card under Linux, as H.264 or H.265.
+// Encodes the pictures of a share on the graphics card under Linux, as H.264, H.265 or AV1.
 //
 // There are two ways. NVENC is NVIDIA's own, as on Windows. VA-API is what the drivers of AMD
 // and Intel offer. Both come with the driver, are only loaded when they are there, and nothing
