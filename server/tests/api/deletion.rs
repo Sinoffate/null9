@@ -71,6 +71,13 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("shelf_games.deleted_by", "emptied"),
+    ("shelf_pictures.added_by", "goes with the row, and the picture with it"),
+    ("shelf_sections.deleted_by", "emptied"),
+    ("shelf_versions.author_id", "goes with the row"),
+    ("shelf_versions.body", "goes with the row"),
+    ("shelf_versions.fields", "goes with the row"),
+    ("shelf_versions.search", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
@@ -118,6 +125,7 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+        shelf_of section_id
     friend_requests: created_at declined withdrawn
     friends: since
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -145,6 +153,10 @@ const OTHERS: &str = "
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address
     sessions: id token_hash created_at last_used_at expires_at
+    shelf_games: id server_id name role_ids revision deleted_at
+    shelf_pictures: id game_id image
+    shelf_sections: id game_id position role_ids revision deleted_at
+    shelf_versions: id section_id title file_ids created_at replaced_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     streams: message_id channel_id session_id ended_at
@@ -235,6 +247,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
+    crate::shelf::fill(zan, id).await;
     let voice = ann.voice_channel(id).await;
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);

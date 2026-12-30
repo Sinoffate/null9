@@ -114,6 +114,8 @@ pub struct Details {
     has_permission_parts: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// The same for the game shelf.
+    has_shelf: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -240,6 +242,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         max_file_bytes,
         has_permission_parts: true,
         has_pins: true,
+        has_shelf: true,
         away,
     })
 }

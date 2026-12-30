@@ -10,7 +10,7 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).
+  [picture](#profiles), a [theme](#themes), an [emoji](#emoji) or the picture of a game on the [shelf](#game-shelf), or [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -321,6 +321,10 @@ see it, in the account, the profile and the list of members:
 - The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
   `reason` in entries about them.
 - What other people wrote stays as it is. A mention then holds an id that leads to nobody.
+- What they wrote on the [game shelf](#game-shelf) goes, with their files and pictures there. If a
+  section was theirs last, the newest text of someone else counts again, and only people with
+  `edit_shelf` see it until one of them opens it: it may hold an old password. If there is no
+  such text, the section goes.
 - Private conversations between two people go at once, for both. In a group the person is gone at
   once, and an empty entry takes the place of each message that some device had not fetched yet. Their
   devices stay in the list of the group until someone's app has made the next commit.
@@ -355,7 +359,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel).
+`has_pins`, for servers with pinned messages, and `has_shelf`, for those with a [game shelf](#game-shelf). `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -517,15 +521,111 @@ or name of a person.
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
+| `shelf_game_added` | `name`, `roles` |
+| `shelf_game_deleted`, `shelf_game_restored` | `name` |
+| `shelf_game_updated` | `game`. Changed: `name`, `roles`. `picture` is `true` when that changed |
+| `shelf_section_added` | `game`, `title`, `roles` |
+| `shelf_section_deleted`, `shelf_section_restored` | `game`, `title` |
+| `shelf_section_updated` | `game`, `title`, which has `from` and `to` if it changed. Changed: `roles`. `text`, `fields`, `files` and `reordered` are `true` when they changed |
+| `shelf_section_reverted` | `title`. Someone deleted their account, so an older text counts again, for nobody but editors |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. `moved` and `reordered` only say that it happened. The log never holds message text,
-names of files or themes, invite codes, internet addresses or devices.
+names of files or themes, invite codes, internet addresses or devices. Of the
+[game shelf](#game-shelf) it holds names and titles, never a text, an address or a password.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
 deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
-of it. Otherwise only the owner and administrators still see them.
+of it. Otherwise only the owner and administrators still see them. Entries about the game shelf,
+whose `action` starts with `shelf_`, are only for people with `edit_shelf`. Their `roles` are names,
+or `null` for everyone.
+
+### Game shelf
+
+What a group knows about the games it plays: how to join, mods, rules, maps. Each game has
+sections, and a game or a section can be limited to roles.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/shelf` | | Membership |
+| `POST /servers/{server}/shelf/search` | `query` | Membership |
+| `GET /shelf/games/{game}` | | Seeing the game |
+| `GET /shelf/pictures/{picture}` | | Seeing its game. Answers with the picture |
+| `POST /servers/{server}/shelf/games` | `name`, `role_ids`? | `edit_shelf`, like everything below |
+| `PATCH /shelf/games/{game}` | `revision`, `name`?, `role_ids`? | |
+| `PUT /shelf/games/{game}/picture` | The picture itself, not JSON | |
+| `DELETE /shelf/games/{game}/picture` | | |
+| `DELETE /shelf/games/{game}` | | |
+| `POST /shelf/games/{game}/restore` | | |
+| `POST /shelf/games/{game}/sections` | `title`, `text`?, `fields`?, `file_ids`?, `role_ids`? | |
+| `PATCH /shelf/sections/{section}` | `revision`, and any of those | |
+| `PUT /shelf/sections/{section}/place` | `after`: the section to put it after, or `null` for first | |
+| `DELETE /shelf/sections/{section}` | | |
+| `POST /shelf/sections/{section}/restore` | | |
+| `GET /shelf/sections/{section}/versions` | | |
+| `GET /shelf/versions/{version}` | | |
+| `GET /servers/{server}/shelf/deleted` | | |
+| `POST /servers/{server}/shelf/readers` | `role_ids`, `game_id`? | |
+| `POST /servers/{server}/shelf/files` | `name`, `size` in bytes | |
+
+Reading the shelf:
+
+- The shelf has `can_edit` and `games`, by name. A game has `id`, `name`, `picture`, `role_ids`,
+  `revision`, its `sections` with `id` and `title` in the order that the group chose, and
+  `last_change`: `changed_at`, `changed_by` and `changed_by_name`, or `null` without a section.
+- One game has the same, with `server_id` and `can_edit`, and its sections in full: `id`, `title`,
+  `text`, `fields`, `files`, `role_ids`, `revision`, `changed_at`, `changed_by` and
+  `changed_by_name`. The text is formatted like a [message](#messages).
+- `fields` are the addresses and passwords, each with a `kind` (`address` or `password`) and a
+  `value`. Cover them until the person asks for one.
+- **What someone may not see is missing, and nothing says so.** That goes for every list, count,
+  date and search here, and for files. A game whose sections are all closed looks empty. An app
+  must not guess either: "Only for some roles" may stand only at what the person can see.
+- Something closed, something that was taken off and something that never was all answer `404`.
+- Searching looks through titles, texts and the names of games, never through `fields`. It gives up to
+  50 sections, each with `id`, `title`, `game_id` and `game_name`.
+
+Who can see something:
+
+- `role_ids` is `null` for everyone, or a list of roles. With an empty list, only people with
+  `edit_shelf` see it. They see everything on the shelf. For a section, someone needs to see its
+  game too. The role that everyone has can't be in the list.
+- A role that is deleted opens nothing: it is only missing from the list from then on.
+- **A new section with `fields` starts with an empty list** if `role_ids` is left out. Adding an
+  address or a password to a section that is open to everyone answers `400` without `role_ids`,
+  so ask the person first.
+- `readers` answers with the `user_ids` of everyone who could read something with this choice,
+  so that an app can show them before it saves. `game_id` is the game that a section is in.
+
+Editing it:
+
+- `revision` is the one that the person saw when they started. If someone else has changed the
+  section or the game since, the answer is `409` and nothing is saved.
+- `fields` and `file_ids` replace the whole list. A section can have 10 fields and 20 files. A
+  title and the name of a game can have 80 characters, a field 200 and a text 10,000.
+- Announce a file here, then upload it [as always](#files) and save the section with its id.
+  Whoever sees the section can load it. [`file_bytes` and `all_files_bytes`](#limits-for-roles)
+  count here too.
+- A picture is a PNG without opacity, up to 1,600 pixels on each side and 500,000 bytes, with
+  nothing in it but the picture. The server never decodes it. Apps check it too. The picture of an
+  id never changes.
+- A server can have 200 games, and a game 50 sections.
+
+Earlier versions, and what was taken off:
+
+- The `versions` of a section are the current one and those of the last 30 days, the newest
+  first, each with `id`, `title`, who wrote it and when, and `replaced_at`. One of them also has the
+  `text`, `fields` and `files`. To use it again, save the section with them.
+- Only people with `edit_shelf` can see them, also when the section is open now: an old one may
+  hold a password from before. A section keeps up to 500, and then can't be saved until old ones end.
+- Games and sections that were deleted can come back for 30 days, for the same roles. `deleted`
+  lists them as `games` and `sections`, each with `id`, `name`, `game_id`, `game_name`, `deleted_at`
+  and `deleted_by`. Sections whose game was deleted come back with it.
+
+`shelf_changed` on [the live connection](#live-updates) goes only to people for whom something
+looks different. It has no number, because a gap would tell the others that something is hidden.
+So also load the shelf again after `access_changed`, after `resync` and after connecting again.
 
 ### Requests for films and series
 
@@ -568,12 +668,14 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji`, `edit_shelf` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `edit_shelf` also lets someone read everything on the [game shelf](#game-shelf), with every
+  password there. No role has it at first.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
 
@@ -615,7 +717,7 @@ it also covered has names of its own:
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke` belongs to none either, but
-  any app can change it.
+  any app can change it. `edit_shelf` belongs to none, and older apps can't change it.
 
 ### Limits for roles
 
@@ -966,7 +1068,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | --- | --- | --- |
 | `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
-| `GET /files/{file}` | | `view_channel` |
+| `GET /files/{file}` | | `view_channel`, or seeing its section of the [game shelf](#game-shelf) |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
 
 To share a file:
@@ -1400,6 +1502,7 @@ start from now. The server then sends:
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `shelf_changed` | Something that the person can see on the [game shelf](#game-shelf) of `server_id` changed | Load it again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 | `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
@@ -1654,7 +1757,8 @@ nobody else, not even the person themselves:
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji added by one person | 50, then 1 every 10 seconds |
-| Searches by one person | 10, then 1 a second |
+| Changes to the game shelf by one person | 30, then 1 every 2 seconds |
+| Searches, and questions about who could read a section, by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |

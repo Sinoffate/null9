@@ -27,7 +27,8 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use crate::{
-    App, access,
+    App,
+    access::{self, Access},
     auth::Caller,
     config::FileConfig,
     deletion, direct,
@@ -35,7 +36,7 @@ use crate::{
     extract::{Json, Path},
     permissions::Permissions,
     role_limits::Limit,
-    text,
+    shelf, text,
 };
 
 type State = axum::extract::State<App>;
@@ -56,8 +57,8 @@ pub struct File {
 
 #[derive(Deserialize)]
 pub struct Announce {
-    name: String,
-    size: i64,
+    pub name: String,
+    pub size: i64,
 }
 
 /// Where files are kept, and which are arriving at this moment.
@@ -126,6 +127,8 @@ pub enum Place {
     Channel(Uuid),
     /// Sealed, and without a name.
     Conversation(Uuid),
+    /// Of a server.
+    Shelf(Uuid),
 }
 
 /// Reserves space for a file, so that a full disk shows up before the upload.
@@ -155,23 +158,28 @@ pub async fn announce(
     }
     let place = Place::Channel(channel_id);
     let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
-    if access.limits.get(Limit::AllFilesBytes).is_some() {
-        // A role counts in its own server, and so do the files there, with this one. `reserve`
-        // has locked the space, so two at once can't both be the last that fits.
-        let here: i64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(f.size), 0)::bigint
-             FROM files f JOIN channels c ON c.id = f.channel_id
-             WHERE f.uploader_id = $1 AND c.server_id = $2",
-        )
-        .bind(caller.user_id)
-        .bind(access.server_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        let refusal = "You have used all the space that your roles give you for files here.";
-        access.limits.require(Limit::AllFilesBytes, here, refusal)?;
-    }
+    require_room(&mut tx, &access).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(file)))
+}
+
+/// Checks the space that someone's roles give them in a server. Call after `reserve`: it has
+/// locked the space, so two at once can't both be the last that fits.
+pub async fn require_room(db: &mut PgConnection, access: &Access) -> Result<()> {
+    if access.limits.get(Limit::AllFilesBytes).is_none() {
+        return Ok(());
+    }
+    let here: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(f.size), 0)::bigint
+         FROM files f LEFT JOIN channels c ON c.id = f.channel_id
+         WHERE f.uploader_id = $1 AND (c.server_id = $2 OR f.shelf_of = $2)",
+    )
+    .bind(access.user_id)
+    .bind(access.server_id)
+    .fetch_one(db)
+    .await?;
+    let refusal = "You have used all the space that your roles give you for files here.";
+    access.limits.require(Limit::AllFilesBytes, here, refusal)
 }
 
 /// Reserves the space. Whether the person may share files there has to be checked already.
@@ -188,9 +196,14 @@ pub async fn reserve(
     if size <= 0 {
         return invalid("The file is empty.");
     }
-    let (channel_id, conversation_id, most) = match place {
-        Place::Channel(id) => (Some(id), None, config.max_file_bytes),
-        Place::Conversation(id) => (None, Some(id), sealed_size(config.max_file_bytes)),
+    let (channel_id, conversation_id, shelf_of) = match place {
+        Place::Channel(id) => (Some(id), None, None),
+        Place::Conversation(id) => (None, Some(id), None),
+        Place::Shelf(id) => (None, None, Some(id)),
+    };
+    let most = match place {
+        Place::Conversation(_) => sealed_size(config.max_file_bytes),
+        _ => config.max_file_bytes,
     };
     text::at_most("The file size in bytes", size, most)?;
     deletion::hold_off(db, caller.user_id).await?;
@@ -201,7 +214,8 @@ pub async fn reserve(
     let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(size), 0)::bigint,
              coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
-             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct) FROM files",
+             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct
+                 AND section_id IS NULL) FROM files",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *db)
@@ -226,12 +240,13 @@ pub async fn reserve(
         return Err(Error::Conflict("This server has no space left for files."));
     }
     let file = sqlx::query_as(
-        "INSERT INTO files (id, channel_id, conversation_id, uploader_id, name, size)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, size",
+        "INSERT INTO files (id, channel_id, conversation_id, shelf_of, uploader_id, name, size)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, name, size",
     )
     .bind(Uuid::now_v7())
     .bind(channel_id)
     .bind(conversation_id)
+    .bind(shelf_of)
     .bind(caller.user_id)
     .bind(name)
     .bind(size)
@@ -256,7 +271,7 @@ pub async fn upload(
     let store = store(&app)?;
     let size: i64 = sqlx::query_scalar(
         "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
-             AND NOT sent_direct",
+             AND NOT sent_direct AND section_id IS NULL",
     )
     .bind(id)
     .bind(caller.user_id)
@@ -266,7 +281,8 @@ pub async fn upload(
     // Only looked up now, because an earlier upload may have just finished, and `announce`
     // may not have seen that this one was arriving when it was cancelled.
     let uploaded: bool = sqlx::query_scalar(
-        "SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL AND NOT sent_direct",
+        "SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL AND NOT sent_direct
+             AND section_id IS NULL",
     )
     .bind(id)
     .fetch_one(&app.db)
@@ -365,7 +381,18 @@ impl Drop for Partial {
     }
 }
 
-/// Sends a file to anyone who can see the message it is in.
+#[derive(sqlx::FromRow)]
+struct Stored {
+    channel_id: Option<Uuid>,
+    conversation_id: Option<Uuid>,
+    shelf_of: Option<Uuid>,
+    section_id: Option<Uuid>,
+    name: String,
+    uploader_id: Uuid,
+    sent: bool,
+}
+
+/// Sends a file to anyone who can see the message or the section of the shelf it is in.
 pub async fn download(
     app: State,
     caller: Caller,
@@ -374,33 +401,35 @@ pub async fn download(
 ) -> Result<Response> {
     let store = store(&app)?;
     let mut db = app.db.acquire().await?;
-    let (channel_id, conversation_id, name, sent, uploader_id): (
-        Option<Uuid>,
-        Option<Uuid>,
-        String,
-        bool,
-        Uuid,
-    ) = sqlx::query_as(
-        "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
-             uploader_id
+    let file: Stored = sqlx::query_as(
+        "SELECT channel_id, conversation_id, shelf_of, section_id, name, uploader_id,
+             message_id IS NOT NULL OR sent_direct OR section_id IS NOT NULL AS sent
          FROM files WHERE id = $1 AND uploaded",
     )
     .bind(id)
     .fetch_one(&mut *db)
     .await?;
-    if !sent && uploader_id != caller.user_id {
+    if !file.sent && file.uploader_id != caller.user_id {
         return Err(Error::NotFound);
     }
-    if let Some(channel_id) = channel_id {
+    if let Some(channel_id) = file.channel_id {
         access::for_channel(&mut db, channel_id, caller.user_id).await?;
     }
-    if let Some(id) = conversation_id
+    if let Some(id) = file.conversation_id
         && !direct::may_load(&mut db, caller, id).await?
     {
         return Err(Error::NotFound);
     }
+    if let Some(server_id) = file.shelf_of {
+        let access = Access::load(&mut db, server_id, caller.user_id).await?;
+        if let Some(section_id) = file.section_id
+            && !shelf::may_load(&mut db, &access, id, section_id).await?
+        {
+            return Err(Error::NotFound);
+        }
+    }
     drop(db);
-    let name = if name.is_empty() { id.to_string() } else { name };
+    let name = if file.name.is_empty() { id.to_string() } else { file.name };
 
     // Handles requests for part of a file, so that a download can resume.
     let served = ServeFile::new(store.path(id)).try_call(request).await;
@@ -441,12 +470,14 @@ pub fn only_save(headers: &mut HeaderMap) {
 /// server can't tell which private message is gone, so there the app deletes its files.
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let store = store(&app)?;
-    let cancelled =
-        sqlx::query("DELETE FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL")
-            .bind(id)
-            .bind(caller.user_id)
-            .execute(&app.db)
-            .await?;
+    let cancelled = sqlx::query(
+        "DELETE FROM files
+         WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND section_id IS NULL",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .execute(&app.db)
+    .await?;
     if cancelled.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
@@ -475,6 +506,33 @@ pub async fn attach(
     .await?;
     if attached.rows_affected() != ids.len() as u64 {
         return invalid("One of the files is not ready, or was already sent.");
+    }
+    Ok(())
+}
+
+/// Puts new files into a section of the shelf. Those that it had before can stay or come back,
+/// also when someone else uploaded them.
+pub async fn attach_to_section(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    section_id: Uuid,
+    server_id: Uuid,
+    caller: Caller,
+) -> Result<()> {
+    // Also touches those that are in it already, so that the clean-up leaves them alone.
+    let attached = sqlx::query(
+        "UPDATE files SET section_id = $2
+         WHERE id = ANY($1) AND shelf_of = $3 AND uploaded
+             AND (section_id = $2 OR section_id IS NULL AND uploader_id = $4)",
+    )
+    .bind(ids)
+    .bind(section_id)
+    .bind(server_id)
+    .bind(caller.user_id)
+    .execute(db)
+    .await?;
+    if attached.rows_affected() != ids.len() as u64 {
+        return invalid("One of the files is not ready, or belongs somewhere else.");
     }
     Ok(())
 }
@@ -519,7 +577,7 @@ fn disk_error(error: std::io::Error) -> Error {
 }
 
 /// Refuses names that could point outside the folder where someone saves the file.
-fn file_name(name: &str) -> Result<String> {
+pub fn file_name(name: &str) -> Result<String> {
     let name = text::name("The file name", name, 200)?;
     if name.contains(['/', '\\']) || name.chars().all(|c| c == '.') {
         return invalid("That file name is not allowed.");

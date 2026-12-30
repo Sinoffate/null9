@@ -87,6 +87,10 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Something that they can see on the game shelf of this server.
+    ShelfChanged {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -180,16 +184,29 @@ pub async fn wake_user(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
 }
 
 pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal) -> Result<()> {
-    let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
-    notify(db, format!("personal:{user_id}:{change}")).await
+    tell_people(db, &[user_id], change).await
+}
+
+pub async fn tell_people(db: &mut PgConnection, people: &[Uuid], change: Personal) -> Result<()> {
+    tell_each(db, "personal", people, change).await
 }
 
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
+    tell_each(db, "direct", people, news).await
+}
+
+async fn tell_each(
+    db: &mut PgConnection,
+    kind: &str,
+    people: &[Uuid],
+    news: impl Serialize,
+) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
-    sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
+    sqlx::query("SELECT pg_notify($1, $4 || ':' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
         .bind(CHANNEL)
         .bind(people)
         .bind(news)
+        .bind(kind)
         .execute(db)
         .await?;
     Ok(())
@@ -277,7 +294,23 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
-                 AND created_at < now() - interval '1 day' LIMIT 5000))",
+                 AND section_id IS NULL AND created_at < now() - interval '1 day' LIMIT 5000))",
+        // What was taken off the game shelf, and what it said before. The same 30 days as in
+        // `shelf::kept_for`.
+        "DELETE FROM shelf_games WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_games
+             WHERE deleted_at < now() - interval '30 days' LIMIT 100))",
+        "DELETE FROM shelf_sections WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_sections
+             WHERE deleted_at < now() - interval '30 days' LIMIT 500))",
+        "DELETE FROM shelf_versions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_versions
+             WHERE replaced_at < now() - interval '30 days' LIMIT 5000))",
+        // Files that no version has any more.
+        "DELETE FROM files WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM files f WHERE section_id IS NOT NULL AND NOT EXISTS (
+                 SELECT FROM shelf_versions v
+                 WHERE v.section_id = f.section_id AND f.id = ANY(v.file_ids)) LIMIT 500))",
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

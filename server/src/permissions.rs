@@ -68,6 +68,7 @@ permissions! {
     PIN_MESSAGES = 46, "pin_messages";
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
+    EDIT_SHELF = 54, "edit_shelf";
 }
 
 impl Permissions {
@@ -308,16 +309,18 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 49);
+        assert_eq!(Permissions::ALL.each().count(), 50);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
             | Permissions::USE_CAMERA
             | Permissions::POKE;
         for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
+            // This one shows every password on the shelf, so nobody gets it by themselves.
+            let on_its_own = everyone | Permissions::EDIT_SHELF;
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
-            assert_eq!(origins + usize::from(everyone.contains(permission)), 1, "{name}");
+            assert_eq!(origins + usize::from(on_its_own.contains(permission)), 1, "{name}");
         }
         // Nobody would get less from a new server or role than before the split.
         for (broad, parts) in Permissions::PARTS {
@@ -327,6 +330,8 @@ mod tests {
             }
         }
         assert!(Permissions::DEFAULT.contains(everyone));
+        let given = Permissions::DEFAULT | Permissions::MODERATOR;
+        assert!(!given.contains(Permissions::EDIT_SHELF));
     }
 
     #[test]
@@ -348,6 +353,10 @@ mod tests {
         let recording = Permissions::RECORD_CALLS;
         assert_eq!(save(recording, other), recording | other);
         assert_eq!(save(none, recording | other), other);
+        // It can't give or take what it does not know.
+        let shelf = Permissions::EDIT_SHELF;
+        assert_eq!(save(shelf, other), shelf | other);
+        assert_eq!(save(none, shelf | other), other);
         // Poking is no part of anything, so the names say what is meant.
         let poke = Permissions::POKE;
         assert_eq!(save(poke | recording, other), recording | other);

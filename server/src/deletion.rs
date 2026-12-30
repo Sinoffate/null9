@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, servers,
+    friends, members, servers, shelf,
 };
 
 type State = axum::extract::State<App>;
@@ -236,6 +236,11 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT g.server_id FROM shelf_versions v JOIN shelf_sections s ON s.id = v.section_id
+         JOIN shelf_games g ON g.id = s.game_id WHERE v.author_id = $1 LIMIT 1",
+        "SELECT g.server_id FROM shelf_pictures p JOIN shelf_games g ON g.id = p.game_id
+         WHERE p.added_by = $1 LIMIT 1",
+        "SELECT shelf_of FROM files WHERE uploader_id = $1 AND shelf_of IS NOT NULL LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -293,6 +298,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             .bind(server_id)
             .execute(&mut *tx)
             .await?;
+        shelf::erase(&mut tx, server_id, user_id).await?;
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;

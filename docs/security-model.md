@@ -155,6 +155,29 @@ pictures.
 - They hold still for people who turned off moving pictures, or whose system asks for less
   motion.
 
+## Game shelf
+
+A group can keep the addresses and passwords of its game servers here, for some roles only.
+
+- **What someone may not see leaves no trace.** They get no title, number, date or gap, and the
+  answer is the same as for something that does not exist. Search, files, pictures, the log and
+  live updates follow the same rule. A change to something hidden has no number in the line of
+  events, because the gap would show.
+- People with `edit_shelf` read all of it, or a section could end up with nobody who can repair
+  it. The permission has a name of its own, is in no ready-made role, and an app from before it can't
+  give it by accident.
+- A section with an address or a password starts closed, and an open one can't get another without
+  a choice of who sees it. Deleting a role opens nothing.
+- Earlier versions are only for people who can edit, also when the section is open now. If an
+  older text counts again because someone deleted their account, the section is closed.
+- Addresses, passwords and texts are never in a log. Search does not look through addresses
+  and passwords.
+- **The host can read all of it.** It is stored as it is, unlike private messages, and it is in
+  backups. So it is a place for the password of a game server, not for one that protects more.
+- Someone who could read a password may have kept it. After taking a role away, change it.
+- Other parts of the server that link to a section ask `shelf::seen` each time, and say
+  nothing about one that the person may not see.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.

@@ -70,6 +70,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod shelf;
 mod sound;
 mod spacers;
 mod statuses;
@@ -356,6 +357,27 @@ fn router(app: App) -> Router {
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/servers/{server}/shelf", get(shelf::list))
+        .route("/servers/{server}/shelf/games", post(shelf::add_game))
+        .route("/servers/{server}/shelf/deleted", get(shelf::taken_off))
+        .route("/servers/{server}/shelf/files", post(shelf::announce))
+        .route("/servers/{server}/shelf/readers", post(shelf::readers))
+        .route("/servers/{server}/shelf/search", post(shelf::search))
+        .route(
+            "/shelf/games/{game}",
+            get(shelf::show).patch(shelf::update_game).delete(shelf::take_off_game),
+        )
+        .route("/shelf/games/{game}/restore", post(shelf::restore_game))
+        .route("/shelf/games/{game}/sections", post(shelf::add_section))
+        .route("/shelf/pictures/{picture}", get(shelf::picture))
+        .route(
+            "/shelf/sections/{section}",
+            patch(shelf::update_section).delete(shelf::take_off_section),
+        )
+        .route("/shelf/sections/{section}/place", put(shelf::place))
+        .route("/shelf/sections/{section}/restore", post(shelf::restore_section))
+        .route("/shelf/sections/{section}/versions", get(shelf::versions))
+        .route("/shelf/versions/{version}", get(shelf::version))
         .route("/live", get(live::connect))
         .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
         .route("/me/key-packages", put(direct::store_key_packages))
@@ -393,6 +415,10 @@ fn router(app: App) -> Router {
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route(
+            "/api/v1/shelf/games/{game}/picture",
+            put(shelf::set_picture).delete(shelf::remove_picture),
+        )
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))

@@ -263,6 +263,9 @@ impl Scene {
                 who.put(&path, body).await
             }
             "manage_emoji" => emoji::send(who, id, &format!("e{number}"), &emoji::image(9)).await,
+            "edit_shelf" => {
+                who.post(&format!("{server}/shelf/games"), json!({ "name": "x" })).await
+            }
             "attach_files" => {
                 let file = json!({ "name": "a.txt", "size": 1, "type": "text/plain" });
                 who.post(&format!("/channels/{channel}/files"), file).await
@@ -353,7 +356,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 49);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 50);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.
