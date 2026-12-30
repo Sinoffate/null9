@@ -126,7 +126,8 @@ pub async fn create(
         .await?;
     let role = insert(&mut tx, server_id, &name, 1, body.permissions, body.color).await?;
     let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
-    entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
+    let entry = entry.detail("permissions", role.permissions).detail_if("color", role.color);
+    entry.add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(role)))
@@ -217,14 +218,25 @@ pub async fn delete(
         return invalid("The role that everyone has cannot be deleted.");
     }
     require_control(&mut tx, &access, &role).await?;
+    let people: i64 = sqlx::query_scalar("SELECT count(*) FROM member_roles WHERE role_id = $1")
+        .bind(role_id)
+        .fetch_one(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(role_id).execute(&mut *tx).await?;
     sqlx::query("UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2")
         .bind(server_id)
         .bind(role.position)
         .execute(&mut *tx)
         .await?;
-    let entry = Entry::new("role_deleted").role(role_id).detail("name", &role.name);
-    entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
+    Entry::new("role_deleted")
+        .role(role_id)
+        .detail("name", &role.name)
+        .detail("permissions", role.permissions)
+        .detail("position", role.position)
+        .detail("people", people)
+        .detail_if("color", role.color)
+        .add(&mut tx, &access)
+        .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

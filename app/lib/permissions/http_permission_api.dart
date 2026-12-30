@@ -296,6 +296,8 @@ class HttpPermissionApi implements PermissionApi {
     String? action,
     String? actorId,
     String? userId,
+    String? placeId,
+    DateTime? since,
   }) => readAnswer(
     _ask(
       'GET',
@@ -305,6 +307,8 @@ class HttpPermissionApi implements PermissionApi {
         'action': ?action,
         'actor_id': ?actorId,
         'user_id': ?userId,
+        'place_id': ?placeId,
+        'since': ?since?.toUtc().toIso8601String(),
       },
     ),
     LogPage.fromJson,

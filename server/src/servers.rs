@@ -163,6 +163,7 @@ pub async fn create(
         .await?;
     events::wake_user(&mut tx, caller.user_id).await?;
     channels::insert_first(&mut tx, id).await?;
+    Entry::new("server_created").add_by(&mut tx, id, Some(caller.user_id)).await?;
     tx.commit().await?;
     let details = details(&app, caller.user_id, id).await?;
     Ok((StatusCode::CREATED, Json(details)))
