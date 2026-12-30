@@ -178,6 +178,13 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/soundboard
         run: flutter test
+      # The build checks its hash too.
+      - name: Keep the source of the voice
+        if: matrix.name == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/speech/rust/flite
+          key: flite-${{ hashFiles('app/packages/speech/rust/build.rs') }}
       - name: Test the voices of the computer
         if: matrix.name != 'Android'
         working-directory: app/packages/speech
@@ -305,6 +312,14 @@ jobs:
           timeout 10 xvfb-run -a ~/.local/bin/null9 || status=$?
           # 124 means that it was still running when the time was up.
           [ "$status" -eq 124 ]
+          # The link of an invite goes to the copy that runs, and starts no second one.
+          [ "$(xdg-mime query default x-scheme-handler/null9)" = io.github.sinoffate.null9.desktop ]
+          # shellcheck disable=SC2016
+          dbus-run-session -- xvfb-run -a sh -euc '
+            ~/.local/bin/null9 &
+            sleep 10
+            timeout 10 ~/.local/bin/null9 "null9://voice.example.org/invite#aaaaaaaaaaaaaaaaaaaaaa"
+            kill "$!"'
       - name: Make the Windows installer
         if: matrix.name == 'Windows'
         run: |

@@ -43,6 +43,11 @@ The first version of the app, for testing calls between a few people.
   Press a permission to see its parts, or look for one by name. Copy what another role says,
   or the permissions of another channel or group. The person who runs the server has to
   update it first. Nobody gains or loses anything with that.
+- Set how much a role's people may do: their longest timeout or ban, the size of their files,
+  how many temporary channels they have at once, how far their invites go, and the quality of
+  what they share. With several roles, the most generous limit counts. The person who runs the
+  server has to update it first.
+- Choose when a ban ends by itself, for example after 3 days. That needs the server update too.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -261,6 +266,8 @@ The first version of the app, for testing calls between a few people.
   with who is in the call and the call buttons. Not under Wayland.
 - The settings, search, streams and every menu and window now match the interface you chose,
   with its colors, headings and backdrop.
+- The title bar of the window has the colors of your theme too, or the look of your interface.
+  To get the system's own back, go to Window in Null9 settings.
 
 ### For people who run a server
 

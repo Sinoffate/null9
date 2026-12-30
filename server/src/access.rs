@@ -714,8 +714,8 @@ mod tests {
         let old: Vec<Permissions> = Permissions::ALL.each().map(|(p, _)| p).take(22).collect();
         assert_eq!(old[LAST_OLD as usize], Permissions::PRIORITY_SPEAKER);
         let old_ones = old.iter().fold(Permissions::NONE, |all, p| all | *p);
-        // Added since, by a migration of its own.
-        let later = Permissions::MANAGE_EMOJI;
+        // Added since, by migrations of their own.
+        let later = Permissions::MANAGE_EMOJI | Permissions::TURN_OFF_BANNERS;
         let parts = Permissions::PARTS.map(|(broad, parts)| (broad, parts & !later));
 
         // Different settings each time, the same in every run.

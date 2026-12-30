@@ -14,8 +14,10 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
+import '../requests/seerr_accounts.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -50,6 +52,8 @@ class AppModel extends ChangeNotifier {
     this.games,
     this.plex,
     this.gameSwitcher,
+    this.seerr,
+    this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -106,6 +110,12 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone too.
   final GameSwitcher? gameSwitcher;
+
+  /// Their sign-ins to the Seerr of each server.
+  final SeerrAccounts? seerr;
+
+  /// Null in an app without private conversations.
+  final DirectMessages Function(Session session)? makeDirect;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -246,6 +256,7 @@ class AppModel extends ChangeNotifier {
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
       games: games,
+      makeDirect: makeDirect,
       idleness: switch (idleTime) {
         final read? => (
           changes: settings,
@@ -258,6 +269,14 @@ class AppModel extends ChangeNotifier {
     opened.start();
     unawaited(plex?.open('$address ${account.id}'));
     gameSwitcher?.open();
+    if (seerr case final seerr?) {
+      unawaited(seerr.open('$address ${account.id}'));
+      opened.addListener(() {
+        if (opened.server case final server?) {
+          seerr.see(server.id, server.seerrAddress);
+        }
+      });
+    }
   }
 
   void _onEnded(SessionEnd end) {
@@ -317,11 +336,17 @@ class AppModel extends ChangeNotifier {
     session = null;
     notice = reason;
     notifyListeners();
+    final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
-    // Another account can't see what stays, but their own can once they are back.
-    if (!isByPerson) plex?.close();
     gameSwitcher?.close();
+    // Another account can't see what stays, but their own can once they are back.
+    if (!isByPerson) {
+      plex?.close();
+      seerr?.close();
+    }
+    await directEnd;
     final left = [
+      if (isByPerson && !(await seerr?.signOut() ?? true)) "Your sign-in to Seerr could not be erased from the system's key store.",
       if (isByPerson && !(await plex?.signOut() ?? true))
         "Your sign-in to Plex could not be erased from the system's key store.",
       if (isByPerson && !await _erase(_deviceKey))

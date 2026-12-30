@@ -24,6 +24,7 @@ String reasonText(
     'cannot_view' => '$name cannot see this channel',
     'timeout' => '$name is timed out',
     'mute' => 'A moderator muted $name here',
+    'camera_stop' => "A moderator stopped $name's camera here",
     'removal' => 'A moderator took $name out of the call here',
     'override_for_person' => '$result for $name $where',
     'override_for_roles' => '$result for $theRoles $where',
