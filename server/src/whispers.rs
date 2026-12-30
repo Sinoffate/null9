@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Personal},
     extract::{Json, Path},
+    friends,
 };
 
 type State = axum::extract::State<App>;
@@ -77,6 +78,7 @@ pub async fn block(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Res
         return Err(Error::Invalid("You can't block yourself.".into()));
     }
     let mut tx = app.db.begin().await?;
+    friends::lock(&mut tx, caller.user_id, user_id).await?;
     deletion::hold_off(&mut tx, caller.user_id).await?;
     sqlx::query(
         "INSERT INTO whisper_blocks (user_id, blocked_id)
@@ -87,6 +89,8 @@ pub async fn block(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Res
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
+    // The same for an id that is not in use, or the answer would tell.
+    friends::end(&mut tx, caller.user_id, user_id).await?;
     tell_of_blocks(&mut tx, caller).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

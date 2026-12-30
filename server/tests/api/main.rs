@@ -9,6 +9,7 @@ mod common;
 mod deletion;
 mod direct;
 mod files;
+mod friends;
 mod invites;
 mod join_sounds;
 mod keys;

@@ -30,6 +30,7 @@ before opening a server to the public.
 | Whom they have blocked, and who may write to them | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
+| Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |

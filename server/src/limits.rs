@@ -65,6 +65,7 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    friends: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
@@ -113,6 +114,7 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
+            friends: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
@@ -221,6 +223,10 @@ impl Limits {
 
     pub fn typing(&self, session: Uuid) -> Result<()> {
         self.typing.take(session)
+    }
+
+    pub fn friend_change(&self, user: Uuid) -> Result<()> {
+        self.friends.take(user)
     }
 
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
