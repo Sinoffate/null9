@@ -87,6 +87,8 @@ The first version of the app, for testing calls between a few people.
 - Turn the whole app into an old radio: turn the needle to look into voice channels, and people
   glow as they talk. Pick it on a computer in Null9 settings, under Look. "Normal view" at the
   top always leads back.
+- Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
+  messages come in bottles. Pick "Dive" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
