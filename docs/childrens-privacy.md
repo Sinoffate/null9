@@ -51,6 +51,11 @@ the host keeps them. People's own devices keep what they saved, and a host canno
 - **Safe settings first.** Whatever shares more about a person starts turned off. One
   exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
   who is typing there, unless that person turns it off. The server keeps nothing of it.
+  Another, asked for by the project owner on 2026-12-30: the owner and administrators of a
+  server see the [ping and packet loss](server-api.md#connections) of people in its calls, to
+  find out why someone sounds bad. The numbers are rounded, and come without a network address.
+  The app says so where it shows people their own numbers. The server holds them in memory
+  during the call, and never stores or logs them.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
   starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
   [being shown as away](security-model.md#a-status) when someone uses none of their devices.

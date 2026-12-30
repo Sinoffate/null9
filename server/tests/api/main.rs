@@ -25,6 +25,7 @@ mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod quality;
 mod reactions;
 mod recording;
 mod security_keys;
