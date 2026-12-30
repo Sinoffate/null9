@@ -33,6 +33,7 @@ mod channels;
 mod color;
 pub mod config;
 pub mod deletion;
+mod emoji;
 pub mod error;
 pub mod events;
 mod extract;
@@ -53,6 +54,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pins;
 mod png;
 mod pokes;
 mod presence;
@@ -282,6 +284,8 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
+        .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
+        .route("/emoji/{emoji}", get(emoji::picture))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -342,6 +346,8 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/pins", get(pins::list))
+        .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
@@ -368,6 +374,7 @@ fn router(app: App) -> Router {
             "/api/v1/servers/{server}/sound-packs",
             get(sound_packs::list).post(sound_packs::share),
         )
+        .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))

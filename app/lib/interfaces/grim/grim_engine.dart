@@ -41,6 +41,8 @@ final grimEngine = AppInterface(
     call: (settings) => grimPalette(GrimColours.plainLook, settings),
     page: (settings) => grimPalette(GrimColours.paperLook, settings),
   ),
+  pages: GrimColours.pages.of,
+  fonts: const [SceneFont.grenze, SceneFont.grenzeGotisch],
 );
 
 class GrimEngine extends StatefulWidget {
