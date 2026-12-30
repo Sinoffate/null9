@@ -57,34 +57,36 @@ jobs:
       # Nobody sits at this machine, so the desktop's rules give nobody the gamepad. The group
       # stands in for that.
       - name: Ubuntu 24.04
-        run: sudo -u "$USER" -g input python3 trial.py --sdl 2
-      # The games run there, on this machine's Linux kernel and with its gamepad.
-      - name: Ubuntu 26.04 and Arch
+        run: sudo runuser -u "$USER" -g input -- python3 trial.py --sdl 2
+      # From here on, the game runs in another system, on this machine's kernel and gamepad.
+      - name: Ubuntu 26.04
+        if: ${{ !cancelled() }}
         run: |
           cat > /tmp/ubuntu.sh <<'END'
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends python3 libsdl2-2.0-0 libsdl3-0 libinput-tools > /dev/null
-          dpkg-query -W libinput10
+          apt-get install -y -qq --no-install-recommends python3 libsdl2-2.0-0 libsdl3-0 libinput-tools > /tmp/log 2>&1 \
+            || { cat /tmp/log; exit 1; }
+          dpkg-query -W libinput-bin
+          python3 /trial/trial.py --sdl 2
+          python3 /trial/trial.py --sdl 3
           END
+          system/in_container.sh ubuntu:26.04 /tmp/ubuntu.sh
+      - name: Arch
+        if: ${{ !cancelled() }}
+        run: |
           cat > /tmp/arch.sh <<'END'
           set -e
-          pacman -Syu --noconfirm --needed python sdl2-compat sdl3 libinput > /dev/null
-          pacman -Q libinput systemd sdl3
+          pacman -Syu --noconfirm --needed python sdl2-compat sdl3 libinput > /tmp/log 2>&1 \
+            || { cat /tmp/log; exit 1; }
+          pacman -Q libinput systemd sdl2-compat sdl3
+          python3 /trial/trial.py --sdl 2
+          python3 /trial/trial.py --sdl 3
           END
-          for system in ubuntu:26.04 archlinux:base; do
-            name=${system%%:*}
-            for sdl in 2 3; do
-              echo "== $system, SDL $sdl"
-              docker run --rm --network host -v "$PWD:/trial:ro" -v "/tmp/$name.sh:/prepare.sh:ro" \
-                -v /dev/input:/dev/input -v /run/udev:/run/udev:ro --device-cgroup-rule "c 13:* rw" \
-                -v /run/null9-gamepad-trial.sock:/run/null9-gamepad-trial.sock \
-                "$system" sh -c "sh /prepare.sh && python3 /trial/trial.py --sdl $sdl"
-            done
-          done
+          system/in_container.sh archlinux:base /tmp/arch.sh
       - name: What the program said
         if: always()
-        run: sudo journalctl -u 'null9-gamepad-trial@*' --no-pager -n 60
+        run: sudo journalctl -u 'null9-gamepad-trial@*' --no-pager -n 60 || true
       - name: Remove it again
         run: |
           sudo system/install.sh --remove

@@ -224,7 +224,8 @@ def check_only_a_gamepad():
         if os.geteuid() == 0 and shutil.which("libinput"):
             listed = subprocess.run(["libinput", "list-devices"], capture_output=True, text=True)
             assert listed.returncode == 0 and NAME not in listed.stdout, listed
-            print("libinput leaves it alone.")
+            others = listed.stdout.count("Device:")
+            print(f"libinput leaves it alone, and lists {others} other devices.")
 
 
 def check_wrong_messages():
