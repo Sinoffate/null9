@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/menu_parts.dart';
+import '../../state/closed.dart';
 import '../../theme/backdrop.dart';
 import '../interface_host.dart';
 import '../scene_people.dart';
@@ -15,8 +16,6 @@ import 'power_look.dart';
 import 'power_people.dart';
 import 'power_words.dart';
 
-const _tagWidth = 250.0;
-
 /// What lies outside the window.
 class StreetView extends StatefulWidget {
   const StreetView({
@@ -25,7 +24,11 @@ class StreetView extends StatefulWidget {
     required this.look,
     required this.places,
     required this.time,
+    this.isPhone = false,
   });
+
+  /// From here on, people have room beside the lines.
+  static const besideWidth = 600.0;
 
   final InterfaceHost host;
   final StreetLook look;
@@ -33,6 +36,9 @@ class StreetView extends StatefulWidget {
 
   /// Stands still while nobody talks.
   final ValueNotifier<double> time;
+
+  /// Then the tags are narrower, nobody is in the glass, and fewer people stand on the street.
+  final bool isPhone;
 
   @override
   State<StreetView> createState() => _StreetViewState();
@@ -46,6 +52,10 @@ class _StreetViewState extends State<StreetView> {
   Timer? _captionEnd;
 
   InterfaceHost get host => widget.host;
+
+  double get _tagWidth => widget.isPhone
+      ? 196 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.3)
+      : 250;
 
   @override
   void initState() {
@@ -86,7 +96,10 @@ class _StreetViewState extends State<StreetView> {
             room.id: sceneCallers(host, room),
         };
         // Then there is no room for people below the lines.
-        final isBeside = call != null && box.maxHeight < 480 * scale;
+        final isBeside =
+            call != null &&
+            box.maxHeight < 480 * scale &&
+            box.maxWidth >= StreetView.besideWidth;
         final lines = _lines(box, people, scale, isBeside: isBeside);
         final others = [
           if (call != null)
@@ -98,7 +111,13 @@ class _StreetViewState extends State<StreetView> {
           (callers) => callers.any((caller) => caller.mustShow),
         );
         final area = _area(box, lines, isBeside);
-        final group = _Group.of(widget.places, others, area, scale);
+        final group = _Group.of(
+          widget.places,
+          others,
+          area,
+          // For a name with a sign.
+          least: widget.isPhone ? 118 * max(1, scale / 1.5) : 96,
+        );
         final mine = lines.shown.indexWhere((line) => line.room.id == call?.id);
         return Stack(
           fit: StackFit.expand,
@@ -123,28 +142,8 @@ class _StreetViewState extends State<StreetView> {
                 ),
               ),
             ),
-            if (!isBeside) _reflection(box),
-            if (mine >= 0)
-              for (final (index, caller) in group.shown.indexed)
-                if (caller.isTalking)
-                  Positioned(
-                    key: ValueKey('wave ${caller.id}'),
-                    left: group.heads[index].dx - 80,
-                    top:
-                        wireAt(
-                          lines.shown[mine].wire,
-                          group.heads[index].dx,
-                          box.maxWidth,
-                        ) -
-                        20,
-                    width: 160,
-                    height: 40,
-                    child: IgnorePointer(
-                      child: RepaintBoundary(
-                        child: CustomPaint(painter: WavePainter(widget.time)),
-                      ),
-                    ),
-                  ),
+            if (!isBeside && !widget.isPhone) _reflection(box),
+            if (mine >= 0) ..._waves(box, lines.shown[mine].wire, group),
             if (call == null || others.isEmpty)
               Positioned.fromRect(
                 rect: area,
@@ -169,13 +168,14 @@ class _StreetViewState extends State<StreetView> {
                   room: line.room,
                   callers: people[line.room.id]!,
                   hasNames: !isBeside,
+                  tagWidth: _tagWidth,
                 ),
               ),
             if (lines.hasMore)
               Positioned(
                 left: 14,
-                top: lines.height - 40 * scale,
-                height: 36 * scale,
+                top: lines.height - (_menuHeight - 4) * scale,
+                height: (_menuHeight - 8) * scale,
                 child: _AllLines(host: host),
               ),
             if (_caption case final words? when !hasWarning)
@@ -186,13 +186,42 @@ class _StreetViewState extends State<StreetView> {
     ),
   );
 
+  /// On this person's own wire, above whoever talks.
+  List<Widget> _waves(BoxConstraints box, double wire, _Group group) {
+    Widget wave(String id, double left, double width) => Positioned(
+      key: ValueKey('wave $id'),
+      left: left,
+      top: wireAt(wire, left + width / 2, box.maxWidth) - 20,
+      width: width,
+      height: 40,
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: CustomPaint(painter: WavePainter(widget.time)),
+        ),
+      ),
+    );
+    final talkers = [
+      for (final (index, caller) in group.shown.indexed)
+        if (caller.isTalking) (caller.id, group.heads[index].dx),
+    ];
+    if (box.maxWidth >= StreetView.besideWidth) {
+      return [for (final (id, x) in talkers) wave(id, x - 80, 160)];
+    }
+    // Too narrow for one above each: the tag would hide the first.
+    final left = _tagWidth + 14;
+    return [if (talkers.isNotEmpty) wave('of all', left, box.maxWidth - left)];
+  }
+
+  /// The menu with all lines, and the room around it.
+  double get _menuHeight => widget.isPhone ? 56 : 44;
+
   /// Where people stand: below the lines, or beside their tags in a low window.
   Rect _area(BoxConstraints box, _Lines lines, bool isBeside) {
     if (isBeside) {
       return Rect.fromLTRB(_tagWidth + 26, 8, box.maxWidth, box.maxHeight);
     }
     // The reflection has the left corner where there is room for it.
-    final left = box.maxWidth > 800 ? 190.0 : 0.0;
+    final left = box.maxWidth > 800 && !widget.isPhone ? 190.0 : 0.0;
     return Rect.fromLTRB(left, lines.height, box.maxWidth, box.maxHeight);
   }
 
@@ -255,12 +284,19 @@ class _StreetViewState extends State<StreetView> {
         final need = rank(b) - rank(a);
         return need != 0 ? need : all.indexOf(a) - all.indexOf(b);
       });
+    // On a phone, the words about who records take three lines.
+    final recorded = widget.isPhone ? 106 : 90;
     double heightOf(Channel room) =>
-        (people[room.id]!.any((caller) => caller.isRecording) ? 90 : 50) *
+        (people[room.id]!.any((caller) => caller.isRecording) ? recorded : 50) *
         scale;
-    final room = isBeside ? box.maxHeight - 16 : box.maxHeight * 0.5;
+    final room = isBeside
+        ? box.maxHeight - 16
+        : widget.isPhone && callId == null
+        // Nobody stands on the street then.
+        ? box.maxHeight - 90 * scale
+        : box.maxHeight * 0.5;
     const gap = 6.0;
-    final menu = 44 * scale;
+    final menu = _menuHeight * scale;
     final whole = all.fold(0.0, (sum, room) => sum + heightOf(room) + gap);
     final hasMore = whole > room;
     final first = <String>{};
@@ -350,6 +386,7 @@ class _LineOf extends StatelessWidget {
     required this.room,
     required this.callers,
     required this.hasNames,
+    required this.tagWidth,
   });
 
   final InterfaceHost host;
@@ -358,6 +395,7 @@ class _LineOf extends StatelessWidget {
 
   /// Whether there is room for who else is on it. The tag has them in its tooltip.
   final bool hasNames;
+  final double tagWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -415,7 +453,7 @@ class _LineOf extends StatelessWidget {
                     Expanded(
                       child: Text(
                         recorders,
-                        maxLines: 2,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13, height: 1.2),
                       ),
@@ -430,10 +468,10 @@ class _LineOf extends StatelessWidget {
     return Row(
       mainAxisSize: hasNames ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 18,
+      spacing: tagWidth < 250 ? 8 : 18,
       children: [
         SizedBox(
-          width: _tagWidth,
+          width: tagWidth,
           child: Tooltip(
             message: [
               room.name,
@@ -460,53 +498,113 @@ class _OnWire extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final fits = max(1, box.maxWidth ~/ 150);
-      final hasMore = callers.length > fits;
-      final count = hasMore ? fits - 1 : fits;
-      final first = [
+      final byNeed = [
         ...callers.where((caller) => caller.mustShow),
         ...callers.where((caller) => !caller.mustShow),
-      ].take(count).toList();
+      ];
+      if (box.maxWidth < 300) return _narrow(context, box.maxWidth, byNeed);
+      final fits = max(1, box.maxWidth ~/ 150);
+      final hasMore = callers.length > fits;
+      final first = byNeed.take(hasMore ? fits - 1 : fits).toList();
       return Row(
         spacing: 8,
         children: [
-          for (final caller in first)
-            Flexible(
-              child: Tooltip(
-                message: caller.inWords,
-                excludeFromSemantics: true,
-                child: Semantics(
-                  label: caller.inWords,
-                  excludeSemantics: true,
-                  child: _Plate(
-                    children: [
-                      if (caller.isTalking)
-                        const TalkingSign(
-                          colour: PowerLook.keyOn,
-                          ink: PowerLook.plate,
-                          size: 20,
-                        ),
-                      Flexible(child: _name(caller.name)),
-                      CallerSigns(caller),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          for (final caller in first) Flexible(child: _plate(caller)),
           if (hasMore)
-            _Plate(children: [_name('and ${callers.length - count} more')]),
+            _Plate(
+              children: [_name('and ${callers.length - first.length} more')],
+            ),
         ],
       );
     },
   );
+
+  /// On a phone. The tag beside it has their number, so a name of which only the first
+  /// letters fit stays away. The sign of a warning does not.
+  Widget _narrow(BuildContext context, double width, List<SceneCaller> byNeed) {
+    double widthOf(String text) {
+      final words = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: DefaultTextStyle.of(context).style.merge(_nameStyle),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final width = words.width;
+      words.dispose();
+      return width;
+    }
+
+    // The gap to the next one, the edges of the plate, and the signs beside the name.
+    double besideName(SceneCaller caller) =>
+        31 +
+        (caller.isTalking ? 26 : 0) +
+        (caller.mustShow ? 28 : 0) +
+        switch (caller.closed) {
+          Closed.nothing => 0,
+          Closed.microphone => 28,
+          Closed.everything => 49,
+        };
+
+    var left = width;
+    final widths = <SceneCaller, double>{};
+    for (final caller in byNeed.where((caller) => caller.mustShow)) {
+      final needed = besideName(caller);
+      if (needed > left) break;
+      widths[caller] = needed;
+      left -= needed;
+    }
+    final named = <SceneCaller>{};
+    for (final caller in byNeed) {
+      final has = widths[caller] ?? 0;
+      final beside = besideName(caller);
+      final least = beside + widthOf('${caller.name.characters.take(8)}');
+      if (least > has + left) break;
+      final whole = min(beside + widthOf(caller.name), has + left);
+      named.add(caller);
+      widths[caller] = whole;
+      left -= whole - has;
+    }
+    return Row(
+      children: [
+        for (final caller in byNeed)
+          if (widths[caller] case final width?)
+            Container(
+              constraints: BoxConstraints(maxWidth: width),
+              padding: const EdgeInsets.only(right: 8),
+              child: _plate(caller, hasName: named.contains(caller)),
+            ),
+      ],
+    );
+  }
+
+  Widget _plate(SceneCaller caller, {bool hasName = true}) => Tooltip(
+    message: caller.inWords,
+    excludeFromSemantics: true,
+    child: Semantics(
+      label: caller.inWords,
+      excludeSemantics: true,
+      child: _Plate(
+        children: [
+          if (caller.isTalking && hasName)
+            const TalkingSign(
+              colour: PowerLook.keyOn,
+              ink: PowerLook.plate,
+              size: 20,
+            ),
+          if (hasName) Flexible(child: _name(caller.name)),
+          CallerSigns(caller),
+        ],
+      ),
+    ),
+  );
 }
 
-Widget _name(String text) => Text(
-  text,
-  maxLines: 1,
-  overflow: TextOverflow.ellipsis,
-  style: PowerLook.label.copyWith(fontSize: 15),
-);
+final _nameStyle = PowerLook.label.copyWith(fontSize: 15);
+
+Widget _name(String text) =>
+    Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: _nameStyle);
 
 /// Keeps words readable in front of the wires and the sky.
 class _Plate extends StatelessWidget {
@@ -604,10 +702,12 @@ class _Group {
   factory _Group.of(
     Places places,
     List<SceneCaller> all,
-    Rect area,
-    double textScale,
-  ) {
-    final fits = max(1, area.width ~/ _leastPlace);
+    Rect area, {
+
+    /// How wide the place of each is at least.
+    required double least,
+  }) {
+    final fits = max(1, area.width ~/ least);
     final hasMore = all.length > fits;
     // The last place is for the words about the others.
     final shown = places.pick(all, hasMore ? max(1, fits - 1) : fits);
@@ -615,7 +715,7 @@ class _Group {
     final place = min(
       area.width / max(1, shown.length + (hasMore ? 1 : 0)),
       // Wide enough to see the shadow of each, and for the name if warnings leave little room.
-      max(_leastPlace, figureBox.width * tall * 1.55),
+      max(least, figureBox.width * tall * 1.55),
     );
     return _Group._(
       shown: shown,
@@ -626,9 +726,6 @@ class _Group {
       scale: max(0.1, min(tall, place / 150)),
     );
   }
-
-  /// For a name with a sign.
-  static const _leastPlace = 96.0;
 
   final List<SceneCaller> shown;
   final int more;

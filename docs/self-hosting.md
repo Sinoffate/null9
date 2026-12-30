@@ -62,6 +62,9 @@ limit on a home connection. These are estimates, not measurements yet:
 - **Screen sharing:** about 5 Mbit/s for each viewer of a sharp, moving picture.
   One share to nine viewers needs about 45 Mbit/s, which is beyond many home
   connections.
+- **Cameras:** measured, about 0.1 Mbit/s for each camera in a small tile and each person who sees
+  it. Ten people who all have a camera on need about 11 Mbit/s. A camera that someone makes large
+  is up to 2.5 Mbit/s more for them. [More numbers](cameras.md).
 
 ## Start it
 
@@ -494,6 +497,9 @@ NULL9_MAX_FILES_GB=10
 ```
 
 If another web proxy is in front, it may have an upload limit of its own.
+
+The emoji that people add to a server are in the database, with 50 MB for each server. The
+line `NULL9_MAX_EMOJI_MB=50` changes that.
 
 ### Back up and restore
 
