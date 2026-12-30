@@ -109,8 +109,21 @@ A tile of someone in the call who is not in the encryption group can't exist, be
 | The connection was lost and came back in the same call | On again after the encryption check, as with a share, because the person never turned it off |
 | The camera is unplugged or stops | Off, with "Your camera stopped". The app never switches to another one by itself |
 | The permission is taken away, or a timeout begins | Off, with the reason. It stays off when the permission comes back |
+| A moderator stops it | Off, until [a moderator allows it](#a-moderator-stops-a-camera) and the person turns it on |
 | Null9 is minimized or in the tray on a computer | Stays on. The menu of the tray says "Others see you" and has "Stop camera" |
 | Null9 leaves the screen of a phone, or the phone is locked | Off, with a message on coming back |
+
+### A moderator stops a camera
+
+Whoever may mute someone in a call also has "Stop their camera" in that person's menu, under
+the same rules of rank. It holds until a moderator chooses "Allow their camera", like a mute.
+
+- The server takes the camera away, not only the app. The moderator sees nothing that the
+  others don't.
+- The person reads "A moderator stopped your camera" in the call. "Camera" is disabled, with
+  the same words as its tooltip and for screen readers. When it is allowed again, the camera
+  stays off until they turn it on.
+- Both are in the log of the server.
 
 ### When it does not work
 
@@ -171,14 +184,14 @@ and `/camera off`.
 | The server | A permission to use a camera, for the server and for a channel |
 | | A limit for cameras in a call and for their size, and the reason when it is reached |
 | | Who has a camera on, live, for everyone who may see the channel, as for shares |
-| | Taking the camera away within about a second when the permission goes |
+| | Taking the camera away within about a second when the permission goes, or a moderator stops it |
+| | Who may stop someone's camera, and whether it is stopped, as for a mute |
 | | Whether it knows cameras, so that the button is not there on an older one |
 | The call | For each camera: whose device it is, and whether it is being checked, passed, failed, paused or not received |
 | | Choosing which cameras to receive, and how large |
 | | The person's own picture, before anything is sent |
 | | The camera stops at the device when it is off, so that its light goes out |
 
-**For `security-engineer` to decide:** whether people outside the call may see the icon, and
-whether moderators who may mute someone in a call should also be able to stop a camera. These
-screens assume yes to the first. For the second they propose "Stop their camera" in the
-person's menu, which holds until a moderator allows it again, like a mute.
+**Agreed with `security-engineer`, 2026-12-30:** the icon outside the call follows the same rule
+as the one for shares, and never comes with a picture. A moderator can stop a camera as
+described [above](#a-moderator-stops-a-camera).
