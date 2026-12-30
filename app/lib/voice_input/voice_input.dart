@@ -234,6 +234,9 @@ class VoiceInput extends ChangeNotifier {
   /// Takes [key] away from push to talk, because a hotkey has it now. Otherwise one press
   /// would do both. A game's talk key and the normal one are two keys, and the other stays.
   void giveUpKey(HoldTrigger key) {
+    if (_next case (:final game?, :final notice) when game.talkKey == key) {
+      _next = (game: game.withoutKey(), notice: notice);
+    }
     if (_game?.talkKey == null) {
       if (_settings.talkKey == key) {
         unawaited(change(_settings.withTalkKey(null)));
@@ -249,8 +252,7 @@ class VoiceInput extends ChangeNotifier {
       );
     }
     if (_settings.talkKey != key) return;
-    final game = _game!;
-    _game = GameVoice(mode: game.mode, joinSounds: game.joinSounds);
+    _game = _game!.withoutKey();
     _settings = _game!.over(_normal);
     _keyResult = null;
     notifyListeners();

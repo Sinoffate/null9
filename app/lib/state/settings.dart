@@ -161,7 +161,7 @@ class Settings extends ChangeNotifier {
       setChoice(_channelLooks, shows ? null : false);
 
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
-  /// nothing can turn on [triesNext].
+  /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;
 
   static const _next = 'next.tried';
@@ -173,6 +173,13 @@ class Settings extends ChangeNotifier {
   /// A choice made in a test version does not count in a stable one.
   bool get triesNext => isTestVersion && (choice<bool>(_next) ?? false);
   set triesNext(bool tries) => setChoice(_next, tries ? true : null);
+
+  static const _later = 'later.tried';
+
+  /// The same as [triesNext], for what is being built for after 0.5.0. Each works whether the
+  /// other is on or off. It goes away once 0.5.0 is out.
+  bool get triesLater => isTestVersion && (choice<bool>(_later) ?? false);
+  set triesLater(bool tries) => setChoice(_later, tries ? true : null);
 
   static const _typing = 'typing.shared';
 

@@ -208,6 +208,43 @@ void main() {
     expect(settings.choice<num>('other'), 1);
   });
 
+  test('show what comes later only in a test version', () async {
+    final store = FakeSettingsStore();
+    final settings = Settings(store)..isTestVersion = true;
+    expect(settings.triesLater, isFalse);
+    var changes = 0;
+    settings.addListener(() => changes++);
+    settings.triesLater = true;
+    expect((settings.triesLater, changes), (true, 1));
+    await pumpEventQueue();
+
+    // The next start of a test version, and then a stable one with the same settings.
+    final again = Settings(store);
+    await again.load();
+    expect(again.triesLater, isFalse);
+    again.isTestVersion = true;
+    expect(again.triesLater, isTrue);
+    final stable = Settings(store);
+    await stable.load();
+    stable.triesLater = true;
+    expect(stable.triesLater, isFalse);
+  });
+
+  test('keep the two switches for what is coming apart', () {
+    final settings = Settings(FakeSettingsStore())..isTestVersion = true;
+    for (final (next, later) in [
+      (false, true),
+      (true, true),
+      (true, false),
+      (false, false),
+    ]) {
+      settings
+        ..triesNext = next
+        ..triesLater = later;
+      expect((settings.triesNext, settings.triesLater), (next, later));
+    }
+  });
+
   test('say when they could not be kept', () async {
     final store = FakeSettingsStore()..isBroken = true;
     final settings = Settings(store)..look = ember;

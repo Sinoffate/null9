@@ -24,6 +24,8 @@ class GameVoice {
     return settings;
   }
 
+  GameVoice withoutKey() => GameVoice(mode: mode, joinSounds: joinSounds);
+
   /// Without what differs between [before] and [after], because the person chose that anew.
   GameVoice yielding(VoiceSettings before, VoiceSettings after) => GameVoice(
     mode: before.mode == after.mode ? mode : null,

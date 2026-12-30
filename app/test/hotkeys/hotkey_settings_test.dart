@@ -358,6 +358,21 @@ void main() {
     expect(voice.settings.talkKey, HoldKey.f9);
   });
 
+  testWidgets('resetting during a game keeps the normal talk key too', (
+    tester,
+  ) async {
+    await open(tester, talkKey: HoldKey.k, choices: const HotkeyChoices.none());
+    voice.useForGame(const GameVoice(talkKey: HoldKey.f9));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Reset hotkeys'));
+    await tester.tap(find.text('Reset hotkeys'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset hotkeys'));
+    await tester.pumpAndSettle();
+    expect(hotkeys.choices[HotkeyAction.search], isNull);
+    expect(voice.normalKey, HoldKey.k);
+  });
+
   group('says what will not work', () {
     const outside =
         'These work during a call, also while another app is in front.';

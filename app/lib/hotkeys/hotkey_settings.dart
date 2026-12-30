@@ -291,7 +291,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       _news = null;
     });
     await _hotkeys.change(
-      const HotkeyChoices().without(_hotkeys.voice.settings.talkKey),
+      const HotkeyChoices()
+          .without(_hotkeys.voice.settings.talkKey)
+          .without(_hotkeys.voice.normalKey),
     );
   }
 

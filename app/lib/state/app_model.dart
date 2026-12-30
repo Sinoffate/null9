@@ -239,6 +239,7 @@ class AppModel extends ChangeNotifier {
       asksAboutLists: isNewSignIn,
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
+      triesLater: () => settings.triesLater,
       games: games,
       idleness: switch (idleTime) {
         final read? => (

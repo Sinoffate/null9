@@ -292,6 +292,18 @@ void main() {
     });
   });
 
+  test('a hotkey can take a talk key that still waits for the game', () {
+    run(byKey, (time) {
+      watcher.hold(true);
+      use(time, gameByKey);
+      input.giveUpKey(HoldKey.v);
+      watcher.hold(false);
+      time.elapse(const Duration(seconds: 1));
+      expect(input.settings.talkKey, HoldKey.f9);
+      expect(saved, isEmpty);
+    });
+  });
+
   test(
     'a hotkey that takes the talk key of the game leaves the normal one',
     () {

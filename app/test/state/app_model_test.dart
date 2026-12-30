@@ -63,7 +63,9 @@ void main() {
   });
 
   test('uses the settings of games only while someone is signed in', () async {
-    settings.isTestVersion = true;
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
     const train = Game.program('Tiny Trains', '/games/train');
     games
       ..isOn = true
@@ -101,6 +103,17 @@ void main() {
     expect(app.session!.triesNext, isFalse);
     settings.isTestVersion = true;
     expect(app.session!.triesNext, isTrue);
+  });
+
+  test('the session follows the switch for what comes later', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    expect(app.session!.triesLater, isFalse);
+    settings.triesLater = true;
+    expect(app.session!.triesLater, isFalse);
+    settings.isTestVersion = true;
+    expect(app.session!.triesLater, isTrue);
+    expect(app.session!.triesNext, isFalse);
   });
 
   test('registers with an invite', () async {

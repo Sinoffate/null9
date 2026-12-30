@@ -49,12 +49,8 @@ class GameSwitcher extends ChangeNotifier {
   static const _on = 'games.switches';
   static const _choices = 'games.choices';
 
-  /// Off until the person turns it on.
-  ///
-  /// Only in test versions so far. The switch for what comes after 0.5.0 takes the place of
-  /// that (issue 603).
-  bool get isOn =>
-      settings.isTestVersion && (settings.choice<bool>(_on) ?? false);
+  /// Off until the person turns it on. It is among what comes after 0.5.0.
+  bool get isOn => settings.triesLater && (settings.choice<bool>(_on) ?? false);
   set isOn(bool isOn) => settings.setChoice(_on, isOn ? true : null);
 
   /// The games with settings of their own. The one that changed last is at the end.

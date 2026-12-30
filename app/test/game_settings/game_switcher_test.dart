@@ -58,7 +58,9 @@ void main() {
 
   setUp(() {
     store = FakeSettingsStore();
-    settings = Settings(store)..isTestVersion = true;
+    settings = Settings(store)
+      ..isTestVersion = true
+      ..triesLater = true;
     final watcher = FakeWatcher();
     voice = voiceFor(FakeCallService(), watcher: watcher);
     hotkeys = Hotkeys(
@@ -273,10 +275,12 @@ void main() {
     sharing.isOn = false;
   });
 
-  test('is only in test versions so far', () {
-    settings.isTestVersion = false;
+  test('waits for what comes after 0.5.0', () {
+    settings.triesLater = false;
     games.isOn = true;
     expect(games.isOn, isFalse);
+    settings.triesLater = true;
+    expect(games.isOn, isTrue);
   });
 
   test('keeps the settings of each game on this device', () async {
