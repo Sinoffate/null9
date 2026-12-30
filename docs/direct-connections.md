@@ -74,7 +74,8 @@ No new cryptography is needed, and no new library.
 - **Ringing** is as in [direct messages](direct-messages.md#calls-in-a-conversation). The device that answers connects to the
   device that called. The server makes the MLS group for the call and orders its changes, as for a channel.
 - **One device each.** Someone who joins from a second device moves the call there.
-- Both devices also check that the other is in the group of the conversation, before any key is used.
+- Both devices also check that the other is in the group of the conversation, before any key is used. They go by its current epoch, and check
+  again with each new one. A device that was taken out of the conversation gets no keys, and a call with it ends at once.
 - **If there is no connection after 5 seconds,** or one breaks and doesn't come back in 5 seconds, both join a call on the
   media server, as in a channel. The keys and the group stay the same. The app shows "Through the server", and why: no
   direct way was found, or someone turned it off.
@@ -207,3 +208,4 @@ Not tried yet, and the first steps of the build:
 8. A member who is about to be taken out sends places without contents. The removal isn't held up.
 9. Someone's second device is off. It gets everything when it is back, and then the server holds nothing.
 10. With the Null9 server stopped, a direct call goes on.
+11. During a direct call, the other device is taken out of the conversation. The app ends the call and sends nothing more.
