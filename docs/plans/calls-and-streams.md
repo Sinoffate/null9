@@ -295,7 +295,11 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
   gaming mode, whether voice goes on behind a game, and whether text can be read from the couch.
 - **Done when:** someone joins a call, changes a volume and watches a stream on each device of the trial without touching a keyboard, a
   mouse or the screen.
-- **Left out:** Android TV, sharing from the Steam Deck, and settings.
+- **Android TV** uses the same large view, with the remote in place of a gamepad. The NVIDIA Shield
+  comes first. It can run our Android app, which needs an entry in the TV's own menu,
+  and a trial of whether the Shield decodes our streams smoothly. Talking from a TV comes later: at first it watches and
+  listens.
+- **Left out:** sharing from the Steam Deck, and settings.
 
 ### Cast a stream
 
@@ -313,22 +317,26 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
 - **The app opens nothing until someone presses "Cast".** Then it looks for devices, and gives the stream
   only to the picked one, at an address that can't be guessed and only in the home network. It all ends
   when the person stops, stops watching, or is taken out of the stream.
-- **Ways to do it,** in the order that we would try them:
+- **What it should reach:** Chromecast, the NVIDIA Shield, Samsung and LG TVs, and a PC at the TV. The PC and
+  the Shield can run Null9, so they come first and need no casting, as described below. The others get this:
 
   | Way | Works with | For and against |
   | --- | --- | --- |
-  | [Cast streaming](https://chromium.googlesource.com/openscreen/+/HEAD/cast/docs/protocol_flow.md) | Chromecast and Google TV | Made for live pictures, sent straight to the device. The trial has to show the delay, how it is encrypted, and whether an app other than Google's may use it |
+  | [Cast streaming](https://chromium.googlesource.com/openscreen/+/HEAD/cast/docs/protocol_flow.md) | Chromecast, Google TV, and newer LG and Samsung TVs | Made for live pictures, sent straight to the device. The trial has to show the delay, how it is encrypted, and whether an app other than Google's may use it |
   | Google's [ready-made player](https://developers.google.com/cast/docs/caf_receiver/) | The same | It needs no registration with Google. It loads the stream from our app in pieces, so it would be some seconds late. Google's page asks for a player of one's own for encrypted streams, so this one would be open on the home network |
-  | DLNA | Many other TVs | An old standard that differs from TV to TV. Only if the owner's TV needs it |
+  | DLNA | Older TVs | An old standard that differs from TV to TV. Only if the TVs in the trial are too old for Google Cast |
+
+- **Samsung and LG may not need DLNA.** [LG added Google Cast around 2024, and Samsung began in 2026, also on
+  some older models](https://9to5google.com/2026/04/02/google-cast-support-rolling-out-to-samsung-tvs-and-not-just-the-newest-ones/).
+  The trial starts by looking at whether the two TVs show up as Cast devices.
 
 - **A player of our own on the TV** would be better protected. But it has to be registered with Google and
   hosted on a website, and Null9 must not depend on either.
 - **Format:** Cast devices [differ in what they play](https://developers.google.com/cast/docs/media). The first
   Chromecasts stop at H.264 with 1080p and 30 pictures a second. A stream in another format would have to be encoded again.
-- **For another computer or tablet with Null9,** none of this is needed. "Watch there" can open the stream on
-  it, encrypted all the way, with the sealed commands of the [control pad](#your-phone-as-a-control-pad). This is the better way
-  for a PC at the TV, and comes first.
-- **Done when:** a stream runs for an hour on a real device, stops there within 2 seconds after the viewer was
+- **For another computer, tablet or Android TV with Null9,** none of this is needed. "Watch there" can open the stream on
+  it, encrypted all the way, with the sealed commands of the [control pad](#your-phone-as-a-control-pad). It comes first.
+- **Done when:** a stream runs for an hour on a Chromecast and on each TV of the trial, stops there within 2 seconds after the viewer was
   taken out, and another computer on the network that doesn't know the address gets nothing from the app.
 - **Left out:** casting a whole call, casting outside the home, AirPlay, and casting one's own screen without a stream.
 
