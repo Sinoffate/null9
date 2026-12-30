@@ -154,6 +154,8 @@ server's information. We read "group" as one Null9 server.
 - **When the night ends,** nobody's microphone opens by itself. Everyone who was muted stays muted until
   they unmute themselves. A mute by a moderator stays too.
 - **If the leader's app is gone for 30 seconds,** or the night lasts longer than 5 minutes, it ends.
+- **By day, the game waits for the talk.** The 10 minutes of a [round](#one-shared-part-rounds) don't count
+  while whoever leads is in the call. The game ends when they end it, or a minute after they are gone.
 - **The night's choices** are made by pressing a name, so nobody has to speak.
 - **Left out:** the rules of particular games, and secret voice talks at night. Whispers can follow
   later.
