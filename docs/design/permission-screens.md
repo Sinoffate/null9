@@ -3,6 +3,13 @@
 **Status:** The project owner approved how permissions work on 2026-12-26. These screens
 are proposals until the owner has seen them.
 
+On 2026-12-30 the owner chose control as fine as TeamSpeak's, with named settings on top of
+ranked roles. The parts of this page marked "New" are the design for that
+([#457](https://github.com/Sinoffate/null9/issues/457)). They are built one at a time, in
+[#458](https://github.com/Sinoffate/null9/issues/458) to
+[#462](https://github.com/Sinoffate/null9/issues/462), so each says which one it belongs to.
+Decision 0015 has the rules behind them.
+
 This says what each screen shows and what it needs from the
 [Null9 server](../server-api.md). The rules from [main screens](main-screens.md) hold here
 too, so mute, deafen and leave stay in reach on every one of them.
@@ -62,6 +69,60 @@ what will happen.
   list has no button to add a person, and says "You need a ranked role to make exceptions
   for people".
 
+### Permissions with parts, in a channel
+
+New, [#458](https://github.com/Sinoffate/null9/issues/458).
+
+![One role in a voice channel, with the parts of sharing a screen open](desktop-channel-parts.png)
+
+![The same on Android, and giving a role in one channel](android-channel-permissions.png)
+
+- A channel keeps its three choices. Choosing one on a broad permission sets all its parts.
+  When the parts differ, none of the three is chosen and the row says "Different for its
+  parts".
+- Only parts that can be set for this kind of channel are listed. If just one is left, the
+  row has nothing to open.
+- When a role says never or always, its row shows that instead of the three choices, and says
+  that a setting here changes nothing. A button in the opened row leads to the role. What the
+  channel had stored stays stored.
+- "Copy from…" takes the settings of another channel or group that the viewer can see. It
+  replaces what the roles have here. "Also copy the exceptions for people" is a choice of its
+  own, off at first, and without it the exceptions here stay as they are. Roles held only
+  there are never copied. The question before saving a group change comes here too, with who
+  gains and who loses access.
+- A channel that follows its group has no "Copy from…", because its settings are the group's.
+
+| Shows | Needs |
+| --- | --- |
+| Which permissions fit this channel | The same list as the server's |
+| Copying a whole channel | One trial run and one save for all overrides together, so the channel is never open in between |
+
+### A role in one channel or group
+
+New, [#461](https://github.com/Sinoffate/null9/issues/461).
+
+![Giving someone a role in one channel](desktop-channel-role.png)
+
+- "People with a role only here" is the last list beside the permissions. In a channel that
+  follows its group, it shows those who hold a role in the group, and says so.
+- Before the role is given, the window says what the person will also be able to do here, and
+  whom they will rank above. It names only what can be set for a channel. If the role allows
+  more than that, it adds "The rest of this role does not count here".
+- The person's page under "People" has two lists: "Roles in the whole server" and "Roles in
+  one place", each of those with its channel or group. The usual sentence about channels the
+  viewer can't see comes with it.
+- In the menu of a person, the line under the name adds the role held in that channel. The
+  color of a name comes only from roles in the whole server, so nobody seems to change from
+  one channel to the next.
+- "Make a role" also offers Channel Admin, Operator and Voice as a start. The "Server" page
+  gets "Role for whoever makes a temporary channel", which starts at "None".
+
+| Shows | Needs |
+| --- | --- |
+| Who holds which role here | Roles held in this place, or in the group it follows |
+| What the role will give, and the rank | A trial run on the server |
+| Roles that can be given here | The viewer's rank here, and what they may give |
+
 ## Making a channel
 
 The window for a new channel has "Advanced settings", closed at first, with one line that
@@ -90,6 +151,18 @@ some can see the channel, it says that first.
 | The setting that decided it, with a button to open it | The role, group, channel, exception or timeout behind the answer |
 | Preview as a role or a person | The channels that role or person can see, limited to those the viewer can see too |
 
+New settings have their own words here:
+
+- "Never, because of the role Muted" and "Always, because of the role Host", with a button
+  that opens the role at that permission.
+- "Allowed by the role Channel Admin, which Tess holds only here".
+- Below the permissions, a list "Limits" says what counts for this person and which role it
+  comes from, or that it is the server's limit
+  ([#459](https://github.com/Sinoffate/null9/issues/459)).
+- A preview as a role adds "as if held in this channel only" when the role can be used so.
+
+About the preview:
+
 - A preview lists the channels, what could be done in each, and which of the viewer's
   channels are hidden. It is a page of its own, so no messages are in it and nothing can
   be sent. The picture above shows an earlier idea.
@@ -116,6 +189,158 @@ move with buttons, so ordering works by keyboard.
 | Roles, and how many people have each | Names, order and counts |
 | Which roles the viewer may change | The viewer's highest role |
 | Permissions for the whole server | What the role has, and what the viewer may give |
+
+### The page of one role
+
+New, [#458](https://github.com/Sinoffate/null9/issues/458) for the parts, the search and
+copying.
+
+![A role with some of its permissions opened](desktop-role-open.png)
+
+![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
+
+There are 45 permissions, and the closed page still has 21 rows, as many as before. Every row can be ticked without opening it. Opening one shows, in this
+order: its parts if it has any, or else the choices, the limits and who may hand it on.
+
+| Row | Its parts |
+| --- | --- |
+| Share files | Share files, Share themes |
+| Delete other people's messages | Delete messages, Remove reactions, Remove themes |
+| Share a screen | Share in the call, Stream without joining the call, Send the sound of a share |
+| Mute people in a call | Mute people, Turn off someone's join sound |
+| Move people or take them out | Move people, Take people out of a call, Join a full channel |
+| Extras in calls | Make temporary voice channels, Be a priority speaker, Record calls, Use a join sound |
+| Ban people and undo bans | Ban people, See the bans, Undo bans |
+| Make, change and delete channels | Change channels, Make channels, Delete channels, Arrange channels, Change the voice quality |
+| Change roles and permissions | Make and change roles, Give and take roles, Change the permissions of a channel, See why someone can do something |
+| Change server settings and all invites | Change the server's name, Limits for sharing and viewers, Recording switch, Away channel, Everyone's invites |
+
+- The box of a row with parts has a tick when all are allowed, nothing when none is, and a
+  dash when it is some of them. The line below then says how many, such as "3 of 5 allowed,
+  1 never".
+- Ticking the box allows every part that the viewer may give, and unticking clears them. From
+  a dash, the first press allows all. A part that is never or always stays as it is. "Set all
+  to…" changes those too.
+- "Extras in calls" is only a heading, so it has no box. Nobody should allow recording by
+  ticking something else.
+- A part that does little alone says what it takes as well: "Also takes Talk in calls" for the
+  sound of a share, and "Also takes Invite people" for everyone's invites.
+- Rows stay open while the page is open, also after saving. The page opens with all closed.
+- A server that does not know the parts yet gets the rows without them. When a server has
+  settings that this app does not know, the page says "This server has settings that this
+  version of the app can't show. They stay as they are."
+
+![Finding a permission by typing](desktop-role-find.png)
+
+The search shows matching rows only, each part under the name of the row it belongs to. It
+also knows other words for the same thing, such as "kick" for "Remove people" and "bandwidth"
+for the limits of a share. Emptying it, or Escape, brings the page back as it was. Changes made
+while searching are kept until "Save".
+
+![Copying what another role says](desktop-role-copy.png)
+
+![Copying, opening private channels, and who can act or give, on Android](android-role-changes.png)
+
+"Copy from…" fills in the page and saves nothing. It first says what will change. What the
+viewer may not give is left out and named. The name, the color, the place in the list, and who
+can act on or give the role are never copied.
+
+### Allow, not set, never and always
+
+New, [#460](https://github.com/Sinoffate/null9/issues/460).
+
+- The box stays the quick way for "Allow" and "Not set". When a role says never or always, the
+  word and an icon take the place of the box, so a press can't undo it by accident. The choice
+  is changed in the opened row.
+- "Always" is offered only for permissions that a channel can deny. For the others it would
+  mean the same as "Allow". Someone who is not an administrator sees it with the reason why
+  they can't choose it.
+
+![The question before private channels are opened](desktop-role-always.png)
+
+- Saving "Always" on seeing channels asks first, with the people who gain access and the
+  private channels it opens.
+- Saving "Never" asks first when someone loses something by it, and names them. If the viewer
+  has the role too, as with Everyone, it says "You will lose this too". It always adds "The
+  owner and administrators are not affected".
+
+### Limits
+
+New, [#459](https://github.com/Sinoffate/null9/issues/459). A limit is in the row of the
+permission it belongs to, and the closed row names it, such as "1 hour at most".
+
+| Row | Limits |
+| --- | --- |
+| Give and end timeouts | Longest timeout |
+| Ban people | Longest ban |
+| Share files | Largest file, all files together |
+| Invite people | Most uses and longest life of an invite |
+| Make temporary voice channels | How many at once |
+| Share in the call, and Stream without joining the call | Picture size, frames per second and speed, one set for both |
+
+- Each is a list of usual values, with "Other…" to type one, and starts at "Not set, so the
+  server's limit counts".
+- Below it stands "Unless another role of theirs allows longer", because the most generous
+  role wins. Values above the viewer's own limit are shown but can't be chosen, with "Your own
+  limit is 1 day". The same goes for "Not set" when the viewer has a limit.
+- A limit also counts when another role gives the permission. The row says so when this role
+  sets a limit without allowing it.
+- Under the limits for a share: "Each app applies this by itself, because the server can't
+  look inside encrypted video".
+- Whoever reaches a limit is told at the place where it happens. The windows for a timeout, a
+  ban or an invite offer only what is possible and say "Your roles allow 1 hour at most".
+  Banning gets "For how long", which starts at "For good" when the person's roles allow that,
+  and the list of bans shows when each one ends.
+
+### Who can act on them, and who can give the role
+
+New, [#462](https://github.com/Sinoffate/null9/issues/462).
+
+![Who can act on the people with a role, and who can give it](desktop-role-protect.png)
+
+Two sections below the permissions are closed at first, each with a line that says what
+counts now.
+
+- **Who can act on them** has a choice for removing or banning, timeouts, muting, moving or
+  taking out, and whispering. Each is "Anyone above" or a list of roles. For whispers, which
+  don't go by rank, it is "Anyone" or a list. The section always says that whoever is chosen
+  still has to rank above the role and have the permission.
+- When someone has several roles, each of them protects: whoever acts has to be allowed by
+  every one.
+- Menus leave out an action that a role prevents, as they do for rank.
+- **Who can give this role** names other roles that may give it, never to themselves. If the
+  role holds "Administrator" or anything that changes or gives roles, the list can't be used
+  and says why. In the other direction, those permissions can't be ticked while the list has
+  a role in it, and say why.
+- When such a role is about to allow more, the app asks before saving: "The role Host can hand
+  out Builder. Its people will be able to hand out Delete channels too."
+- **May give this to others**, in each opened permission, is separate from having it. It says
+  "Counts only with Change roles and permissions" when the role lacks that. A row that the
+  viewer may not give says "You may not give this to others".
+- Whoever makes an invite that gives a role chooses from the same roles.
+
+| Shows | Needs |
+| --- | --- |
+| What the viewer may give, and up to which limit | The server's own answer, for each permission and limit |
+| Who gains or loses something by a role change | A trial run for roles, as there is for channels |
+| Saving a role | What the role said when it was loaded, for every new setting too |
+
+### With a keyboard or a screen reader
+
+- A row is two stops: the name, which opens it, and the box. Enter or Space opens or closes a
+  row, and focus stays on it.
+- The name is read with its line below and whether it is open: "Make, change and delete
+  channels, 3 of 5 allowed, 1 never, closed". A box with a dash is read as "partly". Never and
+  always are read as part of the name, since the row then has no box.
+- The choices are one stop, and the arrow keys move between them. Each is read with the
+  sentence below it. One that can't be chosen is still read, with its reason.
+- The number of matches is announced when typing pauses, not at every key.
+- Windows that ask start on the button that changes nothing, keep focus inside, and give it
+  back to where it was.
+- State never depends on color alone: each has a word, a sign or both. Every target is at
+  least 44 pixels high, and rows grow with larger text instead of cutting it off.
+- On Android, "More…" beside "Save" holds "Preview as Moderator" and "Delete role". The name
+  and color are at the top of the page, above the search.
 
 ![Choosing the colour of a role](desktop-role-color.png)
 
@@ -183,6 +408,10 @@ shows a name on a dark and on a light theme. The role that everyone has cannot h
 
 The log always says that entries about channels the viewer can't see are not listed. It
 never holds message text. Entries are deleted after 90 days.
+
+New settings add entries that say what was set, such as "set Delete channels to never for
+Moderator", "set the longest timeout of Moderator to 1 hour" and "gave Tess the role Channel
+Admin in Lounge". The last follows the rule for channels the viewer can't see.
 
 Someone who has deleted their account is shown as "Deleted account" in the muted color, and
 what the server did by itself as "The server".
