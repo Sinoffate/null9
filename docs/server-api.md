@@ -576,9 +576,9 @@ or name of a person.
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
-| `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
+| `role_created` | `name`, `permissions`, and `always`, `never`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `color`, `limits` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `color`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -670,8 +670,8 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`?, `knows_parts`?, `color`?, `limits`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `position`?, `color`?, `limits`?, `expected_limits`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `always`?, `never`?, `knows_parts`?, `color`?, `limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `always`?, `never`?, `expected_always`?, `expected_never`?, `position`?, `color`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -714,6 +714,32 @@ These hold for all of them:
   deleting a role, that includes what the role allows or denies in channels and groups.
 - `administrator` and the owner can do everything, in every channel. A timeout still stops
   an administrator, but never the owner.
+
+### Always and never
+
+A role says one of four things about each permission. `permissions` holds what it allows. A
+permission can also be in one of these lists, which every role has:
+
+| List | Meaning |
+| --- | --- |
+| `always` | Allowed, and no override in a channel or group can deny it. It is in `permissions` too, and has to be one that can be set for a channel |
+| `never` | Not allowed, whatever else allows it: another role, an override, or always. It can't be in `permissions` as well |
+
+- Neither changes anything for the owner and administrators, so `administrator` can be in
+  neither list. A timeout, a mute, a stopped camera and being taken out of a call still take
+  away what a role always allows.
+- **Always takes `administrator`.** Only administrators can change that list. Giving, taking or
+  deleting such a role, also with an invite, takes having the same permissions always yourself.
+  `view_channel` in it opens every private channel to the role, but gives no `connect` or
+  `speak` with it.
+- **Never takes the same as taking a permission away**: `manage_roles`, a higher role than the
+  one that changes, and the permission itself. So nobody can free themselves of it. On the role
+  that everyone has, it counts for people with higher roles too.
+- A list that is sent replaces the old one, and one that is missing stays. But `permissions`
+  goes first: what it now holds leaves `never`, and what it no longer holds leaves `always`. So
+  an app that doesn't know the two lists still does what it shows.
+- `expected_always` and `expected_never` work like `expected_permissions`.
+- A server where roles have no `always` and `never` doesn't know them, and would ignore them.
 
 ### Parts of broad permissions
 
@@ -784,8 +810,10 @@ A role can also say how much its people may do. `limits` in a role holds the one
 
 `PATCH /servers/{server}/roles/{role}?dry_run=true` saves nothing, and answers with the
 `people` for whom something would change: `user_id`, what they `gained` and `lost` in the server
-as a whole, and the limits that change for them in `old_limits` and `new_limits`, where `null`
-means none. `more_people` is true when there are more than the 200 that are listed.
+as a whole or in a channel, and the limits that change for them in `old_limits` and
+`new_limits`, where `null` means none. `more_people` is true when there are more than the 200
+that are listed. `opened_channels` holds the channels that someone could not see before. All of
+it is only about channels that the person asking can see, and says nothing of others.
 
 ## Channels
 
@@ -909,6 +937,8 @@ The server works through these in order, and a later step beats an earlier one:
 2. the override for everyone
 3. the overrides for the person's other roles, where an allow beats a deny
 4. the override for the person
+5. what a role of theirs [always](#always-and-never) allows
+6. what a role of theirs never allows
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
 timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
@@ -980,6 +1010,8 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |
+| `never` | The roles in `role_ids` say never |
+| `always` | The roles in `role_ids` say always |
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |
