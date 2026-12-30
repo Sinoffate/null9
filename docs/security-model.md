@@ -246,8 +246,8 @@ picture code holds the same link.
 
 ## What the app contacts
 
-The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions. It asks when someone presses "Check for updates", and at most
+The app talks to the servers a person joins. The one other place that it contacts for everyone is
+GitHub, for the list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
@@ -262,6 +262,11 @@ so that strangers can't look for old ones.
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
+places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
+gets their Plex token, but only after they agreed to its exact address, and then their searches and
+requests. Opening the page alone contacts neither.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -332,7 +337,7 @@ While a device shares or streams a screen through Null9, the app there hides wha
 could misuse, and shows no notifications of messages and no pokes. A person can also keep this
 on, for streaming with another program, or turn it off.
 
-- **Hidden:** the server's address and the host's contact, the person's own username in their
+- **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
