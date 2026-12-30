@@ -21,6 +21,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
+| Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
@@ -137,6 +138,20 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Name effects, frames and banners
+
+- **Effects and frames are words from a fixed list,** and the app has the drawings. The server
+  refuses any other word, so nobody can send a color or a drawing of their own. None on the list
+  may look like a warning, a sign for encryption or a moderator.
+- **A banner is a picture from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who share a server with someone can load their banner. A moderator can turn it off on
+  their server, and that holds for the next one too.
+- Like a picture, none of this proves who someone is. The screens that compare codes have to leave
+  it out.
+- Deleting the account deletes all of it.
 
 ## Emoji of a server
 
