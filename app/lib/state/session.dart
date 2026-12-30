@@ -1608,6 +1608,7 @@ class Session extends ChangeNotifier {
   /// Something else than [changeProfile] may have changed it, such as another device or a newer
   /// server.
   Future<void> loadAccount() async {
+    if (_isDisposed) return;
     try {
       _setAccount(await api.me());
     } on ApiException {

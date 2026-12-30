@@ -85,6 +85,8 @@ pub async fn change(app: State, caller: Caller, request: Request) -> Result<Stat
         same.steam_app = same.steam_app.or(steam_app);
     }
 
+    // Many changes at once would otherwise each hold a connection while they wait for the lock.
+    let _slot = app.changing_games.acquire().await.expect("never closed");
     let mut tx = app.db.begin().await?;
     // Two changes at once could go over the limit together.
     lock(&mut tx, caller.user_id).await?;
@@ -125,6 +127,7 @@ pub async fn change(app: State, caller: Caller, request: Request) -> Result<Stat
 
 /// Stops sharing. The server forgets the whole list.
 pub async fn stop(app: State, caller: Caller) -> Result<StatusCode> {
+    let _slot = app.changing_games.acquire().await.expect("never closed");
     let mut tx = app.db.begin().await?;
     // A change under way would otherwise share games again after this.
     lock(&mut tx, caller.user_id).await?;
@@ -160,7 +163,7 @@ pub struct Comparison {
 #[derive(Debug, PartialEq, Serialize)]
 struct Common {
     name: String,
-    /// Not told, because it can show that one of the others has it on Steam.
+    /// Not told, because the app promises not to show who has a game on Steam.
     #[serde(skip)]
     steam_app: Option<i64>,
     /// Who has it: two people or more.

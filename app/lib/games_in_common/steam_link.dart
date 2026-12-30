@@ -125,9 +125,15 @@ class SteamLink {
     final typed = key == null ? null : readSteamKey(key);
     final used = typed ?? await _kept() ?? (throw const SteamKeyNeeded());
     _check(turn);
-    // One that fails counts too, so that it does not try again at once by itself.
-    _settings.setChoice(_tried, _clock().millisecondsSinceEpoch);
-    final games = await _api.gamesOf(steamId, key: used);
+    final List<SharedGame> games;
+    try {
+      games = await _api.gamesOf(steamId, key: used);
+    } on SteamException {
+      _check(turn);
+      // So that it does not try again at once by itself.
+      _settings.setChoice(_tried, _clock().millisecondsSinceEpoch);
+      rethrow;
+    }
     _check(turn);
     if (typed != null) await _keep(typed, turn);
     _save(steamId, games);

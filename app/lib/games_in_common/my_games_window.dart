@@ -211,8 +211,9 @@ class _MyGamesListState extends State<MyGamesList> {
         'Share your games, and people who share a server with you can see which '
         'ones you have in common, if they share theirs too. By comparing often, '
         'someone could find out most of your shared list. The server keeps the '
-        'list, and whoever runs it can read it. Nobody sees which store a game '
-        'is from.',
+        'list, and whoever runs it can read it. Null9 does not show others '
+        'which store a game is from, but someone who sends made-up entries '
+        'could find out who has it on Steam.',
       ),
       const SizedBox(height: 12),
       Align(

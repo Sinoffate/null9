@@ -104,6 +104,7 @@ pub struct Shared {
     password_slots: Arc<Semaphore>,
     /// Comparing can hold several long lists in memory.
     comparing_slots: Arc<Semaphore>,
+    changing_games: Arc<Semaphore>,
     connections: live::Connections,
     phones: live::Connections,
     batches: batches::Batches,
@@ -163,6 +164,7 @@ impl App {
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             comparing_slots: Arc::new(Semaphore::new(2)),
+            changing_games: Arc::new(Semaphore::new(2)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
             batches: batches::Batches::default(),

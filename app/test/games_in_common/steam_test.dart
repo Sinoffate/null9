@@ -249,6 +249,19 @@ void main() {
       expect(ann.isDue, isTrue);
     });
 
+    test('is still due after the daily look was cancelled', () async {
+      final ann = link()..isDaily = true;
+      await connect(ann);
+      now = now.add(const Duration(days: 2));
+      final hold = steam.hold = Completer();
+      final asking = expectLater(ann.sync(), throwsA(isA<SteamCancelled>()));
+      await pumpEventQueue();
+      ann.cancel();
+      hold.complete();
+      await asking;
+      expect(ann.isDue, isTrue);
+    });
+
     test('keeps nothing once the person cancelled', () async {
       final ann = link();
       final hold = steam.hold = Completer();
