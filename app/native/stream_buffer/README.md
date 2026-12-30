@@ -2,8 +2,8 @@
 
 Keeps the last seconds of a watched stream in memory, for
 [instant clips](https://github.com/Sinoffate/null9/issues/635). **Nothing in the app uses it yet.**
-It also needs a new opening in [our build of the media library](../webrtc/README.md), which comes
-separately.
+The pictures come through `encoded_video.patch` in
+[our build of the media library](../webrtc/README.md).
 
 The pictures stay as they came: decrypted, but still encoded, so 30 seconds at 8 Mbps take 30 MB.
 The sound is decoded, which takes another 6 MB. No code here looks inside a picture, and none of it
@@ -45,3 +45,13 @@ ctest --test-dir out --output-on-failure
 ```
 
 `-DSANITIZE=thread` looks for faults between threads instead. Leave it out on Windows.
+
+`fuzz.cc` tries random sizes, numbers and times, such as the largest pictures there can be, and
+floods of tiny ones. It needs clang:
+
+```sh
+cmake -S app/native/stream_buffer -B out -DSANITIZE=address,undefined -DFUZZ=ON \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build out
+out/stream-buffer-fuzz -max_total_time=60 -max_len=2000
+```

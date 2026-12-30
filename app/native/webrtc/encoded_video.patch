@@ -1,0 +1,204 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 87d4a30..7ab9190 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -99,6 +99,7 @@ rtc_shared_library("libwebrtc") {
+     "include/rtc_rtp_transceiver.h",
+     "include/rtc_session_description.h",
+     "include/rtc_types.h",
++    "include/rtc_encoded_video.h",
+     "include/rtc_video_decoder.h",
+     "include/rtc_video_device.h",
+     "include/rtc_video_frame.h",
+@@ -112,6 +113,7 @@ rtc_shared_library("libwebrtc") {
+     "src/base/portable.cc",
+     "src/internal/app_video_decoder.cc",
+     "src/internal/app_video_decoder.h",
++    "src/internal/encoded_video.cc",
+     "src/internal/custom_audio_transport_impl.cc",
+     "src/internal/custom_audio_transport_impl.h",
+     "src/internal/local_audio_track.cc",
+@@ -270,6 +272,7 @@ rtc_shared_library("libwebrtc") {
+     "../api/audio_codecs:builtin_audio_decoder_factory",
+     "../api/audio_codecs:builtin_audio_encoder_factory",
+     "../api/crypto:frame_crypto_transformer",
++    "../api/video:recordable_encoded_frame",
+     "../api/video:video_frame",
+     "../api/video_codecs:builtin_video_decoder_factory",
+     "../api/video_codecs:builtin_video_encoder_factory",
+@@ -286,6 +289,7 @@ rtc_shared_library("libwebrtc") {
+     "../modules/video_capture:video_capture_module",
+     "../pc:libjingle_peerconnection",
+     "../rtc_base:threading",
++    "../rtc_base:timeutils",
+     "../sdk:media_constraints",
+     "//third_party/abseil-cpp/absl/memory",
+     "//third_party/boringssl:boringssl",
+diff --git a/include/rtc_encoded_video.h b/include/rtc_encoded_video.h
+new file mode 100644
+index 0000000..d6c7b9c
+--- /dev/null
++++ b/include/rtc_encoded_video.h
+@@ -0,0 +1,68 @@
++#ifndef LIB_WEBRTC_RTC_ENCODED_VIDEO_HXX
++#define LIB_WEBRTC_RTC_ENCODED_VIDEO_HXX
++
++#include <cstddef>
++#include <cstdint>
++
++#include "rtc_types.h"
++#include "rtc_video_track.h"
++
++namespace libwebrtc {
++
++/**
++ * @brief Takes the frames of a received video track as they came: decrypted, but
++ * still encoded, and in the order in which they are decoded.
++ */
++class RTCEncodedVideoSink {
++ public:
++  enum class Codec { kVP8, kH264, kH265, kAV1 };
++
++  struct Frame {
++    Codec codec = Codec::kVP8;
++    bool is_key = false;
++    // 0 where only the frame itself says it.
++    int width = 0;
++    int height = 0;
++    // How long from now until it is shown. Below 0 if it is late.
++    int64_t ms_until_shown = 0;
++    // Valid until OnFrame() returns.
++    const uint8_t* data = nullptr;
++    size_t size = 0;
++  };
++
++  /**
++   * @brief Called on WebRTC's thread for decoding, so it has to be quick. It must
++   * not call anything of RTCEncodedVideo, because that waits for this thread.
++   */
++  virtual void OnFrame(const Frame& frame) = 0;
++
++ protected:
++  virtual ~RTCEncodedVideoSink() {}
++};
++
++/** @brief Hands frames to one sink, until it is deleted. */
++class RTCEncodedVideo {
++ public:
++  /** @brief Asks the sender for a key frame. */
++  virtual void RequestKeyFrame() = 0;
++
++  /** @brief Ends it. The sink gets nothing more once this has returned. */
++  virtual void Delete() = 0;
++
++ protected:
++  virtual ~RTCEncodedVideo() {}
++};
++
++/**
++ * @brief Starts to hand the frames of `track` to `sink`, and asks for a key frame.
++ * Returns nullptr if the track is not a received one.
++ *
++ * Call this and the functions of RTCEncodedVideo on the same thread.
++ */
++LIB_WEBRTC_API RTCEncodedVideo* TakeEncodedVideo(
++    scoped_refptr<RTCVideoTrack> track,
++    RTCEncodedVideoSink* sink);
++
++}  // namespace libwebrtc
++
++#endif  // LIB_WEBRTC_RTC_ENCODED_VIDEO_HXX
+diff --git a/src/internal/encoded_video.cc b/src/internal/encoded_video.cc
+new file mode 100644
+index 0000000..adf8736
+--- /dev/null
++++ b/src/internal/encoded_video.cc
+@@ -0,0 +1,88 @@
++#include "include/rtc_encoded_video.h"
++
++#include <utility>
++
++#include "api/media_stream_interface.h"
++#include "api/scoped_refptr.h"
++#include "api/video/recordable_encoded_frame.h"
++#include "api/video/video_codec_type.h"
++#include "api/video/video_sink_interface.h"
++#include "rtc_base/time_utils.h"
++#include "src/rtc_video_track_impl.h"
++
++namespace libwebrtc {
++
++namespace {
++
++// WebRTC has all of this for recording in a browser. This only passes it on.
++class EncodedVideo
++    : public RTCEncodedVideo,
++      public webrtc::VideoSinkInterface<webrtc::RecordableEncodedFrame> {
++ public:
++  EncodedVideo(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> source,
++               RTCEncodedVideoSink* sink)
++      : source_(std::move(source)), sink_(sink) {
++    source_->AddEncodedSink(this);
++  }
++
++  void RequestKeyFrame() override { source_->GenerateKeyFrame(); }
++
++  void Delete() override {
++    // Waits for a frame that is being handed over right now.
++    source_->RemoveEncodedSink(this);
++    delete this;
++  }
++
++  void OnFrame(const webrtc::RecordableEncodedFrame& encoded) override {
++    RTCEncodedVideoSink::Frame frame;
++    switch (encoded.codec()) {
++      case webrtc::kVideoCodecVP8:
++        frame.codec = RTCEncodedVideoSink::Codec::kVP8;
++        break;
++      case webrtc::kVideoCodecH264:
++        frame.codec = RTCEncodedVideoSink::Codec::kH264;
++        break;
++      case webrtc::kVideoCodecH265:
++        frame.codec = RTCEncodedVideoSink::Codec::kH265;
++        break;
++      case webrtc::kVideoCodecAV1:
++        frame.codec = RTCEncodedVideoSink::Codec::kAV1;
++        break;
++      default:
++        return;
++    }
++    const auto buffer = encoded.encoded_buffer();
++    if (buffer == nullptr)
++      return;
++    frame.is_key = encoded.is_key_frame();
++    frame.width = static_cast<int>(encoded.resolution().width);
++    frame.height = static_cast<int>(encoded.resolution().height);
++    // Without a time, it is shown at once.
++    if (const int64_t shown = encoded.render_time().ms(); shown > 0)
++      frame.ms_until_shown = shown - webrtc::TimeMillis();
++    frame.data = buffer->data();
++    frame.size = buffer->size();
++    sink_->OnFrame(frame);
++  }
++
++ private:
++  ~EncodedVideo() override = default;
++
++  const webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> source_;
++  RTCEncodedVideoSink* const sink_;
++};
++
++}  // namespace
++
++RTCEncodedVideo* TakeEncodedVideo(scoped_refptr<RTCVideoTrack> track,
++                                  RTCEncodedVideoSink* sink) {
++  if (track.get() == nullptr || sink == nullptr)
++    return nullptr;
++  webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> source(
++      static_cast<VideoTrackImpl*>(track.get())->rtc_track()->GetSource());
++  if (source == nullptr || !source->SupportsEncodedOutput())
++    return nullptr;
++  return new EncodedVideo(std::move(source), sink);
++}
++
++}  // namespace libwebrtc
