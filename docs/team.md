@@ -84,6 +84,14 @@ account that starts with "Review by" or, in the case above, "Independent review 
 and the role name, and names the commit reviewed. A second reviewer adds "(second
 reviewer)" after the role name. The same words from any other account count for nothing.
 
+The comment alone does not show which agent wrote it. So `qc-reviewer` counts a security
+approval only once the `security-engineer` lead's own thread has also named the commit in a
+message to it. For an independent review or a second reviewer, that message comes from the
+thread that did the review. One message can name several commits.
+
+The owner can install a [small plugin](../scripts/review-comments/README.md) that lets
+finished reviews be posted without a permission prompt.
+
 ### Second reviewers
 
 The owner agreed to this once, to clear the reviews that had piled up on 2026-12-27. Using
