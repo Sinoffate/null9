@@ -168,6 +168,40 @@ async fn only_moderators_write_while_it_is_read_only(db: PgPool) {
     assert_eq!(after["roles"], before["roles"]);
 }
 
+/// The title of a stream is a message that everyone in the channel sees.
+#[sqlx::test]
+async fn nobody_writes_through_the_title_of_a_stream(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mod_ = server.join(&ann, &id, "mod").await;
+    ann.give_role(&id, &mod_, json!(["manage_messages"])).await;
+    let lounge = ann.voice_channel(&id).await;
+    let stage = json!({ "name": "stage", "kind": "voice" });
+    let stage = text(&ann.post(&format!("/servers/{id}/channels"), stage).await.ok(201)["id"]);
+    // In this one, streaming was all that bob could do before.
+    let rule = json!({ "deny": ["send_messages"] });
+    ann.put(&format!("/channels/{stage}/overrides/members/{}", bob.id), rule).await.ok(204);
+    let stream = |title: &str| json!({ "title": title, "nonce": uuid::Uuid::new_v4() });
+    let path = format!("/channels/{lounge}/streams");
+    let running = stream("before");
+    let made = bob.post(&path, running.clone()).await.ok(201);
+
+    start(&ann, &id, true).await.ok(201);
+    refused(bob.post(&path, stream("spam")).await, "read_only");
+    // The one that runs goes on, also if its answer was lost.
+    let again = bob.post(&path, running).await.ok(200);
+    assert_eq!(again["id"], made["id"]);
+    assert!(again["stream_ended_at"].is_null(), "{again}");
+    mod_.post(&path, stream("news")).await.ok(201);
+    bob.post(&format!("/channels/{stage}/streams"), stream("game")).await.ok(201);
+
+    // Without stopping writing, everyone streams.
+    ann.patch(&format!("/servers/{id}/lockdown"), json!({ "read_only": false })).await.ok(200);
+    bob.post(&path, stream("game")).await.ok(201);
+}
+
 /// Someone who may not write anyway hears the usual reason.
 #[sqlx::test]
 async fn it_is_not_blamed_for_other_limits(db: PgPool) {

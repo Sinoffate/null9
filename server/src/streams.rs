@@ -114,6 +114,8 @@ pub async fn create(
         let message = messages::by_id(&mut tx, id, caller.user_id).await?;
         return Ok((StatusCode::OK, Json(Started { message, server_key })));
     }
+    // Its title is a message that everyone in the channel sees.
+    access.require_open(channel_id)?;
 
     let before: Vec<Uuid> = sqlx::query_scalar(
         "SELECT message_id FROM streams WHERE session_id = $1 AND ended_at IS NULL",

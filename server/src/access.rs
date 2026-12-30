@@ -292,6 +292,13 @@ impl Access {
         }
     }
 
+    /// Refuses words in a channel that `send_messages` does not cover, such as the title of a
+    /// stream, to someone whom a lockdown keeps from writing there.
+    pub fn require_open(&self, channel_id: Uuid) -> Result<()> {
+        let lost = self.closed(self.without_lockdown(channel_id));
+        if lost.contains(Permissions::SEND_MESSAGES) { Err(READ_ONLY) } else { Ok(()) }
+    }
+
     /// Only for the id of a channel or group that is known to be in this server.
     fn at(&self, place: Uuid) -> Permissions {
         let held = self.without_lockdown(place);

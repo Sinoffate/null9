@@ -468,8 +468,11 @@ moderators.
 - **Writing** is left to moderators if `read_only` is true: people with `manage_messages` in the
   channel, administrators and the owner. For everyone else, `send_messages` and `attach_files`
   are missing from `permissions` as long as it lasts, and `access` gives `lockdown` as the reason.
-  Messages, replies, edits, files and themes answer `403` with the code `read_only`. Reading,
-  reactions, deleting one's own messages and calls go on.
+  Messages, replies, edits, files, themes and new streams, whose title is a message, answer `403`
+  with the code `read_only`. Someone who could not write in a channel before can still stream
+  there. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
+  streams that are running go on. So do [pokes](#pokes), which can carry words but go to one person
+  who can block them, and making temporary channels, for those who may.
 - Roles and overrides stay as they are, so its end brings back exactly what was there.
 - `lockdown` in `GET /servers/{server}` has `until`, `read_only` and `started_by`, for every
   member. `started_by` is `null` for anyone without `lock_down`, and after that account was deleted.
