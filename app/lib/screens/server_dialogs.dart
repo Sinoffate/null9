@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/voice_sound.dart';
+import '../invites/invite_code.dart';
 import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
 import '../permissions/parts.dart' show problemText;
@@ -44,16 +45,19 @@ class InviteMaker extends StatefulWidget {
 
 class _InviteMakerState extends State<InviteMaker> {
   int _people = 1;
-  int _days = 7;
+  late int _days = widget.session.triesLater ? 1 : 7;
   String? _roleId;
   bool _isBusy = false;
   String? _invite;
+
+  /// The code of [_invite], once it is shown as a picture too.
+  String? _code;
   String? _problem;
 
   Future<void> _make() async {
     setState(() {
       _isBusy = true;
-      _problem = _invite = null;
+      _problem = _invite = _code = null;
     });
     try {
       final session = widget.session;
@@ -64,6 +68,7 @@ class _InviteMakerState extends State<InviteMaker> {
         roleId: _roleId,
       );
       _invite = '${Invitation(session.address, code)}';
+      if (session.triesLater) _code = code;
       widget.onMade?.call();
     } on ApiException catch (error) {
       _problem = error.message;
@@ -90,7 +95,17 @@ class _InviteMakerState extends State<InviteMaker> {
   );
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => switch (_code) {
+    final code? => InviteCode(
+      key: ValueKey(code),
+      session: widget.session,
+      code: code,
+      onAnother: () => setState(() => _invite = _code = null),
+    ),
+    null => _form(context),
+  };
+
+  Widget _form(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 16,

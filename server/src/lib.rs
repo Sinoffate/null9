@@ -74,6 +74,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
