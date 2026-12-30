@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, hash_map::Entry},
+    sync::Arc,
     time::Duration,
 };
 
@@ -27,6 +28,7 @@ use crate::{
     error::Result,
     events::{Personal, Wake},
     extract::Query,
+    health::{self, Warning},
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
@@ -65,6 +67,13 @@ struct Notices {
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
+    /// Only for people who run this machine.
+    #[serde(skip_serializing_if = "none")]
+    warnings: Arc<Vec<Warning>>,
+}
+
+fn none(warnings: &Arc<Vec<Warning>>) -> bool {
+    warnings.is_empty()
 }
 
 /// Goes out with every ping.
@@ -106,6 +115,7 @@ pub async fn connect(
 async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
+    let mut warnings = app.health.warnings.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
@@ -130,6 +140,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
+                    Ok(Wake::Counters(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
@@ -148,6 +159,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                         true
                     }
                 },
+                Ok(()) = warnings.changed() => true,
                 () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
                     due = None;
                     phone.update().await?;
@@ -264,7 +276,8 @@ impl Phone {
             | Personal::WhispersChanged
             | Personal::FriendsChanged
             | Personal::EventReminderChanged { .. }
-            | Personal::EventNotice { .. } => false,
+            | Personal::EventNotice { .. }
+            | Personal::BadgesChanged { .. } => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true
@@ -282,10 +295,19 @@ impl Phone {
         Ok(())
     }
 
+    async fn wanted_warnings(&self) -> Result<Arc<Vec<Warning>>, End> {
+        if self.settings.silences() {
+            return Ok(Arc::default());
+        }
+        Ok(health::warnings_for(&self.app, self.wire.caller.user_id).await?)
+    }
+
     async fn find(&self) -> Result<Notices, End> {
-        let mut db = self.app.db.acquire().await?;
         let user_id = self.wire.caller.user_id;
+        let warnings = self.wanted_warnings().await?;
+        let mut db = self.app.db.acquire().await?;
         Ok(Notices {
+            warnings,
             notices: find(&mut db, user_id).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
             events: match self.settings.silences() {

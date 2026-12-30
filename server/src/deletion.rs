@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller},
-    direct,
+    counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
@@ -140,6 +140,7 @@ pub async fn close(
     // Before the sign-ins go, because a message that is on its way takes them in this order.
     direct::account_closes(&mut tx, user_id).await?;
     friends::erase(&mut tx, user_id).await?;
+    counters::forget_person(&mut tx, user_id).await?;
     for query in [
         "DELETE FROM whisper_blocks WHERE user_id = $1 OR blocked_id = $1",
         "DELETE FROM invites WHERE created_by = $1",
@@ -149,13 +150,14 @@ pub async fn close(
         "DELETE FROM certificates WHERE user_id = $1",
         "DELETE FROM recovery_codes WHERE user_id = $1",
         "DELETE FROM pictures WHERE user_id = $1",
+        "DELETE FROM banners WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
              display_name = 'Deleted account', about = '', password_hash = '', is_admin = false,
-             do_not_disturb = false
+             do_not_disturb = false, name_effect = NULL, frame = NULL
          WHERE id = $1",
     ] {
         sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
@@ -196,6 +198,7 @@ async fn erase_all(app: &App) -> Result<()> {
     let accounts: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
+        app.tables.forget(user_id);
         // One that keeps failing must not hold up the others.
         match erase(&app.db, user_id).await {
             Ok(()) => app.wake_file_removal(),
@@ -257,7 +260,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     // Empty records stay, so that threads hold together. Those that were deleted before
     // lose their author too.
     let messages: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = '', emoji = NULL, author_id = NULL, edited_at = NULL,
+        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, author_id = NULL, edited_at = NULL,
              deleted_at = coalesce(deleted_at, now())
          WHERE id = ANY(ARRAY(
              SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id

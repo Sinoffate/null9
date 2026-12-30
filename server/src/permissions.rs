@@ -69,6 +69,8 @@ permissions! {
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
     MAKE_EVENTS = 51, "make_events";
+    GIVE_BADGES = 52, "give_badges";
+    TURN_OFF_BANNERS = 53, "turn_off_banners";
 }
 
 impl Permissions {
@@ -106,7 +108,12 @@ impl Permissions {
         (Self::SHARE_SCREEN, Self(Self::START_STREAMS.0 | Self::SHARE_SOUND.0)),
         (
             Self::MANAGE_MESSAGES,
-            Self(Self::REMOVE_REACTIONS.0 | Self::REMOVE_THEMES.0 | Self::PIN_MESSAGES.0),
+            Self(
+                Self::REMOVE_REACTIONS.0
+                    | Self::REMOVE_THEMES.0
+                    | Self::PIN_MESSAGES.0
+                    | Self::TURN_OFF_BANNERS.0,
+            ),
         ),
         (Self::ATTACH_FILES, Self::SHARE_THEMES),
     ];
@@ -137,6 +144,7 @@ impl Permissions {
             | Self::REMOVE_REACTIONS.0
             | Self::PIN_MESSAGES.0
             | Self::REMOVE_THEMES.0
+            | Self::TURN_OFF_BANNERS.0
             | Self::MUTE_MEMBERS.0
             | Self::TURN_OFF_JOIN_SOUNDS.0
             | Self::MOVE_MEMBERS.0
@@ -234,8 +242,8 @@ impl Rules {
     /// changed says something about its parts, and everything else stays as it is in `stored`.
     pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
         // These came later and are no part of anything. An app that doesn't know them sends them
-        // back as they were, so for those the names do say what the person meant.
-        let later = Permissions::POKE | Permissions::MAKE_EVENTS;
+        // back as they were, so for these the names do say what the person meant.
+        let later = Permissions::POKE | Permissions::GIVE_BADGES | Permissions::MAKE_EVENTS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -311,7 +319,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 50);
+        assert_eq!(Permissions::ALL.each().count(), 52);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -319,7 +327,11 @@ mod tests {
             | Permissions::POKE;
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
-        for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
+        // Nobody but the owner and administrators has this one until someone gives it to them.
+        let nobody = Permissions::GIVE_BADGES;
+        for (permission, name) in
+            Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && *p != nobody)
+        {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
             assert_eq!(origins + usize::from(new.contains(permission)), 1, "{name}");
