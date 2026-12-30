@@ -110,6 +110,8 @@ pub struct Question {
     pub group_id: Uuid,
     pub channel_id: Uuid,
     pub sharer: Device,
+    /// Whether it is a stream, which takes a permission of its own.
+    pub is_stream: bool,
     pub viewers: Vec<Device>,
 }
 
@@ -209,6 +211,7 @@ impl Watching {
             group_id: *id,
             channel_id: s.channel_id,
             sharer: s.sharer,
+            is_stream: s.stream_id.is_some(),
             viewers: s.seats.keys().copied().collect(),
         };
         self.groups.iter().map(question).collect()

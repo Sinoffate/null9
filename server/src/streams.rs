@@ -87,8 +87,8 @@ pub async fn create(
     let server_key = app.keys.server_key();
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
-    if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
-        return Err(Error::Forbidden("You may not share your screen in that channel."));
+    if !access.channel(channel_id).contains(Permissions::STREAM) {
+        return Err(Error::Forbidden("You may not stream in that channel."));
     }
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
         .bind(channel_id)

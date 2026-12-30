@@ -268,9 +268,11 @@ call. Like a picture, the server can read it.
   is certain.
 - **Turning one off:** `PUT /servers/{server}/members/{user}/join-sound/off` turns off someone's
   sound on one server, also one that they choose later, and `DELETE` allows it again. It takes
-  `mute_members` for the whole server and ranking above them. `join_sound` in the list of
+  `turn_off_join_sounds` and ranking above them. `join_sound` in the list of
   members is `null` meanwhile. `join_sound_off` there is `true` only for the person and for
-  people with `mute_members`. Leaving the server ends it.
+  people with `turn_off_join_sounds`. Leaving the server ends it.
+- **Who may use one:** people without `use_join_sound` on a server have none there:
+  `join_sound` in its list of members is `null`. Everyone has it at first.
 
 ### Deleting an account
 
@@ -299,18 +301,18 @@ call. Like a picture, the server can read it.
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `recording_allowed`?, `away`? | `manage_server` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `recording_allowed`?, `away`? | `manage_server` for the name, `limit_shares` for the limits and viewers, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
-| `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `mute_members` |
-| `GET /servers/{server}/bans` | | `ban_members` |
+| `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `turn_off_join_sounds` |
+| `GET /servers/{server}/bans` | | `view_bans` |
 | `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
-| `DELETE /servers/{server}/bans/{user}` | | `ban_members` |
-| `GET /servers/{server}/invites` | | `create_invites`. Others' need `manage_server` |
+| `DELETE /servers/{server}/bans/{user}` | | `undo_bans` |
+| `GET /servers/{server}/invites` | | `create_invites`. Others' need `manage_invites` too |
 | `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1), `role_id`? | `create_invites`. With a role, also being allowed to give it |
-| `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_server` |
+| `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_invites` |
 | `POST /invites/accept` | `code` | |
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
@@ -320,7 +322,8 @@ call. Like a picture, the server can read it.
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
-`null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
+`null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
+[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -372,8 +375,8 @@ People share looks for the app with everyone on a server.
 | `GET /servers/{server}/themes/{theme}` | | The file, as it was sent |
 | `DELETE /servers/{server}/themes/{theme}` | | |
 
-- Every member can load them. Sharing takes `send_messages` and `attach_files` for the whole
-  server. Whoever shared a theme can take it out, and so can anyone with `manage_messages`.
+- Every member can load them. Sharing takes `send_messages` and `share_themes` for the whole
+  server. Whoever shared a theme can take it out, and so can anyone with `remove_themes`.
 - A file can have up to 1,000,000 bytes with a picture, and 65,536 without. Send
   `Content-Length`.
 - The server refuses a file with any part it does not know. Colors are codes such as
@@ -439,8 +442,8 @@ of it. Otherwise only the owner and administrators still see them.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`?, `color`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `expected_permissions`?, `position`?, `color`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `knows_parts`?, `color`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `position`?, `color`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -458,11 +461,21 @@ in the request is saved. Load the server again and show the role as it is.
 name in the color of their highest role that has one, in a shade that can be read on their
 own background. The role that everyone has cannot have a color.
 
-Everything else here needs `manage_roles`. Permissions are lists of names:
+Giving and taking a role needs `give_roles`, and everything else here `manage_roles`.
+Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `make_temporary_channels`, `manage_roles`, `connect`, `speak`, `whisper`, `share_screen`, `mute_members`, `move_members`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+
+A few reach further than their name says:
+
+- `manage_channels` also covers changing the temporary channels of others.
+- `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
+  full.
+
+These hold for all of them:
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -472,16 +485,44 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 - `administrator` and the owner can do everything, in every channel. A timeout still stops
   an administrator, but never the owner.
 
+### Parts of broad permissions
+
+Some permissions used to cover more. Now each of these names stands for one thing, and what
+it also covered has names of its own:
+
+| Name | Covers | Its parts |
+| --- | --- | --- |
+| `manage_channels` | Name, topic, emoji and color | `make_channels`, `delete_channels`, `arrange_channels` (order, groups and spacers), `change_channel_sound` |
+| `manage_roles` | Making, changing and deleting roles | `give_roles`, `change_channel_permissions`, `explain_access` |
+| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites` |
+| `ban_members` | Banning | `view_bans`, `undo_bans` |
+| `mute_members` | Muting in calls | `turn_off_join_sounds` |
+| `move_members` | Moving to another call | `take_out_members`, `join_full_channels` |
+| `share_screen` | Sharing in a call | `start_streams`, `share_sound` |
+| `manage_messages` | Deleting messages of others | `remove_reactions`, `remove_themes` |
+| `attach_files` | Files in messages | `share_themes` |
+
+- The update to this version gave every part to whoever had the broad name, in roles, channels
+  and groups. So nobody gained or lost anything.
+- **`knows_parts`.** An app that knows these parts sends `knows_parts: true` with every
+  `permissions` of a role, and with every `allow` and `deny`, also those in the `overrides` of
+  a new channel. The server then takes the lists as they are.
+- **Older apps** leave it out, and send back the names they don't know. So the server ignores
+  the parts in such a request. If a broad name changed, its parts change with it. If it did
+  not, they stay as they were.
+- `record_calls` and `use_join_sound` belong to no broad name, so an older app can't change
+  them.
+
 ## Channels
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
-| `DELETE /channels/{channel}` | | `manage_channels` |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `make_channels` in the group, if there is one. Overrides also need `change_channel_permissions`, and a sound `change_channel_sound` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
+| `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
-| `POST /servers/{server}/groups` | `name` | `manage_channels` |
-| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`? | `manage_channels` |
+| `POST /servers/{server}/groups` | `name` | `arrange_channels` |
+| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`? | `arrange_channels` |
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
@@ -491,6 +532,12 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
   keep to a constant bitrate ([voice settings](voice-settings.md)). A change counts at once,
   also in a call. Text channels have a `sound` that means nothing, and setting it answers
   `400`. So does choosing one for a new temporary channel.
+- Only what differs counts. Sending the name that a channel has already takes no permission
+  for the name, so an app can send all settings together. A request that changes nothing needs
+  any one of these permissions.
+- Changing `follows_group` needs `change_channel_permissions` and `manage_channels`. To start
+  following, also by moving there, the group needs `manage_channels` as well, because it shows
+  who can get in.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
@@ -513,9 +560,9 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/spacers` | `style`, `kind`, `text`?, `align`?, `group_id`?, `after`? | `manage_channels` |
-| `PATCH /servers/{server}/spacers/{spacer}` | The same, all optional | `manage_channels`, also in a new group |
-| `DELETE /servers/{server}/spacers/{spacer}` | | `manage_channels` |
+| `POST /servers/{server}/spacers` | `style`, `kind`, `text`?, `align`?, `group_id`?, `after`? | `arrange_channels` |
+| `PATCH /servers/{server}/spacers/{spacer}` | The same, all optional | `arrange_channels`, also in a new group |
+| `DELETE /servers/{server}/spacers/{spacer}` | | `arrange_channels` |
 
 A spacer is a row in the channel list that nobody can open. It has no permissions of its
 own. `POST` and `PATCH` answer with the spacer: `id`, `group_id`, `position`, `kind`,
@@ -529,7 +576,7 @@ own. `POST` and `PATCH` answer with the spacer: `id`, `group_id`, `position`, `k
   group is about. Nor does anyone who sees nothing to open in the group and does not
   manage it. One outside every group is for every member of the server, so an app should
   say so before someone writes a heading there or moves one out of a group.
-- Changing spacers in a group takes seeing the group as well as `manage_channels` there.
+- Changing spacers in a group takes seeing the group as well as `arrange_channels` there.
 - `after` works as it does for channels, and may name a channel or a spacer. A new one
   comes last without it.
 - Deleting a group deletes its spacers. Outside the group, everyone would see them.
@@ -557,7 +604,7 @@ the 5 minutes start again.
   `made_by` is `null` once that person has deleted their account.
 - `max_people` is from 1 to 100, and `null` means no limit. A person counts once, however
   many devices they use. When it is full, joining and moving someone in answer `409`, except
-  for people with `move_members` there. If two people join at the same moment, the server
+  for people with `join_full_channels` there. If two people join at the same moment, the server
   takes one of them out again within a second or two. That app should ask to join once
   more, and gets the `409`. Lowering the limit takes nobody out.
 - `channels_changed` arrives when one is made, changed or deleted.
@@ -573,8 +620,11 @@ the 5 minutes start again.
 | `GET /servers/{server}/groups/{group}/overrides` | |
 | `PUT /servers/{server}/groups/{group}/overrides/{role}` | `allow`?, `deny`? |
 | `PUT /servers/{server}/groups/{group}/overrides/members/{user}` | `allow`?, `deny`? |
+| `POST /channels/{channel}/overrides/copy` | `channel_id` or `group_id`, `people`? |
+| `POST /servers/{server}/groups/{group}/overrides/copy` | `channel_id` or `group_id`, `people`? |
 
-These need `manage_roles` in that channel or group. An override changes what a role
+These need `change_channel_permissions` in that channel or group. Every `PUT` here also takes
+[`knows_parts`](#parts-of-broad-permissions). An override changes what a role
 allows there, or what one person may do. Each has a `role_id` or a `user_id`, and the
 lists `allow` and `deny`. A permission in neither is left as it was. Two empty lists
 remove the override.
@@ -601,6 +651,11 @@ timeout, a mute and being taken out of a call can only take permissions away.
 - **Moving.** A channel that moves, or whose group is deleted, keeps the permissions it
   had and stops following. To follow the new group, send `group_id` and
   `follows_group: true` together.
+- **Copying.** `copy` replaces the overrides for roles with those of another channel or group
+  in the same server, all in one step. With `people` set to `true` it does the same with the
+  ones for people. For someone who has left the server it can only take one away. Without
+  `people`, those for people stay. It needs `change_channel_permissions` in both places. The
+  two are not linked afterwards.
 - **Rank.** People cannot change an override for themselves, or for a role or person that
   is not below their own highest role. When following a group would change such an
   override, all of it is refused.
@@ -615,7 +670,7 @@ When rank or a missing permission stops one of these changes, the error also has
 
 ### Trying a change first
 
-Add `?dry_run=true` to a `PUT` of an override or to `PATCH /channels/{channel}`. Nothing
+Add `?dry_run=true` to a `PUT` of an override, to `copy`, or to `PATCH /channels/{channel}`. Nothing
 is saved, and the answer says what the change would do. A misspelled name in the address
 is refused with `400`:
 
@@ -635,8 +690,8 @@ and nothing is saved.
 
 | Request | Needs |
 | --- | --- |
-| `GET /channels/{channel}/access/{user}` | `manage_roles` in the channel |
-| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `manage_roles`, and a role or person ranked below |
+| `GET /channels/{channel}/access/{user}` | `explain_access` in the channel |
+| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
 overrides are the group's. Each entry in `permissions` has `permission`, `allowed`,
@@ -672,13 +727,13 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
-| `PUT /messages/{message}/reactions` | `emoji`, `reacted`, `user_id`? | `add_reactions` to add. `manage_messages` to remove someone else's |
+| `PUT /messages/{message}/reactions` | `emoji`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
-| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect` and `share_screen` |
+| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
@@ -831,7 +886,8 @@ kind of message, at the start and whenever it changes:
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
 person can join from two devices. `speak` allows a microphone, and `share_screen` a
-screen. The sound of a screen needs both, because nobody can check what is in it. LiveKit's own data messages are off for everyone. The Null9
+screen. The sound of a screen needs both and `share_sound`, because nobody can check what is
+in it. LiveKit's own data messages are off for everyone. The Null9
 server never sees call keys.
 
 `screen_limits` holds `max_height`, `max_fps` and `max_kbps`, the most to send when
@@ -849,9 +905,10 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
   [stream](streams.md) that needs no call.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
   hearing or seeing anyone.
-- With `?sound=true` it also allows `screen_share_audio`, if the person has `speak`. Without
-  `speak`, they get a token for the picture alone. Ask for sound only when the share has some:
-  when the person loses `speak` or is muted, that connection ends, and the app needs a new
+- With `?sound=true` it also allows `screen_share_audio`, if the person has `speak` and
+  `share_sound`. Without them, they get a token for the picture alone. Ask for sound only when
+  the share has some: when the person loses one of them or is muted, that
+  connection ends, and the app needs a new
   token to go on with the picture.
 - Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
@@ -896,7 +953,8 @@ call with what they may do now:
 - A share from a separate program ends with its device's place in the call, whatever the
   reason, or with the watch group of its stream if that needs no call. After a restart of
   the Null9 server, a stream that was running has 30 seconds to start a new group. A share
-  also ends when its owner loses `share_screen`, or when it may do anything
+  also ends when its owner loses `share_screen`, a stream also with `start_streams`, or
+  when it may do anything
   other than what its token allowed. Its rights are never changed.
 - Someone who only watches is disconnected when they leave the watch group, lose `connect` or
   `view_channel`, or could do anything other than receive. After a restart of the Null9
@@ -922,9 +980,9 @@ what to share.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `GET /channels/{channel}/call/limits` | | `mute_members` or `move_members` |
+| `GET /channels/{channel}/call/limits` | | `mute_members`, `move_members` or `take_out_members` |
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/mute` | | `mute_members` |
-| `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `move_members` |
+| `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `take_out_members` |
 | `POST /channels/{channel}/call/members/{user}/move` | `channel_id` | `move_members` in both channels |
 
 All of these work only on someone ranked below the caller, never on oneself or the owner.
@@ -979,6 +1037,9 @@ messages in [call-key-messages.md](call-key-messages.md#recording).
 - `recording_allowed` in a server's settings starts as `true`. With `false`, this server
   refuses every new recording, and ends running ones within about a second. The app then
   does not offer it.
+- It needs `record_calls` in the channel, which everyone has at first. Who loses it can't go
+  on: the recording ends within about a second. The server's switch counts for everyone,
+  whatever a role allows.
 - `presence` says who records, with `recording`. Everyone who sees the channel gets that, so
   people know before they join.
 - A changed app, or another program, can record without telling this server.

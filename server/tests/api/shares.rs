@@ -64,7 +64,8 @@ impl Scene {
         let details = self.ann.get(&format!("/servers/{}", self.id)).await.ok(200);
         let everyone = text(&details["roles"][0]["id"]);
         let path = format!("/channels/{}/overrides/{everyone}", self.lounge);
-        self.ann.put(&path, json!({ "deny": permissions })).await.ok(204);
+        let body = json!({ "deny": permissions, "knows_parts": true });
+        self.ann.put(&path, body).await.ok(204);
     }
 }
 
@@ -151,8 +152,13 @@ async fn a_share_may_send_sound_only_when_asked_and_allowed(db: PgPool) {
     s.ann.put(&s.member("mute"), Value::Null).await.ok(204);
     assert_eq!(rights(&with_sound).await, picture);
     s.ann.delete(&s.member("mute")).await.ok(204);
-    s.deny(json!(["speak"])).await;
-    assert_eq!(rights(&with_sound).await, picture);
+    for denied in ["speak", "share_sound"] {
+        s.deny(json!([denied])).await;
+        assert_eq!(rights(&with_sound).await, picture);
+    }
+    // A share in the call is not a stream.
+    s.deny(json!(["start_streams"])).await;
+    assert_eq!(rights(&with_sound).await, both);
     s.deny(json!(["share_screen"])).await;
     s.bob.post(&with_sound, Value::Null).await.ok(403);
 }
@@ -292,6 +298,13 @@ async fn a_share_with_sound_ends_when_its_owner_may_not_speak(db: PgPool) {
     let quiet = share_of(&bobs);
     s.room(&[&muted, &quiet]);
     s.assert_stays(&[&muted, &quiet]).await;
+
+    s.ann.delete(&s.member("mute")).await.ok(204);
+    s.deny(json!(["share_sound"])).await;
+    let mut talking = bobs.clone();
+    talking["permission"]["can_publish_sources"] = json!(["MICROPHONE", "SCREEN_SHARE"]);
+    s.room(&[&bobs, &share]);
+    s.wait_for(&[&talking]).await;
 }
 
 #[sqlx::test]

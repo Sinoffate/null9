@@ -140,7 +140,7 @@ pub async fn show(
     Ok(response)
 }
 
-/// For whoever shared it, and for people who may delete the messages of others.
+/// For whoever shared it, and for people who may remove the themes of others.
 pub async fn remove(
     app: State,
     caller: Caller,
@@ -157,7 +157,7 @@ pub async fn remove(
             .await?;
     let is_own = shared_by == caller.user_id;
     if !is_own {
-        access.require(Permissions::MANAGE_MESSAGES)?;
+        access.require(Permissions::REMOVE_THEMES)?;
     }
     sqlx::query("DELETE FROM themes WHERE id = $1").bind(id).execute(&mut *tx).await?;
     if !is_own {
@@ -172,7 +172,7 @@ fn not_a_theme() -> Error {
 }
 
 fn require_sharing(access: &Access) -> Result<()> {
-    access.require(Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)
+    access.require(Permissions::SEND_MESSAGES | Permissions::SHARE_THEMES)
 }
 
 /// A theme file, with nothing that this server does not know. No part of it can hold an

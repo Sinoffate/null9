@@ -36,13 +36,12 @@ The project owner asked for this and agreed to the look on 27 December 2026.
 
 ## A stream belongs to a voice channel
 
-The person chooses the channel when they start. It decides who may do what, with the
-permissions that are there already:
+The person chooses the channel when they start. It decides who may do what:
 
 | To | Needs in that channel |
 | --- | --- |
-| Stream the picture | `view_channel`, `connect` and `share_screen`, as in a call |
-| Stream sound with it | `speak` too, so that a mute can't be avoided this way |
+| Stream the picture | `view_channel`, `connect`, `share_screen` and `start_streams` |
+| Stream sound with it | `share_sound` too, and `speak`, so that a mute can't be avoided this way |
 | Watch | `view_channel` and `connect`, as in [watch keys](watch-keys.md#permissions) |
 | See that there is a stream, its title and its chat | `view_channel` |
 | Write in the chat | `send_messages`, and `attach_files` for files |
@@ -50,8 +49,8 @@ permissions that are there already:
 
 - **Sound** is off until the person switches it on in the start window. It works like
   [the sound of a share](watch-keys.md#the-sound-of-a-share), with the same keys and
-  recorder. Who loses `speak` streams on without sound, and the app says so. The sound does
-  not come back by itself. If the
+  recorder. Who loses `speak` or `share_sound` streams on without sound, and the app says
+  so. The sound does not come back by itself. If the
   [share part](call-keys.md#sharing-from-a-separate-part) captures the picture, it records and
   sends the sound too, over the one connection that a stream has.
 - **The server's limits** on shares hold: resolution, frame rate, bitrate, and how many
@@ -162,8 +161,8 @@ With real media, and with a changed app for 2 and 3:
 1. Someone outside the call streams to a viewer outside it and to one in it. The call has
    the voices, and the streamer gets none of them.
 2. The token of a streamer can't send a microphone, receive, or be used in another channel.
-3. An old token of someone who lost `share_screen`, or whose group ended, is cut off within
-   about a second.
+3. An old token of someone who lost `share_screen` or `start_streams`, or whose group
+   ended, is cut off within about a second.
 4. The streamer joins voice, leaves it and joins again. The viewers see no gap longer than a
    change of the key makes.
 5. A moderator takes out a streamer while nobody is in voice.
