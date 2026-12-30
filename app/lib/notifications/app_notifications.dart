@@ -39,6 +39,7 @@ class AppNotifications {
         settings: _store.settings,
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
         open: (arrival) => _open(arrival.message),
+        openBadge: () => _badgeOpened.add(null),
         textOf: (arrival) => readMentions(
           arrival.message.body,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
@@ -107,6 +108,11 @@ class AppNotifications {
 
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
+
+  final _badgeOpened = StreamController<void>.broadcast();
+
+  /// Tells when the notification of a badge was clicked.
+  Stream<void> get badgeOpened => _badgeOpened.stream;
 
   void _onApp() {
     final session = _app.session;
@@ -220,7 +226,7 @@ class AppNotifications {
   }
 
   /// Tells someone who is looking at another app that they were given a badge.
-  Future<void> badgeOffered(String title, String badge) async {
+  Future<void> badgeOffered(String title) async {
     final session = _session;
     await _store.current;
     if (session != _session ||
@@ -230,11 +236,11 @@ class AppNotifications {
         phone?.isOn == false) {
       return;
     }
-    unawaited(_notifier?.badgeOffered(title, badge));
+    unawaited(_notifier?.badgeOffered(title));
   }
 
-  /// The person closed the window about the badges that they were given.
-  void badgesSeen() => unawaited(_notifier?.clearBadge());
+  /// The person knows of the badge that they were given.
+  void badgeSeen() => unawaited(_notifier?.clearBadge());
 
   /// The person closed the window about their pokes.
   void pokesSeen() => unawaited(_notifier?.clearPoke());
@@ -263,5 +269,6 @@ class AppNotifications {
     phone?.dispose();
     _store.use(null);
     unawaited(_opened.close());
+    unawaited(_badgeOpened.close());
   }
 }

@@ -16,6 +16,15 @@ class FakeBadgeApi implements BadgeApi {
   final Map<String, List<GivenBadge>> given = {};
   final Map<String, List<BadgeHolder>> holders = {};
 
+  /// The ids of badges that were deleted, though nobody heard of it yet.
+  final Set<String> gone = {};
+
+  void _find(String badgeId) {
+    if (gone.contains(badgeId)) {
+      throw const ApiException(ApiProblem.notFound, 'Not found.');
+    }
+  }
+
   /// By person, what can't be given to them again.
   final Map<String, Set<String>> before = {};
 
@@ -139,12 +148,14 @@ class FakeBadgeApi implements BadgeApi {
   @override
   Future<void> show(String badgeId, {required bool isShown}) async {
     _server.check('show $badgeId $isShown');
+    _find(badgeId);
     _set('ann', badgeId, isShown ? BadgeState.shown : BadgeState.hidden);
   }
 
   @override
   Future<void> refuse(String badgeId) async {
     _server.check('refuse $badgeId');
+    _find(badgeId);
     _set('ann', badgeId, null);
   }
 }

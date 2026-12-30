@@ -154,13 +154,55 @@ void main() {
     testDesktop('keeps one that waits for an answer', (tester) async {
       badges.putOn('ann', lost, state: BadgeState.waiting);
       await it.open(tester);
-      await tapOn(tester, find.byTooltip('Decide later'));
+      await tapOn(tester, find.byTooltip('Close this notice'));
       await tapOn(tester, row('Ann (you)'));
       await tapOn(tester, find.text('Lost again'));
       expect(button('No, thanks…'), findsOneWidget);
       expect(button('Hide it'), findsNothing);
       await tapOn(tester, button('Show it'));
       expect(button('Hide it'), findsOneWidget);
+    });
+
+    testDesktop('drops a badge that was deleted', (tester) async {
+      badges
+        ..putOn('ann', lost)
+        ..putOn('ann', map);
+      await openProfile(tester, 'Ann (you)');
+      badges.given['ann']!.removeLast();
+      it.live.event('server_updated', 101);
+      await tester.pumpAndSettle();
+      expect(find.text('Map maker'), findsNothing);
+      await tapOn(tester, find.text('Lost again'));
+      badges
+        ..gone.add('b1')
+        ..given.clear();
+      await tapOn(tester, button('Hide it'));
+      expect(find.text('Badges'), findsNothing);
+    });
+
+    testDesktop('drops one that is gone while it asks', (tester) async {
+      badges.putOn('ann', lost);
+      await openProfile(tester, 'Ann (you)');
+      await tapOn(tester, find.text('Lost again'));
+      await tapOn(tester, button('Give it back…'));
+      badges
+        ..gone.add('b1')
+        ..given.clear();
+      await tapOn(tester, button('Give it back'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Badges'), findsNothing);
+    });
+
+    testDesktop('keeps hidden ones from viewers in streamer mode', (
+      tester,
+    ) async {
+      badges
+        ..putOn('ann', lost)
+        ..putOn('ann', map, state: BadgeState.hidden);
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      await openProfile(tester, 'Ann (you)');
+      expect(find.text('Lost again'), findsOneWidget);
+      expect(find.text('Map maker'), findsNothing);
     });
 
     testDesktop('says why something did not work', (tester) async {
@@ -243,76 +285,152 @@ void main() {
   });
 
   group('being given one', () {
-    testDesktop('asks first', (tester) async {
+    final notice = find.text('Look at it');
+
+    Future<void> beGiven(WidgetTester tester) async {
       await it.open(tester);
       badges.putOn('ann', lost, state: BadgeState.waiting);
       await hear(tester);
+    }
+
+    testDesktop('shows a notice that opens the question', (tester) async {
+      await beGiven(tester);
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Mako gave you a badge'), findsOneWidget);
+      await tapOn(tester, notice);
+      expect(notice, findsNothing);
       expect(
         find.text('It shows on your profile in nullHybrid if you want it.'),
         findsOneWidget,
       );
       expect(find.text('For the exit'), findsOneWidget);
-      // A click beside it was meant for something else.
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
       await tapOn(tester, button('Show it'));
       expect(it.api.log, contains('show b1 true'));
       expect(find.byType(AlertDialog), findsNothing);
     });
 
-    testDesktop('takes a no, and asks about the next one', (tester) async {
-      badges
-        ..putOn('ann', lost, state: BadgeState.waiting)
-        ..putOn('ann', map, state: BadgeState.waiting, by: null, byName: null);
+    testDesktop('leaves the focus where it is', (tester) async {
+      it.api.serverList = [
+        serverWith(ownerId: 'zed', held: {'view_channel', 'send_messages'}),
+      ];
       await it.open(tester);
-      await tapOn(tester, button('No, thanks'));
-      expect(it.api.log, contains('refuse b1'));
-      expect(find.text('You were given a badge'), findsOneWidget);
-      expect(find.text('Map maker'), findsOneWidget);
-    });
-
-    testDesktop('asks only once', (tester) async {
+      await tapOn(tester, find.byType(EditableText).first);
+      final focus = FocusManager.instance.primaryFocus;
       badges.putOn('ann', lost, state: BadgeState.waiting);
-      await it.open(tester);
-      await tapOn(tester, find.byTooltip('Decide later'));
-      expect(find.byType(AlertDialog), findsNothing);
       await hear(tester);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(it.api.log, isNot(contains('refuse b1')));
+      expect(notice, findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, focus);
     });
 
-    testDesktop('goes away once it was answered elsewhere', (tester) async {
-      badges.putOn('ann', lost, state: BadgeState.waiting);
+    testDesktop('goes away by itself, until the next start', (tester) async {
+      await beGiven(tester);
+      await tester.pump(const Duration(seconds: 14));
+      expect(notice, findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(notice, findsNothing);
+      await hear(tester);
+      expect(notice, findsNothing);
+      expect(it.settings.choice<String>('badges.seen'), isNull);
+    });
+
+    testDesktop('waits while another window is open', (tester) async {
+      await beGiven(tester);
+      await tapOn(tester, row('Tess'));
+      await tester.pump(const Duration(seconds: 20));
+      await tapOn(tester, button('Close'));
+      expect(notice, findsOneWidget);
+    });
+
+    testDesktop('is closed for good, and makes room for the next', (
+      tester,
+    ) async {
+      badges.putOn(
+        'ann',
+        map,
+        state: BadgeState.waiting,
+        by: null,
+        byName: null,
+      );
+      await beGiven(tester);
+      expect(find.text('You were given a badge'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Close this notice'));
+      expect(find.text('Mako gave you a badge'), findsOneWidget);
+      expect(it.settings.choice<String>('badges.seen'), 'b2');
+      expect(it.api.log, isNot(contains('refuse b2')));
+    });
+
+    testDesktop('takes a no after a question', (tester) async {
+      await beGiven(tester);
+      await tapOn(tester, notice);
+      await tapOn(tester, button('No, thanks…'));
+      await tapOn(tester, button('Keep it'));
+      expect(it.api.log, isNot(contains('refuse b1')));
+      await tapOn(tester, button('No, thanks…'));
+      await tapOn(tester, button('Refuse it'));
+      expect(it.api.log, contains('refuse b1'));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testDesktop('opens from the notification', (tester) async {
       await it.open(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      badges.putOn('ann', lost, state: BadgeState.waiting);
+      await hear(tester);
+      final shown = it.notices.visible.values.single;
+      expect(shown.title, 'Mako gave you a badge on nullHybrid');
+      expect(shown.body, 'Open Null9 to answer.');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      it.notices.click(shown.id);
+      await tester.pumpAndSettle();
+      expect(button('Show it'), findsOneWidget);
+      expect(it.notices.visible, isEmpty);
+    });
+
+    testDesktop('closes once it was answered elsewhere', (tester) async {
+      await beGiven(tester);
+      await tapOn(tester, notice);
       badges.given.clear();
       await hear(tester);
       expect(find.byType(AlertDialog), findsNothing);
     });
 
-    testDesktop('waits until streamer mode is off', (tester) async {
-      badges.putOn('ann', lost, state: BadgeState.waiting);
-      StreamerMode.setUse(it.settings, StreamerModeUse.always);
-      await it.open(tester);
+    testDesktop('closes with a badge that was deleted', (tester) async {
+      await beGiven(tester);
+      await tapOn(tester, notice);
+      badges.given.clear();
+      it.live.event('server_updated', 101);
+      await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testDesktop('closes if the badge is gone before the answer', (
+      tester,
+    ) async {
+      await beGiven(tester);
+      await tapOn(tester, notice);
+      badges.gone.add('b1');
+      await tapOn(tester, button('Show it'));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testDesktop('waits until streamer mode is off', (tester) async {
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      await beGiven(tester);
+      expect(notice, findsNothing);
       StreamerMode.setUse(it.settings, StreamerModeUse.never);
       await tester.pumpAndSettle();
-      expect(find.text('Mako gave you a badge'), findsOneWidget);
-      StreamerMode.setUse(it.settings, StreamerModeUse.always);
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(notice, findsOneWidget);
     });
 
     testDesktop('stays open with the reason if the answer fails', (
       tester,
     ) async {
-      badges.putOn('ann', lost, state: BadgeState.waiting);
-      await it.open(tester);
+      await beGiven(tester);
+      await tapOn(tester, notice);
       it.api.failure = const ApiException(ApiProblem.offline, 'No answer.');
       await tapOn(tester, button('Show it'));
       expect(find.text('No answer.'), findsOneWidget);
-      expect(find.text('Mako gave you a badge'), findsOneWidget);
+      expect(button('Show it'), findsOneWidget);
     });
   });
 
@@ -438,6 +556,8 @@ void main() {
       badges.putOn('ann', lost, state: BadgeState.waiting);
       await hear(tester);
       expect(find.text('Mako gave you a badge'), findsOneWidget);
+      await check();
+      await tapOn(tester, find.text('Look at it'));
       await check();
       semantics.dispose();
     });

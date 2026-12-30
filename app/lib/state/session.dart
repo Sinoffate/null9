@@ -299,6 +299,7 @@ class Session extends ChangeNotifier {
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
   final _badgeChanges = StreamController<String>.broadcast();
+  final _serverChanges = StreamController<String>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -388,6 +389,9 @@ class Session extends ChangeNotifier {
 
   /// The ids of servers where this person was given a badge, or answered one elsewhere.
   Stream<String> get badgeChanges => _badgeChanges.stream;
+
+  /// The ids of servers that were changed, or where too much was missed to know.
+  Stream<String> get serverChanges => _serverChanges.stream;
 
   /// Whether this person can give badges on the server on screen.
   bool get mayGiveBadges =>
@@ -954,6 +958,7 @@ class Session extends ChangeNotifier {
         _cursors[serverId] = seq;
         _members.remove(serverId);
         _missEmoji(serverId);
+        _serverChanges.add(serverId);
         streams.miss(serverId);
         channelPeople.changed();
         final channels = _details[serverId]?.channels ?? const [];
@@ -1409,6 +1414,7 @@ class Session extends ChangeNotifier {
           unawaited(_loadMembers(serverId));
           channelPeople.changed();
         }
+        if (event.kind == 'server_updated') _serverChanges.add(serverId);
         streams.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
@@ -2425,6 +2431,7 @@ class Session extends ChangeNotifier {
       _arrivals,
       _pokes,
       _badgeChanges,
+      _serverChanges,
       _reads,
       _deletions,
       _lostChannels,

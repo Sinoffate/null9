@@ -6,9 +6,11 @@ import '../api/null9_api.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'badge_api.dart';
 import 'badge_parts.dart';
+import 'offer_window.dart';
 
 /// The badges that someone shows on the server on screen, and what this person can do about
 /// their own. Takes no room without any.
@@ -47,6 +49,10 @@ class _BadgesOnProfileState extends State<BadgesOnProfile> {
         session.badgeChanges
             .where((serverId) => serverId == _serverId)
             .listen((_) => _load()),
+      // It also tells of a badge that was deleted.
+      session.serverChanges
+          .where((serverId) => serverId == _serverId)
+          .listen((_) => _load()),
       session.reconnections.listen((_) => _load()),
     ];
     unawaited(_load());
@@ -71,13 +77,24 @@ class _BadgesOnProfileState extends State<BadgesOnProfile> {
     if (mounted) setState(() => _badges = found?.all ?? const []);
   }
 
+  /// Someone may have deleted the badge or taken it away. Loading them again shows that.
+  Future<void> _unlessGone(Future<void> Function() change) async {
+    try {
+      await change();
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.notFound) rethrow;
+    }
+  }
+
   Future<void> _show(GivenBadge badge, {required bool isShown}) async {
     setState(() {
       _isBusy = true;
       _problem = null;
     });
     try {
-      await widget.session.api.badges.show(badge.id, isShown: isShown);
+      await _unlessGone(
+        () => widget.session.api.badges.show(badge.id, isShown: isShown),
+      );
       await _load();
     } on ApiException catch (error) {
       _problem = error.message;
@@ -87,33 +104,13 @@ class _BadgesOnProfileState extends State<BadgesOnProfile> {
 
   Future<void> _refuse(GivenBadge badge) async {
     final session = widget.session;
-    final isDone = await showDialog<bool>(
-      context: context,
-      builder: (_) => ActionDialog(
-        session: session,
-        title: badge.state == BadgeState.waiting
-            ? 'Refuse "${badge.name}"?'
-            : 'Give "${badge.name}" back?',
-        cancel: 'Keep it',
-        action: badge.state == BadgeState.waiting
-            ? 'Refuse it'
-            : 'Give it back',
-        isHarmful: true,
-        onAction: () => session.api.badges.refuse(badge.id),
-        children: [
-          Text(
-            [
-              'It leaves your profile for good.',
-              if (badge.givenByName case final name?
-                  when badge.givenBy != session.account.id)
-                '$name is not told.',
-            ].join(' '),
-            style: const TextStyle(fontSize: 16),
-          ),
-        ],
-      ),
+    final isDone = await askToRefuse(
+      context,
+      session,
+      badge,
+      () => _unlessGone(() => session.api.badges.refuse(badge.id)),
     );
-    if (isDone ?? false) await _load();
+    if (isDone) await _load();
   }
 
   List<Widget> _actions(GivenBadge badge) => [
@@ -190,22 +187,28 @@ class _BadgesOnProfileState extends State<BadgesOnProfile> {
 
   @override
   Widget build(BuildContext context) {
-    if (_badges.isEmpty) return const SizedBox.shrink();
-    final open = _badges.where((one) => one.id == _openId).firstOrNull;
+    // Viewers of a stream are others too.
+    final isWatched = StreamerScope.hidesDetails(context);
+    final badges = [
+      for (final badge in _badges)
+        if (!isWatched || badge.state == BadgeState.shown) badge,
+    ];
+    if (badges.isEmpty) return const SizedBox.shrink();
+    final open = badges.where((one) => one.id == _openId).firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
         Semantics(
           header: true,
-          label: 'Badges, ${_badges.length}',
+          label: 'Badges, ${badges.length}',
           excludeSemantics: true,
           child: const Muted('Badges'),
         ),
         Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: [for (final badge in _badges) _chip(badge)],
+          children: [for (final badge in badges) _chip(badge)],
         ),
         if (open != null)
           BadgeCard(

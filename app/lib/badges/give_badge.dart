@@ -101,8 +101,8 @@ class _GiveDialogState extends State<_GiveDialog> {
 
   Widget _choice(ServerBadge badge) {
     final palette = context.palette;
-    final isChosen = badge.id == _chosen;
     final wasGiven = _before.contains(badge.id);
+    final isChosen = badge.id == _chosen && !wasGiven;
     void choose() => setState(() => _chosen = badge.id);
     return Semantics(
       key: ValueKey(badge.id),

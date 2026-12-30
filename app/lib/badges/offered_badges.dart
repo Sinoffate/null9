@@ -18,6 +18,8 @@ class OfferedBadges extends ChangeNotifier {
     _settings.addListener(_follow);
     _news = [
       _session.badgeChanges.listen((id) => _load(id, isNews: true)),
+      // It also tells of a badge that was deleted.
+      _session.serverChanges.where(_known.contains).listen(_load),
       _session.reconnections.listen((_) => _known.forEach(_load)),
     ];
     _follow();
@@ -36,22 +38,30 @@ class OfferedBadges extends ChangeNotifier {
   final Map<String, List<GivenBadge>> _waiting = {};
   bool _isDisposed = false;
 
-  static const _later = 'badges.later';
+  static const _seen = 'badges.seen';
 
-  /// The ids of those that the person closed without an answer, on this device. They stay on
-  /// the own profile.
-  Set<String> get _putOff => {...?_settings.choice<String>(_later)?.split(' ')};
+  /// The ids of those that the person opened or closed on this device. They stay on the own
+  /// profile.
+  Set<String> get _seenIds => {...?_settings.choice<String>(_seen)?.split(' ')};
 
-  /// What to ask about now, or nothing while it is held back.
-  List<BadgeOffer> get all {
-    if (_isHeldBack || !_session.triesLater) return const [];
-    final putOff = _putOff;
-    return [
-      for (final MapEntry(key: serverId, value: badges) in _waiting.entries)
-        for (final badge in badges)
-          if (!putOff.contains(badge.id)) (serverId: serverId, badge: badge),
-    ];
+  /// The ids of those whose notice went away by itself. The next start shows it again.
+  final Set<String> _missed = {};
+
+  /// What to tell the person about now. Null while it is held back.
+  BadgeOffer? get notice {
+    if (_isHeldBack || !_session.triesLater) return null;
+    final done = {..._seenIds, ..._missed};
+    for (final MapEntry(key: serverId, value: badges) in _waiting.entries) {
+      for (final badge in badges) {
+        if (!done.contains(badge.id)) return (serverId: serverId, badge: badge);
+      }
+    }
+    return null;
   }
+
+  /// Whether [offer] still waits for an answer.
+  bool isWaiting(BadgeOffer offer) =>
+      _waiting[offer.serverId]?.any((one) => one.id == offer.badge.id) ?? false;
 
   bool _isHeldBack = false;
   bool get isHeldBack => _isHeldBack;
@@ -94,7 +104,7 @@ class OfferedBadges extends ChangeNotifier {
     if (_isDisposed || !_known.contains(serverId)) return;
     final before = {
       for (final badge in _waiting[serverId] ?? const <GivenBadge>[]) badge.id,
-      ..._putOff,
+      ..._seenIds,
     };
     final waiting = [
       for (final badge in found?.all ?? const <GivenBadge>[])
@@ -111,24 +121,33 @@ class OfferedBadges extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Shows it on the person's profile, or refuses it. Throws an [ApiException].
+  /// Shows it on the person's profile, or refuses it. Throws an [ApiException]. One that is
+  /// gone needs no answer.
   Future<void> answer(BadgeOffer offer, {required bool isShown}) async {
     final badge = offer.badge;
-    await (isShown
-        ? _session.api.badges.show(badge.id, isShown: true)
-        : _session.api.badges.refuse(badge.id));
+    try {
+      await (isShown
+          ? _session.api.badges.show(badge.id, isShown: true)
+          : _session.api.badges.refuse(badge.id));
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.notFound) rethrow;
+    }
     if (_isDisposed) return;
     _waiting[offer.serverId]?.removeWhere((one) => one.id == badge.id);
     notifyListeners();
   }
 
-  /// Asks about none of these again.
-  void putOff() {
-    final ids = [for (final offer in all) offer.badge.id];
-    if (ids.isEmpty) return;
-    final kept = {..._putOff, ...ids};
+  /// Takes the notice about it away until the next start.
+  void miss(BadgeOffer offer) {
+    if (_missed.add(offer.badge.id)) notifyListeners();
+  }
+
+  /// Never shows a notice about it again.
+  void see(BadgeOffer offer) {
+    final kept = {..._seenIds, offer.badge.id};
     // Older ones are answered by now, or the person knows them well.
-    _settings.setChoice(_later, kept.skip(max(0, kept.length - 200)).join(' '));
+    _settings.setChoice(_seen, kept.skip(max(0, kept.length - 200)).join(' '));
+    notifyListeners();
   }
 
   @override

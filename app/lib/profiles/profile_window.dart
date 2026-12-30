@@ -179,13 +179,13 @@ class _ProfileWindowState extends State<ProfileWindow> {
                   '${[for (final role in roles) role.name].join(', ')}',
                   style: muted,
                 ),
-              if (isMe)
-                Text(
-                  'You can change this in the settings, under Account.',
-                  style: muted,
-                ),
               if (session.triesLater)
                 BadgesOnProfile(session: session, userId: userId),
+              if (isMe)
+                Text(
+                  'You can change your profile in the settings, under Account.',
+                  style: muted,
+                ),
             ],
           ),
         ),

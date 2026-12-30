@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import 'badge_api.dart';
 import 'badge_parts.dart';
 import 'offered_badges.dart';
 
@@ -16,31 +19,77 @@ String offerTitle(Session session, BadgeOffer offer) =>
       null => 'You were given a badge',
     };
 
-/// Asks about each badge that waits for an answer. Closes once there are none.
-Future<void> showOffers(
+/// The name of the server where it was given.
+String serverOfOffer(Session session, BadgeOffer offer) =>
+    session.servers
+        .where((server) => server.id == offer.serverId)
+        .firstOrNull
+        ?.name ??
+    'that server';
+
+/// Asks whether the person wants the badge of [offer] on their profile. Closes once it is
+/// answered, also on another device.
+Future<void> showOffer(
   BuildContext context,
   Session session,
   OfferedBadges offers,
+  BadgeOffer offer,
 ) => showDialog<void>(
   context: context,
-  // It opens by itself, so a click that was meant for something else must not close it.
-  barrierDismissible: false,
-  builder: (_) => _OfferWindow(session: session, offers: offers),
+  builder: (_) => _OfferWindow(session: session, offers: offers, offer: offer),
 );
 
+/// Asks before a badge goes for good. True once it does.
+Future<bool> askToRefuse(
+  BuildContext context,
+  Session session,
+  GivenBadge badge,
+  Future<void> Function() refuse,
+) async {
+  final isWaiting = badge.state == BadgeState.waiting;
+  return await showDialog<bool>(
+        context: context,
+        builder: (_) => ActionDialog(
+          session: session,
+          title: isWaiting
+              ? 'Refuse "${badge.name}"?'
+              : 'Give "${badge.name}" back?',
+          cancel: 'Keep it',
+          action: isWaiting ? 'Refuse it' : 'Give it back',
+          isHarmful: true,
+          onAction: refuse,
+          children: [
+            Text(
+              [
+                'It leaves your profile for good.',
+                if (badge.givenByName case final name?
+                    when badge.givenBy != session.account.id)
+                  '$name is not told.',
+              ].join(' '),
+              style: const TextStyle(fontSize: 16),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
 class _OfferWindow extends StatefulWidget {
-  const _OfferWindow({required this.session, required this.offers});
+  const _OfferWindow({
+    required this.session,
+    required this.offers,
+    required this.offer,
+  });
 
   final Session session;
   final OfferedBadges offers;
+  final BadgeOffer offer;
 
   @override
   State<_OfferWindow> createState() => _OfferWindowState();
 }
 
 class _OfferWindowState extends State<_OfferWindow> {
-  // The last one stays while the window closes.
-  late BadgeOffer _offer = widget.offers.all.first;
   bool _isBusy = false;
   String? _problem;
 
@@ -57,29 +106,20 @@ class _OfferWindowState extends State<_OfferWindow> {
   }
 
   void _onChange() {
-    final all = widget.offers.all;
-    if (all.isEmpty) {
-      // Another window can be on top of this one.
-      if (ModalRoute.of(context) case final route? when route.isActive) {
-        Navigator.of(context).removeRoute(route);
-      }
-      return;
+    if (widget.offers.isWaiting(widget.offer)) return;
+    // Another window can be on top of this one.
+    if (ModalRoute.of(context) case final route? when route.isActive) {
+      Navigator.of(context).removeRoute(route);
     }
-    // One that arrives must not take the place of the one that the person is about to answer.
-    final now = all.where((one) => one.badge.id == _offer.badge.id).firstOrNull;
-    setState(() {
-      if (now == null) _problem = null;
-      _offer = now ?? all.first;
-    });
   }
 
-  Future<void> _answer({required bool isShown}) async {
+  Future<void> _show() async {
     setState(() {
       _isBusy = true;
       _problem = null;
     });
     try {
-      await widget.offers.answer(_offer, isShown: isShown);
+      await widget.offers.answer(widget.offer, isShown: true);
     } on ApiException catch (error) {
       _problem = error.message;
     }
@@ -88,18 +128,16 @@ class _OfferWindowState extends State<_OfferWindow> {
 
   @override
   Widget build(BuildContext context) {
+    final OfferedBadges offers = widget.offers;
     final session = widget.session;
-    final (:serverId, :badge) = _offer;
-    final server = session.servers
-        .where((server) => server.id == serverId)
-        .firstOrNull;
+    final (:serverId, :badge) = widget.offer;
     return AlertDialog(
       scrollable: true,
       title: Row(
         spacing: 12,
         children: [
           const Icon(badgeIcon),
-          Expanded(child: Text(offerTitle(session, _offer))),
+          Expanded(child: Text(offerTitle(session, widget.offer))),
           IconButton(
             tooltip: 'Decide later',
             onPressed: () => Navigator.pop(context),
@@ -114,8 +152,8 @@ class _OfferWindowState extends State<_OfferWindow> {
           spacing: 16,
           children: [
             Muted(
-              'It shows on your profile in ${server?.name ?? 'that server'} if '
-              'you want it.',
+              'It shows on your profile in ${serverOfOffer(session, widget.offer)} '
+              'if you want it.',
               size: 16,
             ),
             BadgeCard(badge, own: session.emojiOf(serverId)),
@@ -125,11 +163,20 @@ class _OfferWindowState extends State<_OfferWindow> {
       ),
       actions: [
         OutlinedButton(
-          onPressed: _isBusy ? null : () => _answer(isShown: false),
-          child: const Text('No, thanks'),
+          onPressed: _isBusy
+              ? null
+              : () => unawaited(
+                  askToRefuse(
+                    context,
+                    session,
+                    badge,
+                    () => offers.answer(widget.offer, isShown: false),
+                  ),
+                ),
+          child: const Text('No, thanks…'),
         ),
         FilledButton(
-          onPressed: _isBusy ? null : () => _answer(isShown: true),
+          onPressed: _isBusy ? null : _show,
           child: const Text('Show it'),
         ),
       ],

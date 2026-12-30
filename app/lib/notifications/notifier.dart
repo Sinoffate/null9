@@ -26,6 +26,7 @@ class Notifier {
     required this._settings,
     required this._isOnScreen,
     required this._open,
+    this._openBadge = _nothing,
     required this._textOf,
     this._isHeldBack = _never,
     this._now = DateTime.now,
@@ -39,6 +40,9 @@ class Notifier {
   final ValueListenable<NotificationSettings> _settings;
   final bool Function(ArrivedMessage arrival) _isOnScreen;
   final void Function(ArrivedMessage arrival) _open;
+  final void Function() _openBadge;
+
+  static void _nothing() {}
 
   /// The message as plain text, with names in place of user ids.
   final String Function(ArrivedMessage arrival) _textOf;
@@ -234,15 +238,14 @@ class Notifier {
 
   static const _badgeId = -4;
 
-  /// Says that this person was given a badge, with who gave it in [title].
-  Future<void> badgeOffered(String title, String badge) => _inOrder(
+  /// Says that this person was given a badge, with who gave it and where in [title]. Which
+  /// one is for their eyes only.
+  Future<void> badgeOffered(String title) => _inOrder(
     () => _system.show(
       Notice(
         id: _badgeId,
         title: noticeText(title),
-        body: _settings.value.hideText
-            ? 'Open Null9 to answer.'
-            : noticeText(badge),
+        body: 'Open Null9 to answer.',
       ),
     ),
   );
@@ -282,6 +285,7 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (id == _badgeId) return _openBadge();
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);
     }

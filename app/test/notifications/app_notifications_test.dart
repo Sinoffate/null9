@@ -273,14 +273,17 @@ void main() {
 
     test('tells of a badge while the app is not in front', () async {
       await connect();
-      await notifications.badgeOffered('Bob gave you a badge', 'Lost again');
+      await notifications.badgeOffered('Bob gave you a badge on crew');
       expect(system.visible, isEmpty);
       isInFront = false;
-      await notifications.badgeOffered('Bob gave you a badge', 'Lost again');
+      await notifications.badgeOffered('Bob gave you a badge on crew');
       await pumpEventQueue();
-      expect(system.visible.values.single.title, 'Bob gave you a badge');
-      expect(system.visible.values.single.body, 'Lost again');
-      notifications.badgesSeen();
+      expect(
+        system.visible.values.single.title,
+        'Bob gave you a badge on crew',
+      );
+      expect(system.visible.values.single.body, 'Open Null9 to answer.');
+      notifications.badgeSeen();
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });
@@ -289,7 +292,7 @@ void main() {
       api.notifications = const NotificationSettings(doNotDisturb: true);
       isInFront = false;
       await connect();
-      await notifications.badgeOffered('Bob gave you a badge', 'Lost again');
+      await notifications.badgeOffered('Bob gave you a badge on crew');
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });
