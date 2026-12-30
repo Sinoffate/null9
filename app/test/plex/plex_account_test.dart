@@ -68,7 +68,10 @@ void main() {
 
     plex.token = 'secret';
     await done;
-    expect((mine.tokenForSeerr, mine.page, mine.isKept), ('secret', null, true));
+    expect(
+      (mine.tokenForSeerr, mine.page, mine.isKept),
+      ('secret', null, true),
+    );
     expect(mine.isSigningIn, isFalse);
     expect(plex.asked.first.line, 'POST /api/v2/pins?strong=true');
     expect(plex.asked.map((one) => one.clientId).toSet(), {id});
