@@ -714,7 +714,9 @@ mod tests {
         let old: Vec<Permissions> = Permissions::ALL.each().map(|(p, _)| p).take(22).collect();
         assert_eq!(old[LAST_OLD as usize], Permissions::PRIORITY_SPEAKER);
         let old_ones = old.iter().fold(Permissions::NONE, |all, p| all | *p);
-        let parts = Permissions::PARTS;
+        // Added since, by a migration of its own.
+        let later = Permissions::MANAGE_EMOJI;
+        let parts = Permissions::PARTS.map(|(broad, parts)| (broad, parts & !later));
 
         // Different settings each time, the same in every run.
         let mut state = 1u64;
@@ -773,7 +775,8 @@ mod tests {
                     let about = format!("round {round}, {person}, {what}");
                     assert_eq!(is & old_ones, was & old_ones, "{about}");
                     for (broad, parts) in parts {
-                        let parts = parts & settable;
+                        // Pinning came later, with a migration and a test of its own.
+                        let parts = parts & settable & !Permissions::PIN_MESSAGES;
                         let expected = if was.contains(broad) { parts } else { Permissions::NONE };
                         assert_eq!(is & parts, expected, "{about}");
                     }

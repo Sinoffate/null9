@@ -14,6 +14,9 @@ const maxFrames = 100;
 const minFrameTime = 40;
 const maxPictureBytes = 1000 * 1000;
 
+/// An emoji is [movingSide] pixels wide and high, still or moving.
+const maxEmojiBytes = 500 * 1000;
+
 /// The most pixels on a side of the picture in a theme.
 const backdropSide = 1600;
 
@@ -32,10 +35,17 @@ typedef Frame = ({Uint8List pixels, int milliseconds});
 /// trusted to have checked, so nothing else may reach a decoder.
 ///
 /// Also unpacks the pixels, to be sure that there are no more than there should be.
-bool isProfilePicture(Uint8List bytes) {
-  if (bytes.length > maxPictureBytes) return false;
+bool isProfilePicture(Uint8List bytes) =>
+    _isSafe(bytes, maxPictureBytes, stillSide);
+
+/// The same for an emoji.
+bool isEmojiPicture(Uint8List bytes) =>
+    _isSafe(bytes, maxEmojiBytes, movingSide);
+
+bool _isSafe(Uint8List bytes, int maxBytes, int stillSide) {
+  if (bytes.length > maxBytes) return false;
   try {
-    return _check(bytes);
+    return _check(bytes, stillSide);
   } on RangeError {
     // It ends in the middle of a part.
     return false;
@@ -158,7 +168,7 @@ class _Parts {
   }
 }
 
-bool _check(Uint8List bytes) {
+bool _check(Uint8List bytes, int stillSide) {
   for (var i = 0; i < _start.length; i++) {
     if (bytes[i] != _start[i]) return false;
   }
@@ -305,17 +315,17 @@ Uint8List writeBackdrop(
   return parts.takeBytes();
 }
 
-/// Packs a still picture of [stillSide] pixels.
-Uint8List writeStill(Uint8List pixels) {
-  final parts = BytesBuilder(copy: false)..add(_header(stillSide));
-  _write(parts, 'IDAT', [_pack(_clean(pixels, 0), stillSide, stillSide)]);
+/// Packs a still picture of [side] pixels.
+Uint8List writeStill(Uint8List pixels, {int side = stillSide}) {
+  final parts = BytesBuilder(copy: false)..add(_header(side));
+  _write(parts, 'IDAT', [_pack(_clean(pixels, 0), side, side)]);
   _write(parts, 'IEND', const []);
   return parts.takeBytes();
 }
 
-/// Packs [frames] of [movingSide] pixels so that they fit, with fewer frames and colours
+/// Packs [frames] of [movingSide] pixels so that they fit in [maxBytes], with fewer frames and colours
 /// if there is no other way. Null if nothing in them moves.
-Uint8List? writeMoving(List<Frame> frames) {
+Uint8List? writeMoving(List<Frame> frames, {int maxBytes = maxPictureBytes}) {
   for (final (most, bits) in const [
     (maxFrames, 0),
     (maxFrames, 2),
@@ -324,10 +334,14 @@ Uint8List? writeMoving(List<Frame> frames) {
     (25, 3),
   ]) {
     final parts = _moving(frames, most, bits);
-    if (parts == null || parts.length <= maxPictureBytes) return parts;
+    if (parts == null || parts.length <= maxBytes) return parts;
   }
-  // Fits even if it cannot be packed at all.
-  return _moving(frames, 15, 4);
+  // The first fits in a profile picture even if it cannot be packed at all, and the last
+  // in an emoji.
+  final parts = _moving(frames, 15, 4);
+  return parts == null || parts.length <= maxBytes
+      ? parts
+      : _moving(frames, 7, 4);
 }
 
 Uint8List _header(int side) {
