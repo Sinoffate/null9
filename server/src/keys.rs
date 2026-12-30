@@ -3,7 +3,7 @@
 //! group, but it never holds a key that decrypts a call.
 
 mod call;
-mod group;
+pub mod group;
 mod recording;
 mod watch;
 mod whisper;
@@ -53,7 +53,7 @@ type Loaded = Arc<tokio::sync::Mutex<Option<Call>>>;
 
 #[derive(Default)]
 pub struct Calls {
-    server: Option<Arc<ServerKey>>,
+    pub server: Option<Arc<ServerKey>>,
     calls: Mutex<HashMap<Uuid, Loaded>>,
     lines: Mutex<HashMap<u64, mpsc::Sender<String>>>,
     /// The people in each call who have to go, but who still have its keys.

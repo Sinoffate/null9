@@ -24,6 +24,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    direct::{self, News},
     error::Result,
     events::{Personal, Wake},
     extract::Query,
@@ -59,6 +60,9 @@ impl Pace {
 #[derive(Serialize)]
 struct Notices<'a> {
     notices: &'a [Notice],
+    /// Private messages, by the name of their author alone. This server has no text.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    direct: &'a [direct::Notice],
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     warnings: &'a [Warning],
@@ -111,14 +115,15 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         settings: Settings::default(),
         cursors: HashMap::new(),
         shown: Vec::new(),
+        shown_direct: Vec::new(),
         warnings: Arc::default(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
-        phone.shown = phone.notices().await?;
+        (phone.shown, phone.shown_direct) = phone.notices().await?;
         phone.warnings = phone.wanted_warnings().await?;
-        phone.tell().await?;
+        phone.show().await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
@@ -129,6 +134,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     Ok(Wake::Server(id, seq)) => phone.concerns(id, seq).await?,
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
+                    }
+                    Ok(Wake::Direct(id, news)) => {
+                        id == caller.user_id && matches!(
+                            news,
+                            News::Entry { .. } | News::Changed { .. } | News::Read { .. }
+                                | News::Blocks
+                        )
                     }
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
@@ -184,6 +196,7 @@ struct Phone {
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
     shown: Vec<Notice>,
+    shown_direct: Vec<direct::Notice>,
     warnings: Arc<Vec<Warning>>,
 }
 
@@ -265,17 +278,13 @@ impl Phone {
 
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
-        let notices = self.notices().await?;
+        let (notices, direct) = self.notices().await?;
         let warnings = self.wanted_warnings().await?;
-        if notices == self.shown && warnings == self.warnings {
+        if notices == self.shown && direct == self.shown_direct && warnings == self.warnings {
             return Ok(());
         }
-        (self.shown, self.warnings) = (notices, warnings);
-        self.tell().await
-    }
-
-    async fn tell(&mut self) -> Result<(), End> {
-        self.wire.send(&Notices { notices: &self.shown, warnings: &self.warnings }).await
+        (self.shown, self.shown_direct, self.warnings) = (notices, direct, warnings);
+        self.show().await
     }
 
     async fn wanted_warnings(&self) -> Result<Arc<Vec<Warning>>, End> {
@@ -285,9 +294,16 @@ impl Phone {
         Ok(health::warnings_for(&self.app, self.wire.caller.user_id).await?)
     }
 
-    async fn notices(&self) -> Result<Vec<Notice>, End> {
+    async fn show(&mut self) -> Result<(), End> {
+        let all =
+            Notices { notices: &self.shown, direct: &self.shown_direct, warnings: &self.warnings };
+        self.wire.send(&all).await
+    }
+
+    async fn notices(&self) -> Result<(Vec<Notice>, Vec<direct::Notice>), End> {
         let mut db = self.app.db.acquire().await?;
-        Ok(find(&mut db, self.wire.caller.user_id).await?)
+        let notices = find(&mut db, self.wire.caller.user_id).await?;
+        Ok((notices, direct::notices(&mut db, self.wire.caller).await?))
     }
 }
 
@@ -305,7 +321,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
              JOIN channels c ON c.server_id = m.server_id
              LEFT JOIN channel_notify n ON n.user_id = m.user_id AND n.channel_id = c.id
              LEFT JOIN read_markers r ON r.user_id = m.user_id AND r.channel_id = c.id
-             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'),
+             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'
+                 AND NOT m.notify_muted AND n.muted IS NOT TRUE),
          newest AS (
              SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
