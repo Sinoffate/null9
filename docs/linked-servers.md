@@ -1,7 +1,7 @@
 # Linked servers
 
 How two groups with a Null9 server each can share one channel, without second accounts and without the servers talking to each
-other. This is the security design for "Link two servers" in the [plan for chat and hosting](https://github.com/Sinoffate/null9/pull/560).
+other. This is the security design for "Link two servers" in the [plan for chat and hosting](plans/chat-and-hosting.md).
 **Nothing of it is built.** It needs [guests](guests.md) and [several addresses at once](https://github.com/Sinoffate/null9/issues/93) first.
 [Decision 0023](decisions/0023-linked-servers-with-signed-statements.md) has the choice behind it.
 

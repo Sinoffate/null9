@@ -1,7 +1,7 @@
 # Guests
 
 How someone without an account can join one call for one evening, and reach nothing else. This is the
-security design for "Guest pass" in the [plan for chat and hosting](https://github.com/Sinoffate/null9/pull/560).
+security design for "Guest pass" in the [plan for chat and hosting](plans/chat-and-hosting.md).
 **The server part is built, the app is not.** The [server interface](server-api.md#guests) has the addresses and messages. [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
 and [linked servers](linked-servers.md) builds on it. Read [call keys](call-keys.md) first.
 
