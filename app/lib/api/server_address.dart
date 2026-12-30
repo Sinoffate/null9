@@ -46,6 +46,9 @@ class ServerAddress {
     queryParameters: query == null || query.isEmpty ? null : query,
   );
 
+  /// What the link of an invite opens in a browser.
+  Uri get invitePage => _base.replace(path: '/invite');
+
   Uri get live => _socket('/live');
   Uri get liveNotifications => _socket('/me/notifications/live');
 
@@ -127,6 +130,9 @@ class Invitation {
 
   final ServerAddress address;
   final String code;
+
+  /// For a browser, which keeps what stands behind the `#` to itself.
+  String get link => '${address.invitePage}#$code';
 
   @override
   String toString() => '$address#$code';

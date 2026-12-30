@@ -241,6 +241,8 @@ picture code holds the same link.
   the same computer can see it in the list of running programs. A copy that runs already gets it
   over the session's own bus on Linux. On Windows, it goes only to a window of the same program file.
 - **On Android,** another app can say that it opens these links too. Android then asks which one to use.
+- **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
+  used up or has ended, and streamer mode covers it.
 
 ## What the app contacts
 
