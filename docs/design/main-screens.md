@@ -172,6 +172,24 @@ channel, and from "Channel permissions" in the server's settings.
   until other changes are saved, so that none get lost.
 - Whether it is a voice or a text channel cannot change.
 
+### Closing groups
+
+![Two closed groups, one with a mention and people in its calls](desktop-closed-groups.png)
+
+A press on a heading closes the channels below it, and another one opens them. "Voice" and
+"Text" work the same. Everyone can do this for themselves, without any permission.
+
+- **Remembered** on the device, for each server and group. Everything is open at first.
+- **What stays** in a closed group: the channel on the screen, and the call that this person is in
+  or joins, with everyone in it.
+- **What is new** stands on the closed heading: it is bold when something is unread, and it has
+  the number of mentions and of people in calls.
+- **The arrow** points up while a group is open and down while it is closed, as at "Offline"
+  in the list of people. An empty group has none.
+- **Arranging** works as before. A channel dropped on a closed heading goes to the top of the group,
+  which stays closed. Adding a spacer opens the group, so that it can be seen.
+- **Screen readers** read a heading as a button that is expanded or collapsed, with what is new.
+
 ### Spacers
 
 ![Lines and headings between the channels](desktop-spacers.png)
