@@ -15,8 +15,9 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation},
     Security::{
-        FreeSid, Isolation::DeriveAppContainerSidFromAppContainerName, PSID, SECURITY_ATTRIBUTES,
-        SECURITY_CAPABILITIES,
+        FreeSid,
+        Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile},
+        PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
     },
     System::{
         JobObjects::{
