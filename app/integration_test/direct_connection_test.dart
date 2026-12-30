@@ -91,7 +91,8 @@ void main() {
     await _becomes(pair.ours.state, DirectState.open);
     await _becomes(theirs.state, DirectState.open);
 
-    const count = 200;
+    // More than the media library's own queue of 16 MB takes at once.
+    const count = 640;
     final arrived = theirs.received.take(count).toList();
     for (var i = 0; i < count; i++) {
       unawaited(

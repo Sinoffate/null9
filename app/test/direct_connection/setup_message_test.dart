@@ -5,6 +5,9 @@ import 'package:null9/direct_connection/setup_message.dart';
 
 const _data = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
 
+String _line(String address) =>
+    'candidate:1 1 udp 2122260223 $address 40000 typ host generation 0';
+
 void main() {
   SetupMessage? again(SetupMessage message) =>
       SetupMessage.read(message.write());
@@ -14,7 +17,7 @@ void main() {
     expect((again(const Answer(_data))! as Answer).description, _data);
     expect(again(const End()), isA<End>());
     const address = (
-      line: 'candidate:1 1 udp 1 192.0.2.1 9',
+      line: 'candidate:1 1 udp 1 192.0.2.1 9 typ host',
       part: '0',
       place: 0,
     );
@@ -52,7 +55,8 @@ void main() {
 
   test('takes no more addresses than a device can have', () {
     Addresses many(int count) => Addresses([
-      for (var i = 0; i < count; i++) (line: 'a', part: null, place: null),
+      for (var i = 0; i < count; i++)
+        (line: _line('192.0.2.1'), part: null, place: null),
     ]);
     expect(again(many(40)), isNotNull);
     expect(again(many(41)), isNull);
@@ -65,5 +69,30 @@ void main() {
       'x': 'x' * SetupMessage.longest,
     });
     expect(SetupMessage.read(long), isNull);
+  });
+
+  test('takes addresses only in numbers, so that no name is looked up', () {
+    for (final (address, isPlain) in [
+      ('192.0.2.1', true),
+      ('2001:db8::1', true),
+      ('example.org', false),
+      ('b3f1.local', false),
+      ('', false),
+    ]) {
+      final line = _line(address);
+      for (final message in [
+        Addresses([(line: line, part: '0', place: 0)]),
+        Offer('${_data}a=$line\r\n'),
+        Answer('${_data}a=$line\r\n'),
+        Offer('${_data}c=IN IP4 $address\r\n'),
+      ]) {
+        expect(again(message), isPlain ? isNotNull : isNull, reason: address);
+      }
+    }
+    const hidden = 'candidate:1 1 udp 1 192.0.2.1 9 typ host\r\na=candidate:1';
+    expect(
+      again(const Addresses([(line: hidden, part: null, place: null)])),
+      isNull,
+    );
   });
 }

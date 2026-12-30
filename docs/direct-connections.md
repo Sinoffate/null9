@@ -1,7 +1,8 @@
 # Direct connections
 
 How calls, messages and files between two people go straight from one device to the other, without
-passing through the Null9 server. Planned for release 0.5.0. Nothing of it is built yet. It adds to
+passing through the Null9 server. Planned for release 0.5.0. So far, the app can connect two
+devices, and nothing uses that yet. This adds to
 [direct messages](direct-messages.md): keys, codes, devices, blocking and history stay as they are there.
 [Decision 0017](decisions/0017-direct-connections.md) has the choices behind it.
 
@@ -178,6 +179,8 @@ A throwaway test on 2026-12-30 in the app's own media library, `flutter_webrtc` 
 | Does the sound come back once the receiver has that key? | Yes |
 | What is sent without a key? | No packets at all |
 | Can a file go over the same connection? | Yes. 20 MB arrived whole in 4.6 seconds, and sound was decoded afterwards |
+
+An app takes only addresses in numbers from the other side, because the media library would look up a name at somebody outside.
 
 The part of the app that connects two devices, `app/lib/direct_connection/`, has shown more in its own tests, on Linux:
 

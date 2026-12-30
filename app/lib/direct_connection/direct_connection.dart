@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
 import '../call/steady_recording.dart';
+import 'inbox.dart';
 import 'setup_message.dart';
 
 enum DirectState { connecting, open, ended }
@@ -27,6 +28,9 @@ class DirectConnection {
 
   static const _mostWaiting = 1024 * 1024;
 
+  /// The most addresses that we try in all, also after breaks.
+  static const _mostTried = 5 * SetupMessage.mostAddresses;
+
   final rtc.RTCPeerConnection _connection;
   final void Function(String data) _tell;
 
@@ -36,10 +40,13 @@ class DirectConnection {
 
   late final rtc.RTCDataChannel _channel;
   final _state = ValueNotifier(DirectState.connecting);
-  final _received = StreamController<Uint8List>();
+  final _inbox = Inbox();
+  final _opened = Completer<void>();
   final _early = <Address>[];
   final _found = <Address>[];
   var _knowsOther = false;
+  var _otherKnows = false;
+  var _tried = 0;
   Timer? _deadline;
   Timer? _telling;
   Future<void> _lastStep = Future.value();
@@ -47,11 +54,13 @@ class DirectConnection {
 
   ValueListenable<DirectState> get state => _state;
 
-  /// What the other side sent, in order. Untrusted.
-  Stream<Uint8List> get received => _received.stream;
+  /// What the other side sent, in order. Untrusted. Listen soon, and only once: the
+  /// connection ends when too much of it waits.
+  Stream<Uint8List> get received => _inbox.pieces;
 
   /// Asks the other device to connect. [tell] passes something to it through the server at
-  /// [server], which is also what tells us our own address.
+  /// [server], which is also what tells us our own address. That is only its name or
+  /// address, without a port.
   static Future<DirectConnection> start({
     required String server,
     required void Function(String data) tell,
@@ -120,11 +129,8 @@ class DirectConnection {
       }
       ..onMessage = (message) {
         if (_isOver || !message.isBinary) return;
-        if (message.binary.length > largest) {
-          unawaited(close());
-        } else {
-          _received.add(message.binary);
-        }
+        final piece = message.binary;
+        if (piece.length > largest || !_inbox.add(piece)) unawaited(close());
       };
   }
 
@@ -138,6 +144,8 @@ class DirectConnection {
       case Answer(:final description) when _isOurs:
         await _learn('answer', description);
       case Addresses(:final all):
+        _tried += all.length;
+        if (_tried > _mostTried) throw StateError('Too many addresses.');
         _early.addAll(all);
         await _tryAddresses();
       case End():
@@ -153,6 +161,8 @@ class DirectConnection {
     });
     await _connection.setLocalDescription(offer);
     _say(Offer(offer.sdp!));
+    _otherKnows = true;
+    _tellAddresses();
   }
 
   Future<void> _take(Offer offer) async {
@@ -160,6 +170,8 @@ class DirectConnection {
     final answer = await _connection.createAnswer();
     await _connection.setLocalDescription(answer);
     _say(Answer(answer.sdp!));
+    _otherKnows = true;
+    _tellAddresses();
   }
 
   Future<void> _learn(String kind, String description) async {
@@ -192,9 +204,18 @@ class DirectConnection {
     _found.add((line: line, part: found.sdpMid, place: found.sdpMLineIndex));
     _telling ??= Timer(const Duration(milliseconds: 50), () {
       _telling = null;
-      _say(Addresses(_found.toList()));
-      _found.clear();
+      _tellAddresses();
     });
+  }
+
+  /// Not before the other device knows of the connection that they belong to.
+  void _tellAddresses() {
+    if (!_otherKnows) return;
+    while (_found.isNotEmpty) {
+      final some = _found.take(SetupMessage.mostAddresses).toList();
+      _found.removeRange(0, some.length);
+      _say(Addresses(some));
+    }
   }
 
   void _follow(rtc.RTCPeerConnectionState state) {
@@ -219,6 +240,7 @@ class DirectConnection {
     }
     _deadline?.cancel();
     _state.value = DirectState.open;
+    if (!_opened.isCompleted) _opened.complete();
   }
 
   void _wait() {
@@ -226,14 +248,16 @@ class DirectConnection {
     _deadline = Timer(patience, () => unawaited(close()));
   }
 
-  /// Sends sealed bytes. It waits while many are on their way already, and fails once the
-  /// connection has ended. That it succeeds doesn't mean that they arrived.
+  /// Sends sealed bytes. It waits for the connection, and while many are on their way
+  /// already, and fails once the connection has ended. That it succeeds doesn't mean that they arrived.
   Future<void> send(Uint8List sealed) {
     if (sealed.length > largest) {
       throw ArgumentError.value(sealed.length, 'sealed', 'Too large');
     }
     final sent = _lastSent.then((_) async {
-      while (!_isOver && (_channel.bufferedAmount ?? 0) > _mostWaiting) {
+      await _opened.future;
+      // The plain [bufferedAmount] is only kept up to date on Android.
+      while (!_isOver && await _channel.getBufferedAmount() > _mostWaiting) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       if (_isOver) throw StateError('The connection has ended.');
@@ -269,9 +293,10 @@ class DirectConnection {
   Future<void> _finish() async {
     if (_isOver) return;
     _state.value = DirectState.ended;
+    if (!_opened.isCompleted) _opened.complete();
     _deadline?.cancel();
     _telling?.cancel();
-    unawaited(_received.close());
+    _inbox.close();
     try {
       await _connection.dispose();
     } catch (_) {
