@@ -62,7 +62,7 @@ Map<dynamic, dynamic> _short(Map<dynamic, dynamic> report) => {
   for (final MapEntry(:key, :value) in report.entries)
     if (RegExp(
       '^(frame|key|packets(Sent|Rec)|pli|nack|qualityLim.*n\$|enc.*Impl|active|width|height)',
-    ).hasMatch('\$key'))
+    ).hasMatch('$key'))
       key: value,
 };
 
