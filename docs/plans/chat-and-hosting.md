@@ -1,30 +1,39 @@
 # Chat, new people and hosting
 
-Thirteen features that the project owner picked on 30 December 2026. **Nothing of it is built,** and
+Twenty-two features that the project owner picked on 30 December 2026. **Nothing of it is built,** and
 nothing starts before the owner has said yes to this plan. Each group then gets its issues, with an
-owner and a "done when" line for each, when its turn comes. [The other plans](README.md) say where the
-groups stand among everything else.
+owner and a "done when" line for each, when its turn comes. The order among everything else that is
+planned is on [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 
 ## The groups
 
 | Group | Features | Size | Needs first |
 | --- | --- | --- | --- |
-| **Find your way** | [Quick switcher](#quick-switcher) | Small | Nothing |
+| **Every day** | [Quick switcher](#quick-switcher) | Small | Nothing |
 | | [Times in everyone's own time zone](#times-in-everyones-own-time-zone) | Small | Nothing. [Events](https://github.com/Sinoffate/null9/issues/552) use the same way to show a time |
 | | [Files and links of a channel](#files-and-links-of-a-channel) | Small | Nothing |
 | | [Catch up](#catch-up) | Small | [Polls](https://github.com/Sinoffate/null9/issues/477) |
+| | [Favorites at the top](#favorites-at-the-top) | Small | [Settings on all devices](https://github.com/Sinoffate/null9/pull/556) |
+| | [Spoilers](#spoilers) | Small | Nothing |
+| | [Quiet hours](#quiet-hours) | Small | [Muting channels](https://github.com/Sinoffate/null9/pull/547). Better after Catch up |
+| | [Read messages to me](#read-messages-to-me) | Medium | Nothing. After Spoilers, so that it never reads one out |
 | **Work together** | [Turn a message into a task](#turn-a-message-into-a-task) | Medium | Nothing. Better after Catch up, which lists your tasks |
 | | [Screenshot and mark up](#screenshot-and-mark-up) | Medium | Nothing |
 | | [Send huge files directly](#send-huge-files-directly) | Medium | [Direct connections](https://github.com/Sinoffate/null9/pull/516), built and tried on real networks |
+| | [Something broke](#something-broke) | Medium | Tasks, and times in everyone's own time zone |
 | **New people** | [Move in](#move-in-from-teamspeak-or-discord) | Medium | Nothing. Better after [finer permissions](finer-permissions.md), so that more of them have a match |
 | | [Guest pass](#guest-pass) | Medium to large | A security design |
+| | [Welcome page](#welcome-page) | Medium | Nothing. Shares its screen with the [checks for new members](https://github.com/Sinoffate/null9/issues/520) |
+| | [Invite with a picture code](#invite-with-a-picture-code) | Small to medium | Nothing |
+| | [Link two servers](#link-two-servers) | Large | Guest pass, [several addresses at once](https://github.com/Sinoffate/null9/issues/93) and a security design |
 | **A safe home** | [Health of the host's machine](#health-of-the-hosts-machine) | Medium | [The page for the host](https://github.com/Sinoffate/null9/issues/521), which shows it |
+| | [What takes up space](#what-takes-up-space) | Medium | Nothing. Better after health of the host's machine, whose warning leads here |
 | | [A spare server, step 1](#a-spare-server): a copy, and one button to take over | Large | A security design, and health of the host's machine |
 | | [A spare server, step 2](#a-spare-server): it takes over by itself | Large | Step 1, used for a while, and a third machine |
 | **Share a terminal** | [Share a terminal](#share-a-terminal) | Large | A security design and a trial |
 | **iPhone** | [An iPhone app](#iphone-or-browser) | Very large | The owner's choice, a paid Apple account and a trial |
 
-- **Find your way comes first.** It is small, and most of it can be built side by side.
+- **Every day** is small, and most of it can be built side by side.
 - **Three groups stand alone.** Share a terminal, A safe home and iPhone can go anywhere, and wait for
   none of the others.
 - **Trials can run early,** next to other work: a terminal, and a call on an iPhone.
@@ -41,7 +50,7 @@ groups stand among everything else.
 - `ux-engineer` draws the screens of a group before its app part is built, for desktop and Android.
 - `qc-reviewer` gives out the numbers of permissions and database changes.
 
-## Find your way
+## Every day
 
 **Done when:** someone who was away for three days finds everything meant for them in a minute, without
 opening each channel.
@@ -92,6 +101,48 @@ opening each channel.
 - **Later:** tasks given to you, and events you have not answered.
 - **Left out:** a summary written by an AI. It would need another company, or a strong graphics card at the host.
 
+### Favorites at the top
+
+- **What it does:** "Add to favorites" on a channel or a person. They stand in a list of their own above the rest, in the
+  order you drag them to. They also stay in their old place.
+- **Each server has its own list,** and people show whether they are online.
+- **Only you see it.** Favorite channels follow you to your other devices, through the server. Favorite people stay on the device, because
+  [our rule](https://github.com/Sinoffate/null9/pull/556) keeps from the host what someone thinks of others.
+- **A channel you can no longer see** leaves the list by itself.
+- **In the other interfaces** the order changes, and nothing else.
+
+### Spoilers
+
+- **What it does:** a button hides selected text, or a picture before it is sent. Others see a gray bar or a gray picture, and press it to look.
+  It hides again when they leave the channel.
+- **In text** it is written `||like this||`, which many people know from Discord.
+- **It stays hidden everywhere else too:** in notifications, search results, pins, replies, Catch up and Read messages to me. A hidden picture
+  isn't loaded before the press.
+- **It is a courtesy, not a lock.** The server can read it, as any message. An older app shows the text between its bars, and the picture.
+
+### Quiet hours
+
+- **What it does:** no notifications at the times you set, such as every night from 23:00 to 8:00, with different times for each day of the week. Sounds
+  and pop-ups stay away. Unread marks still count.
+- **People who may still reach you:** a list you pick. Their private messages, calls and pokes come through.
+- **When it ends,** one notification says how much came in, and opens Catch up.
+- **You can end it early** or start it now for some hours, with one press.
+- **How it differs:** do not disturb goes on until you turn it off, and [muting](https://github.com/Sinoffate/null9/pull/547) is for
+  channels. The stricter one always wins.
+- **Each device holds the notifications back by itself.** The times go with your settings to your other devices. The list of people stays on each device, as with favorites.
+- **Nobody is told.** Showing others that you don't want to be disturbed stays a choice of its own.
+
+### Read messages to me
+
+- **What it does:** a voice reads new messages in the channels you pick, with who wrote them, while you play. A key skips one, and another turns
+  it off and on. It has a volume of its own and waits while someone in your call speaks.
+- **Made on your device.** It uses the voices of [Windows](https://learn.microsoft.com/en-us/uwp/api/windows.media.speechsynthesis.speechsynthesizer) and Android, and those of
+  Linux where they are installed. Android says [which voices need the internet](https://developer.android.com/reference/android/speech/tts/Voice), and Null9 never offers those.
+- **Only you hear it.** It goes neither into your microphone nor into the sound of a stream or share. A test checks the second. With loudspeakers, a
+  microphone can always pick it up, so the app suggests headphones.
+- **It skips** spoilers, code and long links, and shortens long messages. When many come at once, it says how many.
+- **Off at first.** Private messages are read only if you turn that on too, and never in [streamer mode](../security-model.md#streamer-mode).
+
 ## Work together
 
 **Done when:** a bug found in a game goes from a marked screenshot to a task with a name on it, without leaving the channel.
@@ -139,6 +190,19 @@ opening each channel.
 - **A received file is never opened by itself,** and Windows is told that it came from someone else, as with a download.
 - **Left out at first:** channels and groups. Sending 20 GB to nine people takes nine times the upload.
 
+### Something broke
+
+- **What it does:** a button for when a game server, a website or a build is down. It asks for one line on what is wrong, then opens a text channel and a voice
+  channel for it, and tells the role that you pick.
+- **The timeline** stands at the side of that channel. "Add to the timeline" on a message puts it there, or you type an entry. Start, end and
+  who is in charge are in it by themselves.
+- **"It works again"** ends it and makes a write-up from the timeline: what happened, how long it took, the entries, and what is left to do as
+  [tasks](#turn-a-message-into-a-task). You edit it before it is posted in a channel of your choice, or saved as a file.
+- **The text channel stays,** closed for writing, until someone deletes it. The voice channel goes when it is empty.
+- **Who may:** a new permission. Nobody else needs the right to make channels for it.
+- **Nothing is taken from the sound of a call,** and no AI writes anything.
+- **Left out:** starting it from a monitoring program. That can follow with the webhooks in step 6 of the [roadmap](../roadmap.md).
+
 ## New people
 
 **Done when:** a TeamSpeak or Discord group stands in Null9 within ten minutes, and a friend without an account joins its call the same evening.
@@ -179,6 +243,43 @@ opening each channel.
 - **The youngest age and who runs the server** are shown before joining, as for everyone.
 - **It still needs the app.** Joining from a browser is [not planned](#iphone-or-browser).
 
+### Welcome page
+
+- **What it does:** someone who joins a server first sees a page with its picture, a few words on what it is about, and up to five questions such as
+  "What do you play?". The answers give roles, and the page then shows the channels to start with. It can be skipped, and opened again later.
+- **Message of the day,** asked for by the owner: a short announcement that shows when someone opens Null9 and selects the server. Each person
+  sees a new one once. It can end on a day, and stays readable from the server's menu. It covers nothing during a call.
+- **Which roles people can pick:** only those that someone marked for it. A marked role may open channels and have a color, and nothing that gives power over
+  others or the server. The server checks this again whenever such a role changes.
+- **Who may** change the page and the message: a new permission.
+- **Rules to accept** and approval by a moderator belong to the [checks for new members](https://github.com/Sinoffate/null9/issues/520). They use the same page.
+- **The server keeps** the roles, as always, and which message of the day someone saw last. It does not keep the answers.
+
+### Invite with a picture code
+
+- **What it does:** "Show a code" next to an invite. A friend points the camera of a phone at it. A page of your own server opens, with "Get Null9" and "I have it
+  already". The second opens the app with the invite filled in, which says whose server it is, and asks.
+- **A code works once** and for a day, unless you choose more. The picture changes as soon as one person used it.
+- **The invite stands behind a `#` in the address,** which a browser never sends. So it is in no log.
+- **Android has to allow** installing Null9 from the browser, as today. The page says how. After installing, the friend presses "I have it already", or scans once more.
+- **On a computer** the same page works from a link.
+- **It needs** a small page on the server, where today only one line of text stands, and an app that opens such links. It loads nothing from
+  anyone else.
+- **Streamer mode** hides the code. The app has a library for drawing such codes already, from two-factor sign-in.
+
+### Link two servers
+
+- **What it does:** the owners of two Null9 servers share one channel, for text, voice and shares. Members of the other server find it in their list, marked
+  with the name of the server that it belongs to. Nobody needs a second account.
+- **How we would do it:** the channel lives on one of the two servers. A member of the other goes there with a visitor's sign-in like a [guest pass](#guest-pass), for that
+  channel alone. Their own server signs that they are a member, each day again. So someone who is thrown out at home is out there too, after a day at the latest.
+- **The two servers don't talk to each other.** The owners exchange a code once, and either can end it at once.
+- **Calls stay encrypted as they are,** because each call still has one server and one encryption group.
+- **What the other server learns** about a visitor: name, picture, what they write there, and their internet address. The app says so and asks before the first visit.
+- **Moderators of the server where it lives** decide in that channel, and can shut out single visitors or the whole other server.
+- **We looked at copying messages between servers.** Then each would hold the other's messages, deleting would depend on both, and calls would need a new way to agree on keys.
+- **Left out:** linking more than one channel at once, private messages between servers, and lists of servers.
+
 ## A safe home
 
 **Done when:** the host hears about a full disk before anyone else notices, and the group is talking again within five minutes after the main machine is unplugged.
@@ -195,6 +296,17 @@ opening each channel.
 - **No new rights:** the server reads what a container can read about its machine anyway. It gets no control over Docker.
 - **It can't report its own death.** If the whole machine is off, no message comes. The [spare server](#a-spare-server) can send that one.
 - **Left out:** temperatures, the health of disks, other containers, and messages by email.
+
+### What takes up space
+
+- **What it does:** a page with the space that files take, by channel, person and kind, and the largest and oldest. You choose what to clear, such as "larger than 20 MB
+  and older than a year", and see the exact list with its total before anything happens.
+- **Who sees what:** someone who may delete messages in a channel sees its files. The host sees totals for each server on the machine, and no file names.
+- **Cleared files** can be brought back for 7 days. If the disk is nearly full, the host can free the space at once, after a second question.
+- **The message stays,** and says "This file was cleared to save space". Pinned files are left out unless you tick them.
+- **Each clearing is in the log,** with who did it, how many files and how much space, without their names.
+- **Files in private messages** only count in the total. They [leave the server by themselves](https://github.com/Sinoffate/null9/pull/516).
+- **It never clears by itself.** A [limit on how long things are kept](https://github.com/Sinoffate/null9/issues/172) does that, if the host sets one.
 
 ### A spare server
 
@@ -285,10 +397,11 @@ What an iPhone app means:
 
 From the project owner:
 
-1. Is an iPhone app worth 99 US dollars a year, or does this wait?
+1. Is an iPhone app worth 99 US dollars a year?
 2. For the spare server: is there a second machine, and does it stand in the same house?
 
-From `security-engineer`, before the group in question is built: share a terminal, guest pass and the spare server each need a design of their own, with a
-[decision record](../decisions/README.md) for the spare server and for guests.
+From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a design of their own, with a
+[decision record](../decisions/README.md) for the spare server and for guests, which linked servers build on.
 
-**Nothing was tried yet.** What this page says about Discord, TeamSpeak, Apple and PostgreSQL comes from the pages linked here.
+**Nothing was tried yet.** What this page says about Discord, TeamSpeak, Apple and PostgreSQL comes from the pages linked here, read on
+30 December 2026.
