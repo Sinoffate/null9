@@ -38,6 +38,8 @@ final campfireInterface = AppInterface(
     call: (_) => CampfireLook.night,
     page: (_) => CampfireLook.night,
   ),
+  pages: CampfireLook.pages.of,
+  fonts: const [SceneFont.grandstander],
 );
 
 /// The app as a night outside: the people in the call sit around the fire, the other voice

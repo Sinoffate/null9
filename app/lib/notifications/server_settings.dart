@@ -109,4 +109,16 @@ class ServerNotificationSettings implements NotificationSettingsStore {
     (api) => api.setChannelNotifications(channelId, level),
     (old) => old.withChannel(channelId, level),
   );
+
+  @override
+  Future<void> muteServer(String serverId, bool on) => _save(
+    (api) => api.muteServer(serverId, on),
+    (old) => old.withServerMuted(serverId, on),
+  );
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) => _save(
+    (api) => api.muteChannel(channelId, on),
+    (old) => old.withChannelMuted(channelId, on),
+  );
 }

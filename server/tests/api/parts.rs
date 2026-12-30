@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     common::{Client, TestServer, text},
+    emoji,
     permissions::claims,
     themes,
 };
@@ -206,6 +207,27 @@ impl Scene {
                 ann.delete(&path).await;
                 given
             }
+            "give_badges" => {
+                let badges = format!("{server}/badges");
+                let body = json!({ "emoji": "🧭", "name": format!("b{number}") });
+                let made = who.post(&badges, body.clone()).await;
+                let badge = match made.status {
+                    201 => text(&made.body["id"]),
+                    _ => text(&ann.post(&badges, body).await.ok(201)["id"]),
+                };
+                let path = format!("{badges}/{badge}");
+                let theirs = format!("{server}/members/{}/badges", dan.id);
+                let given = who.put(&format!("{theirs}/{badge}"), json!({ "reason": "x" })).await;
+                let may = made.status == 201;
+                assert_eq!(given.status == 204, may);
+                assert_eq!(who.get(&badges).await.status == 200, may);
+                assert_eq!(who.get(&format!("{path}/people")).await.status == 200, may);
+                assert_eq!(who.get(&theirs).await.ok(200).get("given_before").is_some(), may);
+                assert_eq!(who.delete(&format!("{theirs}/{badge}")).await.status == 204, may);
+                assert_eq!(who.patch(&path, json!({})).await.status == 409, may);
+                assert_eq!(who.delete(&path).await.status == 204, may);
+                made
+            }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
                 let what = if permission == "mute_members" { "mute" } else { "removal" };
@@ -244,6 +266,13 @@ impl Scene {
                 let message = text(&ann.say(channel, "hi").await["id"]);
                 who.delete(&format!("/messages/{message}")).await
             }
+            "pin_messages" => {
+                let message = text(&ann.say(channel, "hi").await["id"]);
+                let path = format!("/messages/{message}/pin");
+                let set = who.put(&path, Value::Null).await;
+                assert_eq!(who.delete(&path).await.status, set.status);
+                set
+            }
             "add_reactions" | "remove_reactions" => {
                 let message = text(&ann.say(channel, "hi").await["id"]);
                 let path = format!("/messages/{message}/reactions");
@@ -254,6 +283,7 @@ impl Scene {
                 }
                 who.put(&path, body).await
             }
+            "manage_emoji" => emoji::send(who, id, &format!("e{number}"), &emoji::image(9)).await,
             "attach_files" => {
                 let file = json!({ "name": "a.txt", "size": 1, "type": "text/plain" });
                 who.post(&format!("/channels/{channel}/files"), file).await
@@ -344,7 +374,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 47);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 50);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

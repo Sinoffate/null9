@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gets the foreign parts of the share part into kit/, and checks their hashes.
 
-- LiveKit's Rust kit, and the encryption for the connection from OBS, each with our small
-  patch from patches/.
+- LiveKit's Rust kit, its connection to WebRTC, and the encryption for the connection from
+  OBS, each with our small patch from patches/.
 - NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 - For Linux, the headers of VA-API, which come with that library.
@@ -32,6 +32,15 @@ KIT = HERE / "kit"
 CRATES = {
     "livekit": ("0.15.0", "fbf8598a862e3e47b872dc1352c0f532feac5e9904a11476d02d546f47d00b6f"),
     "str0m-rust-crypto": ("0.7.0", "298554811ee24adbfee0bf8628c2e220989543c83c55c3869437dc1f3a43e340"),
+    "webrtc-sys": ("0.4.2", "1b84005da1a0089470a5f3ff18b99ac1166f8feee5bd5d6e802059697befba09"),
+}
+
+# Our own files that a patch uses. They go into the folder of the same name in include/.
+ADDED = {
+    "webrtc-sys": [
+        HERE.parent / "native/av1_frames/av1_frames.h",
+        HERE.parent / "native/av1_frames/av1_steps.h",
+    ],
 }
 
 # The version that webrtc-sys names in WEBRTC_TAG, as downloaded on 2026-12-27.
@@ -108,10 +117,15 @@ def get_crate(name: str, version: str, sha256: str) -> None:
             cwd=source,
             check=True,
         )
+        for file in added:
+            target = source / "include" / file.parent.name
+            target.mkdir(exist_ok=True)
+            shutil.copy(file, target)
         return source
 
-    patch_hash = hashlib.sha256(patch.read_bytes()).hexdigest()
-    replace(name, f"{sha256} {patch_hash}", fill)
+    added = ADDED.get(name, [])
+    ours = [hashlib.sha256(file.read_bytes()).hexdigest() for file in (patch, *added)]
+    replace(name, " ".join([sha256, *ours]), fill)
 
 
 def main() -> None:

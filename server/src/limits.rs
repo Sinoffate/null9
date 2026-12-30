@@ -61,11 +61,13 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    emoji: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     friends: Bucket<Uuid>,
+    badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
@@ -83,6 +85,14 @@ pub struct Limits {
     watch_changes: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     talking: Bucket<Uuid>,
+    conversations: Bucket<Uuid>,
+    direct_commits: Bucket<Uuid>,
+    /// From the first person, for the devices of the second.
+    key_packages: Bucket<(Uuid, Uuid)>,
+    new_key_packages: Bucket<Uuid>,
+    /// A device, and the conversation.
+    put_back: Bucket<(Uuid, Uuid)>,
+    start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
@@ -103,11 +113,14 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            // A new server may get many at once.
+            emoji: Bucket::new(50.0, 0.1),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
+            badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
@@ -127,6 +140,13 @@ impl Default for Limits {
             call_signs: Bucket::new(10.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
+            conversations: Bucket::new(20.0, 1.0 / 300.0),
+            // A new device may have to be added in every conversation.
+            direct_commits: Bucket::new(200.0, 1.0),
+            key_packages: Bucket::new(10.0, 1.0 / 3600.0),
+            new_key_packages: Bucket::new(20.0, 0.1),
+            put_back: Bucket::new(3.0, 1.0 / 3600.0),
+            start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
@@ -196,6 +216,10 @@ impl Limits {
         self.themes.take(user)
     }
 
+    pub fn emoji(&self, user: Uuid) -> Result<()> {
+        self.emoji.take(user)
+    }
+
     pub fn request(&self, user: Uuid) -> Result<()> {
         self.requests.take(user)
     }
@@ -214,6 +238,11 @@ impl Limits {
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
+    }
+
+    /// For making, giving, showing and hiding them.
+    pub fn badge_change(&self, user: Uuid) -> Result<()> {
+        self.badges.take(user)
     }
 
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
@@ -283,6 +312,34 @@ impl Limits {
 
     pub fn talking(&self, session: Uuid) -> Result<()> {
         self.talking.take(session)
+    }
+
+    pub fn conversation(&self, user: Uuid) -> Result<()> {
+        self.conversations.take(user)
+    }
+
+    pub fn direct_commit(&self, session: Uuid) -> Result<()> {
+        self.direct_commits.take(session)
+    }
+
+    /// For key packages that can be used only once. Without this, someone could use up all
+    /// those of a person.
+    pub fn key_package(&self, user: Uuid, of: Uuid) -> Result<()> {
+        self.key_packages.take((user, of))
+    }
+
+    pub fn new_key_packages(&self, session: Uuid) -> Result<()> {
+        self.new_key_packages.take(session)
+    }
+
+    /// Everyone else in the conversation has to do work for this.
+    pub fn put_back(&self, session: Uuid, conversation: Uuid) -> Result<()> {
+        self.put_back.take((session, conversation))
+    }
+
+    /// Everyone whom this person writes with is warned about it.
+    pub fn start_over(&self, user: Uuid) -> Result<()> {
+        self.start_over.take(user)
     }
 
     pub fn quality(&self, session: Uuid) -> Result<()> {
