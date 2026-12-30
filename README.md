@@ -47,6 +47,8 @@ permission to reuse it beyond what GitHub's terms allow.
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
+| How signing in with the host's own login service looks | [Screens for your own login service](docs/design/own-login-screens.md) |
+| How asking the host's own AI looks | [Screens for asking your own AI](docs/design/own-ai-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |
