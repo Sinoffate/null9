@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<!-- Only YouTube's own script and player may load. The app adds the rest of the page itself. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; style-src 'unsafe-inline'">
+<title>YouTube</title>
+<style>html, body, #player { margin: 0; width: 100%; height: 100%; border: 0; background: #000; overflow: hidden }</style>
+<div id="player"></div>
+<script>
+'use strict';
+// A video of YouTube's own developer team, which their guide uses too.
+const VIDEO = 'M7lc1UVf-VE';
+const began = performance.now();
+const tell = (text) => {
+  const line = `${((performance.now() - began) / 1000).toFixed(2)} s  ${text}`;
+  if (window.chrome?.webview) chrome.webview.postMessage(line);
+  else if (window.webkit?.messageHandlers?.null9) webkit.messageHandlers.null9.postMessage(line);
+  else if (window.null9Android) null9Android.tell(line);
+};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+let player;
+let waiting = [];
+
+// True once the player is in this state, false after too long.
+const reaches = (state, ms) => new Promise((done) => {
+  if (player.getPlayerState() === state) return done(true);
+  const one = { state, done };
+  waiting.push(one);
+  setTimeout(() => { waiting = waiting.filter((other) => other !== one); done(false); }, ms);
+});
+
+const position = () => player.getCurrentTime();
+
+async function timed(name, act, state) {
+  const start = performance.now();
+  act();
+  const worked = await reaches(state, 20000);
+  tell(`${worked ? 'ok  ' : 'FAIL'} ${name}: ${Math.round(performance.now() - start)} ms`);
+  return worked;
+}
+
+// How far the player is from where a clock says it should be, over some seconds.
+async function drift(seconds) {
+  const start = performance.now();
+  const from = position();
+  const offs = [];
+  while (performance.now() - start < seconds * 1000) {
+    await wait(200);
+    offs.push(position() - from - (performance.now() - start) / 1000);
+  }
+  const worst = Math.max(...offs.map(Math.abs));
+  tell(`${worst < 0.5 ? 'ok  ' : 'FAIL'} plays evenly for ${seconds} s: at most ${Math.round(worst * 1000)} ms off`);
+}
+
+async function test() {
+  tell(`browser: ${navigator.userAgent}`);
+  tell(`size: ${innerWidth} x ${innerHeight}, seen: ${document.visibilityState}`);
+  if (!await timed('starts at 60 s', () => player.loadVideoById({ videoId: VIDEO, startSeconds: 60 }), 1)) {
+    tell('test ended early');
+    return;
+  }
+  tell(`position after the start: ${position().toFixed(2)} s of ${player.getDuration()} s`);
+  await drift(8);
+  if (await timed('pauses', () => player.pauseVideo(), 2)) {
+    const at = position();
+    await wait(1000);
+    tell(`${Math.abs(position() - at) < 0.05 ? 'ok  ' : 'FAIL'} stays paused`);
+  }
+  player.seekTo(120, true);
+  await wait(3000);
+  const off = Math.abs(position() - 120);
+  tell(`${off < 0.5 ? 'ok  ' : 'FAIL'} skips while paused: ${Math.round(off * 1000)} ms off, state ${player.getPlayerState()}`);
+  await timed('goes on', () => player.playVideo(), 1);
+  await wait(2000);
+  const start = performance.now();
+  player.seekTo(200, true);
+  await wait(3000);
+  await reaches(1, 10000);
+  const late = 200 + (performance.now() - start) / 1000 - position();
+  tell(`skips while playing: ${Math.round(late * 1000)} ms behind after ${Math.round(performance.now() - start)} ms`);
+  tell(`speeds: ${player.getAvailablePlaybackRates().join(' ')}`);
+  player.pauseVideo();
+  tell('test done');
+}
+
+// What the program's own buttons do.
+const command = (name) => ({
+  test,
+  play: () => player.playVideo(),
+  pause: () => player.pauseVideo(),
+  skip: () => player.seekTo(position() + 30, true),
+})[name]?.();
+
+function onYouTubeIframeAPIReady() {
+  tell('YouTube\'s script has loaded');
+  player = new YT.Player('player', {
+    host: 'https://www.youtube-nocookie.com',
+    width: '100%',
+    height: '100%',
+    playerVars: { origin: location.origin, playsinline: 1, rel: 0 },
+    events: {
+      onReady: () => { tell('the player is ready'); test(); },
+      onStateChange: ({ data }) => {
+        tell(`state ${data}`);
+        waiting = waiting.filter((one) => one.state !== data || one.done(true));
+      },
+      onError: ({ data }) => tell(`FAIL error ${data}`),
+      onAutoplayBlocked: () => tell('FAIL the browser blocked the start'),
+    },
+  });
+}
+addEventListener('securitypolicyviolation', (event) => tell(`refused: ${event.violatedDirective} ${event.blockedURI}`));
+tell(`page of ${location.origin}`);
+if (window.YT?.Player) {
+  onYouTubeIframeAPIReady();
+} else {
+  const script = document.createElement('script');
+  script.src = 'https://www.youtube.com/iframe_api';
+  script.onerror = () => tell('FAIL could not load YouTube\'s script');
+  document.head.append(script);
+}
+</script>
+</html>
