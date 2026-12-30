@@ -222,7 +222,7 @@ class _DiveInterfaceState extends State<DiveInterface> {
             SizedBox(
               width: width,
               child: Padding(
-                padding: EdgeInsets.only(bottom: hasGlass ? 34 : 0),
+                padding: EdgeInsets.only(bottom: hasGlass ? 18 : 0),
                 child: AllChannels(
                   host: host,
                   onOpened: () => setState(() => _isLetterOpen = true),

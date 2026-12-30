@@ -142,7 +142,7 @@ class Bottle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Transform.rotate(
     angle: -0.28,
-    child: Drawing(isFresh ? _fresh : _old, size: const Size(100, 38)),
+    child: Drawing(isFresh ? _fresh : _old, size: const Size(100, 22)),
   );
 }
 
