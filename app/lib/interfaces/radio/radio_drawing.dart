@@ -7,19 +7,21 @@ import 'radio_look.dart';
 
 /// The wall, the shelf and the empty radio, which stand still.
 class RadioCase extends CustomPainter {
-  const RadioCase(this.front);
+  const RadioCase(this.around, {this.corner = 56});
 
-  /// The front of the radio, without the wood below it.
-  final Rect front;
+  /// What is left free around the front of the radio. The wood below it stands in there.
+  final EdgeInsets around;
+
+  /// How round the upper corners are.
+  final double corner;
 
   /// The wood below the front, down to the shelf.
   static const foot = 22.0;
 
-  static const _corner = Radius.circular(56);
-
   @override
   void paint(Canvas canvas, Size size) {
     final Size(:width, :height) = size;
+    final front = around.deflateRect(Offset.zero & size);
     final fill = Paint();
     canvas.drawRect(Offset.zero & size, fill..color = RadioLook.wall);
     fill.color = RadioLook.stripe;
@@ -35,8 +37,8 @@ class RadioCase extends CustomPainter {
       from,
       front.right,
       to,
-      topLeft: _corner,
-      topRight: _corner,
+      topLeft: Radius.circular(corner),
+      topRight: Radius.circular(corner),
       bottomLeft: const Radius.circular(36),
       bottomRight: const Radius.circular(36),
     );
@@ -49,7 +51,8 @@ class RadioCase extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(RadioCase old) => old.front != front;
+  bool shouldRepaint(RadioCase old) =>
+      old.around != around || old.corner != corner;
 }
 
 /// The loudspeaker behind its slats.

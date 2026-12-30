@@ -85,8 +85,8 @@ The first version of the app, for testing calls between a few people.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
 - Turn the whole app into an old radio: turn the needle to look into voice channels, and people
-  glow as they talk. Pick it on a computer in Null9 settings, under Look. "Normal view" at the
-  top always leads back.
+  glow as they talk. Pick it on Windows, Linux or Android in Null9 settings, under Look. "Normal
+  view" at the top always leads back.
 - Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
   messages come in bottles. Pick "Dive" in the same place.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
@@ -215,7 +215,7 @@ The first version of the app, for testing calls between a few people.
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On
   Windows and Linux, the strong noise removal rests while your microphone is closed.
-- Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
+- Use Null9 as a command line. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.
 - Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,

@@ -4314,7 +4314,7 @@ void main() {
       await openSettings(tester);
       expect(find.text('Colors'), findsNothing);
       await tapOn(tester, find.text('Look'));
-      expect(find.text('Night train'), findsOneWidget);
+      expect(find.text('Interface'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Updates'), findsOneWidget);

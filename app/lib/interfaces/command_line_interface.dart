@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import '../theme/palette.dart';
 import '../theme/backdrop.dart';
 import 'app_interface.dart';
 import 'interface_host.dart';
+import 'scene_theme.dart';
 
 final commandLineInterface = AppInterface(
   id: 'command_line',
@@ -19,15 +21,45 @@ final commandLineInterface = AppInterface(
   about: 'Everything by typing, as lines of text.',
   picture: (_) => const _Picture(),
   build: (_, host) => CommandLineView(host: host),
+  phone: PhoneInterface(
+    build: (_, host) => CommandLineView(host: host, isPhone: true),
+    call: _linesOf,
+    page: _linesOf,
+    showsText: true,
+  ),
   showsPages: true,
   leastSize: const Size(800, 600),
 );
 
+/// The person's own colours, in one font and without round corners. Made again only when
+/// they change, because a new theme makes every button fade.
+Palette _linesOf(Settings settings) {
+  final Settings(:look, :showsRoleColours, :showsChannelLooks) = settings;
+  final from = (look, showsRoleColours, showsChannelLooks);
+  if (_lines case (final before, final palette)? when before == from) {
+    return palette;
+  }
+  final palette = Palette.of(
+    look.copyWith(corners: Corners.square, spacing: Spacing.compact),
+    showsRoleColours: showsRoleColours,
+    showsChannelLooks: showsChannelLooks,
+    hasLines: true,
+  );
+  _lines = (from, palette);
+  return palette;
+}
+
+((Look, bool, bool), Palette)? _lines;
+
 /// Channels, messages and the call as lines of text, with a line that takes commands.
 class CommandLineView extends StatefulWidget {
-  const CommandLineView({super.key, required this.host});
+  const CommandLineView({super.key, required this.host, this.isPhone = false});
 
   final InterfaceHost host;
+
+  /// Then the app shows the call below it, and the list of channels makes way for an open
+  /// one.
+  final bool isPhone;
 
   @override
   State<CommandLineView> createState() => _CommandLineViewState();
@@ -40,33 +72,23 @@ class _CommandLineViewState extends State<CommandLineView> {
   /// From this width on, a second channel has room.
   static const _twoChannels = 1600.0;
 
-  late final _writer = LineWriter(widget.host.session);
-  (Look, bool, bool)? _themeFrom;
-  late ThemeData _theme;
+  late final _writer = LineWriter(
+    widget.host.session,
+    isChannelShown: widget.host.isChannelOpen,
+  );
 
   InterfaceHost get _host => widget.host;
+
+  @override
+  void didUpdateWidget(CommandLineView old) {
+    super.didUpdateWidget(old);
+    _writer.isChannelShown = _host.isChannelOpen;
+  }
 
   @override
   void dispose() {
     _writer.dispose();
     super.dispose();
-  }
-
-  /// The person's own colours, in one font and without round corners.
-  ThemeData _linesTheme() {
-    final Settings(:look, :showsRoleColours, :showsChannelLooks) =
-        _host.settings;
-    final from = (look, showsRoleColours, showsChannelLooks);
-    if (from != _themeFrom) {
-      _themeFrom = from;
-      _theme = Palette.of(
-        look.copyWith(corners: Corners.square, spacing: Spacing.compact),
-        showsRoleColours: showsRoleColours,
-        showsChannelLooks: showsChannelLooks,
-        hasLines: true,
-      ).theme;
-    }
-    return _theme;
   }
 
   List<Command> _commands({required bool hasRoomBeside}) {
@@ -125,9 +147,55 @@ class _CommandLineViewState extends State<CommandLineView> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: _linesTheme(),
-    child: LayoutBuilder(builder: (context, box) => _columns(context, box)),
+    data: SceneTheme.themeOf(_linesOf(_host.settings)),
+    child: LayoutBuilder(
+      builder: (context, box) =>
+          widget.isPhone ? _small(context, box) : _columns(context, box),
+    ),
   );
+
+  /// The channels or the open one, and the line below.
+  Widget _small(BuildContext context, BoxConstraints box) {
+    final palette = context.palette;
+    // With a warning about the call there can be very little room. Then all of it scrolls.
+    final least = MediaQuery.textScalerOf(context).scale(220);
+    final height = max(box.maxHeight, least);
+    final view = Material(
+      color: palette.main,
+      child: Column(
+        children: [
+          Expanded(
+            child: _host.isChannelOpen
+                ? Backdrop(child: _host.middle(writer: _writer))
+                : ColoredBox(
+                    color: palette.list,
+                    child: _host.channels(
+                      onSelected: _choose,
+                      hasRoomBeside: false,
+                    ),
+                  ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: height * 0.75),
+            child: CommandLine(
+              session: _host.session,
+              writer: _writer,
+              commands: () => _commands(hasRoomBeside: false),
+              onSent: _onSent,
+              isPhone: true,
+            ),
+          ),
+        ],
+      ),
+    );
+    return SingleChildScrollView(
+      reverse: true,
+      physics: height > box.maxHeight
+          ? null
+          : const NeverScrollableScrollPhysics(),
+      child: SizedBox(height: height, child: view),
+    );
+  }
 
   Widget _columns(BuildContext context, BoxConstraints box) {
     final palette = context.palette;

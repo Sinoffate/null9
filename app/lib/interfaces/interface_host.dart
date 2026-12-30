@@ -43,6 +43,7 @@ class InterfaceHost {
     required this.closePage,
     required this.toggleSoundboard,
     required this.pick,
+    required this.isChannelOpen,
     required this.middle,
     required this.threadBeside,
     required this.channels,
@@ -88,6 +89,9 @@ class InterfaceHost {
 
   /// Runs [CallActions.share], unless its window is open already.
   final Future<void> Function(Future<void> Function() share) pick;
+
+  /// Whether a channel is on screen. On a phone, false while the list stands in its place.
+  final bool isChannelOpen;
 
   /// What the normal view has in its middle: the open channel, or the page, stream or shared
   /// screen that is open in its place. With a [LineWriter], messages are written there instead.
