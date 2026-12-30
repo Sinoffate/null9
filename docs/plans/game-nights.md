@@ -20,7 +20,8 @@ released first. The owner can change the order.
 - **"Ask for players" can start before 0.5.0 is out,** once
   [polls](https://github.com/Sinoffate/null9/issues/477) are merged. It builds on their card and
   changes the same chat code. 0.5.0 does not wait for it.
-- **Work that starts before 0.5.0 is out** stays behind a switch of its own, or waits. The
+- **Work that starts before 0.5.0 is out** stays behind one switch, shared by
+  everything that comes after 0.5.0, or waits. The
   [switch for 0.5.0](step-5-social.md#keeping-it-out-of-040) goes away once 0.4.0 is tagged.
 - **Events with reminders** move here from step 7 of the [roadmap](../roadmap.md), because the
   game night vote ends in one.
@@ -109,7 +110,7 @@ Null9.
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| [#599](https://github.com/Sinoffate/null9/issues/599) Design the screens | `ux-engineer` |  |
+| [#599](https://github.com/Sinoffate/null9/issues/599) Design the screens | `ux-engineer` | |
 | [#600](https://github.com/Sinoffate/null9/issues/600) Game server status, on the server | `infrastructure-engineer` | A trial |
 | [#601](https://github.com/Sinoffate/null9/issues/601) Server room, on the server | `infrastructure-engineer` | [#600](https://github.com/Sinoffate/null9/issues/600), a decision record |
 | [#602](https://github.com/Sinoffate/null9/issues/602) Both in the app | `software-engineer` | [#599](https://github.com/Sinoffate/null9/issues/599), [#600](https://github.com/Sinoffate/null9/issues/600), [#601](https://github.com/Sinoffate/null9/issues/601) |
@@ -187,7 +188,7 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| [#571](https://github.com/Sinoffate/null9/issues/571) Design the screens | `ux-engineer` |  |
+| [#571](https://github.com/Sinoffate/null9/issues/571) Design the screens | `ux-engineer` | |
 | [#577](https://github.com/Sinoffate/null9/issues/577) Photo wall | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
 | [#579](https://github.com/Sinoffate/null9/issues/579) Quote book | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
 | [#581](https://github.com/Sinoffate/null9/issues/581) Achievements | `software-engineer` | [#571](https://github.com/Sinoffate/null9/issues/571) for the app part |
@@ -244,7 +245,7 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| [#573](https://github.com/Sinoffate/null9/issues/573) Design the screens | `ux-engineer` |  |
+| [#573](https://github.com/Sinoffate/null9/issues/573) Design the screens | `ux-engineer` | |
 | [#585](https://github.com/Sinoffate/null9/issues/585) Whiteboard | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573), and the answer of `security-engineer` before boards are stored |
 | [#587](https://github.com/Sinoffate/null9/issues/587) Dice and the list of turns | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
 | [#589](https://github.com/Sinoffate/null9/issues/589) Tournament brackets | `software-engineer` | [#573](https://github.com/Sinoffate/null9/issues/573) for the app part |
@@ -287,7 +288,7 @@ Tokens on a map get their issue once the whiteboard is built.
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| [#575](https://github.com/Sinoffate/null9/issues/575) Design the screens | `ux-engineer` |  |
+| [#575](https://github.com/Sinoffate/null9/issues/575) Design the screens | `ux-engineer` | |
 | [#592](https://github.com/Sinoffate/null9/issues/592) Voice effects | `network-engineer` | A trial, [#575](https://github.com/Sinoffate/null9/issues/575) |
 | [#594](https://github.com/Sinoffate/null9/issues/594) Positional voice | `network-engineer` | A trial, [#575](https://github.com/Sinoffate/null9/issues/575) |
 | [#596](https://github.com/Sinoffate/null9/issues/596) Sound rooms | `software-engineer` | [#575](https://github.com/Sinoffate/null9/issues/575) for the look |
