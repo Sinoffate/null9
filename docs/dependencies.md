@@ -127,6 +127,12 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
+- **Our change to `webrtc-sys`.** This part of the LiveKit Rust kit holds WebRTC. The
+  [patch](../app/share_part/patches/webrtc-sys-0.4.2.patch) puts
+  [two steps of ours](../app/native/av1_frames/README.md) around the encryption, without which
+  encrypted AV1 gives no picture. The same steps are in
+  [our build of the media library](../app/native/webrtc/README.md). Check whether they are still
+  needed when WebRTC or LiveKit can encrypt AV1 themselves.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the

@@ -178,6 +178,9 @@ first.
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
+  person did at once, and ends up with the order that the server gives. No screen opens it yet:
+  the server has no boards so far.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with

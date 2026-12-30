@@ -3,10 +3,12 @@
 mod accounts;
 mod activity;
 mod away;
+mod badges;
 mod cameras;
 mod certificates;
 mod common;
 mod deletion;
+mod direct;
 mod emoji;
 mod files;
 mod friends;

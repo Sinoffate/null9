@@ -288,7 +288,8 @@ fn explain(error: Error) -> String {
         | Error::Blocked { message: m, .. }
         | Error::Conflict(m)
         | Error::Gone(m)
-        | Error::Unavailable(m) => m.into(),
+        | Error::Unavailable(m)
+        | Error::Refused(_, _, m) => m.into(),
         Error::TwoFactorNeeded(_)
         | Error::TwoFactorWrong
         | Error::SecurityKeyWrong
