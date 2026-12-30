@@ -11,6 +11,7 @@ mod files;
 mod invites;
 mod join_sounds;
 mod keys;
+mod limits;
 mod live;
 mod log;
 mod messages;

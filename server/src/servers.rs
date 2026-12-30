@@ -16,6 +16,7 @@ use crate::{
     extract::{Json, Path, present},
     log::Entry,
     permissions::Permissions,
+    role_limits::{Limit, Limits},
     roles::{self, Role},
     spacers::Spacer,
     text, threads,
@@ -59,6 +60,15 @@ pub struct ScreenLimits {
 }
 
 impl ScreenLimits {
+    /// What someone with these limits may send in a server with these ones.
+    pub fn for_person(self, limits: &Limits) -> Self {
+        Self {
+            max_height: limits.lower(Limit::ShareHeight, self.max_height),
+            max_fps: limits.lower(Limit::ShareFps, self.max_fps),
+            max_kbps: limits.lower(Limit::ShareKbps, self.max_kbps),
+        }
+    }
+
     fn check(&self) -> Result<()> {
         // The lowest values that still give a readable picture.
         let rules = [
@@ -82,6 +92,8 @@ pub struct Details {
     server: Server,
     /// What the caller may do in the server as a whole.
     permissions: Permissions,
+    /// The most that the caller's roles let them do. Those of the server apply as well.
+    limits: Limits,
     /// When the caller's timeout ends, if they have one.
     #[serde(with = "time::serde::rfc3339::option")]
     timed_out_until: Option<OffsetDateTime>,
@@ -92,7 +104,7 @@ pub struct Details {
     /// The rows between them that nobody can open.
     spacers: Vec<Spacer>,
     threads: threads::Summary,
-    /// The largest file that can be shared, or null when file sharing is off.
+    /// The largest file that the caller can share, or null when file sharing is off.
     max_file_bytes: Option<i64>,
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
@@ -201,12 +213,16 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let Listed { groups, channels, spacers } = channels::listed(&mut db, &access).await?;
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
     let threads = threads::summary(&mut db, user_id, &visible).await?;
-    let max_file_bytes = app.files.as_ref().map(|store| store.config.max_file_bytes);
+    let max_file_bytes = app.files.as_ref().map(|store| {
+        let own = access.limits.get(Limit::FileBytes);
+        own.map_or(store.config.max_file_bytes, |own| own.min(store.config.max_file_bytes))
+    });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
+        limits: access.limits,
         timed_out_until: access.timed_out_until,
         roles,
         groups,

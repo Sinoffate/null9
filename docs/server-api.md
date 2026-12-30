@@ -334,7 +334,7 @@ see it, in the account, the profile and the list of members:
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
 | `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `turn_off_join_sounds` |
 | `GET /servers/{server}/bans` | | `view_bans` |
-| `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
+| `PUT /servers/{server}/bans/{user}` | `reason`?, `minutes`? | `ban_members`. To make a ban end sooner, `undo_bans` too |
 | `DELETE /servers/{server}/bans/{user}` | | `undo_bans` |
 | `GET /servers/{server}/invites` | | `create_invites`. Others' need `manage_invites` too |
 | `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1), `role_id`? | `create_invites`. With a role, also being allowed to give it |
@@ -346,8 +346,8 @@ see it, in the account, the profile and the list of members:
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
-`channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
+`owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
+`channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
@@ -360,6 +360,16 @@ unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
+
+### Bans
+
+With `minutes`, a ban ends by itself after that time, at most 5,256,000 (10 years). Without,
+it lasts until someone undoes it, as every ban from before does. In the list of bans, `until`
+is when it ends, or `null`.
+
+- A ban that has ended is gone from the list. The person may come back with an invite.
+- Banning someone again replaces the reason and the end. Making it end sooner is a way of
+  undoing it, so that needs `undo_bans` too.
 
 ### Invites that give a role
 
@@ -443,8 +453,8 @@ or name of a person.
 | `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
 | `owner_changed`, `server_created` | |
 | `join_sound_turned_off`, `join_sound_allowed` | |
-| `member_banned` | `reason`, `was_member`. Also what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
-| `member_unbanned` | `reason` and `banned_at` of the ban |
+| `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
+| `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
@@ -452,9 +462,9 @@ or name of a person.
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `theme_removed` | None. Only when someone takes out another person's theme |
-| `role_created` | `name`, `permissions`, and `color` if it has one |
+| `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
-| `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `color`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -484,8 +494,8 @@ of it. Otherwise only the owner and administrators still see them.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`?, `knows_parts`?, `color`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `position`?, `color`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `knows_parts`?, `color`?, `limits`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `knows_parts`?, `expected_permissions`?, `position`?, `color`?, `limits`?, `expected_limits`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -556,6 +566,48 @@ it also covered has names of its own:
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke` belongs to none either, but
   any app can change it.
+
+### Limits for roles
+
+A role can also say how much its people may do. `limits` in a role holds the ones it sets:
+
+| Name | The most | From, to | Goes with |
+| --- | --- | --- | --- |
+| `timeout_minutes` | Length of a timeout | 1, 40,320 | `time_out_members` |
+| `ban_minutes` | Length of a ban. With it, nobody can ban for good | 1, 5,256,000 | `ban_members` |
+| `file_bytes` | Size of one file | 1 | `attach_files` |
+| `all_files_bytes` | Size of all the person's files in this server | 1 | `attach_files` |
+| `temporary_channels` | Temporary channels that one person has at a time | 1, 50 | `make_temporary_channels` |
+| `invite_uses` | Uses of an invite | 1, 1000 | `create_invites` |
+| `invite_hours` | How long an invite lasts | 1, 720 | `create_invites` |
+| `share_height` | Height of a shared picture | 360, 8640 | `share_screen` |
+| `share_fps` | Its frames per second | 5, 480 | `share_screen` |
+| `share_kbps` | Its speed | 250, 500,000 | `share_screen` |
+
+- **Which counts.** Only roles that set a limit count, also one that doesn't give the
+  permission, and the highest value wins. Without any, only the server's own limit applies,
+  which nobody ever passes. To hold everyone to a limit, set it on the role that everyone has.
+  The owner and administrators have only the server's limits.
+- **Yours.** `limits` in `GET /servers/{server}` has those that count for the caller. It is
+  missing on older servers, which have no such limits. `access_changed` tells when to load it
+  again.
+- **Shares.** The server can't look inside encrypted video, so the app has to apply the three
+  for a share itself. Nothing may rely on them.
+- **Changing.** `limits` in a request holds only the ones to change, and `null` takes one away.
+  So an app never changes a limit that it does not know. `expected_limits` holds what the same
+  ones were when the person started. If one is something else by now, the answer is `409` and
+  nothing is saved.
+- **Nobody passes on more than their own.** Someone with a limit can't set a higher one or take
+  one away, and can't allow what it is about in a role without a limit. They also can't lift a
+  person above it by giving, taking or deleting a role, or with an invite. That is `403`.
+- **In a channel.** Limits are for the whole server. An override that allows something in a
+  channel takes only the permission.
+- Limits count when something is made. A timeout, ban or invite from before stays as it is.
+
+`PATCH /servers/{server}/roles/{role}?dry_run=true` saves nothing, and answers with the
+`people` for whom something would change: `user_id`, what they `gained` and `lost` in the server
+as a whole, and the limits that change for them in `old_limits` and `new_limits`, where `null`
+means none. `more_people` is true when there are more than the 200 that are listed.
 
 ## Channels
 
@@ -755,7 +807,11 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `override_for_everyone` | The override for everyone |
 | `roles` | The roles in `role_ids` allow it. An empty list means that none does |
 
-`preview` gives the `permissions` that a role or person has in the server, and in each of
+`access` also has `limits`, one entry for each [limit](#limits-for-roles): its name in `limit`, the `most`
+that their roles allow in the whole server, and the `role_ids` that settle it. Without a limit
+`most` is `null`.
+
+`preview` gives the `permissions` and `limits` that a role or person has in the server, and the `permissions` in each of
 the `channels` they can see.
 
 All of these leave out channels that the person asking cannot see. Apps say so every
@@ -957,7 +1013,9 @@ server never sees call keys.
 sharing a screen. `null` means no limit, and all three start that way. The app must
 apply them before a share starts, and again when `server_updated` arrives. They spare
 the owner's connection, but a changed app could ignore them: the media server cannot
-see inside encrypted video. Setting `screen_limits` replaces all three.
+see inside encrypted video. In the answer of a call or a share, each is the lower of the server's
+and the one in the person's own [`limits`](#limits-for-roles). Elsewhere they are the server's alone, and
+the app compares them with `share_height`, `share_fps` and `share_kbps` itself. Setting `screen_limits` replaces all three.
 
 **Cameras.** `camera_limits` of a server holds `max_cameras`, how many may be on in one call,
 from 0 to 25, and `max_height`, the most lines of a picture, from 180 to 2160 or `null` for no
