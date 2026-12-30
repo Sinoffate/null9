@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axum::http::StatusCode;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -13,6 +14,12 @@ use crate::{
     permissions::Permissions,
     role_limits::{Limit, Limits, limit_columns},
 };
+
+const READ_ONLY: Error = Error::Refused(
+    StatusCode::FORBIDDEN,
+    "read_only",
+    "Only moderators can write in this server for now. Try again later.",
+);
 
 pub struct Access {
     pub server_id: Uuid,
@@ -32,6 +39,8 @@ pub struct Access {
     removed_from: Vec<Uuid>,
     /// Those where a moderator stopped their camera.
     no_camera_in: Vec<Uuid>,
+    /// Whether a lockdown leaves writing to moderators.
+    is_read_only: bool,
     /// What their roles allow, without regard to a timeout.
     from_roles: Permissions,
     /// The overrides that apply to this person, by the id of the channel or group.
@@ -86,9 +95,11 @@ impl Access {
         server_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
-        type Found = (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+        type Found = (Uuid, bool, Option<OffsetDateTime>, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
+                 EXISTS (SELECT FROM lockdowns d WHERE d.server_id = s.id AND d.read_only
+                       AND d.until > clock_timestamp()),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
                        AND l.user_id = m.user_id AND l.kind = 'muted'),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
@@ -126,8 +137,11 @@ impl Access {
         });
         let built = Self::build(db, server_id, people.collect()).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
-            let (user_id, is_owner, until, muted_in, removed_from, no_camera_in) = found;
+            let (user_id, is_owner, until, is_read_only, muted_in, removed_from, no_camera_in) =
+                found;
             if !is_owner {
+                access.is_read_only = is_read_only;
+                access.server = access.server & !access.closed(access.server);
                 if until.is_some() {
                     access.timed_out_until = until;
                     access.server = access.server & Permissions::TIMED_OUT;
@@ -222,6 +236,7 @@ impl Access {
             server,
             limits,
             timed_out_until: None,
+            is_read_only: false,
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
             removed_from: Vec::new(),
@@ -268,8 +283,22 @@ impl Access {
         self.require_in(group_id, permission)
     }
 
+    /// What a lockdown takes from someone who would hold these permissions in a place.
+    fn closed(&self, held: Permissions) -> Permissions {
+        if self.is_read_only && !held.contains(Permissions::MANAGE_MESSAGES) {
+            held & Permissions::WRITING
+        } else {
+            Permissions::NONE
+        }
+    }
+
     /// Only for the id of a channel or group that is known to be in this server.
     fn at(&self, place: Uuid) -> Permissions {
+        let held = self.without_lockdown(place);
+        held & !self.closed(held)
+    }
+
+    fn without_lockdown(&self, place: Uuid) -> Permissions {
         let held = if self.from_roles == Permissions::ALL {
             Permissions::ALL
         } else {
@@ -333,6 +362,9 @@ impl Access {
             && self.can_view(channel_id)
         {
             return Reason::Timeout;
+        }
+        if self.closed(self.without_lockdown(channel_id)).contains(permission) {
+            return Reason::Lockdown;
         }
         if self.can_view(channel_id) {
             if permission == Permissions::SPEAK && self.is_muted_in(channel_id) {
@@ -420,6 +452,11 @@ impl Access {
     }
 
     pub fn require(&self, permission: Permissions) -> Result<()> {
+        let lost = self.closed(self.from_roles);
+        let is_the_reason = lost.has_any(permission) && self.from_roles.contains(permission);
+        if is_the_reason && self.timed_out_until.is_none() {
+            return Err(READ_ONLY);
+        }
         require(self.server, permission)
     }
 
@@ -429,6 +466,9 @@ impl Access {
         let held = self.at(place);
         if !held.contains(Permissions::VIEW_CHANNEL) {
             return Err(Error::NotFound);
+        }
+        if !held.contains(permission) && self.without_lockdown(place).contains(permission) {
+            return Err(READ_ONLY);
         }
         require(held, permission)
     }
@@ -463,6 +503,8 @@ pub enum Reason {
     Removed,
     /// They are timed out, whatever else would apply.
     Timeout,
+    /// Only moderators can write now.
+    Lockdown,
     Override(Layer),
     /// These roles allow it. None of them means that it was never given.
     Roles(Vec<Uuid>),
@@ -700,9 +742,10 @@ mod tests {
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
-        // `Access` reads the limits of roles, which came later and change no permission.
-        let limits = crate::MIGRATOR.iter().find(|m| m.version == 44).unwrap();
-        for migration in before.into_iter().chain([limits]) {
+        // `Access` reads the limits of roles and lockdowns. Both came later and change no
+        // permission.
+        let read_too = crate::MIGRATOR.iter().filter(|m| [44, 79].contains(&m.version));
+        for migration in before.into_iter().chain(read_too) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }
         set_up(&db).await;

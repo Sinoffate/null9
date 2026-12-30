@@ -29,6 +29,7 @@ wording:
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
+| 403 | `joining_paused`, `read_only` | See [lockdown](#lockdown) |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -387,6 +388,10 @@ see it, in the account, the profile and the list of members:
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
+| `POST /servers/{server}/lockdown` | `minutes`, `read_only`? (false) | `lock_down` |
+| `PATCH /servers/{server}/lockdown` | `minutes`?, `read_only`? | `lock_down` |
+| `DELETE /servers/{server}/lockdown` | | `lock_down` |
+| `GET /servers/{server}/joined-lately?hours=&before=` | | `lock_down` |
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
@@ -395,6 +400,7 @@ see it, in the account, the profile and the list of members:
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel).
+`lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
 and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
@@ -447,6 +453,34 @@ leave, and delete their own messages.
 - Leaving the server and coming back does not end it.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
+
+### Lockdown
+
+Against a raid, a server can stop taking new people for a while, and leave writing to
+moderators.
+
+- It lasts from 1 minute to 3 days (4,320 minutes) and ends by itself, also after the server was
+  restarted. `POST` starts one, and answers `409` if one is on already. `PATCH` changes it, with
+  `minutes` counted from now. `DELETE` ends it early. Without one, both answer `404`.
+- **Joining** is always paused, for new accounts too. It answers `403` with the code
+  `joining_paused`, and invites are neither used up nor deleted. Someone who is banned, or whose
+  invite doesn't work, hears that instead. The answer never says why joining is paused or until when.
+- **Writing** is left to moderators if `read_only` is true: people with `manage_messages` in the
+  channel, administrators and the owner. For everyone else, `send_messages` and `attach_files`
+  are missing from `permissions` as long as it lasts, and `access` gives `lockdown` as the reason.
+  Messages, replies, edits, files and themes answer `403` with the code `read_only`. Reading,
+  reactions, deleting one's own messages and calls go on.
+- Roles and overrides stay as they are, so its end brings back exactly what was there.
+- `lockdown` in `GET /servers/{server}` has `until`, `read_only` and `started_by`, for every
+  member. `started_by` is `null` for anyone without `lock_down`, and after that account was deleted.
+- `server_updated` and `access_changed` announce that it started, changed or was ended early. No
+  live event announces that the time is up, so the app loads the server again at that moment.
+
+`joined-lately` lists members who joined within `hours`, up to 168 (a week), which is also what
+leaving it out means. Newest first, 50 at a time, as `joined` and `has_more`. For the next ones,
+pass the last `seq` as `before`. Each has `user_id`, `username`, `display_name`, `joined_at`,
+`seq`, and the `invite_id` they used and who made it, `invited_by`. Those two are `null` if it isn't
+known, as for whoever made the server.
 
 ### Themes
 
@@ -531,6 +565,8 @@ or name of a person.
 | `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
 | `timeout_ended` | `until` and `reason` of the timeout |
+| `lockdown_started`, `lockdown_ended` | `until`, `read_only`. One that ends by itself adds no entry |
+| `lockdown_changed` | Changed: `until`, `read_only` |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
@@ -660,12 +696,15 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `lock_down`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
+- `lock_down` lets someone stop the whole server from taking new people, and from writing, for up
+  to 3 days. Of the roles a server starts with, none has it, but the ready-made one for
+  moderators does. See [lockdown](#lockdown).
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
 - `give_badges` covers making, changing and deleting [badges](#badges) too. At first only the owner
@@ -708,8 +747,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke` and `give_badges` belong to none either, but
-  any app can change them.
+  screen, and denied it wherever `share_screen` was denied. `poke`, `give_badges` and `lock_down`
+  belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -877,7 +916,8 @@ The server works through these in order, and a later step beats an earlier one:
 4. the override for the person
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
-timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
+timeout, a [lockdown](#lockdown), a mute, a stopped camera and being taken out of a call can only
+take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
   of its own. A new channel in a group follows it, unless it is created with
@@ -943,6 +983,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
+| `lockdown` | Only moderators can write during the [lockdown](#lockdown) |
 | `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |

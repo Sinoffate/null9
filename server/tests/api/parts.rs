@@ -228,6 +228,16 @@ impl Scene {
                 assert_eq!(who.delete(&path).await.status == 204, may);
                 made
             }
+            "lock_down" => {
+                let path = format!("{server}/lockdown");
+                let started = who.post(&path, json!({ "minutes": 5 })).await;
+                assert_eq!(who.delete(&path).await.status == 204, started.status == 201);
+                assert_eq!(
+                    who.get(&format!("{server}/joined-lately")).await.status == 200,
+                    started.status == 201
+                );
+                started
+            }
             "view_log" => who.get(&format!("{server}/log")).await,
             "mute_members" | "take_out_members" => {
                 let what = if permission == "mute_members" { "mute" } else { "removal" };
@@ -374,7 +384,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 50);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 51);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

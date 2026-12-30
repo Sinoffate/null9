@@ -18,6 +18,7 @@ mod join_sounds;
 mod keys;
 mod limits;
 mod live;
+mod lockdown;
 mod log;
 mod messages;
 mod notifications;
