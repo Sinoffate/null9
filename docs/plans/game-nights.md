@@ -1,0 +1,298 @@
+# Game nights and hanging out
+
+Nineteen features that the project owner picked on 30 December 2026, in five small releases
+after 0.5.0. **This is a proposal. Nothing of it is built.** Each release gets its issues, with
+an owner and a "done when" line for each, when its turn comes. The owner can change the order.
+
+## The five releases
+
+| Release | Features | Why together |
+| --- | --- | --- |
+| **0.5.1 Game night** | [Ask for players](#ask-for-players), [game night vote](#game-night-vote), [team splitter](#team-splitter), [session timer](#session-timer) | They need only the Null9 server and parts that exist: messages, notifications, temporary channels and moving people |
+| **0.5.2 Home server** | [Game server status](#game-server-status), [server room](#server-room), [Now on Plex](#now-on-plex) | They reach other servers of the group, so `security-engineer` checks them as one |
+| **0.5.3 Memories** | [Photo wall](#photo-wall), [quote book](#quote-book), [achievements](#achievements), [celebrations](#celebrations), [group stats](#group-stats) | Pages that the server keeps for a group, with the same rules for taking things out |
+| **0.5.4 The table** | [Whiteboard](#whiteboard), [dice and tabletop](#dice-and-tabletop), [tournament brackets](#tournament-brackets) | The tabletop map is a whiteboard with tokens |
+| **0.5.5 Sound** | [Voice effects](#voice-effects), [positional voice](#positional-voice), [sound rooms](#sound-rooms), [shared music](#shared-music) | They change what people hear in a call, and need trials on real computers |
+
+- **Fixes in between** take the next free number, so these numbers can move up.
+- **"Ask for players" can start before 0.5.0 is out,** behind its
+  [switch](step-5-social.md#keeping-it-out-of-040). It waits for nothing. 0.5.0 does not wait for it.
+- **Events with reminders** move here from step 7 of the [roadmap](../roadmap.md), because the
+  game night vote ends in one.
+- **Trials for 0.5.5 can run early,** next to other work, because they decide what is possible.
+
+## Rules for all of them
+
+- Everything stays on the group's own server. No new company is contacted, except where a feature
+  below says so.
+- An older app shows something readable instead of a card it does not know, as with polls.
+- What the server newly keeps about a person is deleted with their account, and goes into the
+  table in [children's privacy](../childrens-privacy.md).
+- Pages about people show nobody who did not agree. Anyone can take out what is about them.
+- [Streamer mode](../security-model.md#streamer-mode) hides the addresses of game servers.
+- `ux-engineer` draws the screens of a release before its app part is built, for desktop and
+  Android.
+
+## 0.5.1 Game night
+
+### Ask for players
+
+"Who's up for a game?" as a card in a text channel.
+
+- **What it does:** someone names a game, how many people they need, and "now" or a time. Others
+  press "I'm in", and can take it back. When it is full, or when the person who asked presses
+  "Start", the card gets a voice channel, and everyone who is in gets a notification with a button
+  to join it.
+- **The channel** is a temporary one if the person who asked may make those. If not, they pick one
+  that exists.
+- **Nobody is put into a call,** and no microphone opens, until they press the button.
+- **With the [shared game list](https://github.com/Sinoffate/null9/pull/541),** the app offers games
+  that people here have in common. It works without the list: any name can be typed.
+- **It ends** when it starts, when the person takes it back, or 2 hours after its time.
+- **Left out:** finding strangers, ranks, and requests that repeat.
+
+### Game night vote
+
+- **What it does:** someone picks up to 10 games and up to 10 times. People choose every one that
+  suits them. When the vote ends, the game and the time with the most votes become an event. The
+  person who made the vote decides a tie.
+- **An event** has a title, a time, a voice channel, and a list of who comes. Everyone sees the time
+  in their own time zone. Those who come get a reminder 15 minutes before, and can turn that off.
+- **Events also work without a vote.**
+- **Needs:** [polls](https://github.com/Sinoffate/null9/issues/477), and a new permission to make
+  events.
+- **Left out:** events that repeat, and links to other calendars. Both can follow.
+
+### Team splitter
+
+- **What it does:** someone in a voice channel picks the number of teams and presses "Shuffle".
+  They can drag people between teams before anything happens. "Split up" moves each team to a
+  temporary channel of its own. "Bring everyone back" returns them.
+- **Needs:** `move_members`, which exists. Someone without it can still shuffle and show the teams.
+- **Someone who shares their screen or streams** is asked first, because moving would end it.
+- **Bringing back** only moves people who are still in a team's channel. It works after a restart
+  of the server too.
+- **Left out:** teams by skill. Null9 does not rate people.
+
+### Session timer
+
+- **What it does:** a countdown in a voice channel that everyone there sees, with a sound at the
+  end. It can repeat, for rounds and breaks.
+- **The server keeps only when it ends.** Each app counts down by the server's clock, in the way
+  that [watching together](https://github.com/Sinoffate/null9/pull/530) measures it.
+- **Everyone in the channel can start one.** The person who started it, or someone with
+  `move_members`, can stop it. Each person can turn the sound off.
+- **Left out:** talking time for each person.
+
+## 0.5.2 Home server
+
+### Game server status
+
+- **What it does:** a panel with the group's own game servers: up or down, how many people play,
+  the map if the game says it, and "Join".
+- **Which games:** Minecraft Java answers [a status request](https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping)
+  with the number of players. Many games on Steam answer
+  [Valve's server queries](https://developer.valvesoftware.com/wiki/Server_queries). A trial has to
+  show which of the group's games do, Valheim among them. Others only show "up" or "down", or
+  nothing.
+- **"Join"** opens Steam at that server, for games that support
+  [Steam's link](https://developer.valvesoftware.com/wiki/Steam_browser_protocol). The link needs a
+  numeric address, not a name. We found no documented link for Minecraft Java, so there the button
+  copies the address.
+- **The Null9 server asks no game server itself.** If people could enter addresses in the app, a
+  stolen admin account could use the Null9 server to search the host's home network. So the host
+  lists the game servers in a file on the machine. A small separate program asks only those, and
+  writes the answers to a folder that the Null9 server reads. It holds no secret and no control over
+  Docker.
+- **Names of players stay hidden** unless the host turns them on, because some of them may not use
+  Null9. Nothing is stored.
+- **Left out:** public server lists, and history.
+
+### Server room
+
+- **What it does:** "Restart" next to a game server in that panel. The app first says who is
+  playing, and asks.
+- **Who may:** a new permission that only the owner of the server has at first. Every restart is in
+  the server's log, with the name of who did it.
+- **Needs a decision record and a close look from `security-engineer`,** because whoever controls
+  Docker controls the machine. The proposal follows
+  [decision 0012](../decisions/0012-server-updates-from-the-app.md):
+  - A second program, off by default, holds that control. It has no network and is separate from
+    the one that asks for the status.
+  - The host lists on the machine which containers it may restart. The app can't add one.
+  - The Null9 server can only leave an empty file with the number of a listed server. So someone who
+    took over the Null9 server could restart those game servers, and nothing else.
+  - It only restarts, and each server at most once in 10 minutes.
+- **We looked at a ready-made [filter for Docker](https://github.com/Tecnativa/docker-socket-proxy).**
+  Its switch for restarts also allows stopping and killing, and we found no way to limit it to
+  some containers.
+- **Left out:** starting and stopping, consoles, settings, backups, and game servers that don't run in
+  Docker.
+
+### Now on Plex
+
+- **What it does:** a "New on Plex" shelf with what was added lately, a notification for people who
+  want one, and "Watch together".
+- **Each person's own app asks Plex,** with the sign-in from
+  [watching together](https://github.com/Sinoffate/null9/pull/530). So the Null9 server never
+  contacts Plex or holds a sign-in, and nobody sees titles from a library they can't open.
+- **It posts nothing by itself.** Anyone can press "Tell the channel" to post a title.
+- **Why not a post from the server:** Plex can report new titles to an address by
+  [webhooks](https://support.plex.tv/articles/115002267687-webhooks/). They belong to a whole
+  account and also report what people play. The page describes no signature to check. The other way
+  is the owner's Plex sign-in on the Null9 server, which #530 rules out.
+- **Needs:** the Plex part of [#529](https://github.com/Sinoffate/null9/issues/529), and a trial.
+
+## 0.5.3 Memories
+
+### Photo wall
+
+- **What it does:** "Put on the wall" on a picture in a channel. The wall shows them by month, and
+  one from this day a year ago.
+- **Who sees a picture:** only people who can see the channel it comes from.
+- **The person who posted it** is told, and can take it off. Deleting the message does so too.
+- **Video clips** show as a file to download at first, because the app does not play video files.
+- **Left out:** albums, editing, and finding faces.
+
+### Quote book
+
+- **What it does:** "Save as a quote" on a message, or typing what someone said, with who and when.
+  There is a page of quotes, and a button for a random one.
+- **The person quoted** is told, and can take it out for good.
+- A quote from a message follows who can see its channel. A typed one is for all members.
+- **Never from the sound of a call.** People type it.
+
+### Achievements
+
+- **What it does:** badges that the group makes up, with a name, an emoji and a reason. They show on
+  a person's profile in that server.
+- **Who may** make and give them: a new permission. A person can hide or refuse a badge.
+- **Left out:** badges that Null9 gives by watching what people do.
+
+### Celebrations
+
+- **What it does:** a person can add a day of the year with a few words of their own. On that day,
+  the server's channel for it shows a small celebration. A year as a member can count too, if
+  that person turns it on.
+- **The app never asks for a birthday or a year.** [Our rules](../childrens-privacy.md#rules-for-every-feature)
+  forbid asking for a birth date. A person picks any day they like, and what to call it.
+- **Off until someone adds a day.** Nobody can add one for another person.
+
+### Group stats
+
+- **What it does:** hours together in calls, most-played games and the longest calls.
+- **Off for everyone until they join in.** The app shows first what is counted. Only time with at
+  least two people who joined in counts, and only from then on.
+- **What the server keeps:** a total for each game and month, a total for each person and month, and the ten longest
+  calls with the names of those who joined in. No list of who was with whom, and no times of day.
+- **Games** count only if the person also [shows which game they play](../security-model.md#which-game-someone-plays).
+- **Leaving the stats** deletes that person's totals and takes their name off the calls.
+- **This changes a promise.** Today the server never stores which game someone plays. So
+  `security-engineer` has to agree, and the security model has to say so.
+
+## 0.5.4 The table
+
+### Whiteboard
+
+- **What it does:** a board in a voice channel, next to shares and cameras. Pen, lines, shapes, text,
+  an eraser, a pointer that fades, and a picture as background, such as a map. People see each
+  other draw. A board can be kept, and saved as a picture.
+- **Who may draw:** those who may write in that channel. Each person can undo their own strokes. Who
+  made the board, or someone with `manage_messages`, can clear it.
+- **The server keeps the board and can read it,** like messages in a channel. Otherwise nobody who
+  comes later could see it. The app says so, and does not show "Encrypted" on it.
+- **Limits** on strokes, size and speed keep one person from slowing down everyone. The server
+  accepts only the shapes it knows.
+- **Later:** drawing on a shared screen, in step 6, can use the same tools. It needs its own look at
+  encryption, because a share is hidden from the server.
+- **Left out:** endless boards, sticky notes, and several pages.
+
+### Dice and tabletop
+
+- **What it does:** dice such as `2d6+3` that everyone sees fall, a list of whose turn it is, and
+  tokens on a whiteboard with a grid. One person can be the game master, with rolls that only they
+  see.
+- **The server rolls,** so nobody can change their app to roll better. The host could.
+- **Left out:** character sheets, the rules of particular games, and hiding parts of the map.
+
+### Tournament brackets
+
+- **What it does:** a bracket for up to 32 people or teams, where the loser is out, or a table where
+  everyone plays everyone. It says who plays next, and tells them.
+- **Results:** the person who runs it enters them, or lets players do that. A wrong one can be
+  corrected until the next match has a result.
+- **Teams** can come from the [team splitter](#team-splitter).
+- **Left out:** a second chance for losers, prizes, and reading scores from games.
+
+## 0.5.5 Sound
+
+### Voice effects
+
+- **What it does:** a higher or lower voice, a radio and a robot, with a test that plays it back
+  before anyone hears it. A key can turn it on and off.
+- **It runs on the speaker's own device,** after the noise removal and before the encryption.
+- **Others see a small sign** while someone uses one. While two people
+  [compare codes](../call-keys.md) by voice, the app turns it off.
+- **Changing the pitch takes time.** The [target](step-2-voice-proof.md) of 120 ms from mouth to ear still holds. A trial measures the delay
+  first. Radio and robot need almost none.
+- **Left out:** sounding like a certain person.
+
+### Positional voice
+
+- **What it does:** a person places the others around themselves on a small picture, and hears each
+  from that side. It is for headphones.
+- **Only on the listener's device.** Nobody else sees where they put people.
+- **Needs a trial:** the media library has to play each voice at its own place without more delay.
+- **Left out:** positions from inside a game.
+
+### Sound rooms
+
+- **What it does:** a voice channel can have a mood: rain, a tavern or the hum of a spaceship.
+- **Each app plays it by itself,** so it uses no upload and is not part of the call. Each person sets
+  how loud it is, or turns it off. It gets quieter while someone speaks.
+- **Who may** set it: those who can change the channel's sound.
+- **Needs:** sounds that we make ourselves, or with a licence that lets us pass them on.
+- **Left out:** the group's own long recordings.
+
+### Shared music
+
+One queue for a voice channel. People add songs, change the order and vote to skip. It keeps
+everyone in step as [watching together](https://github.com/Sinoffate/null9/pull/530) does.
+
+What each service allows, read on 30 December 2026:
+
+| From | Can it work? |
+| --- | --- |
+| **Plex music** | **Yes, as the first source.** Each person's app plays its own copy, with their own Plex account that can open the library. [Plex's page on its pass](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/) says that music in its own music app needs none. It does not mention other apps |
+| **YouTube** | **Only as a video that people can see.** YouTube [forbids](https://developers.google.com/youtube/terms/developer-policies) taking the sound out of a video, and playing from a player that is not on the screen the person is looking at. So a YouTube song opens the player from watching together, and stops for whoever hides it, such as someone in a game |
+| **Spotify** | **No.** Its [rules for apps](https://developer.spotify.com/policy) forbid playing to several listeners at once, combining Spotify with another service, and mixing it with other sound. Apps in its development mode are also limited to [five people](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) |
+
+- **For Spotify, the way is its own [Jam](https://support.spotify.com/pg/article/jam/):** someone starts
+  one in Spotify and posts the link in Null9. The music plays in Spotify's app. Everyone who joins
+  from afar needs Premium. Null9 needs no new part for that.
+- **Each person sets how loud the music is.** It gets quieter while someone speaks.
+- **The server** keeps the queue, and never the music. It can read the titles that people add.
+- **Needs:** the server's record and the Plex part of
+  [#529](https://github.com/Sinoffate/null9/issues/529).
+- **Left out:** uploading songs, because whoever runs the server would pass on copies.
+- **Works today:** one person can share the sound of a program with everyone.
+
+## What needs an answer first
+
+From `security-engineer`:
+
+1. Are the two separate programs in [0.5.2](#052-home-server) the right split, and may the Null9 server
+   pick a listed game server by number?
+2. Should a restart ask for the password again? The worst it can do is end a game.
+3. Is it enough that each person's app reads what is new on Plex, with their own sign-in?
+4. May [group stats](#group-stats) be stored as described, for people who joined in?
+5. Does a day of the year, without asking for a birthday, keep to the rules on children's privacy?
+6. Is a [whiteboard](#whiteboard) that the server can read acceptable, if the app says so?
+
+Not known yet:
+
+- **Plex's current terms** could not be opened from here. Someone reads them before anything of Plex
+  is built, as #530 says.
+- **Which game servers the group runs,** and whether they run in Docker.
+- **Nothing was tried.** What this page says about other services comes from their own pages and from
+  the Minecraft wiki.
