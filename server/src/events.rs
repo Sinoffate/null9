@@ -87,6 +87,10 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person was given a badge, lost one, or answered on another device.
+    BadgesChanged {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +103,8 @@ pub enum Event {
     EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound, status or text about themselves.
+    /// A new display name, picture, join sound, status, text about themselves or badge
+    /// that they show.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,
