@@ -70,26 +70,28 @@ class _DiveInterfaceState extends State<DiveInterface> {
       if (!mounted || !_scroll.hasClients) return;
       final place = _scroll.position;
       final top = now.$2 * band;
-      if (top >= place.pixels &&
-          top + band <= place.pixels + place.viewportDimension) {
-        return;
-      }
-      final to = (top - (place.viewportDimension - band) / 2).clamp(
-        0.0,
-        place.maxScrollExtent,
-      );
-      if (isFirst || MediaQuery.disableAnimationsOf(context)) {
-        _scroll.jumpTo(to);
-      } else {
-        unawaited(
-          _scroll.animateTo(
-            to,
-            duration: const Duration(milliseconds: 900),
-            curve: Curves.easeInOut,
-          ),
-        );
-      }
+      final isSeen =
+          top >= place.pixels - 1 &&
+          top + band <= place.pixels + place.viewportDimension + 1;
+      if (!isSeen) _goTo(top - band, band, isAtOnce: isFirst);
     });
+  }
+
+  /// Scrolls to the room nearest to [offset], so that every room in view is whole.
+  void _goTo(double offset, double band, {bool isAtOnce = false}) {
+    final last = _scroll.position.maxScrollExtent;
+    final to = ((offset / band).round() * band).clamp(0.0, last);
+    if (isAtOnce || MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(to);
+      return;
+    }
+    unawaited(
+      _scroll.animateTo(
+        to,
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeInOut,
+      ),
+    );
   }
 
   void _pick(Channel channel) {
@@ -182,6 +184,9 @@ class _DiveInterfaceState extends State<DiveInterface> {
             ],
           ),
         ),
+        const IgnorePointer(
+          child: RepaintBoundary(child: CustomPaint(painter: WavesPainter())),
+        ),
       ],
     ),
   );
@@ -194,7 +199,9 @@ class _DiveInterfaceState extends State<DiveInterface> {
       final hasMore = all.length > fits;
       final openId = host.textChannel?.id;
       return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: hasGlass
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           for (final channel in firstChannels(
@@ -214,9 +221,12 @@ class _DiveInterfaceState extends State<DiveInterface> {
           if (hasMore)
             SizedBox(
               width: width,
-              child: AllChannels(
-                host: host,
-                onOpened: () => setState(() => _isLetterOpen = true),
+              child: Padding(
+                padding: EdgeInsets.only(bottom: hasGlass ? 34 : 0),
+                child: AllChannels(
+                  host: host,
+                  onOpened: () => setState(() => _isLetterOpen = true),
+                ),
               ),
             ),
         ],
@@ -252,56 +262,155 @@ class _DiveInterfaceState extends State<DiveInterface> {
       if (rooms.isEmpty) {
         return const Center(child: Text('There is no voice channel here.'));
       }
-      final band = max(_grown(context, 152), box.maxHeight / rooms.length);
+      final least = _grown(context, 152);
+      final hasMore = least * rooms.length > box.maxHeight;
+      final more = hasMore ? _grown(context, 40) : 0.0;
+      // Only whole ones, so that no button is cut in half at the edge.
+      final fits = hasMore
+          ? max(1, (box.maxHeight - more) ~/ least)
+          : rooms.length;
+      final band = max(
+        hasMore && fits == 1 ? least : 0.0,
+        (box.maxHeight - more) / fits,
+      );
       _follow(rooms, band);
-      final callId = host.session.callChannel?.id;
-      return SceneMotion(
-        // So that a quiet sea costs nothing.
-        isLively:
-            callId != null &&
-            host.session
-                .callers(callId)
-                .keys
-                .any((id) => host.session.isTalkingIn(callId, id)),
-        builder: (context, time) => SingleChildScrollView(
-          controller: _scroll,
-          child: SizedBox(
-            height: band * rooms.length,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      painter: SeaPainter(
-                        bands: rooms.length,
-                        bandHeight: band,
-                      ),
+      final water = _water(rooms, band, box.maxWidth, beside);
+      return Column(
+        children: [
+          Expanded(child: water),
+          if (hasMore)
+            SizedBox(
+              height: more,
+              child: Padding(
+                padding: EdgeInsets.only(right: beside),
+                child: _MoreRooms(
+                  scroll: _scroll,
+                  band: band,
+                  rooms: rooms.length,
+                  fits: fits,
+                  onTurn: (by) =>
+                      _goTo(_scroll.offset + by * fits * band, band),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _water(List<Channel> rooms, double band, double width, double beside) {
+    final callId = host.session.callChannel?.id;
+    // The reef and the wreck stand where nobody swims.
+    double? decorAt(int index) {
+      if (index >= rooms.length) return null;
+      final from = width - beside - SeaPainter.decor - 16;
+      final swimmers = host.session.callers(rooms[index].id).length;
+      return from < 250 + swimmers * (band - 12) * 1.5 ? null : from;
+    }
+
+    return SceneMotion(
+      // So that a quiet sea costs nothing.
+      isLively:
+          callId != null &&
+          host.session
+              .callers(callId)
+              .keys
+              .any((id) => host.session.isTalkingIn(callId, id)),
+      builder: (context, time) => SingleChildScrollView(
+        controller: _scroll,
+        child: SizedBox(
+          height: band * rooms.length,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: SeaPainter(
+                      bands: rooms.length,
+                      bandHeight: band,
+                      reefAt: decorAt(1),
+                      wreckAt: decorAt(2),
                     ),
                   ),
                 ),
-                Padding(
-                  padding: EdgeInsets.only(right: beside),
-                  child: Column(
-                    children: [
-                      for (final (index, room) in rooms.indexed)
-                        SizedBox(
-                          key: ValueKey(room.id),
-                          height: band,
-                          child: _Band(
-                            host: host,
-                            room: room,
-                            depth: _depths[min(index, _depths.length - 1)],
-                            places: _places[room.id] ??= Places(),
-                            time: time,
-                          ),
+              ),
+              Padding(
+                padding: EdgeInsets.only(right: beside),
+                child: Column(
+                  children: [
+                    for (final (index, room) in rooms.indexed)
+                      SizedBox(
+                        key: ValueKey(room.id),
+                        height: band,
+                        child: _Band(
+                          host: host,
+                          room: room,
+                          depth: _depths[min(index, _depths.length - 1)],
+                          places: _places[room.id] ??= Places(),
+                          time: time,
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Says that there are rooms out of sight, and leads to them.
+class _MoreRooms extends StatelessWidget {
+  const _MoreRooms({
+    required this.scroll,
+    required this.band,
+    required this.rooms,
+    required this.fits,
+    required this.onTurn,
+  });
+
+  final ScrollController scroll;
+  final double band;
+  final int rooms;
+  final int fits;
+
+  /// Goes one page down with 1, and one up with -1.
+  final ValueChanged<int> onTurn;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: scroll,
+    builder: (context, _) {
+      final at = scroll.hasClients && scroll.position.hasPixels
+          ? scroll.offset / band
+          : 0.0;
+      final above = (at - 0.05).ceil().clamp(0, max(0, rooms - fits)).toInt();
+      final below = max(0, rooms - fits - (at + 0.05).floor());
+      Widget turn(int by, int count, IconData icon, String where) =>
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: DiveLook.ink,
+              iconColor: DiveLook.yellow,
+              minimumSize: const Size(48, 36),
+            ),
+            onPressed: () => onTurn(by),
+            icon: Icon(icon, size: 20),
+            label: Text(
+              '$count more ${count == 1 ? 'room' : 'rooms'} $where',
+              style: DiveLook.label.copyWith(fontSize: 16),
+            ),
+          );
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          spacing: 12,
+          children: [
+            if (above > 0) turn(-1, above, Icons.arrow_upward, 'above'),
+            if (below > 0) turn(1, below, Icons.arrow_downward, 'below'),
+          ],
         ),
       );
     },
@@ -374,10 +483,7 @@ class _BottleOf extends StatelessWidget {
                     style: DiveLook.label.copyWith(fontSize: 17, color: ink),
                   ),
                 ),
-                if (hasGlass) ...[
-                  const SizedBox(height: 6),
-                  Bottle(isFresh: isFresh),
-                ],
+                if (hasGlass) Bottle(isFresh: isFresh),
               ],
             ),
           ),
@@ -498,6 +604,9 @@ class _Band extends StatelessWidget {
       final fits = max(1, box.maxWidth ~/ least);
       final hasMore = all.length > fits;
       final shown = places.pick(all, hasMore ? max(1, fits - 1) : fits);
+      final colours = coloursOf([
+        for (final caller in all) caller.id,
+      ], DiveLook.fish.length);
       final width = (box.maxWidth / (shown.length + (hasMore ? 1 : 0))).clamp(
         least,
         box.maxHeight * 1.5,
@@ -518,6 +627,7 @@ class _Band extends StatelessWidget {
                 caller: caller,
                 child: _Swimmer(
                   caller,
+                  colour: colours[caller.id]!,
                   time: time,
                   height: (box.maxHeight * 0.55).clamp(76.0, 130.0),
                 ),
@@ -546,18 +656,30 @@ class _Band extends StatelessWidget {
 }
 
 class _Swimmer extends StatelessWidget {
-  const _Swimmer(this.caller, {required this.time, required this.height});
+  const _Swimmer(
+    this.caller, {
+    required this.colour,
+    required this.time,
+    required this.height,
+  });
 
   final SceneCaller caller;
   final ValueNotifier<double> time;
 
   final double height;
 
+  /// The place of the colour in [DiveLook.fish].
+  final int colour;
+
   @override
   Widget build(BuildContext context) {
     final body = caller.isMe
         ? Submarine(scale: height / Submarine.size.height)
-        : Fish(userId: caller.id, scale: height / Fish.size.height);
+        : Fish(
+            userId: caller.id,
+            colour: colour,
+            scale: height / Fish.size.height,
+          );
     final start = steadyNumber(caller.id) % 7;
     return Column(
       mainAxisSize: MainAxisSize.min,

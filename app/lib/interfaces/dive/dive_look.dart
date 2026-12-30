@@ -6,7 +6,9 @@ import '../../theme/palette.dart';
 /// Every colour and font of the dive. They are its own and not those of the theme, because
 /// the sea is the point of it.
 abstract final class DiveLook {
-  static const duskTop = Color(0xFF4A2A63), duskLow = Color(0xFFB4506A);
+  static const duskTop = Color(0xFF4A2A63),
+      duskLow = Color(0xFFB4506A),
+      horizon = Color(0xFFFF9A6B);
 
   /// The water from the surface to the bottom.
   static const water = [
@@ -34,7 +36,10 @@ abstract final class DiveLook {
     Color(0xFFE3B1F7),
     Color(0xFFF5D062),
     Color(0xFF86E0D2),
-    Color(0xFFE59A9A),
+    Color(0xFFFFB45C),
+    Color(0xFFF07F96),
+    Color(0xFF9FE0A0),
+    Color(0xFFB9A8FF),
   ];
 
   static const _font = 'Baloo 2';

@@ -110,7 +110,10 @@ void main() {
         find.text('Person number 29 is recording this call.').hitTestable(),
         findsOne,
       );
-      expect(find.textContaining(' more').hitTestable(), findsOne);
+      expect(
+        find.textContaining(RegExp('^and .* more')).hitTestable(),
+        findsOne,
+      );
     });
   }
 
@@ -152,6 +155,24 @@ void main() {
       'deep15': {'ann': {}},
     });
     expect(figureOf('ann').hitTestable(), findsOne);
+
+    // Both ways out of here are in words, and stop at whole rooms.
+    final below = find.textContaining('more rooms below');
+    expect(find.textContaining('more rooms above').hitTestable(), findsOne);
+    while (below.evaluate().isNotEmpty) {
+      await tester.tap(below);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Deep 19').hitTestable(), findsOne);
+    expect(it.session.callChannel!.id, 'deep15');
+  });
+
+  test('Neighbours never look the same while there are colours left', () {
+    final ids = [for (var n = 0; n < 12; n++) 'person $n'];
+    expect(coloursOf(ids, 12).values.toSet(), hasLength(12));
+    expect(coloursOf(ids.reversed, 12), coloursOf(ids, 12));
+    expect(coloursOf([...ids, 'one more'], 12), hasLength(13));
+    expect(coloursOf([ids.first], 12)[ids.first], steadyNumber(ids.first) % 12);
   });
 
   testDesktop('Without voice channels it still opens', (tester) async {

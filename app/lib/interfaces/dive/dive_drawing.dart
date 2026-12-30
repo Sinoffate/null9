@@ -11,9 +11,18 @@ Color _darker(Color colour) =>
 
 /// The fish that someone is, always the same one.
 class Fish extends StatelessWidget {
-  const Fish({super.key, required this.userId, required this.scale});
+  const Fish({
+    super.key,
+    required this.userId,
+    required this.colour,
+    required this.scale,
+  });
 
+  /// Decides what kind of fish it is.
   final String userId;
+
+  /// The place of the colour in [DiveLook.fish].
+  final int colour;
   final double scale;
 
   static const size = Size(150, 96);
@@ -22,9 +31,7 @@ class Fish extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final number = steadyNumber(userId);
-    final kind = number % 3;
-    final colour = (number ~/ 3) % DiveLook.fish.length;
+    final kind = steadyNumber(userId) % 3;
     return Drawing(
       _made[colour * 3 + kind] ??= _shapes(kind, DiveLook.fish[colour]),
       size: size,
@@ -135,13 +142,22 @@ class Bottle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Transform.rotate(
     angle: -0.28,
-    child: Drawing(isFresh ? _fresh : _old, size: const Size(100, 74)),
+    child: Drawing(isFresh ? _fresh : _old, size: const Size(100, 38)),
   );
 }
 
 /// The sky and the sea with a band for each room, darker the deeper it is.
 class SeaPainter extends CustomPainter {
-  const SeaPainter({required this.bands, required this.bandHeight});
+  const SeaPainter({
+    required this.bands,
+    required this.bandHeight,
+    this.reefAt,
+    this.wreckAt,
+  });
+
+  /// Where the reef and the wreck begin, or null where people need the place.
+  final double? reefAt;
+  final double? wreckAt;
 
   final int bands;
   final double bandHeight;
@@ -162,6 +178,15 @@ class SeaPainter extends CustomPainter {
         : water;
   }
 
+  /// How wide the reef and the wreck are.
+  static const decor = 210.0;
+
+  /// Beams of the evening sun in the first layer.
+  static final _light = Shape.fill(
+    'M300 0L210 186H330L380 0ZM620 0L560 186H720L710 0ZM930 0L960 186H1080L1010 0Z',
+    const Color(0xFF3FBCC2),
+    opacity: 0.13,
+  );
   static final _reef = [
     Shape.fill(
       'M230 180C226 140 250 130 246 96C262 120 256 150 262 180ZM262 180'
@@ -173,13 +198,13 @@ class SeaPainter extends CustomPainter {
       DiveLook.sponge,
     ),
     Shape.fill(
-      'M880 180C850 180 850 144 880 144C884 120 920 120 924 144'
-      'C956 144 956 180 924 180Z',
+      'M390 180C360 180 360 144 390 144C394 120 430 120 434 144'
+      'C466 144 466 180 434 180Z',
       DiveLook.sponge,
     ),
     Shape.fill(
-      'M960 180C964 130 944 120 950 86C974 112 966 130 978 144'
-      'C986 120 1002 116 1000 90C1016 130 994 150 996 180Z',
+      'M480 180C484 130 464 120 470 86C494 112 486 130 498 144'
+      'C506 120 522 116 520 90C536 130 514 150 516 180Z',
       DiveLook.coral,
     ),
   ];
@@ -221,22 +246,26 @@ class SeaPainter extends CustomPainter {
         ..close();
       canvas.drawPath(edge, fill);
     }
-    void put(List<Shape> shapes, int band, double x, double strength) {
+    canvas
+      ..save()
+      ..clipRect(Rect.fromLTWH(0, 0, size.width, bandHeight - 12))
+      ..scale(size.width / 1440, bandHeight / 186);
+    _light.paint(canvas);
+    canvas.restore();
+    void put(List<Shape> shapes, int band, double x) {
       canvas
         ..save()
-        ..translate(x, (band + 1) * bandHeight - 182)
-        ..saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, strength));
+        ..translate(x, (band + 1) * bandHeight)
+        ..scale(decor / 270)
+        ..translate(-300, -182);
       for (final shape in shapes) {
         shape.paint(canvas);
       }
-      canvas
-        ..restore()
-        ..restore();
+      canvas.restore();
     }
 
-    // Dim, because people and their names swim in front.
-    if (bands > 1) put(_reef, 1, size.width * 0.05, 0.34);
-    if (bands > 2) put(_wreck, 2, size.width * 0.16, 0.5);
+    if (reefAt case final x? when bands > 1) put(_reef, 1, x);
+    if (wreckAt case final x? when bands > 2) put(_wreck, 2, x);
     final floor = size.height;
     canvas.drawPath(
       Path()
@@ -270,10 +299,13 @@ class SeaPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SeaPainter old) =>
-      old.bands != bands || old.bandHeight != bandHeight;
+      old.bands != bands ||
+      old.bandHeight != bandHeight ||
+      old.reefAt != reefAt ||
+      old.wreckAt != wreckAt;
 }
 
-/// The evening sky with the first waves.
+/// The evening sky.
 class DuskPainter extends CustomPainter {
   const DuskPainter();
 
@@ -286,10 +318,26 @@ class DuskPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [DiveLook.duskTop, DiveLook.duskLow],
+          colors: [DiveLook.duskTop, DiveLook.duskLow, DiveLook.horizon],
+          stops: [0, 0.6, 1],
         ).createShader(sky),
     );
-    final top = size.height - 10;
+  }
+
+  @override
+  bool shouldRepaint(DuskPainter old) => false;
+}
+
+/// The first waves, in front of what floats in them.
+class WavesPainter extends CustomPainter {
+  const WavesPainter();
+
+  /// How high the water stands in this.
+  static const height = 26.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = size.height - height + 8;
     final waves = Path()..moveTo(0, top);
     for (var x = 0.0; x < size.width; x += 240) {
       waves
@@ -304,5 +352,5 @@ class DuskPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(DuskPainter old) => false;
+  bool shouldRepaint(WavesPainter old) => false;
 }
