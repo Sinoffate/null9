@@ -14,6 +14,7 @@ class ServerAddress {
         !_host.hasMatch(uri.host) ||
         !const {'http', 'https'}.contains(uri.scheme) ||
         uri.userInfo.isNotEmpty ||
+        (uri.hasPort && (uri.port < 1 || uri.port > 65535)) ||
         !const {'', '/'}.contains(uri.path) ||
         uri.hasQuery ||
         uri.hasFragment) {
@@ -97,8 +98,32 @@ class Invitation {
         'Paste the whole invite, like voice.example.org#code.',
       );
     }
-    return Invitation(ServerAddress.parse(address), rest.single.trim());
+    return Invitation(
+      ServerAddress.parse(
+        address.replaceFirstMapped(_page, (match) => '${match[1]}'),
+      ),
+      rest.single.trim(),
+    );
   }
+
+  /// Reads a link that the page of an invite gives to the app. Null for anything that is not
+  /// exactly one, because any page or program can open such a link.
+  static Invitation? fromLink(String link) {
+    final match = _link.firstMatch(link);
+    if (match == null) return null;
+    try {
+      return Invitation(ServerAddress.parse('https://${match[1]}'), match[2]!);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// The page of an invite on a server, for whoever pastes its whole address.
+  static final _page = RegExp(r'^(https?://[^/?]+)/invite$');
+
+  static final _link = RegExp(
+    r'^null9://([A-Za-z0-9.:[\]-]{1,260})/invite#([A-Za-z0-9_-]{16,64})$',
+  );
 
   final ServerAddress address;
   final String code;

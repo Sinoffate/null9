@@ -6,4 +6,8 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
-Nothing yet.
+## New people
+
+- **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says
+  which server it is for, and asks before it contacts it. You can also paste the whole address
+  of that page.
