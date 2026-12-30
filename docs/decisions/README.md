@@ -25,3 +25,4 @@ decision, and what follows from it.
 | [0015](0015-finer-permissions.md) | Add TeamSpeak's level of control with named settings | Accepted |
 | [0016](0016-direct-messages-with-mls.md) | Encrypt direct messages with MLS, one line for each conversation | Proposed |
 | [0018](0018-reports-copy-and-serious-ones-to-the-host.md) | Keep a copy of what is reported, and send the most serious reports only to the host | Proposed |
+| [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
