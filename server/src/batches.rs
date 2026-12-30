@@ -26,7 +26,7 @@ const SHARED_FOR: Duration = Duration::from_secs(1);
 pub struct Row {
     pub seq: i64,
     pub kind: String,
-    /// Set for messages, tasks and tournaments, which only people who can see the channel may get.
+    /// Set for messages, tasks, tournaments and the like, which only people who can see the channel may get.
     pub channel_id: Option<Uuid>,
     pub subject_id: Option<Uuid>,
 }

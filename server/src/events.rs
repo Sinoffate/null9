@@ -15,6 +15,7 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
@@ -107,6 +108,17 @@ pub enum Personal {
     TaskSeen {
         task_id: Uuid,
     },
+    /// Something broke, and the person should know. Goes to whoever has the role or was put in
+    /// charge.
+    IncidentOpened {
+        server_id: Uuid,
+        channel_id: Uuid,
+        incident_id: Uuid,
+    },
+    /// Such news is not new to the person any more: they saw it, or it is over.
+    IncidentSeen {
+        incident_id: Uuid,
+    },
     /// A match of the person's can be played now.
     MatchReady {
         channel_id: Uuid,
@@ -165,6 +177,11 @@ pub enum Event {
         channel: Uuid,
         task: Uuid,
     },
+    /// Its timeline, or who is in charge. Beginning and ending also change channels.
+    IncidentChanged {
+        channel: Uuid,
+        incident: Uuid,
+    },
     /// Made, changed or deleted.
     TournamentChanged {
         channel: Uuid,
@@ -195,6 +212,9 @@ impl Event {
                 ("message_updated", Some(channel), Some(message))
             }
             Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::IncidentChanged { channel, incident } => {
+                (INCIDENT_CHANGED, Some(channel), Some(incident))
+            }
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
@@ -251,6 +271,15 @@ pub async fn wake_user(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
 pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal) -> Result<()> {
     let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
     notify(db, format!("personal:{user_id}:{change}")).await
+}
+
+/// The same for many at once.
+pub async fn tell_people(db: &mut PgConnection, people: &[Uuid], change: Personal) -> Result<()> {
+    let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
+    let query =
+        "SELECT pg_notify($1, 'personal:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id";
+    sqlx::query(query).bind(CHANNEL).bind(people).bind(change).execute(db).await?;
+    Ok(())
 }
 
 /// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,

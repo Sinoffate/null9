@@ -66,6 +66,8 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     tasks: Bucket<Uuid>,
+    incidents: Bucket<Uuid>,
+    incident_changes: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     plans: Bucket<Uuid>,
@@ -125,6 +127,8 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             tasks: Bucket::new(20.0, 0.5),
+            incidents: Bucket::new(3.0, 1.0 / 600.0),
+            incident_changes: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
@@ -249,6 +253,16 @@ impl Limits {
     /// Making or changing one, which can notify someone.
     pub fn task(&self, user: Uuid) -> Result<()> {
         self.tasks.take(user)
+    }
+
+    /// Opening one makes two channels and calls people from everywhere.
+    pub fn incident(&self, user: Uuid) -> Result<()> {
+        self.incidents.take(user)
+    }
+
+    /// Everything else about them: the timeline, taking over, ending and opening again.
+    pub fn incident_change(&self, user: Uuid) -> Result<()> {
+        self.incident_changes.take(user)
     }
 
     /// Every app that can see the channel hears of each change.

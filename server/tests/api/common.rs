@@ -33,6 +33,8 @@ pub const DOMAIN: &str = "voice.example.org";
 pub const SETUP_CODE: &str = "test-setup-code-1234";
 /// Nothing listens there, as when the media server is down.
 const NO_MEDIA: &str = "http://127.0.0.1:9";
+/// Without a media server at all.
+const NO_CALLS: &str = "";
 
 pub struct TestServer {
     pub address: SocketAddr,
@@ -120,6 +122,10 @@ impl TestServer {
         Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
     }
 
+    pub async fn start_without_calls(db: PgPool) -> Self {
+        Self::start_with(db, 200_000, NO_CALLS, true, roomy()).await
+    }
+
     async fn start_with(
         db: PgPool,
         max_file_bytes: i64,
@@ -132,7 +138,7 @@ impl TestServer {
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
             trusted_proxies: vec![[127, 0, 0, 1].into()],
-            calls: Some(CallConfig {
+            calls: (url != NO_CALLS).then(|| CallConfig {
                 public_url: "wss://calls.example".into(),
                 url: url.into(),
                 api_key: "test-key".into(),

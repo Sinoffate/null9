@@ -29,6 +29,7 @@ use crate::{
     events::{self, Personal, Wake},
     extract::Query,
     health::{self, Warning},
+    incidents,
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
@@ -73,6 +74,9 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// What broke, where the person should know. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incidents: Vec<incidents::Notice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -282,8 +286,12 @@ impl Phone {
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } | Personal::EventNews | Personal::TaskGiven { .. } => {
-                true
+            Personal::ThreadFollowed { .. }
+            | Personal::EventNews
+            | Personal::TaskGiven { .. }
+            | Personal::IncidentOpened { .. } => true,
+            Personal::IncidentSeen { incident_id } => {
+                self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
             }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
@@ -335,6 +343,7 @@ impl Phone {
             notices: find(&mut db, user_id, self.streams).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            incidents: incidents::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,

@@ -46,6 +46,7 @@ mod extract;
 mod files;
 mod friends;
 pub mod health;
+mod incidents;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -424,6 +425,14 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/servers/{server}/incidents", post(incidents::open))
+        .route("/incidents/{incident}", get(incidents::show))
+        .route("/incidents/{incident}/seen", put(incidents::mark_seen))
+        .route("/incidents/{incident}/entries", post(incidents::add_entry))
+        .route("/incidents/{incident}/entries/{entry}", delete(incidents::remove_entry))
+        .route("/incidents/{incident}/in-charge", put(incidents::take_over))
+        .route("/incidents/{incident}/end", post(incidents::end))
+        .route("/incidents/{incident}/open-again", post(incidents::open_again))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))

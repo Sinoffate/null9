@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
+    incidents,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
@@ -322,6 +323,7 @@ pub async fn remove_member(
         .execute(&mut *db)
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
+    incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(Some(Had { joined_at, roles, invites: invites.rows_affected() }))

@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axum::http::StatusCode;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -13,6 +14,12 @@ use crate::{
     permissions::Permissions,
     role_limits::{Limit, Limits, limit_columns},
 };
+
+pub const CLOSED: Error = Error::Refused(
+    StatusCode::FORBIDDEN,
+    "closed",
+    "This is over, so nobody can write here any more.",
+);
 
 pub struct Access {
     pub server_id: Uuid,
@@ -32,6 +39,8 @@ pub struct Access {
     removed_from: Vec<Uuid>,
     /// Those where a moderator stopped their camera.
     no_camera_in: Vec<Uuid>,
+    /// The channels of the server where nobody can write, whoever they are: see `incidents`.
+    closed: Vec<Uuid>,
     /// What their roles allow, without regard to a timeout.
     from_roles: Permissions,
     /// The overrides that apply to this person, by the id of the channel or group.
@@ -86,7 +95,8 @@ impl Access {
         server_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
-        type Found = (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+        type Found =
+            (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
@@ -94,7 +104,9 @@ impl Access {
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
                        AND l.user_id = m.user_id AND l.kind = 'removed'),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
-                       AND l.user_id = m.user_id AND l.kind = 'camera_stopped')
+                       AND l.user_id = m.user_id AND l.kind = 'camera_stopped'),
+                 ARRAY(SELECT channel_id FROM incidents i WHERE i.server_id = s.id
+                       AND i.ended_at IS NOT NULL)
              FROM servers s JOIN members m ON m.server_id = s.id
              LEFT JOIN timeouts t ON t.server_id = s.id AND t.user_id = m.user_id
                  AND t.until > clock_timestamp()
@@ -126,7 +138,8 @@ impl Access {
         });
         let built = Self::build(db, server_id, people.collect()).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
-            let (user_id, is_owner, until, muted_in, removed_from, no_camera_in) = found;
+            let (user_id, is_owner, until, muted_in, removed_from, no_camera_in, closed) = found;
+            access.closed = closed;
             if !is_owner {
                 if until.is_some() {
                     access.timed_out_until = until;
@@ -154,7 +167,12 @@ impl Access {
         .await?;
         // Nobody has the nil id, so no exceptions apply.
         let person = Person { user_id: Uuid::nil(), is_owner: false, roles };
-        Self::build(db, server_id, vec![person]).await?.pop().ok_or(Error::NotFound)
+        let mut access =
+            Self::build(&mut *db, server_id, vec![person]).await?.pop().ok_or(Error::NotFound)?;
+        let closed =
+            "SELECT channel_id FROM incidents WHERE server_id = $1 AND ended_at IS NOT NULL";
+        access.closed = sqlx::query_scalar(closed).bind(server_id).fetch_all(db).await?;
+        Ok(access)
     }
 
     /// In the same order as `people`.
@@ -225,6 +243,7 @@ impl Access {
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
             removed_from: Vec::new(),
+            closed: Vec::new(),
             from_roles: server,
             overrides: HashMap::new(),
             roles,
@@ -268,8 +287,24 @@ impl Access {
         self.require_in(group_id, permission)
     }
 
+    /// Whether the channel is closed for writing.
+    fn is_closed(&self, channel_id: Uuid) -> bool {
+        self.closed.contains(&channel_id)
+    }
+
+    /// For changes to what a channel holds that take none of `Permissions::WRITING`. Those that
+    /// do are refused by `require_in`.
+    pub fn require_open(&self, channel_id: Uuid) -> Result<()> {
+        if self.is_closed(channel_id) { Err(CLOSED) } else { Ok(()) }
+    }
+
     /// Only for the id of a channel or group that is known to be in this server.
     fn at(&self, place: Uuid) -> Permissions {
+        let held = self.at_if_open(place);
+        if self.is_closed(place) { held & !Permissions::WRITING } else { held }
+    }
+
+    fn at_if_open(&self, place: Uuid) -> Permissions {
         let held = if self.from_roles == Permissions::ALL {
             Permissions::ALL
         } else {
@@ -325,6 +360,12 @@ impl Access {
                 .map(|r| r.id)
                 .collect::<Vec<_>>()
         };
+        if Permissions::WRITING.contains(permission)
+            && self.is_closed(channel_id)
+            && self.at_if_open(channel_id).contains(permission)
+        {
+            return Reason::Closed;
+        }
         if self.is_owner {
             return Reason::Owner;
         }
@@ -430,6 +471,9 @@ impl Access {
         if !held.contains(Permissions::VIEW_CHANNEL) {
             return Err(Error::NotFound);
         }
+        if !held.contains(permission) && self.at_if_open(place).contains(permission) {
+            return Err(CLOSED);
+        }
         require(held, permission)
     }
 
@@ -453,6 +497,8 @@ impl Access {
 }
 
 pub enum Reason {
+    /// Nobody can write in the channel, whoever they are.
+    Closed,
     Owner,
     /// These roles make them an administrator.
     Administrator(Vec<Uuid>),
@@ -700,9 +746,10 @@ mod tests {
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
-        // `Access` reads the limits of roles, which came later and change no permission.
-        let limits = crate::MIGRATOR.iter().find(|m| m.version == 44).unwrap();
-        for migration in before.into_iter().chain([limits]) {
+        // `Access` reads the limits of roles and which channels are closed. Both came later and
+        // change no permission.
+        let read_too = crate::MIGRATOR.iter().filter(|m| [44, 85].contains(&m.version));
+        for migration in before.into_iter().chain(read_too) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }
         set_up(&db).await;

@@ -319,11 +319,36 @@ pub async fn delete_empty(app: &App, seen: &Seen, now: Instant) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use sqlx::PgPool;
 
     use super::*;
     use crate::config::{CallConfig, Config};
+
+    /// Its media server never answers.
+    pub fn app_with_calls(db: PgPool) -> App {
+        let calls = CallConfig {
+            public_url: String::new(),
+            url: "http://127.0.0.1:9".into(),
+            api_key: String::new(),
+            api_secret: String::new(),
+            signing_key: None,
+        };
+        let config = Config {
+            listen: ([127, 0, 0, 1], 0).into(),
+            trusted_proxies: Vec::new(),
+            calls: Some(calls),
+            files: None,
+            max_emoji_bytes: 0,
+            about: Default::default(),
+            setup_code: None,
+            two_factor_key: None,
+            update_dir: None,
+            domain: None,
+            machine: crate::health::Machine::real(None, None, None),
+        };
+        App::new(db, config)
+    }
 
     fn guest(channel_id: Uuid, user: u128, most: i32) -> Guest {
         let user_id = Uuid::from_u128(user);
@@ -372,27 +397,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let calls = CallConfig {
-            public_url: String::new(),
-            url: "http://127.0.0.1:9".into(),
-            api_key: String::new(),
-            api_secret: String::new(),
-            signing_key: None,
-        };
-        let config = Config {
-            listen: ([127, 0, 0, 1], 0).into(),
-            trusted_proxies: Vec::new(),
-            calls: Some(calls),
-            files: None,
-            max_emoji_bytes: 0,
-            about: Default::default(),
-            setup_code: None,
-            two_factor_key: None,
-            update_dir: None,
-            domain: None,
-            machine: crate::health::Machine::real(None, None, None),
-        };
-        let app = App::new(db.clone(), config);
+        let app = app_with_calls(db.clone());
         let left = async || -> Vec<Uuid> {
             sqlx::query_scalar("SELECT id FROM channels ORDER BY id").fetch_all(&db).await.unwrap()
         };

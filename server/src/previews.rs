@@ -85,6 +85,7 @@ pub async fn explain(
         .map(|(permission, name)| {
             let allowed = person.channel(channel_id).contains(permission);
             let (decided_by, role_ids) = match person.reason(channel_id, permission) {
+                Reason::Closed => ("closed", vec![]),
                 Reason::Owner => ("owner", vec![]),
                 Reason::Administrator(roles) => ("administrator", roles),
                 Reason::CannotView => ("cannot_view", vec![]),

@@ -71,6 +71,7 @@ permissions! {
     MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
+    OPEN_INCIDENTS = 58, "open_incidents";
 }
 
 impl Permissions {
@@ -194,6 +195,12 @@ impl Permissions {
             | Self::CHANGE_CHANNEL_SOUND.0,
     );
 
+    /// What nobody has in a channel that is closed for writing, not even the owner. Taking
+    /// something away takes none of these.
+    pub const WRITING: Self = Self(
+        Self::SEND_MESSAGES.0 | Self::ATTACH_FILES.0 | Self::ADD_REACTIONS.0 | Self::PIN_MESSAGES.0,
+    );
+
     /// All that is left to someone during a timeout.
     pub const TIMED_OUT: Self = Self::VIEW_CHANNEL;
 
@@ -243,7 +250,10 @@ impl Rules {
     pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
         // These came later and are no part of anything. An app that doesn't know them sends them
         // back as they were, so for these the names do say what the person meant.
-        let later = Permissions::POKE | Permissions::GIVE_BADGES | Permissions::MAKE_EVENTS;
+        let later = Permissions::POKE
+            | Permissions::GIVE_BADGES
+            | Permissions::MAKE_EVENTS
+            | Permissions::OPEN_INCIDENTS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -319,7 +329,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 52);
+        assert_eq!(Permissions::ALL.each().count(), 53);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -327,10 +337,10 @@ mod tests {
             | Permissions::POKE;
         // Planning events is new too, but it also lets someone change those of others.
         let new = everyone | Permissions::MAKE_EVENTS;
-        // Nobody but the owner and administrators has this one until someone gives it to them.
-        let nobody = Permissions::GIVE_BADGES;
+        // Nobody but the owner and administrators has these until someone gives them.
+        let nobody = Permissions::GIVE_BADGES | Permissions::OPEN_INCIDENTS;
         for (permission, name) in
-            Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && *p != nobody)
+            Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();

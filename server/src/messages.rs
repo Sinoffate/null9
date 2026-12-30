@@ -18,6 +18,7 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::{self, File},
+    incidents::{self, WriteUp},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -60,6 +61,12 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// In the timeline of its channel, where something broke.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub in_timeline: bool,
+    /// It says how something broken was sorted out. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_up: Option<sqlx::types::Json<WriteUp>>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -87,6 +94,12 @@ macro_rules! select_messages {
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 EXISTS (SELECT FROM incident_entries e WHERE e.message_id = m.id) AS in_timeline,
+                 (SELECT json_build_object('began_at', w.began_at, 'ended_at', w.ended_at,
+                         'place', CASE WHEN i.id IS NOT NULL THEN json_build_object(
+                             'incident', i.id, 'channel', i.channel_id, 'server', i.server_id) END)
+                     FROM incident_write_ups w LEFT JOIN incidents i ON i.id = w.incident_id
+                     WHERE w.message_id = m.id) AS write_up,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -235,7 +248,7 @@ async fn load_page(
     if !forwards {
         messages.reverse();
     }
-    reactions::fill(db, &mut messages, Some(viewer)).await?;
+    fill(db, &mut messages, Some(viewer)).await?;
     Ok(Messages { messages, has_more })
 }
 
@@ -249,8 +262,18 @@ pub async fn by_ids(
         .bind(ids)
         .fetch_all(&mut *db)
         .await?;
-    reactions::fill(db, &mut messages, viewer).await?;
+    fill(db, &mut messages, viewer).await?;
     Ok(messages)
+}
+
+/// Adds what depends on who gets to see them.
+async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
+    reactions::fill(&mut *db, messages, viewer).await?;
+    match viewer {
+        Some(viewer) => incidents::fill_write_ups(db, messages, viewer).await,
+        // `live` does it for each of them.
+        None => Ok(()),
+    }
 }
 
 /// One that is certain to exist.
@@ -446,7 +469,7 @@ pub async fn update(
 }
 
 /// Erases the text, files, reactions and pin at once, and what tasks copied from it. An empty
-/// record stays so that threads hold together and apps that were offline learn of it.
+/// record stays so that threads and timelines hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -478,6 +501,7 @@ pub async fn delete(
             .execute(&mut *tx)
             .await?;
         pins::remove(&mut tx, message_id).await?;
+        incidents::forget_message(&mut tx, access.server_id, message_id).await?;
         for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
             events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
         }
@@ -560,7 +584,7 @@ pub async fn search(
     .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
-    reactions::fill(&mut db, &mut messages, Some(caller.user_id)).await?;
+    fill(&mut db, &mut messages, Some(caller.user_id)).await?;
     Ok(Json(Messages { messages, has_more }))
 }
 

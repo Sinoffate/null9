@@ -26,6 +26,7 @@ use crate::{
     config::CallConfig,
     error::{Error, Result},
     extract::{Json, Path, Query},
+    incidents,
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
     servers::ScreenLimits,
@@ -90,6 +91,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     };
     temporary::require_seat(&app, &mut db, &access, channel_id).await?;
     temporary::note_joining(&mut db, channel_id).await?;
+    incidents::note_joining(&mut db, channel_id).await?;
 
     drop(db);
     if let Some(media) = &app.media {
@@ -356,7 +358,7 @@ impl OldWhispers {
 
 /// A call that has been empty for this long is over. Shorter than that, and people may
 /// only have lost their connection.
-const OVER_AFTER: Duration = Duration::from_secs(30);
+pub const OVER_AFTER: Duration = Duration::from_secs(30);
 
 /// Longer than anyone asks about in `Seen::is_over`.
 const REMEMBER: Duration = EMPTY_FOR;

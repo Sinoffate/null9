@@ -90,6 +90,8 @@ enum ToApp {
         task: Option<ChangedTask>,
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
+        #[serde(flatten)]
+        incident: Option<ChangedIncident>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -133,6 +135,13 @@ enum ToApp {
 struct ChangedTournament {
     channel_id: Uuid,
     tournament_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedIncident {
+    channel_id: Uuid,
+    incident_id: Uuid,
 }
 
 /// The app loads it again if it shows it.
@@ -704,6 +713,8 @@ impl Feed {
                 .iter()
                 .filter(|row| !row.is_message())
                 .filter_map(|row| row.channel_id)
+                // A write-up may lead to a channel that not everyone can see.
+                .chain(batch.messages.values().filter_map(|m| m.write_up.as_ref()?.channel_id()))
                 .collect();
             let still_there: Vec<Uuid> = if places.is_empty() {
                 vec![]
@@ -739,10 +750,20 @@ impl Feed {
                         channel_id,
                         tournament_id,
                     });
+                let incident = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::INCIDENT_CHANGED)
+                    .map(|(channel_id, incident_id)| ChangedIncident { channel_id, incident_id });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
                     reactions::seen_by(&mut own.reactions, self.wire.caller.user_id);
+                }
+                if let Some(shared) = message.as_mut().filter(|m| m.write_up.is_some())
+                    && let Some(write_up) = &mut Arc::make_mut(shared).write_up
+                {
+                    write_up.show_to(|id| access.can_view(id) && still_there.contains(&id));
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
@@ -757,6 +778,7 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        incident,
                     })
                     .await?;
             }

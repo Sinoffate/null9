@@ -257,14 +257,19 @@ pub async fn upload(
     request: Request,
 ) -> Result<StatusCode> {
     let store = store(&app)?;
-    let size: i64 = sqlx::query_scalar(
-        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
+    let (size, is_closed): (i64, bool) = sqlx::query_as(
+        "SELECT size, EXISTS (SELECT FROM incidents i WHERE i.channel_id = f.channel_id
+             AND i.ended_at IS NOT NULL)
+         FROM files f WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
              AND NOT sent_direct",
     )
     .bind(id)
     .bind(caller.user_id)
     .fetch_one(&app.db)
     .await?;
+    if is_closed {
+        return Err(access::CLOSED);
+    }
     let arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
     // Only looked up now, because an earlier upload may have just finished, and `announce`
     // may not have seen that this one was arriving when it was cancelled.

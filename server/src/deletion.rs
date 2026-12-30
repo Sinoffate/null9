@@ -245,6 +245,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT i.server_id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
+         WHERE e.added_by = $1 AND e.words <> '' LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -282,6 +284,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM files WHERE message_id = ANY($1)",
         "DELETE FROM reactions WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
+        "DELETE FROM incident_write_ups WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
@@ -301,6 +304,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false
              WHERE title_by = $1 AND server_id = $2",
+            // The entry stays, so that the timeline shows that something was there.
+            "UPDATE incident_entries e SET words = '' FROM incidents i
+             WHERE e.added_by = $1 AND e.words <> '' AND i.id = e.incident_id
+                 AND i.server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

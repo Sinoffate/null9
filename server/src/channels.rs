@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query, present},
+    incidents::{self, Incident},
     log::{self, Entry},
     order,
     overrides::{self, Override, Place},
@@ -94,6 +95,10 @@ pub struct Channel {
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
     temporary: Option<Temporary>,
+    /// Set for the text channel of something broken. Left out otherwise.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    incident: Option<Incident>,
 }
 
 #[derive(Deserialize)]
@@ -206,10 +211,12 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
+    let mut incidents = incidents::among(&mut *db, access, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
     for channel in &mut channels {
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
         channel.temporary = temporary.remove(&channel.id);
+        channel.incident = incidents.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
         channel.camera_stopped = access.has_camera_stopped_in(channel.id);
@@ -248,6 +255,18 @@ async fn groups(
         group.position = place;
     }
     Ok(groups)
+}
+
+/// Checks that this many more channels fit. Lock the server first.
+pub async fn require_room(db: &mut PgConnection, server_id: Uuid, more: i64) -> Result<()> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    if count + more > CHANNELS_PER_SERVER {
+        return Err(Error::Conflict("This server has too many channels."));
+    }
+    Ok(())
 }
 
 /// Gives a new server somewhere to start.
@@ -316,13 +335,7 @@ pub async fn create(
     {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
-        .bind(server_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= CHANNELS_PER_SERVER {
-        return Err(Error::Conflict("This server has too many channels."));
-    }
+    require_room(&mut tx, server_id, 1).await?;
     if let Some(temporary) = &body.temporary {
         temporary.check(&app, &mut tx, &access).await?;
     }
@@ -393,6 +406,7 @@ pub async fn create(
         camera_stopped: false,
         removed: false,
         temporary,
+        incident: None,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }
