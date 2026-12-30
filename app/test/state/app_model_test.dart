@@ -1,10 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/plex/plex_account.dart';
+import 'package:null9/activity/installed_games.dart';
+import 'package:null9/game_settings/game_choices.dart';
+import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/state/app_model.dart';
+import 'package:null9/state/call_volumes.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/device_keys.dart';
 import 'package:null9/state/session.dart';
@@ -24,9 +30,11 @@ void main() {
   late FakeSessionStore store;
   late AppModel app;
   late FakeLive live;
+  late GameSwitcher games;
   late Settings settings;
   late FakeSecretStore deviceKey;
   late FakeSecretStore list;
+  late FakeSecretStore plexStore;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
@@ -36,16 +44,49 @@ void main() {
     settings = Settings(FakeSettingsStore());
     deviceKey = FakeSecretStore();
     list = FakeSecretStore();
+    plexStore = FakeSecretStore();
+    final voice = voiceFor(FakeCallService());
+    games = GameSwitcher(
+      settings,
+      voice: voice,
+      hotkeys: null,
+      switchesKeys: true,
+      findPrograms: () async => {5: '/games/train'},
+    );
     app = AppModel(
       store: store,
       deviceKey: deviceKey,
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
-      voice: voiceFor(FakeCallService()),
+      voice: voice,
+      gameSwitcher: games,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
+      plex: PlexAccount(
+        settings: settings,
+        store: plexStore,
+        openPage: (_) async => true,
+      ),
     );
     addTearDown(() => app.dispose());
+  });
+
+  test('uses the settings of games only while someone is signed in', () async {
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    const train = Game.program('Tiny Trains', '/games/train');
+    games
+      ..isOn = true
+      ..keep(const GameChoices(train, soundboards: 0, people: {'ben': 0.5}));
+    await app.start();
+    expect(games.playing, isNull);
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect((games.playing, settings.soundboardVolume), (train, 0));
+    await app.signOut();
+    expect((games.playing, settings.soundboardVolume), (null, 1));
+    expect(games.games.single.people, isNotEmpty);
   });
 
   test('asks to sign in the first time', () async {
@@ -71,6 +112,42 @@ void main() {
     expect(app.session!.triesNext, isFalse);
     settings.isTestVersion = true;
     expect(app.session!.triesNext, isTrue);
+  });
+
+  test('a sign-in to Plex belongs to one account here', () async {
+    plexStore
+      ..saved = jsonEncode({
+        'owner': '$address ${FakeNull9Api.ann.id}',
+        'token': 'secret',
+      })
+      ..wasSaved = true;
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect(app.plex!.tokenForSeerr, 'secret');
+
+    // The server ended the session, so nothing is deleted.
+    api.onSignedOut!();
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect((app.plex!.tokenForSeerr, plexStore.wasSaved), (null, true));
+
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    await pumpEventQueue();
+    expect(app.plex!.tokenForSeerr, 'secret');
+    await app.signOut();
+    expect((app.plex!.tokenForSeerr, plexStore.saved), (null, null));
+  });
+
+  test('the session follows the switch for what comes later', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    expect(app.session!.triesLater, isFalse);
+    settings.triesLater = true;
+    expect(app.session!.triesLater, isFalse);
+    settings.isTestVersion = true;
+    expect(app.session!.triesLater, isTrue);
+    expect(app.session!.triesNext, isFalse);
   });
 
   test('registers with an invite', () async {
@@ -358,6 +435,12 @@ void main() {
       settings
         ..setChoice('volume.ben', 0.5)
         ..setChoice('photos.clean', false);
+      games.keep(
+        const GameChoices(
+          Game.program('Tiny Trains', '/games/train'),
+          people: {'ben': 0.5},
+        ),
+      );
       await app.start();
       await app.signIn(address, username: 'ann', password: 'long enough');
       await pumpEventQueue();
@@ -371,6 +454,7 @@ void main() {
       expect(app.session, isNull);
       expect(store.saved, isNull);
       expect(settings.choice<num>('volume.ben'), isNull);
+      expect(games.games.single.people, isEmpty);
       expect(settings.choice<bool>('photos.clean'), isFalse);
     }
 

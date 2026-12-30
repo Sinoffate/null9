@@ -103,6 +103,15 @@ foreach ($message in $minimize, $close) {
     if (-not $again.WaitForExit(10000)) { throw 'A second copy of the app runs.' }
     Assert-Hidden $window $false 'After starting the app again'
 }
+# The link of an invite goes to the copy that runs, also when that is hidden.
+$command = (Get-Item 'HKCU:\Software\Classes\null9\shell\open\command').GetValue('')
+if ($command -ne "`"$app\null9.exe`" `"%1`"") { throw "Links of invites open $command" }
+[void][Null9.Window]::PostMessage($window, $close[0], $close[1], [IntPtr]::Zero)
+Assert-Hidden $window $true 'Before the link'
+Start-Process 'null9://voice.example.org/invite#aaaaaaaaaaaaaaaaaaaaaa'
+Assert-Hidden $window $false 'After opening the link'
+Start-Sleep 3
+if (@(Get-Process null9).Count -ne 1) { throw 'The link started a second copy of the app.' }
 # An installer can close it while it is hidden.
 [void][Null9.Window]::PostMessage($window, $close[0], $close[1], [IntPtr]::Zero)
 Assert-Hidden $window $true 'Before the update'
@@ -114,4 +123,5 @@ Invoke-Setup "$app\unins000.exe" $silent
 # The uninstaller finishes in a copy of itself.
 for ($i = 0; (Test-Path "$app\null9.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
 if (Test-Path "$app\null9.exe") { throw 'The app is still there after removing it.' }
+if (Test-Path 'HKCU:\Software\Classes\null9') { throw 'Links of invites still lead to the removed app.' }
 'The Windows app installs, starts, updates, comes back after a failed update and goes away.'

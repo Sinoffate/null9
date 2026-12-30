@@ -135,6 +135,20 @@ void main() {
       expect(await shows(_message()), isFalse);
     });
 
+    test('a mute counts more than any level', () async {
+      final levels = settings.value.withChannel('general', NotifyLevel.all);
+      for (final muted in [
+        levels.withChannelMuted('general', true),
+        levels.withServerMuted('home', true),
+      ]) {
+        settings.value = muted;
+        expect(await shows(_message(mention: true)), isFalse);
+        expect(await shows(_message(thread: 't', followed: true)), isFalse);
+      }
+      settings.value = levels.withChannelMuted('other', true);
+      expect(await shows(_message()), isTrue);
+    });
+
     test('do not disturb silences everything', () async {
       settings.value = settings.value
           .withChannel('general', NotifyLevel.all)
