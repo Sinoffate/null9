@@ -73,6 +73,10 @@ pub fn receive(app: &App, caller: &Caller, connection: Uuid, text: &str) -> bool
     let Ok(FromApp::VoiceState { channel_id, closed }) = serde_json::from_str(text) else {
         return false;
     };
+    if !closed.muted {
+        // Whoever can be heard is back.
+        app.signs.end_break(channel_id, caller.user_id);
+    }
     app.voice_states.say(caller.session_id, connection, channel_id, closed);
     true
 }

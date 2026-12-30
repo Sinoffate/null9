@@ -1462,6 +1462,37 @@ While a priority speaker talks, each app plays the others more quietly for its o
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
 
+### Raised hands and breaks
+
+| Request | Needs |
+| --- | --- |
+| `PUT /channels/{channel}/call/hand` | This device in the call |
+| `DELETE /channels/{channel}/call/hand` | |
+| `DELETE /channels/{channel}/call/members/{user}/hand` | `mute_members` |
+| `PUT /channels/{channel}/call/break` | This device in the call |
+| `DELETE /channels/{channel}/call/break` | |
+
+- `presence` shows both to everyone who sees the channel, within about a second. A person who
+  shows neither has none of the fields below.
+- `raised_hand` is the place among the raised hands, from 1 for the one that went up first. The
+  others move up when a hand goes down. Raising a hand that is up keeps its place.
+- Someone with `mute_members` can lower anyone's hand, also of someone ranked higher. It isn't
+  logged. The person's devices get `hand_lowered`, which says who did it.
+- `break_minutes` is for how many full minutes the person has been on a break. The server
+  counts them, so that everyone sees the same, whatever their clock says. Starting a break that
+  is running does not start it anew.
+- **The app mutes first:** it closes the microphone, says so with
+  [`voice_state`](#muted-and-deafened), and then starts the break. The break shows only while the
+  person is muted on all of their devices in the call. It ends for good when one of them says
+  `"muted": false` for this channel, when it hasn't shown 5 seconds after it started, and when
+  it hasn't shown for 30 seconds later on. A break that ended never comes back by itself.
+- The server never turns a microphone on, and the app must not do so when a break ends.
+- Both belong to the person, not to a device. They end when their last device leaves the call or
+  loses the connection for good, which takes 30 seconds, and when this server restarts.
+- They are in memory only, and never stored or logged. Any app can claim them.
+- The answer to [joining the call](#calls) has `has_signs` set to `true`. Older servers leave it out, and
+  the app then offers neither.
+
 ### Recording
 
 People record a call on their own device. This server only passes on the sign, with the
@@ -1589,6 +1620,7 @@ start from now. The server then sends:
 | `call_camera_stopped`, `call_camera_allowed` | The same for their camera | Say who did it. Keep the camera off |
 | `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
+| `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
@@ -1651,6 +1683,8 @@ start from now. The server then sends:
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
+- `raised_hand` and `break_minutes` are there while the person [raised a hand or takes a
+  break](#raised-hands-and-breaks).
 - `recording` means that one of the person's devices [records the call](#recording), as its app
   says.
 - `being_removed` means that the person has a device that may not be in the call any more,
@@ -1852,6 +1886,7 @@ nobody else, not even the person themselves:
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
+| Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |

@@ -4,6 +4,7 @@ mod accounts;
 mod activity;
 mod away;
 mod badges;
+mod call_signs;
 mod cameras;
 mod certificates;
 mod common;
