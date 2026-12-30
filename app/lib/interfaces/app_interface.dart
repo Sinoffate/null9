@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
 import 'edge_bar_interface.dart';
@@ -95,6 +96,7 @@ final interfaces = <AppInterface>[
   edgeBarInterface,
   radioInterface,
   diveInterface,
+  campfireInterface,
   gameInterface,
   grimEngine,
   frontPageInterface,

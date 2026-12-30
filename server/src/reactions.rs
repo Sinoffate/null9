@@ -137,7 +137,8 @@ pub async fn set(
         events::emit(&mut tx, access.server_id, event).await?;
         if !is_own {
             let entry = Entry::new("reaction_removed").place(Place::Channel(message.channel_id));
-            entry.person(user_id).add(&mut tx, &access).await?;
+            let entry = entry.person(user_id).detail("emoji", emoji);
+            entry.detail("message_id", message_id).add(&mut tx, &access).await?;
         }
     }
     let message = messages::by_ids(&mut tx, &[message_id], Some(caller.user_id)).await?.pop();
