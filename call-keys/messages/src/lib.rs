@@ -331,6 +331,7 @@ impl Messages {
     }
 
     /// Deletes everything about a conversation, also its keys. For one that is over.
+    /// Does nothing if it is gone already.
     pub fn forget(&mut self, conversation: Uuid) -> Result<()> {
         self.caught_up.remove(&conversation);
         self.change(|change| change.forget(conversation))

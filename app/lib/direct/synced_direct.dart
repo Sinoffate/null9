@@ -679,10 +679,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     _dropped.add(line.id);
     if (_lines.remove(line.id) == null) return;
     final chat = _chats.remove(line.id);
-    // Perhaps this device never got to join it.
-    if (await store.conversation(conversation: line.id) != null) {
-      await store.forget(conversation: line.id);
-    }
+    await store.forget(conversation: line.id);
     await store.setNote(name: _conversationNote(line.id));
     chat?.wasDropped();
     _tell();
