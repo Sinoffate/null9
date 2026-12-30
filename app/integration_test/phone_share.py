@@ -89,12 +89,16 @@ def agree_to_one_app():
 
 def expect_a_microphone():
     """Android gives an app silence when it may not listen from where it is."""
-    if f"{APP}/" in shell("dumpsys activity activities | grep -i topResumedActivity"):
-        failures.append("Null9 is in front, so this proves nothing")
-    service = shell(f"dumpsys activity services {APP} | grep -i 'foreground\\|types'")
+    front = shell("dumpsys activity activities | grep -i ResumedActivity")
+    if "com.android.settings/" not in front:
+        failures.append(f"The chosen app is not in front, but {front}")
+    service = shell(f"dumpsys activity services {APP} | grep -i types=")
+    types = re.search(r"types=(?:0x)?([0-9a-fA-F]+)", service)
+    # 0x80 is the microphone.
+    if not types or not int(types[1], 16) & 0x80:
+        failures.append(f"The service has no microphone: {service}")
     records = shell("dumpsys audio | grep -i 'silenced' | tail -5")
-    policy = shell("dumpsys media.audio_policy | grep -i silenced | tail -5")
-    print(service, records, policy, sep="\n")
+    print(front, service, records, sep="\n")
     if not records.strip() or "not silenced" not in records.strip().splitlines()[-1]:
         failures.append("The microphone is silent beside another app")
 
