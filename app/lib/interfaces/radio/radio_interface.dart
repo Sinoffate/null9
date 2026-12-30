@@ -30,6 +30,8 @@ final radioInterface = AppInterface(
     call: (_) => RadioLook.plate,
     page: (_) => RadioLook.paper,
   ),
+  pages: RadioLook.pages.of,
+  fonts: const [SceneFont.limelight, SceneFont.josefinSans],
 );
 
 Widget _withFonts(Widget child) => SceneFonts(
