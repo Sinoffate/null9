@@ -44,6 +44,7 @@ would warn us.
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
 | wasmi | 2.0.6 | MIT or Apache 2.0 | None found | Runs add-ons, in the [extension trial](../tests/extensions/README.md) only. Not part of what we ship. Its two audits are of older versions |
 | seccompiler | 0.5.0 | Apache 2.0 or BSD 3-Clause | None found | Locks the program of that trial in on Linux. By the rust-vmm project |
+| wat | 1.264.0 | MIT or Apache 2.0 | None found | Turns the add-ons in the tests of that trial from text into WebAssembly. By the Bytecode Alliance. Only the tests use it |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | unicode-security | 0.1.4 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |

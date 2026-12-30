@@ -6,7 +6,7 @@ anything, for [#598](https://github.com/Sinoffate/null9/issues/598). The
 part of the app.
 
 - `null9-extension` is the locked program. It takes one add-on, answers once and ends.
-- `launch.rs` is the app's side. It starts that program and believes nothing that it says.
+- `src/launch/mod.rs` is the app's side. It starts that program and believes nothing that it says.
 - `break-out` stands for an add-on that has broken out of the engine. Only the tests use it.
 
 ## Result
@@ -30,12 +30,12 @@ The tests, on both systems:
 | reach this computer or the internet | Fails |
 | start a program, or look at the app | Fails |
 | make new machine code, or take 512 MB of memory | Fails |
-| read the app's environment | Finds nothing |
+| read the app's environment | Finds only the two variables below, on Windows |
 
 ## How it is locked in
 
 ```text
-app: launch.rs ──add-on, text──▶ null9-extension: Wasmi ──▶ add-on
+app: launch    ──add-on, text──▶ null9-extension: Wasmi ──▶ add-on
      checks    ◀──plain text───
 ```
 
@@ -49,10 +49,12 @@ system then stops what the program itself tries:
 | Files, network, other programs | No call that opens, connects or starts | Refused by the container and the job |
 | New machine code | Refused | Refused |
 | Memory | 128 MB | 128 MB |
-| What is left | Two pipes to the app | Two pipes to the app, and reading Windows' own files |
+| What is left, as far as we know | Two pipes to the app, and those nine calls | Two pipes to the app, Windows' own files, the kernel, and services that let such a container in |
 
 - **No lock, no add-on.** The app sends nothing before the program has said that it is locked in.
-- **The app's environment** stays out, and so does everything else that the app has open.
+- **The app's environment** stays out. Only on Windows, two variables go in, to start the
+  program and find Windows' own parts: `SystemRoot`, and `LOCALAPPDATA`, whose path has the name of
+  the person's account. Nothing else that the app has open gets in.
 - **Each run is a new program,** so nothing stays from the one before. Windows also makes a folder
   for each container. The app deletes it before the program gets an add-on.
 - **After 5 seconds** the app ends the program, whatever it is doing.
@@ -68,8 +70,9 @@ exports its `memory` and a function `run`, and imports what it needs from `null9
 | `message_text(at, room) -> size` | Yes | The same with the words of one message |
 | `answer(at, size)` | No, every add-on may | Takes the answer |
 
-**The imports are the rights.** An add-on can't use what it doesn't import, so what the app shows
-can't be wrong or left out. Anything else that it imports makes the program refuse it, before any
+**The imports are the rights.** An add-on can't use what it doesn't import. An add-on that breaks
+the engine while it is read could still show fewer rights than it asks for. It gains nothing by that: the
+app only ever sends what the person gave, and the lock holds. Anything else that it imports makes the program refuse it, before any
 of it runs. The locked program reads the imports, too, because a strange file should not be taken
 apart inside the app.
 
@@ -108,6 +111,9 @@ Measured on 2026-12-30. Linux was a cloud machine with 4 cores, Windows one of G
 ## Not known yet
 
 - **A real computer with Windows 10 or 11.** The tests ran on Windows Server 2025.
+- **More of Windows.** Nothing filters the calls to its kernel, as on Linux. We have not tried what
+  a program in the container can do with sound, the registry, the clipboard or the pipes of other
+  programs.
 - **Virus protection.** It distrusted other programs of ours before, and nobody has tried this one.
 - **How it looks inside a Flatpak or Snap.** The lock on Linux needs nothing from the desktop, but
   we have not tried.
@@ -118,6 +124,10 @@ Measured on 2026-12-30. Linux was a cloud machine with 4 cores, Windows one of G
 - A guide and a way to try an add-on without a server, as the plan says.
 - `security-engineer` decides whether an engine without a fresh audit is good enough behind the
   second wall.
+- On Windows, a program that the app starts at the same moment could inherit our pipes, unless the
+  app starts all its programs with a list of what they get. And if the app dies between making a
+  container and deleting its folder, the folder stays, so the app should look for old ones when it
+  starts.
 - On Linux, writing to a program that has ended can end the app too, unless the app ignores the
   signal for that. Rust programs do, Flutter's may not.
 

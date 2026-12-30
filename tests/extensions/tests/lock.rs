@@ -4,7 +4,7 @@
 use std::{
     env, fs,
     io::{ErrorKind, Read, Write},
-    net::{TcpListener, UdpSocket},
+    net::{TcpListener, ToSocketAddrs, UdpSocket},
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -84,6 +84,10 @@ fn it_reaches_no_network() {
 #[test]
 fn it_does_not_reach_the_internet() {
     if env::var_os("GITHUB_ACTIONS").is_some() {
+        // Looked up out here, because a program that can't look up names could still connect.
+        let mut addresses = "github.com:443".to_socket_addrs().unwrap();
+        let address = addresses.find(|address| address.is_ipv4()).unwrap();
+        is_locked_out_of("connect", &address.to_string());
         is_locked_out_of("connect", "github.com:443");
     }
 }

@@ -192,7 +192,9 @@ fn damaged_add_ons_do_no_harm() {
 #[test]
 fn only_plain_text_comes_back() {
     assert_eq!(answer("Two\nlines 👩‍🚀".as_bytes()).unwrap(), "Two\nlines 👩‍🚀");
-    for bad in ["\u{1b}[31mred", "a\0b", "a\rb", "a\u{202E}b", "a\u{200B}b", "\u{FEFF}"] {
+    for bad in
+        ["\u{1b}[31mred", "a\0b", "a\rb", "a\u{202E}b", "a\u{200B}b", "\u{FEFF}", "a\u{13430}b"]
+    {
         assert_eq!(answer(bad.as_bytes()), Err(Stop::BadAnswer), "{bad:?}");
     }
     assert_eq!(answer(b"\xff\xfe"), Err(Stop::BadAnswer));
