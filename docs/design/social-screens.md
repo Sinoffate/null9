@@ -735,6 +735,26 @@ Friends are never new: they can write at once with each choice.
 - Whether a blocked person still sees the status of whoever blocked them. These screens change
   nothing there, because both are in the same channels.
 
+## Friends
+
+For [#511](https://github.com/Sinoffate/null9/issues/511). Friends are the same on every server of an
+address. Two people are friends once both agreed.
+
+- **"Friends"** stands above "Direct messages", in every server tab. It has the number of requests that
+  wait. Nothing else announces a request: no sound, no window and no notification. In the other
+  interfaces, a button on the page with all conversations leads there.
+- **The page** has requests first, then friends who are online, with their status and what they play,
+  then the others, and last the people this person asked. "Message" is on each row. A row without a
+  server in common says so, and never shows that friend as online.
+- **Asking** is in the menu of a person, in the profile, and behind "Add a friend", which lists everyone
+  who shares a server.
+- **Before accepting,** the app says that friends can write to each other without asking first. On the
+  page, this stands above the requests. In a menu or a profile, a question with these words opens.
+- **"Delete"** says that nobody is told. Whoever asked still sees "You asked", with "Take back". The app
+  never says "waiting for an answer", because there may be none coming.
+- **Removing** asks first, and says that this person is gone from the other's list too.
+- **Blocking** is on each row and ends the friendship.
+
 ## Link previews
 
 For [#480](https://github.com/Sinoffate/null9/issues/480). Who fetches them, and whether they

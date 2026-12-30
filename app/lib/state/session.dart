@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../friends/friends.dart';
 import '../activity/activity_news.dart';
 import '../activity/game_activity.dart';
 import '../activity/game_sharing.dart';
@@ -216,6 +217,11 @@ class Session extends ChangeNotifier {
 
   /// The conversations whose newest message is on screen.
   final Set<DirectChat> chatsInView = {};
+
+  late final Friends _friends = Friends(api);
+
+  /// Null as long as the person does not see what is coming. They load with the first look.
+  Friends? get friends => triesNext ? (_friends..want()) : null;
 
   final _chatRequests = StreamController<DirectChat>.broadcast();
 
@@ -993,6 +999,8 @@ class Session extends ChangeNotifier {
         _notificationChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
+      case LiveFriendsChanged():
+        _friends.changed();
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -1211,20 +1219,41 @@ class Session extends ChangeNotifier {
   bool get showsStatuses => triesNext && account.hasStatuses;
 
   /// What someone on the server on screen says about themselves, as others see it.
-  PersonStatus statusOf(String userId) {
+  PersonStatus statusOf(String userId) => _statusOn(_serverId, userId);
+
+  PersonStatus _statusOn(String? serverId, String userId) {
     if (!triesNext) return const PersonStatus();
     final status = userId == account.id
         ? account.status
-        : memberOf(userId)?.status ?? const PersonStatus();
+        : _members[serverId]?[userId]?.status ?? const PersonStatus();
     // Whoever is offline is neither away nor silent.
-    if (!isOnline(userId)) {
+    if (!(_online[serverId]?.contains(userId) ?? false)) {
       return status.having(Availability.online);
     }
     return status.availability == Availability.online &&
-            (_idle[_serverId]?.contains(userId) ?? false)
+            (_idle[serverId]?.contains(userId) ?? false)
         ? status.having(Availability.away)
         : status;
   }
+
+  /// A server where [userId] is online, or else one that both are on.
+  String? _serverWith(String userId) =>
+      _online.entries
+          .where((one) => one.value.contains(userId))
+          .firstOrNull
+          ?.key ??
+      _members.entries
+          .where((one) => one.value.containsKey(userId))
+          .firstOrNull
+          ?.key;
+
+  /// The same as [isOnline], [statusOf] and [activityOf], on any server that both are on.
+  bool isOnlineAnywhere(String userId) =>
+      _online.values.any((people) => people.contains(userId));
+  PersonStatus statusAnywhere(String userId) =>
+      _statusOn(_serverWith(userId), userId);
+  GameActivity? activityAnywhere(String userId) =>
+      _activities[_serverWith(userId)]?[userId];
 
   /// Changes only how the person wants to be found. See [setStatus].
   Future<void> setAvailability(Availability availability) {
@@ -1392,6 +1421,7 @@ class Session extends ChangeNotifier {
     if (_wasReady) {
       _reconnections.add(null);
       unawaited(_loadAccount());
+      _friends.changed();
       _members.keys.forEach(_loadMembers);
     }
     // Reads on other devices are not repeated after a lost connection.
@@ -2513,6 +2543,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     emojiPictures.dispose();
     typing.dispose();
+    _friends.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [

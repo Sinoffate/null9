@@ -512,8 +512,9 @@ async fn an_app_hears_live_what_happens(db: PgPool) {
 
     let mut laptop = Device::new(server.sign_in("tess").await).await;
     laptop.publish(1).await;
-    laptop.client.post("/me/direct/ask", Value::Null).await.ok(204);
+    // The state is looked up when the news arrives, so it has to arrive before the next step.
     assert_eq!(next_of(&mut live, "direct_device").await["state"], "new");
+    laptop.client.post("/me/direct/ask", Value::Null).await.ok(204);
     let waits = next_of(&mut live, "direct_device").await;
     assert_eq!((&waits["state"], &waits["name"]), (&json!("waiting"), &json!("test")));
     // It took someone else's word for nothing: only its own state changed.

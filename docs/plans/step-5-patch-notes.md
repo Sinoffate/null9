@@ -40,3 +40,6 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   how far your requests are. Null9 asks you first whether you trust that Seerr, because it gets access
   to your Plex account.
 - If you run a server, enter the address of your Seerr in the server's settings.
+- Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
+  their menu, their profile, or with "Add a friend". The list shows who is online and what they
+  play, and friends can write to each other without asking first.
