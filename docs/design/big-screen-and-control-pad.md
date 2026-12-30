@@ -20,7 +20,8 @@ Null9 from the couch, with a gamepad or the remote of a TV. It is one of the
   line around it. Nothing else in Null9 looks like that. Yellow stays the color of talking and of
   "on", so the two can't be mixed up.
 - **The panel of the call stands at the right of every page and every question.** From a list or
-  a question, "right" leads to it. It is never dimmed or covered.
+  a question, "right" leads to it. It is never dimmed or covered. The one exception is a
+  [stream that fills the screen](#watching), where any press brings the same buttons.
 - **Nothing waits behind a mouse.** There are no tips on hover, no right click and no small icons
   without a word.
 - **The bottom line says what the buttons do here,** with the signs of the device that was used
@@ -102,8 +103,11 @@ Null9 from the couch, with a gamepad or the remote of a TV. It is one of the
 - **The picture fills the screen.** Any press shows the controls. That first press does nothing
   else, except X and Y, which work and show what they did.
 - **After 5 seconds without a press** the controls go. With a screen reader they stay.
-- **What stays:** who talks, at the top right, and a crossed microphone for someone who is
-  muted. Any problem with the encryption brings its sign back and keeps it there.
+- **What stays,** at the top right: who talks, "Vee records" for as long as someone records, and the
+  person's own microphone, open or crossed out. With the controls, the microphone has its words, "Others
+  hear you". Any problem with the encryption brings its sign back and keeps it there.
+- **Mute and deafen** are one press on a gamepad here too. With a remote, and for "Leave", the
+  first press shows the controls.
 - **"Back" hides the controls,** and pressed again it closes the stream. "Close" does it in one step. The call goes on.
 - **"Say"** opens [ready answers](#on-a-tv) for the stream's chat. It is there only
   for people who may write in it. "Write…" opens the keyboard of Steam or of the TV, and is not there without
@@ -118,7 +122,8 @@ Null9 from the couch, with a gamepad or the remote of a TV. It is one of the
 
 - **A question stands over the left part of the page,** so that the panel of the call stays usable. Over a
   stream it stands above the controls.
-- **The careful answer is selected first.** Here that is "Not now", and "back" does the same.
+- **The careful answer is selected first.** Here that is "Not now", and "back" does the same. After "Null9 took you out
+  of the call" it is "Close", so that no slip opens the microphone in a new call.
   "Codes match" is off for the first second, as in [verify screens](verify-screens.md#comparing-a-code-with-one-person).
 - **A question that appears by itself takes no press for the first second.** Otherwise someone who is
   moving through a list answers something they never read. After that it has the selection.
@@ -187,14 +192,18 @@ Large buttons on the phone for the Null9 on one's own computer.
   ring.
 - **Nothing is kept for later.** A press that doesn't arrive within 3 seconds is gone, and the
   phone says so.
-- **What opens something needs the computer's permission first.** Muting, covering and stopping
-  always work. Unmuting and starting a stream each have a switch on the computer, and both start off.
+- **What opens something needs the computer's permission first.** Muting, deafening, covering and stopping
+  always work. One switch on the computer allows unmuting, and another allows starting a stream and
+  uncovering it. Both start off.
+- **No other button is a way around these switches.** Undeafening normally makes a person heard again who
+  was heard before. From a phone that may not unmute, they hear the others again and stay muted.
+  The pad then says "Unmute at the computer".
 
 ### Turning it on, at the computer
 
 ![The settings of the computer](desktop-control-pad-settings.png)
 
-- **Settings, "Control pad"** lists the person's own phones and tablets. All start off.
+- **"Control pad" in the settings,** under "Playing and streaming", lists the person's own phones and tablets. All start off.
 - **Only a device whose code was compared** can be turned on. Others have "Compare codes", which is the same step as for
   [private messages](../direct-messages.md#your-own-devices). A device that was revoked is gone from here at
   once.
@@ -237,6 +246,7 @@ Large buttons on the phone for the Null9 on one's own computer.
 | A press got lost | "That didn't arrive", with what is still so: "The stream is not covered". It is read out at once, and stays until the next press or a tap |
 | It is not in a call | "Not in a call". Mute and deafen work, as on the computer. Sounds and "Leave" are off |
 | Unmuting isn't allowed | "Unmute at the computer" once muted |
+| Starting and uncovering aren't allowed | "Covered. Show it at the computer", and "Start at the computer" without a stream |
 | Muted by a moderator | "Muted by a moderator", off |
 | Turned off at the computer | "Turned off on Desk PC", and the list of computers |
 | The phone is in a call too | Its own panel stays at the bottom and starts with "This phone is in Lounge" |
@@ -265,9 +275,12 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 1. **Unmuting from the phone is a switch of its own on the computer, and starts off.** The plan says that a microphone
    opens only when its person does something for it on that device. Turning this switch on is that. If
    `security-engineer` allows no unmuting at all, only the switch goes.
-2. **Starting a stream has such a switch too,** because nobody may be looking at that screen.
+   Undeafening from the phone then leaves the person muted.
+2. **Starting a stream and uncovering it have such a switch too,** because nobody may be looking at that screen.
 3. **The pad gets the computer's state.** So more goes over the sealed way than commands, such as the names of sounds.
 4. **Gamepad buttons count only in front,** also under Linux, where the system doesn't see to it.
 5. **Signing in on a TV** needs a large page, which the plan doesn't list. Without it a TV can't be used at all.
 6. **Ready answers go to the chat of a stream,** because the first version has no other place to write.
 7. **Streams stand in the list of channels,** so that someone can watch without joining voice.
+8. **While a stream fills the screen,** the panel of the call is not there. A gamepad mutes and deafens with one
+   press. Leaving takes a second one, and so does deafening with a remote.
