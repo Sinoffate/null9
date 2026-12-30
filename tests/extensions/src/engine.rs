@@ -6,7 +6,8 @@ use extension_trial::{
 };
 use wasmi::{
     Caller, Config, EnforcedLimits, Engine, Error, Extern, Linker, Memory, Module, Store,
-    StoreLimits, StoreLimitsBuilder, TrapCode, errors::{ErrorKind, InstantiationError},
+    StoreLimits, StoreLimitsBuilder, TrapCode,
+    errors::{ErrorKind, InstantiationError},
 };
 
 /// The name under which add-ons find our functions.

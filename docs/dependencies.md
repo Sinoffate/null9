@@ -42,6 +42,8 @@ would warn us.
 | SQLCipher | 4.19.0, from `sqlcipher-src` 419.0.6 | BSD 3-Clause style, and SQLite is in the public domain | None found | Seals that file. The package comes from one person, so see [below](#sqlcipher) |
 | OpenSSL | 4.1.1, from `openssl-src` | Apache 2.0 | None found | For SQLCipher only, built into the app |
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
+| wasmi | 2.0.6 | MIT or Apache 2.0 | None found | Runs add-ons, in the [extension trial](../tests/extensions/README.md) only. Not part of what we ship. Its two audits are of older versions |
+| seccompiler | 0.5.0 | Apache 2.0 or BSD 3-Clause | None found | Locks the program of that trial in on Linux. By the rust-vmm project |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | unicode-security | 0.1.4 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |

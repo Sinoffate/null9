@@ -87,7 +87,10 @@ pub fn talk(
 ) -> Result<(u8, Vec<u8>), Stop> {
     let end = Instant::now() + patience;
     // Ends the program when it goes out of scope.
-    let mut started = system::start(program, arguments).map_err(|_| Stop::NotLocked)?;
+    let mut started = system::start(program, arguments).map_err(|e| {
+        eprintln!("start: {e}");
+        Stop::NotLocked
+    })?;
     let (mut to_program, mut from_program) = started.take_pipes().ok_or(Stop::NotLocked)?;
     let (say_locked, locked) = mpsc::channel();
     let (say_answer, answer) = mpsc::channel();

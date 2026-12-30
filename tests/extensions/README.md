@@ -87,8 +87,7 @@ SPEED_ROWS
 ## Not known yet
 
 - **A real computer with Windows 10 or 11.** The tests ran on Windows Server 2025.
-- **Virus protection.** Windows [distrusted other programs of
-  ours](../../docs/plans/saves-looks-and-extensions.md) before. This one is not signed yet.
+- **Virus protection.** It distrusted other programs of ours before, and nobody has tried this one.
 - **How it looks inside a Flatpak or Snap.** The lock on Linux needs nothing from the desktop, but
   we have not tried.
 - **Add-ons in other languages.** Rust and C can make files like this. We only wrote them by hand.
