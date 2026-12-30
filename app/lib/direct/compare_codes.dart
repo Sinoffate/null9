@@ -262,7 +262,7 @@ class _CompareCodesState extends State<_CompareCodes> {
               _name,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
-            if (_shown case final shown?)
+            if (_shown case final shown? when !_isMine)
               Text(
                 'Username ${shown.username}',
                 style: TextStyle(fontSize: 14, color: context.palette.muted),

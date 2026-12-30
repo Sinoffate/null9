@@ -54,6 +54,15 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    CallCameraStopped {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    /// They may turn it on again. The app must leave it off until they do.
+    CallCameraAllowed {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallRemoved {
         channel_id: Uuid,
         by: Uuid,

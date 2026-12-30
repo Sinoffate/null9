@@ -14,6 +14,7 @@ import '../screens/message_tile.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
@@ -31,6 +32,7 @@ class Quote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final text = StreamerScope.safeText(context, this.text);
     return SelectionContainer.disabled(
       child: Semantics(
         button: onPressed != null,

@@ -171,6 +171,9 @@ first.
 - `lib/call/stream_sender.dart` sends a stream, over a connection of its own that is not part
   of any call. `lib/state/streams.dart` knows the streams of each server and tells it about
   ours. The chat of a stream is a thread, so `timeline.dart` holds it.
+- `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
+  invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
+  words of other people asks `StreamerMode.holdsBack`.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
@@ -223,8 +226,8 @@ first.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
-- `lib/notifications/` decides what to notify about. `notifier.dart` has the
-  one place that can hold all of them back, `_mayShow`. A notification about a private message
+- `lib/notifications/` decides what to notify about. `notifier.dart` alone
+  decides whether one may show. A notification about a private message
   never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.

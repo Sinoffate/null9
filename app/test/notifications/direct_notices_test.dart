@@ -7,6 +7,7 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../direct/fake_direct.dart';
 import '../fake_call_service.dart';
@@ -174,6 +175,23 @@ void main() {
       await notifications.store.setDoNotDisturb(false);
 
       await arrive(tess, number: 6);
+      expect(system.visible, hasLength(1));
+    });
+
+    test('streamer mode holds them back, and they never come later', () async {
+      await start();
+      await arrive(tess);
+      expect(system.visible, hasLength(1));
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      await arrive(tess, number: 2);
+      StreamerMode.setUse(device, StreamerModeUse.never);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      await arrive(tess, number: 2);
+      expect(system.visible, isEmpty);
+      await arrive(tess, number: 3);
       expect(system.visible, hasLength(1));
     });
 

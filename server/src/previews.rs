@@ -76,6 +76,7 @@ pub async fn explain(
                 Reason::CannotView => ("cannot_view", vec![]),
                 Reason::Timeout => ("timeout", vec![]),
                 Reason::Muted => ("mute", vec![]),
+                Reason::CameraStopped => ("camera_stop", vec![]),
                 Reason::Removed => ("removal", vec![]),
                 Reason::Roles(roles) => ("roles", roles),
                 Reason::Override(layer) => {

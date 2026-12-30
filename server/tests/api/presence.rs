@@ -126,7 +126,7 @@ pub async fn device(person: &Client, tracks: Value) -> Value {
     let permission = json!({
         "can_subscribe": true,
         "can_publish": true,
-        "can_publish_sources": ["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"],
+        "can_publish_sources": ["MICROPHONE", "CAMERA", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"],
     });
     json!({
         "identity": identity, "state": "ACTIVE", "tracks": tracks, "permission": permission,
@@ -277,7 +277,7 @@ async fn losing_access_ends_that_persons_part_in_a_call(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn losing_speak_or_share_takes_effect_during_the_call(db: PgPool) {
+async fn losing_speak_a_camera_or_share_takes_effect_during_the_call(db: PgPool) {
     let (media, url) = Media::start().await;
     let server = TestServer::start_with_media(db, &url).await;
     let ann = server.admin("ann").await;
@@ -289,14 +289,16 @@ async fn losing_speak_or_share_takes_effect_during_the_call(db: PgPool) {
     let details = ann.get(&format!("/servers/{id}")).await.ok(200);
     let limit = format!("/channels/{lounge}/overrides/{}", text(&details["roles"][0]["id"]));
 
-    let screen = json!(["SCREEN_SHARE"]);
-    let all = json!(["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
+    let pictures = json!(["CAMERA", "SCREEN_SHARE"]);
+    let no_camera = json!(["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
+    let all = json!(["MICROPHONE", "CAMERA", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
     for (deny, may_send) in [
-        (json!(["speak"]), screen),
-        (json!(["speak", "share_screen"]), json!([])),
+        (json!(["speak"]), pictures),
+        (json!(["use_camera"]), no_camera),
+        (json!(["speak", "use_camera", "share_screen"]), json!([])),
         (json!([]), all),
     ] {
-        ann.put(&limit, json!({ "deny": deny })).await.ok(204);
+        ann.put(&limit, json!({ "deny": deny, "knows_parts": true })).await.ok(204);
         let wanted = json!({
             "can_subscribe": true,
             "can_publish": may_send != json!([]),

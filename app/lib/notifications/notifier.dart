@@ -29,6 +29,7 @@ class Notifier {
     required this._open,
     this._openDirect,
     required this._textOf,
+    this._isHeldBack = _never,
     this._now = DateTime.now,
   });
 
@@ -46,7 +47,12 @@ class Notifier {
 
   /// The message as plain text, with names in place of user ids.
   final String Function(ArrivedMessage arrival) _textOf;
+
+  /// Whether messages may not show now, because others can see the screen.
+  final bool Function() _isHeldBack;
   final DateTime Function() _now;
+
+  static bool _never() => false;
 
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
@@ -68,6 +74,7 @@ class Notifier {
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
     if (!_wanted(arrival) || !_isNews(arrival)) return Future.value();
+    if (_isHeldBack()) return _skip(arrival);
     return _show(arrival);
   }
 
@@ -83,6 +90,11 @@ class Notifier {
     Map<String, int> known, {
     List<DirectNotice> direct = const [],
   }) {
+    if (_isHeldBack()) {
+      wanted.forEach(_skip);
+      direct.forEach(_skipDirect);
+      return hold();
+    }
     final conversations = {
       for (final arrival in wanted) arrival.conversationId,
     };
@@ -101,10 +113,17 @@ class Notifier {
   }
 
   /// A private message arrived at [at] while the app was connected.
-  Future<void> directArrived(DirectNotice notice, DateTime at) =>
-      _mayShow(at) && _isDirectNews(notice)
-      ? _showDirect(notice)
-      : Future.value();
+  Future<void> directArrived(DirectNotice notice, DateTime at) {
+    if (!_mayShow(at) || !_isDirectNews(notice)) return Future.value();
+    if (_isHeldBack()) return _skipDirect(notice);
+    return _showDirect(notice);
+  }
+
+  /// As [_skip].
+  Future<void> _skipDirect(DirectNotice notice) {
+    if (_isDirectNews(notice)) _alerted[notice.chatId] = notice.number;
+    return Future.value();
+  }
 
   bool _isDirectNews(DirectNotice notice) =>
       notice.number > (_alerted[notice.chatId] ?? 0);
@@ -162,6 +181,17 @@ class Notifier {
     if (shown == null) return _isNews(arrival) && arrival.message.seq > known;
     return shown.id != arrival.message.id;
   }
+
+  /// Leaves the message as unread. It does not pop up later either, when it is old.
+  Future<void> _skip(ArrivedMessage arrival) {
+    if (_isNews(arrival)) {
+      _alerted[arrival.conversationId] = arrival.message.seq;
+    }
+    return Future.value();
+  }
+
+  /// Takes every message off the screen. The other notices name nobody, and stay.
+  Future<void> hold() => Future.wait([_clearWhere((_) => true), clearDirect()]);
 
   Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
@@ -295,8 +325,8 @@ class Notifier {
     return _inOrder(_system.clearAll);
   }
 
-  /// Whether any notification about something that was written at [at] may show. Whatever
-  /// keeps all of them back belongs here.
+  /// Whether any notification about something that was written at [at] may show. What comes
+  /// while [_isHeldBack] is left out for good.
   bool _mayShow(DateTime at) =>
       !_settings.value.doNotDisturb && _now().difference(at) <= _fresh;
 
