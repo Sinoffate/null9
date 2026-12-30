@@ -106,11 +106,19 @@ Null9.
 
 - **What it does:** a panel with the group's own game servers: up or down, how many people play,
   the map if the game says it, and "Join".
-- **Which games:** Minecraft Java answers [a status request](https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping)
-  with the number of players. Many games on Steam answer
-  [Valve's server queries](https://developer.valvesoftware.com/wiki/Server_queries). A trial has to
-  show which of the group's games do, Valheim among them. Others only show "up" or "down", or
-  nothing.
+- **Which games:** the owner named five to start with. What each can tell comes from the protocols'
+  own pages and from [GameDig](https://github.com/gamedig/node-gamedig/blob/master/GAMES_LIST.md), an
+  open source library for this. A trial has to confirm it.
+
+  | Game | How many play | Through |
+  | --- | --- | --- |
+  | Minecraft Java | Yes | [Its status request](https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping) |
+  | Rust, Killing Floor 2 | Yes | [Valve's server queries](https://developer.valvesoftware.com/wiki/Server_queries) |
+  | Valheim | Only if the server runs with `-public 1`, which also lists it publicly | The same |
+  | Factorio | Only for servers in its public list | [Factorio's own website](https://wiki.factorio.com/Matchmaking_API), so it is left out at first |
+
+- **Other games** often use Valve's queries too. For the rest, and for Factorio, the panel says
+  "running" or "stopped" if the [server room](#server-room) is on, because Docker knows that.
 - **"Join"** opens Steam at that server, for games that support
   [Steam's link](https://developer.valvesoftware.com/wiki/Steam_browser_protocol). The link needs a
   numeric address, not a name. We found no documented link for Minecraft Java, so there the button
@@ -138,6 +146,7 @@ Null9.
   - The host lists on the machine which containers it may restart. The app can't add one.
   - The Null9 server can only leave an empty file with the number of a listed server. So someone who
     took over the Null9 server could restart those game servers, and nothing else.
+  - It tells the Null9 server only whether each listed container runs.
   - It only restarts, and each server at most once in 10 minutes.
 - **We looked at a ready-made [filter for Docker](https://github.com/Tecnativa/docker-socket-proxy).**
   Its switch for restarts also allows stopping and killing, and we found no way to limit it to
@@ -309,6 +318,5 @@ Not known yet:
 
 - **Plex's current terms** could not be opened from here. Someone reads them before anything of Plex
   is built, as #530 says.
-- **Which games the group's servers run.** All of them run in Docker, so the server room fits.
 - **Nothing was tried.** What this page says about other services comes from their own pages and from
   the Minecraft wiki.
