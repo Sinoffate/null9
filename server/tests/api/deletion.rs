@@ -34,6 +34,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("counters.changed_by", "emptied"),
     ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
     ("conversation_people.user_id", "goes with the row"),
     ("conversations.pair_high", "goes with the row"),
@@ -81,6 +82,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sound_packs.shared_by", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
+    ("stream_follows.followed_id", "goes with the row"),
+    ("stream_follows.follower_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -114,6 +117,7 @@ const OTHERS: &str = "
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps slow_mode_seconds
+    counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
     direct_devices: session_id state device_key
@@ -161,6 +165,8 @@ const OTHERS: &str = "
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
+    stream_counters: message_id counter_id corner
+    stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
@@ -267,6 +273,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -319,6 +326,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let fay = server.join(ann, id, "fay").await;
     zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
     fay.put(&format!("/me/friends/{}", zan.id), Value::Null).await.ok(204);
+    zan.put(&format!("/me/stream-follows/{}", eve.id), Value::Null).await.ok(204);
+    fay.put(&format!("/me/stream-follows/{}", zan.id), Value::Null).await.ok(204);
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);

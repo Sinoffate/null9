@@ -26,6 +26,7 @@ pub mod auth;
 mod away;
 mod badges;
 mod batches;
+mod call_signs;
 mod calls;
 mod cameras;
 mod certificates;
@@ -33,6 +34,7 @@ mod challenges;
 mod channels;
 mod color;
 pub mod config;
+mod counters;
 pub mod deletion;
 mod direct;
 mod emoji;
@@ -77,6 +79,7 @@ mod sound;
 mod sound_packs;
 mod spacers;
 mod statuses;
+mod stream_follows;
 mod streams;
 mod talking;
 mod temporary;
@@ -113,6 +116,8 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    counters: broadcast::Sender<counters::News>,
+    undos: counters::Undos,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -120,6 +125,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -149,6 +155,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -173,6 +180,8 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            counters: broadcast::Sender::new(256),
+            undos: counters::Undos::default(),
             erase: Notify::new(),
             started: Instant::now(),
         }))
@@ -207,6 +216,7 @@ pub async fn serve(
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(counters::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -266,6 +276,7 @@ fn router(app: App) -> Router {
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
+        .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         // From before there was one list for everything. Older apps still use it.
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
@@ -353,6 +364,15 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
         .route(
+            "/channels/{channel}/call/hand",
+            put(call_signs::raise_hand).delete(call_signs::lower_hand),
+        )
+        .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
+        .route(
+            "/channels/{channel}/call/break",
+            put(call_signs::start_break).delete(call_signs::stop_break),
+        )
+        .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),
         )
@@ -379,6 +399,13 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route(
+            "/streams/{stream}/counter",
+            put(counters::show_on_stream).delete(counters::hide_on_stream),
+        )
+        .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
+        .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
+        .route("/counters/{counter}/count", post(counters::count))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))

@@ -375,7 +375,7 @@ impl Client {
         self.open("/me/notifications/live?ping_seconds=30").await
     }
 
-    async fn open(&self, path: &str) -> Live {
+    pub async fn open(&self, path: &str) -> Live {
         let mut request =
             format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
         let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();

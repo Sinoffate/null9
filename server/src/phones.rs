@@ -48,6 +48,9 @@ const LARGEST_MESSAGE: usize = 1024;
 pub struct Pace {
     /// How often to check that the phone is still there.
     ping_seconds: Option<u64>,
+    /// Whether the app knows what to do with a stream.
+    #[serde(default)]
+    streams: bool,
 }
 
 impl Pace {
@@ -88,6 +91,9 @@ struct Notice {
     /// Display names of the people it mentions.
     #[sqlx(json)]
     names: HashMap<Uuid, String>,
+    /// A stream that the person was told of, and that still runs. Its title is the text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_stream: bool,
 }
 
 pub async fn connect(
@@ -99,12 +105,11 @@ pub async fn connect(
     let app = app.0;
     // Counted apart: a phone in a pocket does not make its owner online.
     let slot = app.phones.open(caller.user_id)?;
-    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
-        run(app, caller, pace.ping_every(), socket)
-    })
+    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| run(app, caller, pace, socket))
 }
 
-async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
+async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
+    let ping_every = pace.ping_every();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -112,6 +117,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
     let mut phone = Phone {
         wire: Wire { db: app.db.clone(), caller, sink },
         app,
+        streams: pace.streams,
         settings: Settings::default(),
         cursors: HashMap::new(),
         shown: Vec::new(),
@@ -135,6 +141,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     Ok(Wake::Personal(id, change)) => {
                         id == caller.user_id && phone.changes(change).await?
                     }
+                    Ok(Wake::Counters(..)) => false,
                     Ok(Wake::Direct(id, news)) => {
                         id == caller.user_id && matches!(
                             news,
@@ -192,6 +199,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
 struct Phone {
     app: App,
     wire: Wire,
+    streams: bool,
     settings: Settings,
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
@@ -265,11 +273,13 @@ impl Phone {
             | Personal::CallCameraStopped { .. }
             | Personal::CallCameraAllowed { .. }
             | Personal::CallRemoved { .. }
+            | Personal::HandLowered { .. }
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
             | Personal::BadgesChanged { .. } => false,
+            Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true
@@ -303,14 +313,14 @@ impl Phone {
 
     async fn notices(&self) -> Result<(Vec<Notice>, Vec<direct::Notice>), End> {
         let mut db = self.app.db.acquire().await?;
-        let notices = find(&mut db, self.wire.caller.user_id).await?;
+        let notices = find(&mut db, self.wire.caller.user_id, self.streams).await?;
         Ok((notices, direct::notices(&mut db, self.wire.caller).await?))
     }
 }
 
 /// What a person should be notified about now: unread, from the last day, wanted, and
 /// in channels that they can see at this moment. The newest is first.
-async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
+async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec<Notice>> {
     let mut notices: Vec<Notice> = sqlx::query_as(
         "WITH wanted AS (
              SELECT s.id AS server_id, s.name AS server_name, c.id AS channel_id,
@@ -331,7 +341,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
                      AND msg.author_id <> $1
                  ORDER BY msg.seq DESC LIMIT 1) found
-             -- What a voice channel holds outside of threads are streams, which tell nobody.
+             -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
              UNION ALL
              SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
@@ -349,19 +359,30 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
                      AND msg.deleted_at IS NULL AND msg.author_id <> $1
                  ORDER BY msg.seq DESC LIMIT 1) found
-             WHERE f.user_id = $1)
+             WHERE f.user_id = $1
+             UNION ALL
+             SELECT w.*, msg.id FROM stream_follows f
+             JOIN streams st ON st.message_id = f.told_of AND st.ended_at IS NULL
+             JOIN messages msg ON msg.id = st.message_id
+             JOIN wanted w ON w.channel_id = st.channel_id AND msg.seq > w.read_seq
+             WHERE $2 AND f.follower_id = $1 AND NOT EXISTS (
+                 SELECT FROM whisper_blocks b
+                 WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
+                     OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
              w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
              left(msg.body, 500) AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
-              WHERE x.message_id = msg.id) AS names
+              WHERE x.message_id = msg.id) AS names,
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
          FROM newest w JOIN messages msg ON msg.id = w.id
          JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )
     .bind(user_id)
+    .bind(streams)
     .fetch_all(&mut *db)
     .await?;
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
