@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
+pub const PLANS_CHANGED: &str = "planned_events_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,6 +83,17 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person turned the reminder of one event on or off.
+    EventReminderChanged {
+        event_id: Uuid,
+    },
+    /// There is something new to tell about events. The live connections take it from here,
+    /// and it never reaches an app: see `planned::tell_devices`.
+    EventNews,
+    /// The same: each connection sends the notice itself, if the person may see it.
+    EventNotice {
+        notice_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +116,11 @@ pub enum Event {
         channel: Uuid,
         message: Uuid,
     },
+    /// Something about the events that people planned for this channel. Says no more, so apps
+    /// load them again.
+    PlansChanged {
+        channel: Uuid,
+    },
 }
 
 impl Event {
@@ -122,6 +139,7 @@ impl Event {
             Event::MessageUpdated { channel, message } => {
                 ("message_updated", Some(channel), Some(message))
             }
+            Event::PlansChanged { channel } => (PLANS_CHANGED, Some(channel), None),
         }
     }
 }
@@ -252,6 +270,11 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        // They left the page before, at the latest a day after they were called off.
+        "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM planned_events
+             WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
+                 < now() - interval '1 day' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL

@@ -66,6 +66,7 @@ permissions! {
     USE_JOIN_SOUND = 44, "use_join_sound";
     POKE = 45, "poke";
     USE_CAMERA = 47, "use_camera";
+    MAKE_EVENTS = 51, "make_events";
 }
 
 impl Permissions {
@@ -136,7 +137,8 @@ impl Permissions {
             | Self::JOIN_FULL_CHANNELS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
-            | Self::VIEW_LOG.0,
+            | Self::VIEW_LOG.0
+            | Self::MAKE_EVENTS.0,
     );
 
     /// The ones that can be changed for a single channel.
@@ -223,9 +225,10 @@ impl Rules {
     /// given, so the names don't say what the person meant. Only a broad permission that they
     /// changed says something about its parts, and everything else stays as it is in `stored`.
     pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
-        // `poke` came later and is no part of anything. An app that doesn't know it sends it
-        // back as it was, so for that one the names do say what the person meant.
-        let unknown = !(Permissions((1 << 22) - 1) | Permissions::POKE);
+        // These came later and are no part of anything. An app that doesn't know them sends them
+        // back as they were, so for those the names do say what the person meant.
+        let later = Permissions::POKE | Permissions::MAKE_EVENTS;
+        let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
             deny: self.deny & !unknown | stored.deny & unknown,
@@ -300,16 +303,18 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 47);
+        assert_eq!(Permissions::ALL.each().count(), 48);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
             | Permissions::USE_CAMERA
             | Permissions::POKE;
+        // Planning events is new too, but it also lets someone change those of others.
+        let new = everyone | Permissions::MAKE_EVENTS;
         for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
-            assert_eq!(origins + usize::from(everyone.contains(permission)), 1, "{name}");
+            assert_eq!(origins + usize::from(new.contains(permission)), 1, "{name}");
         }
         // Nobody would get less from a new server or role than before the split.
         for (broad, parts) in Permissions::PARTS {
@@ -319,6 +324,7 @@ mod tests {
             }
         }
         assert!(Permissions::DEFAULT.contains(everyone));
+        assert!(!Permissions::DEFAULT.contains(Permissions::MAKE_EVENTS));
     }
 
     #[test]

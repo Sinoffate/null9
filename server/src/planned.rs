@@ -1,0 +1,707 @@
+//! Events that people plan: a title, a time, a voice channel and who comes. Whoever can't see
+//! that channel gets nothing of the event. `events` is about something else: what changed.
+//!
+//! People who come are told 15 minutes before, and when an event moves or is called off. What to
+//! tell them is stored, so that it survives a restart and waits for their first device.
+
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    time::Duration,
+};
+
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::Access,
+    auth::Caller,
+    channels::Kind,
+    error::{Error, Result, invalid, is_duplicate},
+    events::{self, Event, Personal},
+    extract::{Json, Path},
+    log,
+    overrides::Place,
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+const TITLE_CHARS: usize = 100;
+/// Those of one server that are not over.
+const MOST: i64 = 100;
+const FURTHEST: time::Duration = time::Duration::days(366);
+const LONGEST: time::Duration = time::Duration::days(7);
+/// How often to look for people to remind.
+const EVERY: Duration = Duration::from_secs(5);
+
+/// For an event `e`.
+macro_rules! is_over {
+    () => {
+        "coalesce(e.ends_at, e.starts_at + interval '4 hours') <= now()"
+    };
+}
+
+/// Whether there is still a point in telling someone `n` about event `e`.
+macro_rules! is_news {
+    () => {
+        "(CASE n.kind WHEN 'called_off' THEN e.called_off_at > now() - interval '1 day'
+             ELSE e.called_off_at IS NULL AND e.starts_at > now()
+                 AND n.old_starts_at IS DISTINCT FROM e.starts_at END)"
+    };
+}
+
+#[derive(Deserialize)]
+pub struct Plan {
+    title: String,
+    #[serde(default)]
+    words: String,
+    #[serde(with = "time::serde::rfc3339")]
+    starts_at: OffsetDateTime,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    ends_at: Option<OffsetDateTime>,
+    channel_id: Uuid,
+}
+
+#[derive(Deserialize)]
+pub struct Create {
+    #[serde(flatten)]
+    plan: Plan,
+    /// As for a message.
+    nonce: Uuid,
+}
+
+#[derive(Deserialize)]
+pub struct Answer {
+    coming: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Set {
+    on: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct Stored {
+    id: Uuid,
+    server_id: Uuid,
+    channel_id: Uuid,
+    made_by: Option<Uuid>,
+    title: String,
+    words: String,
+    starts_at: OffsetDateTime,
+    ends_at: Option<OffsetDateTime>,
+    old_starts_at: Option<OffsetDateTime>,
+    called_off_at: Option<OffsetDateTime>,
+    called_off_by: Option<Uuid>,
+}
+
+/// An event as one person sees it.
+#[derive(Serialize)]
+pub struct Shown {
+    id: Uuid,
+    channel_id: Uuid,
+    /// Null once that person has deleted their account.
+    made_by: Option<Uuid>,
+    title: String,
+    words: String,
+    #[serde(with = "time::serde::rfc3339")]
+    starts_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    ends_at: Option<OffsetDateTime>,
+    /// When it was to start before, if that changed.
+    #[serde(with = "time::serde::rfc3339::option")]
+    old_starts_at: Option<OffsetDateTime>,
+    called_off: bool,
+    called_off_by: Option<Uuid>,
+    /// Who comes, in the order in which they said so.
+    people: Vec<Uuid>,
+    /// Whether this person wants a reminder of it. Null if they don't come.
+    reminder: Option<bool>,
+    /// Whether this person may change it or call it off.
+    may_change: bool,
+}
+
+impl Plan {
+    /// The same with tidy text, unless something in it is not allowed. `before` is when the
+    /// event was to start until now, which may have passed.
+    fn checked(self, now: OffsetDateTime, before: Option<OffsetDateTime>) -> Result<Self> {
+        let title = text::name("The title", &self.title, TITLE_CHARS)?;
+        let words = text::lines("The text about the event", &self.words, 1_000, 20)?;
+        // The database is less exact, and would then take the same time for another one.
+        let whole = |at: OffsetDateTime| at.replace_nanosecond(0).unwrap_or(at);
+        let starts_at = whole(self.starts_at);
+        let ends_at = self.ends_at.map(whole);
+        if before != Some(starts_at) && !(now < starts_at && starts_at <= now + FURTHEST) {
+            return invalid("An event has to start later than now, and within a year.");
+        }
+        if ends_at.is_some_and(|end| end <= starts_at.max(now) || end > starts_at + LONGEST) {
+            return invalid("An event has to end after it starts, and within a week.");
+        }
+        Ok(Self { title, words, starts_at, ends_at, ..self })
+    }
+}
+
+impl Stored {
+    fn may_be_changed_by(&self, access: &Access) -> bool {
+        access.timed_out_until.is_none()
+            && (self.made_by == Some(access.user_id)
+                || access.server.contains(Permissions::MAKE_EVENTS))
+    }
+}
+
+/// Those that are not over, in channels that the person can see. The next one is first.
+pub async fn list(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<Vec<Shown>>> {
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    let channels = access.visible_channels(&mut db).await?;
+    let found: Vec<Stored> = sqlx::query_as(concat!(
+        "SELECT * FROM planned_events e WHERE channel_id = ANY($1) AND NOT ",
+        is_over!(),
+        " AND coalesce(called_off_at > now() - interval '1 day', true) ORDER BY starts_at, id",
+    ))
+    .bind(channels)
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(Json(show(&mut db, &access, found).await?))
+}
+
+async fn show(db: &mut PgConnection, access: &Access, found: Vec<Stored>) -> Result<Vec<Shown>> {
+    let ids: Vec<Uuid> = found.iter().map(|event| event.id).collect();
+    let answers: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT event_id, user_id, wants_reminder FROM event_people
+         WHERE event_id = ANY($1) ORDER BY said_at, user_id",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    let mut people = HashMap::<Uuid, Vec<(Uuid, bool)>>::new();
+    for (event, user, reminder) in answers {
+        people.entry(event).or_default().push((user, reminder));
+    }
+    let shown = found.into_iter().map(|event| {
+        let people = people.remove(&event.id).unwrap_or_default();
+        Shown {
+            may_change: event.may_be_changed_by(access),
+            reminder: people.iter().find(|p| p.0 == access.user_id).map(|p| p.1),
+            people: people.into_iter().map(|p| p.0).collect(),
+            id: event.id,
+            channel_id: event.channel_id,
+            made_by: event.made_by,
+            title: event.title,
+            words: event.words,
+            starts_at: event.starts_at,
+            ends_at: event.ends_at,
+            old_starts_at: event.old_starts_at,
+            called_off: event.called_off_at.is_some(),
+            called_off_by: event.called_off_by,
+        }
+    });
+    Ok(shown.collect())
+}
+
+async fn show_one(db: &mut PgConnection, access: &Access, id: Uuid) -> Result<Json<Shown>> {
+    let found = by_id(db, id).await?;
+    show(db, access, vec![found]).await?.pop().map(Json).ok_or(Error::NotFound)
+}
+
+async fn by_id(db: &mut PgConnection, id: Uuid) -> Result<Stored> {
+    Ok(sqlx::query_as("SELECT * FROM planned_events WHERE id = $1").bind(id).fetch_one(db).await?)
+}
+
+/// Fails with `NotFound` for someone who can't see the event's channel.
+async fn seen(db: &mut PgConnection, id: Uuid, user_id: Uuid) -> Result<(Stored, Access)> {
+    let event = by_id(db, id).await?;
+    let access = Access::load(db, event.server_id, user_id).await?;
+    access.require_in(event.channel_id, Permissions::VIEW_CHANNEL)?;
+    Ok((event, access))
+}
+
+/// Finds an event that goes on or is still to come, and keeps the server from changing until
+/// the transaction ends.
+async fn lock(db: &mut PgConnection, id: Uuid, user_id: Uuid) -> Result<(Stored, Access)> {
+    // Checked before the lock as well, so that outsiders cannot make members wait.
+    let (event, _) = seen(db, id, user_id).await?;
+    events::lock_server(db, event.server_id).await?;
+    let (event, access) = seen(db, id, user_id).await?;
+    if event.called_off_at.is_some() {
+        return Err(Error::Conflict("That event was called off."));
+    }
+    let is_over: bool =
+        sqlx::query_scalar(concat!("SELECT ", is_over!(), " FROM planned_events e WHERE id = $1"))
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+    if is_over {
+        return Err(Error::Conflict("That event is over."));
+    }
+    Ok((event, access))
+}
+
+/// An event needs a voice channel that stays, and that the person can see.
+async fn check_channel(db: &mut PgConnection, access: &Access, channel_id: Uuid) -> Result<()> {
+    let found: Option<(Kind, bool)> = sqlx::query_as(
+        "SELECT kind, EXISTS (SELECT FROM temporary_channels WHERE channel_id = id)
+         FROM channels WHERE id = $1 AND server_id = $2",
+    )
+    .bind(channel_id)
+    .bind(access.server_id)
+    .fetch_optional(db)
+    .await?;
+    let (kind, is_temporary) = found.ok_or(Error::NotFound)?;
+    access.require_in(channel_id, Permissions::VIEW_CHANNEL)?;
+    if kind != Kind::Voice || is_temporary {
+        return invalid("Choose a voice channel that stays.");
+    }
+    Ok(())
+}
+
+pub async fn create(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<Create>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    const USED: Error = Error::Conflict("This nonce was already used for another event.");
+    app.limits.plan(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    Access::load(&mut tx, server_id, caller.user_id).await?;
+    events::lock_server(&mut tx, server_id).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    access.require(Permissions::MAKE_EVENTS)?;
+    let made: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, server_id FROM planned_events WHERE made_by = $1 AND nonce = $2",
+    )
+    .bind(caller.user_id)
+    .bind(body.nonce)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((id, made_in)) = made {
+        if made_in != server_id {
+            return Err(USED);
+        }
+        seen(&mut tx, id, caller.user_id).await?;
+        return Ok((StatusCode::OK, show_one(&mut tx, &access, id).await?));
+    }
+    // After the check for one sent twice: its time may have passed meanwhile.
+    let plan = body.plan.checked(OffsetDateTime::now_utc(), None)?;
+    check_channel(&mut tx, &access, plan.channel_id).await?;
+    // Says nothing about whether there are hidden ones, because it counts only what they see.
+    let channels = access.visible_channels(&mut tx).await?;
+    let count: i64 = sqlx::query_scalar(concat!(
+        "SELECT count(*) FROM planned_events e
+         WHERE channel_id = ANY($1) AND called_off_at IS NULL AND NOT ",
+        is_over!(),
+    ))
+    .bind(channels)
+    .fetch_one(&mut *tx)
+    .await?;
+    if count >= MOST {
+        return Err(Error::Conflict("This server has too many events."));
+    }
+    let id = Uuid::now_v7();
+    let inserted = sqlx::query(
+        "INSERT INTO planned_events
+             (id, server_id, channel_id, made_by, nonce, title, words, starts_at, ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(id)
+    .bind(server_id)
+    .bind(plan.channel_id)
+    .bind(caller.user_id)
+    .bind(body.nonce)
+    .bind(plan.title)
+    .bind(plan.words)
+    .bind(plan.starts_at)
+    .bind(plan.ends_at)
+    .execute(&mut *tx)
+    .await;
+    match inserted {
+        // Used in another server at this very moment.
+        Err(e) if is_duplicate(&e) => return Err(USED),
+        other => other?,
+    };
+    events::emit(&mut tx, server_id, Event::PlansChanged { channel: plan.channel_id }).await?;
+    let shown = show_one(&mut tx, &access, id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, shown))
+}
+
+/// Replaces everything that was planned.
+pub async fn update(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Plan>,
+) -> Result<Json<Shown>> {
+    app.limits.plan(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let (old, access) = lock(&mut tx, id, caller.user_id).await?;
+    if !old.may_be_changed_by(&access) {
+        return Err(Error::Forbidden("You do not have permission to do that."));
+    }
+    let plan = body.checked(OffsetDateTime::now_utc(), Some(old.starts_at))?;
+    if plan.channel_id != old.channel_id {
+        check_channel(&mut tx, &access, plan.channel_id).await?;
+    }
+    let has_moved = plan.starts_at != old.starts_at;
+    let has_changed = has_moved
+        || (&plan.title, &plan.words, plan.ends_at, plan.channel_id)
+            != (&old.title, &old.words, old.ends_at, old.channel_id);
+    if !has_changed {
+        return show_one(&mut tx, &access, id).await;
+    }
+    sqlx::query(
+        "UPDATE planned_events SET title = $2, words = $3, ends_at = $4, channel_id = $5,
+             old_starts_at = CASE WHEN starts_at = $6 THEN old_starts_at ELSE starts_at END,
+             starts_at = $6
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&plan.title)
+    .bind(&plan.words)
+    .bind(plan.ends_at)
+    .bind(plan.channel_id)
+    .bind(plan.starts_at)
+    .execute(&mut *tx)
+    .await?;
+    if has_moved {
+        no_late_reminder(&mut tx, id, None).await?;
+        tell_everyone(&mut tx, id, caller.user_id, "moved", Some(old.starts_at)).await?;
+    }
+    note(&mut tx, "event_changed", &access, &old).await?;
+    // People who see only one of the two channels have to hear of it as well.
+    events::emit(&mut tx, old.server_id, Event::PlansChanged { channel: old.channel_id }).await?;
+    if plan.channel_id != old.channel_id {
+        let there = Event::PlansChanged { channel: plan.channel_id };
+        events::emit(&mut tx, old.server_id, there).await?;
+    }
+    let shown = show_one(&mut tx, &access, id).await?;
+    tx.commit().await?;
+    Ok(shown)
+}
+
+pub async fn call_off(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let (event, access) = lock(&mut tx, id, caller.user_id).await?;
+    if !event.may_be_changed_by(&access) {
+        return Err(Error::Forbidden("You do not have permission to do that."));
+    }
+    sqlx::query(
+        "UPDATE planned_events SET called_off_at = now(), called_off_by = $2 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .execute(&mut *tx)
+    .await?;
+    tell_everyone(&mut tx, id, caller.user_id, "called_off", None).await?;
+    note(&mut tx, "event_called_off", &access, &event).await?;
+    events::emit(&mut tx, event.server_id, Event::PlansChanged { channel: event.channel_id })
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts a change to someone else's event in the log. What people do with their own is not
+/// moderation. Never says what the event is called, because people write that.
+async fn note(
+    db: &mut PgConnection,
+    action: &'static str,
+    access: &Access,
+    event: &Stored,
+) -> Result<()> {
+    if event.made_by == Some(access.user_id) {
+        return Ok(());
+    }
+    log::Entry::new(action)
+        .person(event.made_by)
+        .place(Place::Channel(event.channel_id))
+        .moment("starts_at", event.starts_at)
+        .add(db, access)
+        .await
+}
+
+/// Says that the caller comes, or takes that back.
+pub async fn answer(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Answer>,
+) -> Result<Json<Shown>> {
+    app.limits.plan_answer(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let (event, access) = lock(&mut tx, id, caller.user_id).await?;
+    if body.coming && access.timed_out_until.is_some() {
+        return Err(Error::Forbidden("You can't do that during a timeout."));
+    }
+    let changed = if body.coming {
+        sqlx::query(
+            "INSERT INTO event_people (event_id, server_id, user_id) VALUES ($1, $2, $3)
+             ON CONFLICT (event_id, user_id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(event.server_id)
+        .bind(caller.user_id)
+        .execute(&mut *tx)
+        .await?
+    } else {
+        sqlx::query("DELETE FROM event_people WHERE event_id = $1 AND user_id = $2")
+            .bind(id)
+            .bind(caller.user_id)
+            .execute(&mut *tx)
+            .await?
+    };
+    if changed.rows_affected() > 0 {
+        no_late_reminder(&mut tx, id, Some(caller.user_id)).await?;
+        let change = Event::PlansChanged { channel: event.channel_id };
+        events::emit(&mut tx, event.server_id, change).await?;
+    }
+    let shown = show_one(&mut tx, &access, id).await?;
+    tx.commit().await?;
+    Ok(shown)
+}
+
+/// Whoever hears of an event, or of its new time, within its last 15 minutes needs no
+/// reminder on top.
+async fn no_late_reminder(db: &mut PgConnection, id: Uuid, only: Option<Uuid>) -> Result<()> {
+    sqlx::query(
+        "UPDATE event_people p SET reminded_for = e.starts_at FROM planned_events e
+         WHERE e.id = $1 AND p.event_id = $1 AND ($2::uuid IS NULL OR p.user_id = $2)
+             AND e.starts_at <= now() + interval '15 minutes'",
+    )
+    .bind(id)
+    .bind(only)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Turns the reminder of one event on or off, for someone who comes.
+pub async fn set_reminder(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Set>,
+) -> Result<Json<Shown>> {
+    app.limits.plan_answer(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let (_, access) = lock(&mut tx, id, caller.user_id).await?;
+    let changed = sqlx::query(
+        "UPDATE event_people SET wants_reminder = $3 WHERE event_id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .bind(body.on)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::Conflict("Only people who come get a reminder."));
+    }
+    // Nobody else needs to hear of it.
+    events::tell_person(&mut tx, caller.user_id, Personal::EventReminderChanged { event_id: id })
+        .await?;
+    let shown = show_one(&mut tx, &access, id).await?;
+    tx.commit().await?;
+    Ok(shown)
+}
+
+/// Turns the reminders of all events on or off.
+pub async fn set_reminders(
+    app: State,
+    caller: Caller,
+    Json(body): Json<Set>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    sqlx::query("UPDATE users SET event_reminders = $2 WHERE id = $1")
+        .bind(caller.user_id)
+        .bind(body.on)
+        .execute(&mut *tx)
+        .await?;
+    events::tell_person(&mut tx, caller.user_id, Personal::NotificationsChanged).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Leaves something to tell everyone who comes, apart from whoever did it. It takes the place
+/// of what they have not heard yet.
+async fn tell_everyone(
+    db: &mut PgConnection,
+    id: Uuid,
+    but: Uuid,
+    kind: &str,
+    old_starts_at: Option<OffsetDateTime>,
+) -> Result<()> {
+    let people: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO event_notices AS n (event_id, user_id, id, kind, old_starts_at)
+         SELECT event_id, user_id, gen_random_uuid(), $3, $4 FROM event_people
+         WHERE event_id = $1 AND user_id <> $2
+         ON CONFLICT (event_id, user_id) DO UPDATE SET id = excluded.id, kind = excluded.kind,
+             -- For one that moved again, the time that they know.
+             old_starts_at = CASE WHEN excluded.kind = 'moved' AND n.kind = 'moved' AND NOT n.told
+                 THEN n.old_starts_at ELSE excluded.old_starts_at END,
+             told = false
+         RETURNING user_id",
+    )
+    .bind(id)
+    .bind(but)
+    .bind(kind)
+    .bind(old_starts_at)
+    .fetch_all(&mut *db)
+    .await?;
+    for user_id in people {
+        events::tell_person(db, user_id, Personal::EventNews).await?;
+    }
+    Ok(())
+}
+
+/// Reminds people for ever.
+pub async fn watch(app: App) {
+    let mut has_failed = false;
+    loop {
+        let result = remind(&app.db).await;
+        if let (Err(error), false) = (&result, has_failed) {
+            tracing::warn!(?error, "could not remind people of events, trying again");
+        }
+        has_failed = result.is_err();
+        tokio::time::sleep(EVERY).await;
+    }
+}
+
+/// After a stop, it still reminds people of events that have not started.
+async fn remind(db: &PgPool) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let people: Vec<Uuid> = sqlx::query_scalar(
+        "WITH due AS (
+             UPDATE event_people p SET reminded_for = e.starts_at
+             FROM planned_events e, users u
+             WHERE e.id = p.event_id AND u.id = p.user_id
+                 AND e.starts_at > now() AND e.starts_at <= now() + interval '15 minutes'
+                 AND e.called_off_at IS NULL AND p.wants_reminder AND u.event_reminders
+                 AND p.reminded_for IS DISTINCT FROM e.starts_at
+             RETURNING p.event_id, p.user_id)
+         INSERT INTO event_notices (event_id, user_id, id, kind)
+         SELECT event_id, user_id, gen_random_uuid(), 'reminder' FROM due
+         ON CONFLICT (event_id, user_id) DO UPDATE
+             SET id = excluded.id, kind = 'reminder', old_starts_at = NULL, told = false
+         RETURNING user_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for user_id in people {
+        events::tell_person(&mut tx, user_id, Personal::EventNews).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Something to tell a person about an event they come to.
+#[derive(PartialEq, Serialize, sqlx::FromRow)]
+pub struct Notice {
+    /// So that a device shows it once.
+    id: Uuid,
+    server_id: Uuid,
+    server_name: String,
+    event_id: Uuid,
+    channel_id: Uuid,
+    channel_name: String,
+    title: String,
+    /// `reminder`, `moved` or `called_off`.
+    kind: String,
+    #[serde(with = "time::serde::rfc3339")]
+    starts_at: OffsetDateTime,
+    /// Only for `moved`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    old_starts_at: Option<OffsetDateTime>,
+}
+
+/// Gives all of a person's devices what they have not been told. Call it for one that listens
+/// already. When several do so at once, only the first finds something.
+pub async fn tell_devices(db: &PgPool, user_id: Uuid) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "UPDATE event_notices n SET told = true FROM planned_events e
+         WHERE n.user_id = $1 AND NOT n.told AND e.id = n.event_id AND ",
+        is_news!(),
+        " RETURNING n.id",
+    ))
+    .bind(user_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for notice_id in ids {
+        events::tell_person(&mut tx, user_id, Personal::EventNotice { notice_id }).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// What a person should be told now, or only the notice `only`. Nothing about an event whose
+/// channel they can't see at this moment.
+pub async fn notices(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    only: Option<Uuid>,
+) -> Result<Vec<Notice>> {
+    let mut found: Vec<Notice> = sqlx::query_as(concat!(
+        "SELECT n.id, e.server_id, s.name AS server_name, e.id AS event_id, e.channel_id,
+             c.name AS channel_name, e.title, n.kind, e.starts_at, n.old_starts_at
+         FROM event_notices n JOIN planned_events e ON e.id = n.event_id
+         JOIN servers s ON s.id = e.server_id JOIN channels c ON c.id = e.channel_id
+         WHERE n.user_id = $1 AND ($2::uuid IS NULL OR n.id = $2) AND ",
+        is_news!(),
+        " ORDER BY e.starts_at, e.id",
+    ))
+    .bind(user_id)
+    .bind(only)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut servers = HashMap::new();
+    for notice in &found {
+        if let Entry::Vacant(unknown) = servers.entry(notice.server_id) {
+            unknown.insert(Access::find(db, notice.server_id, user_id).await?);
+        }
+    }
+    found.retain(|notice| {
+        servers[&notice.server_id].as_ref().is_some_and(|a| a.can_view(notice.channel_id))
+    });
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_only_times_that_make_sense() {
+        let now = OffsetDateTime::UNIX_EPOCH + time::Duration::DAY;
+        let hour = time::Duration::HOUR;
+        let plan = |starts_at, ends_at| {
+            let (title, words) = (" Raid ".into(), "Bring food.\r\nAnd axes. ".into());
+            Plan { title, words, starts_at, ends_at, channel_id: Uuid::nil() }
+        };
+        let tidy = plan(now + hour + time::Duration::MILLISECOND, None).checked(now, None).unwrap();
+        assert_eq!((&*tidy.title, &*tidy.words), ("Raid", "Bring food.\nAnd axes."));
+        assert_eq!(tidy.starts_at, now + hour);
+
+        for (start, end) in [
+            (now, None),
+            (now + FURTHEST + hour, None),
+            (now + hour, Some(now + hour)),
+            (now + hour, Some(now + hour + LONGEST + hour)),
+        ] {
+            assert!(plan(start, end).checked(now, None).is_err(), "{start} {end:?}");
+        }
+        // One that goes on keeps its start, and can still get another end.
+        let begun = Some(now - hour);
+        assert!(plan(now - hour, Some(now + hour)).checked(now, begun).is_ok());
+        assert!(plan(now - hour, Some(now - hour / 2)).checked(now, begun).is_err());
+        assert!(plan(now - hour * 2, None).checked(now, begun).is_err());
+    }
+}

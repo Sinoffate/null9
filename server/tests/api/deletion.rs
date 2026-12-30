@@ -11,6 +11,7 @@ use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     files::wait_until_empty,
+    planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
     themes::{share, theme},
@@ -31,6 +32,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("event_notices.user_id", "goes with the row"),
+    ("event_people.user_id", "goes with the row"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
@@ -54,6 +57,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
+    ("planned_events.called_off_by", "emptied"),
+    ("planned_events.made_by", "goes with the row, and the event for everyone"),
+    ("planned_events.title", "goes with the row"),
+    ("planned_events.words", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
     ("security_keys.name", "goes with the row"),
@@ -92,6 +99,8 @@ const OTHERS: &str = "
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps
+    event_notices: event_id id kind old_starts_at told
+    event_people: event_id server_id said_at wants_reminder reminded_for
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     friend_requests: created_at declined withdrawn
@@ -106,6 +115,7 @@ const OTHERS: &str = "
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
+    planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     reactions: message_id emoji created_at
     read_markers: channel_id seq
     recovery_codes: code_hash
@@ -127,7 +137,7 @@ const OTHERS: &str = "
     timeouts: server_id created_at until
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes
+        accepts_pokes event_reminders
 ";
 
 fn others() -> Vec<String> {
@@ -234,6 +244,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     }
     zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);
 
+    let mut theirs = plan(&voice, "Zanzibar's night", 2);
+    theirs["words"] = json!("Zanzibar brings food");
+    make(zan, id, theirs).await.ok(201);
+    let event = text(&make(ann, id, plan(&voice, "Raid", 2)).await.ok(201)["id"]);
+    zan.put(&format!("/events/{event}/answer"), json!({ "coming": true })).await.ok(200);
+    ann.put(&format!("/events/{event}"), plan(&voice, "Raid", 3)).await.ok(200);
+    zan.delete(&format!("/events/{event}")).await.ok(204);
+
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
     let why = json!({ "minutes": 5, "reason": "spam" });
@@ -310,6 +328,12 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .unwrap();
     assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
     wait_until_empty(&server.files).await;
+
+    // Theirs is gone, and the one that they called off stays that way.
+    let events = ann.get(&format!("/servers/{id}/events")).await.ok(200);
+    assert_eq!(events.as_array().unwrap().len(), 1, "{events}");
+    assert_eq!((&events[0]["people"], &events[0]["called_off"]), (&json!([]), &json!(true)));
+    assert_eq!(events[0]["called_off_by"], Value::Null);
 
     // What they did to others still holds, and the log keeps both.
     let limits: i64 =

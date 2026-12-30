@@ -53,6 +53,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod planned;
 mod png;
 mod pokes;
 mod presence;
@@ -197,6 +198,7 @@ pub async fn serve(
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(planned::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -249,6 +251,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/event-reminders", put(planned::set_reminders))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
@@ -341,6 +344,10 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
         .route("/servers/{server}/streams", get(streams::list))
+        .route("/servers/{server}/events", get(planned::list).post(planned::create))
+        .route("/events/{event}", put(planned::update).delete(planned::call_off))
+        .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))

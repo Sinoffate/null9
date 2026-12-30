@@ -29,6 +29,7 @@ use crate::{
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
+    planned,
 };
 
 type State = axum::extract::State<App>;
@@ -57,6 +58,9 @@ impl Pace {
 #[derive(Serialize)]
 struct Notices<'a> {
     notices: &'a [Notice],
+    /// About events that the person comes to. Left out without any.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    events: &'a [planned::Notice],
 }
 
 /// Goes out with every ping.
@@ -105,12 +109,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         settings: Settings::default(),
         cursors: HashMap::new(),
         shown: Vec::new(),
+        shown_events: Vec::new(),
     };
     let work = async {
         phone.wire.require_session().await?;
         phone.reload().await?;
-        phone.shown = phone.notices().await?;
-        phone.wire.send(&Notices { notices: &phone.shown }).await?;
+        (phone.shown, phone.shown_events) = phone.notices().await?;
+        phone.send().await?;
 
         let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
@@ -175,6 +180,7 @@ struct Phone {
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
     shown: Vec<Notice>,
+    shown_events: Vec<planned::Notice>,
 }
 
 impl Phone {
@@ -235,7 +241,7 @@ impl Phone {
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } => true,
+            Personal::ThreadFollowed { .. } | Personal::EventNews => true,
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
@@ -245,7 +251,9 @@ impl Phone {
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
-            | Personal::FriendsChanged => false,
+            | Personal::FriendsChanged
+            | Personal::EventReminderChanged { .. }
+            | Personal::EventNotice { .. } => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true
@@ -255,17 +263,26 @@ impl Phone {
 
     async fn update(&mut self) -> Result<(), End> {
         self.wire.require_session().await?;
-        let notices = self.notices().await?;
-        if notices != self.shown {
-            self.wire.send(&Notices { notices: &notices }).await?;
-            self.shown = notices;
+        let (messages, events) = self.notices().await?;
+        if messages != self.shown || events != self.shown_events {
+            (self.shown, self.shown_events) = (messages, events);
+            self.send().await?;
         }
         Ok(())
     }
 
-    async fn notices(&self) -> Result<Vec<Notice>, End> {
+    async fn send(&mut self) -> Result<(), End> {
+        self.wire.send(&Notices { notices: &self.shown, events: &self.shown_events }).await
+    }
+
+    async fn notices(&self) -> Result<(Vec<Notice>, Vec<planned::Notice>), End> {
         let mut db = self.app.db.acquire().await?;
-        Ok(find(&mut db, self.wire.caller.user_id).await?)
+        let user_id = self.wire.caller.user_id;
+        let messages = find(&mut db, user_id).await?;
+        if self.settings.silences() {
+            return Ok((messages, vec![]));
+        }
+        Ok((messages, planned::notices(&mut db, user_id, None).await?))
     }
 }
 

@@ -22,6 +22,7 @@ mod overrides;
 mod parts;
 mod permissions;
 mod phones;
+mod planned;
 mod pokes;
 mod presence;
 mod previews;

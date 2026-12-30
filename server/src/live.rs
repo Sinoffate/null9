@@ -27,10 +27,10 @@ use crate::{
     auth::Caller,
     batches::Batch,
     error::{Error, Result},
-    events::{self, Wake},
+    events::{self, Personal, Wake},
     keys,
     messages::Message,
-    pokes,
+    planned, pokes,
     presence::Present,
     quality::{self, Qualities},
     reactions, statuses,
@@ -110,6 +110,11 @@ enum ToApp {
     Poke {
         #[serde(flatten)]
         news: Arc<pokes::News>,
+    },
+    /// Something about an event that this person comes to.
+    EventNotice {
+        #[serde(flatten)]
+        notice: planned::Notice,
     },
 }
 
@@ -247,17 +252,22 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                     Ok(Wake::Personal(id, change)) => {
                         if id == feed.wire.caller.user_id {
-                            feed.wire.send(&change).await?;
+                            feed.tell(change).await?;
                         }
                     }
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
-                    Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
+                    Ok(Wake::User(_)) => feed.update_all().await?,
+                    Ok(Wake::Everyone) => {
+                        feed.update_all().await?;
+                        feed.tell_devices().await?;
+                    }
                     // Events are still in the database. What only this person's devices
                     // hear is not, so have the app load that again.
                     Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
                         feed.resync_all().await?;
+                        feed.tell_devices().await?;
                     }
                 },
                 Ok(()) = presence.changed() => {
@@ -373,7 +383,30 @@ impl Feed {
         }
         self.update_presence().await?;
         self.update_talkers().await?;
-        self.update_qualities().await
+        self.update_qualities().await?;
+        self.tell_devices().await
+    }
+
+    /// Passes on something that is only for this person.
+    async fn tell(&mut self, change: Personal) -> Result<(), End> {
+        match change {
+            Personal::EventNews => self.tell_devices().await,
+            Personal::EventNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = planned::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::EventNotice { notice }).await?;
+                }
+                Ok(())
+            }
+            change => self.wire.send(&change).await,
+        }
+    }
+
+    async fn tell_devices(&self) -> Result<(), End> {
+        Ok(planned::tell_devices(&self.app.db, self.wire.caller.user_id).await?)
     }
 
     /// Tells the app who is present, in each server where that changed.
@@ -563,7 +596,7 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
-                let is_message = row.channel_id.is_some();
+                let is_message = row.channel_id.is_some() && row.kind != events::PLANS_CHANGED;
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
@@ -578,7 +611,7 @@ impl Feed {
                         server_id,
                         seq: row.seq,
                         kind: row.kind.clone(),
-                        user_id: row.subject_id.filter(|_| !is_message),
+                        user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
                     })
                     .await?;
