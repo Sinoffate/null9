@@ -366,7 +366,8 @@ For [#567](https://github.com/Sinoffate/null9/issues/567).
 - **"People in Workshop"** and **"Games of a vote"** add to the list. The second offers the votes that
   the person can see, and is not there if there are none.
 - **The same entry twice** is refused with "Already on the wheel", because it would count more than
-  the others. Two people with the same name get their usernames added.
+  the others. Two people with the same name are two entries. Their usernames are added on the wheel
+  and in the list, and the result shows the person's picture too.
 - **Nobody sees anything before "Spin".** What was typed stays until it is thrown away or Null9
   closes.
 - **The window says that everyone in the channel sees the entries.** The server reads them, as it does
@@ -431,7 +432,7 @@ These points came up while drawing. `planner` agreed on 2026-12-30, and the plan
    agree, and is not proposed here.
 5. **One answer to an event,** and no "maybe".
 
-For the ready check and the wheel, `planner` has not looked at these yet:
+For the ready check and the wheel, `planner` agreed to these the same day:
 
 1. **A yes can be taken back** until everyone is ready.
 2. **No hotkey is set at first,** and the card offers to set one.
