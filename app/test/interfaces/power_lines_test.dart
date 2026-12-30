@@ -276,6 +276,48 @@ void main() {
     expect(it.calls.joined, isNull);
   });
 
+  for (final (size, text) in [
+    (sceneSizes.first, 1.0),
+    (sceneSizes.first, 1.5),
+    (sceneSizes.first, 2.0),
+    (desktop, 1.0),
+    (desktop, 2.0),
+  ]) {
+    testDesktop('No tag covers the eyes in the glass at $size, text $text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addChannels([
+        for (var n = 0; n < 20; n++)
+          Channel(
+            id: 'far$n',
+            name: 'Far $n',
+            kind: ChannelKind.voice,
+            permissions: all,
+          ),
+      ]);
+      await it.open(tester, size: size);
+      for (final isIn in [false, true]) {
+        if (isIn) await it.joinWorkshop(tester, {'mako': {}});
+        final glass = find.byWidgetPredicate(
+          (widget) =>
+              widget is StillScene &&
+              widget.painter is CharacterPainter &&
+              (widget.painter as CharacterPainter).look ==
+                  CharacterLook.reflection,
+        );
+        if (glass.evaluate().isEmpty) continue;
+        final place = tester.getRect(glass);
+        // They begin 82 below the top of the drawing.
+        final eyes =
+            place.top + place.height * 82 / CharacterPainter.box.height;
+        final lowest = tester.getRect(button('All 23 lines')).bottom;
+        expect(lowest, lessThan(eyes));
+      }
+    });
+  }
+
   testDesktop('Unread channels get a monitor first', (tester) async {
     addChannels([
       for (var n = 0; n < 40; n++)
