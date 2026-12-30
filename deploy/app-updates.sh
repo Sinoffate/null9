@@ -33,6 +33,17 @@ if [ "$1" = off ]; then
     exit 0
 fi
 
+# The folder of the server that this machine has already, if that is not this one. Someone who
+# unpacked an update in the wrong folder has two.
+elsewhere() {
+    from=$(docker ps -a --filter "label=com.docker.compose.project=${NULL9_PROJECT:-null9}" \
+        --filter label=com.docker.compose.service=server \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}' 2> /dev/null | head -n 1)
+    if [ -z "$from" ] || [ ! -d "$from" ] || [ "$(cd "$from" && pwd -P)" = "$(pwd -P)" ]; then return 1; fi
+}
+if elsewhere; then
+    fail "this is not your server's folder. Your server is in $from. Go there first: cd $from"
+fi
 if [ ! -s .env ] || [ ! -d update/request ]; then
     fail "run setup.sh first, as in the steps for updating"
 fi

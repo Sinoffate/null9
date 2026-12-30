@@ -235,7 +235,8 @@ ls -lh null9.backup null9-files.tar
 
 The last line lists both files. `null9.backup` must not have the size 0.
 
-**2. Download the new version** over the old one:
+**2. Download the new version** over the old one. Don't leave out the first line: in another
+folder this makes a second copy, and your server stays as it is.
 
 ```sh
 cd /mnt/user/appdata/null9
@@ -354,7 +355,8 @@ Good to know:
   `git pull`. It drops the files that the helper put there.
 - A new main version of PostgreSQL has to be installed by hand. The app says so, and nothing
   changes until then.
-- To see what it did, run `docker logs null9-updater-updater-1`.
+- To see what it did, run `docker logs null9-updater-updater-1`. If a version did not start, the
+  last lines of its log are in there too.
 - To turn it off, run `./app-updates.sh off`.
 
 #### If going back failed too
