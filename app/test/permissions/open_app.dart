@@ -91,9 +91,11 @@ ServerDetails serverWith({
   int? maxFileBytes,
   bool hasParts = false,
   Map<String, int>? limits,
+  CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
 }) => ServerDetails(
+  cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
   hasPermissionParts: hasParts,

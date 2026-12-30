@@ -181,6 +181,10 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
+  settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
+  that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
+  `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
@@ -459,7 +463,8 @@ The runners also hide the window in the tray (`tray` in `linux/runner` and `wind
 On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
 extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
 what they always did. Starting the app while it is hidden brings that window back, instead of a
-second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
+camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

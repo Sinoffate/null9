@@ -38,6 +38,8 @@ class _ServerPageState extends State<ServerPage> {
   String? _awayChannelId;
   int? _awayMinutes;
   int? _viewers;
+  int? _cameras;
+  _Choice? _cameraHeight;
   bool _isBusy = false;
 
   ServerDetails get _server => widget.session.server!;
@@ -66,6 +68,7 @@ class _ServerPageState extends State<ServerPage> {
     int? viewers,
     (Away?,)? away,
     bool? mayRecord,
+    CameraLimits? cameras,
     (String?,)? seerr,
   }) async {
     final session = widget.session;
@@ -79,6 +82,7 @@ class _ServerPageState extends State<ServerPage> {
         screenLimits: limits,
         away: away,
         maxViewers: viewers,
+        cameraLimits: cameras,
         isRecordingAllowed: mayRecord,
         seerrAddress: seerr,
       ),
@@ -93,6 +97,8 @@ class _ServerPageState extends State<ServerPage> {
         _awayChannelId = null;
         _awayMinutes = null;
         _viewers = null;
+        _cameras = null;
+        _cameraHeight = null;
         // As the server wrote it.
         if (seerr != null) _seerr.text = _server.seerrAddress ?? '';
       }
@@ -113,6 +119,16 @@ class _ServerPageState extends State<ServerPage> {
     final isLimited = limits != saved;
     final viewers = _viewers ?? _server.maxViewers;
     final isOther = viewers != _server.maxViewers;
+    final savedCameras = widget.session.showsCameras
+        ? _server.cameraLimits
+        : null;
+    final cameras = savedCameras == null
+        ? null
+        : CameraLimits(
+            maxCameras: _cameras ?? savedCameras.maxCameras,
+            maxHeight: (_cameraHeight ?? (savedCameras.maxHeight,)).$1,
+          );
+    final areCamerasChanged = cameras != savedCameras;
     final mayRecord = _mayRecord ?? _server.isRecordingAllowed;
     final isRecordingChanged = mayRecord != _server.isRecordingAllowed;
     final channels = [
@@ -152,6 +168,7 @@ class _ServerPageState extends State<ServerPage> {
             isLimited ||
             isOther ||
             isAwayChanged ||
+            areCamerasChanged ||
             isRecordingChanged);
     return Align(
       alignment: Alignment.topLeft,
@@ -212,6 +229,24 @@ class _ServerPageState extends State<ServerPage> {
                   'watch, and do not count.',
                 ),
               ],
+            ],
+            if (cameras != null && may('limit_shares')) ...[
+              const SectionTitle('Limits for cameras'),
+              _LimitMenu(
+                label: 'Most cameras in a call',
+                choices: const [0, 5, 10, 15, 25],
+                chosen: cameras.maxCameras,
+                mayBeNone: false,
+                inWords: (count) => count == 0 ? 'None' : '$count',
+                onChosen: (count) => setState(() => _cameras = count),
+              ),
+              _LimitMenu(
+                label: 'Largest picture of a camera',
+                choices: const [360, 720, 1080],
+                chosen: cameras.maxHeight,
+                inWords: (lines) => '${lines}p',
+                onChosen: (lines) => setState(() => _cameraHeight = (lines,)),
+              ),
             ],
             if (may('switch_recording')) ...[
               const SectionTitle('Recording'),
@@ -341,6 +376,7 @@ class _ServerPageState extends State<ServerPage> {
                       limits: isLimited ? limits : null,
                       away: isAwayChanged ? (away,) : null,
                       viewers: isOther ? viewers : null,
+                      cameras: areCamerasChanged ? cameras : null,
                       mayRecord: isRecordingChanged ? mayRecord : null,
                       seerr: isSeerrChanged ? (seerr,) : null,
                     )
