@@ -296,6 +296,8 @@ async fn the_person_quoted_is_told(db: PgPool) {
     for live in [&mut bobs, &mut cys] {
         let event = live.next_of("message_updated").await;
         assert_eq!(event["message"]["quote_id"], quote["id"]);
+        // For what bob typed about themselves.
+        live.next_of("server_updated").await;
     }
     assert_eq!(new_quotes(&bob, &id).await, 0);
     assert!(asked(&bob, &id).await.is_empty());
