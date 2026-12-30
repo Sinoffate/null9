@@ -375,6 +375,8 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
+  needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
   same and PulseAudio, and nothing else may play meanwhile.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
@@ -398,9 +400,21 @@ flutter test integration_test/private_call_test.dart -d linux
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.
 
-Two of its tests cut the network for a while. They run only when `NULL9_TEST_CUT` names a
-way to do that, which needs root and `iptables`. Give the media server the setting that
-ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
+`cameras_load.dart` is no test. It measures what 5 and 10 cameras of others cost the app, and
+prints a line for each. Two copies of it run at once, on screens of their own.
+It needs what `cameras_test.dart` needs, with a new Null9 server for each run.
+
+```sh
+flutter build linux --release -t integration_test/cameras_load.dart
+export NULL9_LOAD_FOLDER=$(mktemp -d)
+program=build/linux/x64/release/bundle/null9
+NULL9_LOAD_SENDS=1 xvfb-run -a -s "-screen 0 640x360x24" $program &
+xvfb-run -a -s "-screen 0 1280x720x24" $program
+```
+
+Two of the tests in `private_call_test.dart` cut the network for a while. They run only when
+`NULL9_TEST_CUT` names a way to do that, which needs root and `iptables`. Give the media server
+the setting that ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
 [calls take longer to return](../docs/voice-settings.md#after-a-network-cut).
 
 ```sh
