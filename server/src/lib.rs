@@ -76,6 +76,7 @@ mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
+mod stream_reactions;
 mod streams;
 mod talking;
 mod temporary;
@@ -111,6 +112,7 @@ pub struct Shared {
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
+    stream_reactions: stream_reactions::StreamReactions,
     pokes: broadcast::Sender<pokes::Poke>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
@@ -171,6 +173,7 @@ impl App {
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
+            stream_reactions: stream_reactions::StreamReactions::default(),
             pokes: broadcast::Sender::new(256),
             erase: Notify::new(),
             started: Instant::now(),

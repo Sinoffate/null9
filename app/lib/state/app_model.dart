@@ -250,6 +250,7 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      settings: settings,
       games: games,
       idleness: switch (idleTime) {
         final read? => (

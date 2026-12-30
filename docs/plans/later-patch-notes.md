@@ -14,3 +14,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Streams
+
+- **Reactions on streams.** Press the new button at a stream that you watch and pick an emoji, also one of the server's
+  own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
+  their stream and over their preview. You can turn reactions off for yourself. The person who runs
+  the server has to update it first.

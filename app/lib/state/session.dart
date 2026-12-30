@@ -24,6 +24,7 @@ import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../stream_reactions/stream_reactions.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -31,6 +32,7 @@ import 'closed.dart';
 import 'connection_news.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
+import 'settings.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -115,6 +117,7 @@ class Session extends ChangeNotifier {
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     bool Function()? triesLater,
+    this._settings,
     this.games,
     Idleness? idleness,
     SecretStore? deviceKey,
@@ -188,6 +191,20 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final Typing typing;
+
+  final Settings? _settings;
+
+  /// The emoji that people send to streams.
+  late final streamReactions = StreamReactions(
+    send: _live.send,
+    settings: _settings,
+  );
+
+  /// Whether streams in a channel can get reactions, and this person sees what comes after the
+  /// next release.
+  bool hasStreamReactions(String channelId) =>
+      triesLater &&
+      (_details[_serverOf(channelId)]?.hasStreamReactions ?? false);
 
   final bool Function() _triesNext;
 
@@ -999,6 +1016,8 @@ class Session extends ChangeNotifier {
         }
       case LiveTyping():
         typing.onNews(update);
+      case LiveStreamReactions():
+        streamReactions.onNews(update);
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
@@ -2399,6 +2418,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     emojiPictures.dispose();
     typing.dispose();
+    streamReactions.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [

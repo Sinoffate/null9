@@ -34,7 +34,7 @@ use crate::{
     pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses,
+    reactions, statuses, stream_reactions,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -106,6 +106,11 @@ enum ToApp {
         user_id: Uuid,
         #[serde(flatten)]
         news: typing::News,
+    },
+    /// Emoji to show over a stream that this device watches, or that it sends.
+    StreamReactions {
+        #[serde(flatten)]
+        news: stream_reactions::News,
     },
     /// What the people who run this machine should know, replacing what was sent before.
     Health { warnings: Arc<Vec<health::Warning>> },
@@ -210,6 +215,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut talkers = app.talkers.subscribe();
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
+    let mut stream_reactions = app.stream_reactions.news.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut warnings = app.health.warnings.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
@@ -294,6 +300,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !voice_state::receive(&app, &feed.wire.caller, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
+                            && !stream_reactions::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
                         }
@@ -301,6 +308,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(news) = stream_reactions.recv() => {
+                    if news.is_for(feed.wire.caller.session_id) {
+                        feed.wire.send(&ToApp::StreamReactions { news }).await?;
+                    }
+                }
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;

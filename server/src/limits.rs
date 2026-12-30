@@ -66,6 +66,7 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    stream_reactions: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
@@ -118,6 +119,7 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
+            stream_reactions: Bucket::new(5.0, 3.0),
             friends: Bucket::new(30.0, 0.2),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -232,6 +234,11 @@ impl Limits {
 
     pub fn typing(&self, session: Uuid) -> Result<()> {
         self.typing.take(session)
+    }
+
+    /// For the emoji that float over a stream.
+    pub fn stream_reaction(&self, user: Uuid) -> Result<()> {
+        self.stream_reactions.take(user)
     }
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {

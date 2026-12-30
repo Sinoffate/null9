@@ -181,6 +181,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasStreamReactions = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -209,6 +210,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       super.fromJson();
 
   final String? ownerId;
@@ -278,6 +280,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether the server passes on reactions to streams.
+  final bool hasStreamReactions;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -326,6 +331,7 @@ class ServerDetails extends ServerSummary {
     maxViewers: maxViewers,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    hasStreamReactions: hasStreamReactions,
     hasPermissionParts: hasPermissionParts,
   );
 }
