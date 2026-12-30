@@ -28,7 +28,7 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
   - `PtyWrite` has a finished text. Our list compares it with the few forms we allow, and drops the rest.
   - `ColorRequest`, `TextAreaSizeRequest` and `ClipboardLoad` would write into the shell as well. They are always dropped, like any kind that a new version adds.
   - Events are never logged, because they can hold what was on the screen.
-- **When the window or Null9 closes,** the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object then ends all of them. On Linux, the shell is ended by force after 2 seconds, because one that ignores the sign goes on otherwise. The app and the terminal's program each do this if the other one is gone.
+- **When the window or Null9 closes,** the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object then ends all of them. On Linux, the shell is ended by force after 2 seconds, because one that ignores the sign goes on otherwise. That goes through a handle that the system keeps for this one process (`pidfd`), never through its number, which another program may have by then. The app and the terminal's program each do this if the other one is gone.
   A program that left the terminal on purpose goes on there, as with any terminal. Nothing that it prints reaches anyone.
 
 ### A program of its own
@@ -38,8 +38,8 @@ changing the size fails. Inside the app, that would end the call.
 
 - **It never gets a key, a token or a connection.** It gets key presses and the size from the app, and gives back finished rows. The app seals and sends them.
 - **The app doesn't trust it.** It reads the rows with the same code and limits as [a viewer's app](#what-the-viewers-app-does).
-- **It starts clean:** the app removes the `NULL9_` variables, and the program closes every file and connection it was given before it starts the shell. In the trial, both reached the shell otherwise.
-- **It has a limit of 256 MB,** for itself and not for what runs in the shell. So the limit is set after the shell has started, or on Windows in a job object of its own. Beyond it, the terminal ends, and the call goes on.
+- **It starts clean:** the app removes the `NULL9_` variables, and the program closes every file and connection it was given before it starts the shell. The only exceptions are its own pipes to the app, and the shell never gets those. In the trial, both reached the shell otherwise.
+- **It has a limit of 256 MB,** for itself and not for what runs in the shell. So the limit is set after the shell has started, or on Windows in a job object of its own. There, the program is put into its jobs before it starts the shell. Beyond it, the terminal ends, and the call goes on.
 - **On Windows it loads libraries only from the system's folder.** `alacritty_terminal` looks for `conpty.dll`, and took one from any folder in `PATH`.
 - It isn't shut off from the person's files, because their shell needs those.
 
@@ -53,6 +53,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 3. While it is live, the window has a wide colored edge with "Live: 3 people watch", and the call shows who shares a terminal. The app draws the edge outside the terminal, where no program can.
 4. **Pause** stops it with one press or a key of the person's choice. Viewers see "Paused" over the last picture.
 5. **Going on is never blind.** What came during the pause may still be on the screen. So the window shows exactly what the others are about to see, and asks: "Show this", or "Start with an empty screen". Lines that went by during the pause are never sent.
+6. **During a pause, nothing of the screen goes out, for any reason:** not for a new viewer, not for one who comes back, not after a change of the group, and not every few seconds. Someone who starts to watch then sees only "Paused". The whole screen follows once the person who shares has answered.
 
 - What was typed shows only if the terminal prints it. A password typed without an echo changes nothing on the screen, so nothing is sent.
 - The app doesn't guess what is secret. It would miss some, and people would rely on it.
@@ -73,7 +74,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 - A viewer's app takes messages only from the first member, the one who shares.
 - **The server passes them on** and can't read them. It keeps none, not even for someone who comes later, and logs none.
 - **A lost message** does no harm, because the library goes on with the next. But after more than 1,000 in a row, about 100 seconds, it can open nothing more until the group changes. So a viewer's app that could open nothing for 10 seconds while messages come joins the group anew.
-- **After each change of the group,** the sharer sends a whole screen. A viewer's app keeps messages that came before their change for 2 seconds. It keeps no old keys for those that came too late.
+- **After each change of the group,** the sharer sends a whole screen, and once more 5 seconds later for those who got the change late. [Never during a pause](#showing-it). A viewer's app keeps messages that came before their change for 2 seconds. It keeps no old keys for those that came too late.
 - **A connection of its own,** not the one for live updates. The messages that change the keys of a call go there, and a program that prints a lot must not hold those up.
 
 ## What is sent
@@ -87,10 +88,10 @@ Its setting for the clipboard has to be turned off, because by default programs 
 | A number that goes up | A gap means that something is missing |
 
 - **At most 10 times a second,** and only the newest state. A change goes out at once if nothing did for a tenth of a second. A program that prints a million lines costs no more than one that fills the screen. When it goes too fast, lines at the top are left out, and the viewer sees "Lines are missing here". On average 30 KB a second, with short peaks.
-- **A whole screen** goes out when someone starts to watch, and every 5 seconds while something changes. So a viewer who missed something waits for the next one, and never has to ask.
-- **Someone who comes later** gets the current screen. Not the lines before, and not what came before they were in the group.
+- **A whole screen,** except [during a pause](#showing-it), goes out when someone starts to watch, and every 5 seconds while something changes. So a viewer who missed something waits for the next one, and never has to ask.
+- **Someone who comes later** gets the current screen, or "Paused". Not the lines before, and not what came before they were in the group.
 - **Lengths say something.** The size of a message could show how much was typed, and compressing it could give away more. So messages are not compressed, and are filled up to 1, 4, 8, 16 or 60 KB.
-- **No message is larger than 60 KB.** A large screen with a color of its own for each character would need 361 KB. Then the sharer's side takes fewer colors, then none and no marks, and at last leaves out rows, until it fits. The window of the person who shares says so.
+- **No message is larger than 60 KB.** A large screen with a color of its own for each character would need 361 KB. Then the sharer's side takes fewer colors, then none and no marks, and at last leaves out rows, until it fits. After each step it looks again for text that now has the color behind it, and sends spaces for it. The window of the person who shares says so.
 
 ## What the viewer's app does
 
@@ -118,7 +119,7 @@ and 11, a change of keys in the call meanwhile, or longer runs. So those come fi
 2. Known harmful sequences, from the tests of other terminals: the sharer's clipboard and title stay as they are, no answer gets typed into the shell but the ones allowed, and viewers get only rows of characters. Each kind of event of the library is tried by name.
 3. Random and cut-off messages to the viewer's reader, and values over each limit: no crash, no memory without end.
 4. A changed viewer sends every kind of message there is. The shell gets no byte. The same for a changed server.
-5. Text printed during a pause is in no message, for both answers, and with a program that uses the whole screen.
+5. Text printed during a pause is in no message, for both answers, and with a program that uses the whole screen. During that pause, someone starts to watch, a viewer closes the share and opens it again, and the keys of the group change. All of them see only "Paused".
 6. Someone taken out of the call or the group can't decrypt the next message. Someone who comes late can't decrypt an earlier one.
 7. A message from another viewer, from another group, and one sent twice are all refused.
 8. The shell has no open file, connection or `NULL9_` variable of the app, on both systems.

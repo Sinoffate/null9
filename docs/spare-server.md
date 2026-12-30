@@ -51,6 +51,8 @@ members know that there are copies.
   December 2026. A dependency check comes before we take it.
 - **What goes through it:** the database's own [streaming](https://www.postgresql.org/docs/17/warm-standby.html), with the role from above, and reading shared files. Nothing in it can change what the main holds. The role can still make and drop the places that the main keeps for spares. So `max_replication_slots` limits how many
   there are, and with several spares, one can force another to copy everything again. It can't do more to it.
+- **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. The secrets from the table below are handed out once, while `spare.sh join` runs and
+  against its code, and never again. `spare.sh` sends a new one the same way after a removal, with a new code for each spare that stays.
 - **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. The database holds no hash of a file.
   The tunnel already protects the way, and a spare believes its main in everything else too.
 
