@@ -206,6 +206,28 @@ in calls on Linux on 2026-12-27, with noise at -70 dB behind the speech:
 Only even noise was tried, no typing or fans, and no real microphone. The level is measured
 after the filters.
 
+## Resting while the microphone is closed
+
+The strong noise removal takes about a fifth of a processor core on Windows and Linux. So it
+rests while every microphone track is closed and nothing needs to know how loud the
+microphone is: while someone is muted, or uses a talk key and does not hold it. Until someone
+unmutes, opening by voice does not need the level either.
+
+- While it rests, one of the three networks of the model goes on. It hears how the room
+  sounds, so that the first word is clean. In a quiet room, 10 ms of sound take about 0.55 ms
+  instead of 2.1 ms.
+- Everything that comes out of the microphone is silence meanwhile, never the sound that went
+  in. So a mistake can cost a word, but can't let anyone hear a closed microphone.
+- `MicrophoneUse` wakes it before a track opens. It rests one second after the last one closed,
+  because the media library closes a track a moment after it was told to.
+- `GatedMicrophone` tells `MicrophoneUse` itself, whoever opens the track. A test looks through
+  the code for other ways to get or open a microphone.
+- In a real call on Linux on 2026-12-30, a word said at the moment of unmuting, or of pressing
+  the talk key, arrived as early and as loud as without resting.
+- Right after waking, the noise that is left sounds a little different, most of all next to a
+  vacuum cleaner. One person compared five pairs of recordings without knowing which was
+  which: two sounded the same, two better with resting, and one worse.
+
 ## Who is talking
 
 The app measures this itself, in `app/lib/call/talking.dart`. The media server's word does

@@ -198,6 +198,9 @@ first.
   another one. It looks every 2 seconds, because Linux does not say when devices change.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
+- `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
+  open. Everything that comes out of the microphone is silence meanwhile. A `GatedMicrophone`
+  wakes it by itself. Anything else that opens a microphone has to do so first.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
@@ -312,7 +315,7 @@ These sounds have a test that plays them, where PulseAudio runs:
 NULL9_TEST_PULSE=1 flutter test test/sounds
 ```
 
-`call_test.dart`, `voice_input_test.dart`, `unplugged_test.dart` and
+`call_test.dart`, `voice_input_test.dart`, `unplugged_test.dart`, `resting_test.dart` and
 `microphone_test_test.dart` in `integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
 `pactl`, speakers, a local media server, and a microphone that hears someone talk without
 long pauses. A virtual microphone works. Play one long stream into it, not a file in a loop.
