@@ -3,15 +3,18 @@
 The Windows and Linux apps get WebRTC from `libwebrtc`, a ready-made library that
 `flutter_webrtc` downloads. It decodes H.264 on the processor and has no way to put in another
 decoder ([#381](https://github.com/Sinoffate/null9/issues/381)). So we build it ourselves, from
-the same commits and with the same scripts, but with a newer Opus and three small patches:
+the same commits and with the same scripts, but with a newer Opus and four small patches:
 
 | Patch | For | What it does |
 | --- | --- | --- |
 | `decoder.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app give a decoder for H.264. WebRTC's own decoder takes over whenever it can't go on |
+| `av1.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Puts [two steps of ours](../av1_frames/README.md) around the encryption of AV1, which gives no picture without them |
 | `no_h265.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Leaves out H.265, which Null9 does not use |
 | `newest_opus.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Puts Opus 1.6.1 in place of the copy from March 2025 that comes with WebRTC |
 
-None of them changes WebRTC's own code, or anything about keys and encryption. As long as the app
+None of them changes WebRTC's own code, its encryption, or anything about keys. `av1.patch` changes
+where the encryption is attached: AV1 frames get a few fixed bytes after they are encrypted, and
+lose them before they are decrypted. Other video passes as it is, and sound never gets there. As long as the app
 gives no decoder, H.264 is decoded as before.
 
 Opus comes from Chromium's `third_party/opus`, at the commit that
@@ -25,7 +28,7 @@ The decoder itself is not in here, so that a change to it does not need a new li
 
 ## A new build
 
-Needed after a change to a patch, or for another version of `flutter_webrtc`.
+Needed after a change to a patch or to the headers in `../av1_frames/`, or for another version of `flutter_webrtc`.
 
 1. For another version, change the two commits in
    [webrtc-build.yml](../../../.github/workflows/webrtc-build.yml). `VERSION` in `webrtc-build`

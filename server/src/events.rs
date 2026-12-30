@@ -7,7 +7,10 @@ use sqlx::{PgConnection, PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::error::{Error, Result};
+use crate::{
+    direct::{self, News},
+    error::{Error, Result},
+};
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
@@ -20,6 +23,8 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// Something about private messages, for one person's devices that can take part.
+    Direct(Uuid, News),
     /// This server now listens for changes. Look for any from just before.
     Everyone,
     /// The database connection was lost, and with it any changes sent meanwhile.
@@ -90,6 +95,8 @@ pub enum Event {
     /// Roles, or who holds them, or channel permissions changed.
     AccessChanged,
     ChannelsChanged,
+    /// Emoji were added, renamed or removed.
+    EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, picture, join sound, status or text about themselves.
@@ -112,6 +119,7 @@ impl Event {
             Event::ServerUpdated => ("server_updated", None, None),
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::EmojiChanged => ("emoji_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -176,6 +184,17 @@ pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal)
     notify(db, format!("personal:{user_id}:{change}")).await
 }
 
+pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
+    let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
+    sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
+        .bind(CHANNEL)
+        .bind(people)
+        .bind(news)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// PostgreSQL sends this only once the transaction commits.
 async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
     sqlx::query("SELECT pg_notify($1, $2)").bind(CHANNEL).bind(payload).execute(db).await?;
@@ -187,6 +206,9 @@ fn parse(payload: &str) -> Option<Wake> {
         ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
         ["personal", id, change] => {
             Some(Wake::Personal(id.parse().ok()?, serde_json::from_str(change).ok()?))
+        }
+        ["direct", id, news] => {
+            Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
         }
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,
@@ -254,10 +276,14 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM files WHERE message_id IS NULL
+             SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
                  AND created_at < now() - interval '1 day' LIMIT 5000))",
+        // Removed ones whose name no reaction needs any more.
+        "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM emoji e WHERE image IS NULL
+                 AND NOT EXISTS (SELECT FROM reactions WHERE custom_id = e.id) LIMIT 5000))",
     ] {
         while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
     }
-    Ok(())
+    direct::clean_up(db).await
 }

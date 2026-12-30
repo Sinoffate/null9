@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../app_interface.dart';
+import '../scene_fonts.dart';
 import 'game_colours.dart';
 import 'game_view.dart';
 import 'pixel_art.dart';
@@ -19,6 +20,8 @@ final gameInterface = AppInterface(
     call: (_) => GameColours.palette,
     page: (_) => GameColours.palette,
   ),
+  pages: GameColours.pages.of,
+  fonts: const [SceneFont.pixelifySans],
 );
 
 class _Picture extends StatelessWidget {

@@ -86,6 +86,7 @@ void main() {
   testWidgets('offers what is coming only in a test version', (tester) async {
     final settings = Settings(FakeSettingsStore());
     final offer = find.text('Try what is coming in 0.5.0');
+    final later = find.text('Try what comes after 0.5.0');
     Future<void> show() async {
       await tester.pumpWidget(
         MaterialApp(
@@ -104,6 +105,7 @@ void main() {
     await show();
     expect(find.text('Check for updates'), findsOneWidget);
     expect(offer, findsNothing);
+    expect(later, findsNothing);
 
     settings.isTestVersion = true;
     await show();
@@ -114,6 +116,14 @@ void main() {
     await tester.tap(offer);
     await tester.pump();
     expect(settings.triesNext, isFalse);
+
+    expect(settings.triesLater, isFalse);
+    await tester.tap(later);
+    await tester.pump();
+    expect((settings.triesNext, settings.triesLater), (false, true));
+    await tester.tap(later);
+    await tester.pump();
+    expect(settings.triesLater, isFalse);
   });
 
   testWidgets('does not check until asked', (tester) async {
