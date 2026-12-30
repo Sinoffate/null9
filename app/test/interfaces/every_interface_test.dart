@@ -1,7 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
+import 'package:null9/recording/recording_parts.dart';
+import 'package:null9/screens/encryption_sign.dart';
+import 'package:null9/screens/who_is_here.dart';
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
@@ -103,7 +108,7 @@ void main() {
         const Size(1440, 900),
         const Size(3440, 1440),
       ]) {
-        testDesktop('has mute, deafen and leave in reach at $size', (
+        testDesktop('has the call and its encryption in reach at $size', (
           tester,
         ) async {
           final semantics = tester.ensureSemantics();
@@ -119,9 +124,42 @@ void main() {
               reason: '$label',
             );
           }
+          // The same signs as in the normal view, so that they can't say anything else.
+          expect(find.byType(EncryptionSign).hitTestable(), findsWidgets);
+          // This one takes no room until something is wrong.
+          expect(find.byType(WhoSign), findsWidgets);
           semantics.dispose();
         });
       }
+
+      testDesktop('shows who records for as long as they do', (tester) async {
+        it.settings.interface = one.id;
+        await it.open(tester);
+        await joinStaffRoom(tester);
+        it.calls.state.value = const CallState(
+          phase: CallPhase.inCall,
+          people: [
+            CallPerson(
+              id: 'tess:1',
+              name: 'Tess',
+              isMe: false,
+              isMuted: false,
+              isEncrypted: true,
+            ),
+          ],
+          notPrivate: null,
+        );
+        it.calls.showRecordings(const [
+          RecordingSign(id: 't1', personId: 'tess:1'),
+        ]);
+        await tester.pumpAndSettle();
+        // The notice can be closed, and then something else has to say it.
+        await tapOn(tester, find.byTooltip('Close this message'));
+        final signs = find.byWidgetPredicate(
+          (one) => one is RecordingMark || one is RecordingPanel,
+        );
+        expect(signs.hitTestable(), findsWidgets);
+      });
 
       testDesktop('fits with large text', (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = 1.5;

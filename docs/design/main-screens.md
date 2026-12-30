@@ -739,6 +739,26 @@ On Android, an interface takes the place of the list of channels.
 To offer one on Android, give the `AppInterface` a `PhoneInterface`. The tests in
 `app/test/interfaces/phone_interface_test.dart` then run for it too.
 
+### Command line
+
+![Channels, messages and the call as lines of text, with a list of commands](desktop-command-line.png)
+
+One line at the bottom does everything. What starts with `/` is a command, and everything else
+is a message to the open channel. A list shows what can be done and changes with each letter.
+Enter does the marked line, Tab completes it, the arrow keys move and Escape empties the line.
+
+- A command is never sent as a message, also when there is none like it. To send a message that
+  starts with `/`, begin with a space.
+- `/mute` never unmutes. The other direction is `/unmute`, so nobody opens their microphone by
+  typing the same command twice.
+- Each channel keeps what was begun there, in the normal view too.
+- Joining a call leaves the text channel open. The call has a column of its own, with a bar for
+  how loud each person is. The bars of someone who talks stand taller, and "talking" is beside
+  their name. In a narrow window the call stands below the channels.
+- Everything can also be done with a press, on the same channels, menus and call buttons as in
+  the normal view.
+- It uses the colours of the person's theme.
+
 ### Old radio
 
 ![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
@@ -757,6 +777,22 @@ To offer one on Android, give the `AppInterface` a `PhoneInterface`. The tests i
 - On a phone, the dial, the room at the needle and a key for each text channel stand one below the
   other. The paper is the page that a key opens.
 - Nothing in it moves by itself.
+
+### Dive
+
+![Layers of water with fish and a yellow submarine, bottles on the surface, and an open letter](desktop-dive.png)
+
+- Each voice channel is a layer of water, deeper and deeper. This person is the submarine, and
+  everyone else a fish. The account decides which fish, so it is the same for everybody.
+- Only "Dive in" joins a call. The water and the fish never do, so that a stray click opens no
+  microphone. Above the button stands who records.
+- Whoever talks has a sign of sound waves. Mutes, recordings and warnings have the usual signs,
+  and a click on a fish opens the usual menu. In a full call the places go as on the old radio.
+- Text channels are bottles on the surface. Those with something new shine and come first. A
+  press opens the letter, and another one puts it back.
+- The usual panel about the call and the four buttons stand below the water. "Surface" leaves.
+- The fish move only while someone in the call talks, the window is in front and the system
+  does not ask for less motion.
 
 ## When something is missing or wrong
 

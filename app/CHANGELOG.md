@@ -87,6 +87,8 @@ The first version of the app, for testing calls between a few people.
 - Turn the whole app into an old radio: turn the needle to look into voice channels, and people
   glow as they talk. Pick it on Windows, Linux or Android in Null9 settings, under Look. "Normal
   view" at the top always leads back.
+- Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
+  messages come in bottles. Pick "Dive" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
@@ -206,6 +208,9 @@ The first version of the app, for testing calls between a few people.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large.
+- Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
+  mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
+  brings you back.
 
 ### For people who run a server
 

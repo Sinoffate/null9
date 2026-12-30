@@ -60,6 +60,7 @@ import '../soundboard/fake_sounds.dart';
 import '../stream_windows/fake_windows.dart';
 import '../voice_input/fake_watcher.dart';
 import '../notifications/fake_notices.dart';
+import '../permissions/open_app.dart' show findOnLook;
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
@@ -4301,6 +4302,7 @@ void main() {
       await open(tester);
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
+      await findOnLook(tester, find.text('Ember'));
       await tapOn(tester, find.text('Ember'));
       expect(settings.look.name, 'Ember');
       final app = tester.widget<MaterialApp>(find.byType(MaterialApp));

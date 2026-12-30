@@ -164,6 +164,16 @@ void main() {
     semantics.dispose();
   });
 
+  testDesktop('Warnings leave room for the messages', (tester) async {
+    await it.open(tester, size: sceneSizes.first);
+    await it.joinWorkshop(tester, {'mako': {}});
+    expect(find.byType(ChannelName), findsWidgets);
+    it.connect([personOf('mako', isEncrypted: false)], overdue: {'mako:1'});
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelName), findsNothing);
+    expect(find.text('All 2 channels').hitTestable(), findsOne);
+  });
+
   testDesktop('Without voice channels it still opens', (tester) async {
     it.api.serverList = [serverWith(hasVoice: false)];
     await it.open(tester, size: sceneSizes.first);
