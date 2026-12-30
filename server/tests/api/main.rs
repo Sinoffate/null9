@@ -48,5 +48,6 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod wall;
 mod watch;
 mod whispers;

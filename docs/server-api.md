@@ -462,6 +462,7 @@ or name of a person.
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `picture_taken_off` | `message_id`, `pictures` (how many). Only when a moderator takes another person's picture off the [wall](#photo-wall) that they did not put up. `user_id` is who posted it |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
@@ -843,6 +844,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
 | `PUT /messages/{message}/reactions` | `emoji`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
+| `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | See [Photo wall](#photo-wall) |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -895,7 +897,8 @@ time, because saying it only sometimes would give a hidden channel away.
   Taking back a reaction needs only `view_channel`. To remove someone else's, send their
   `user_id` with `reacted` set to false. A reaction arrives live as `message_updated`
   and leaves `edited_at` alone.
-- **Deleting** erases the text, files and reactions at once. A deleted message that still has replies
+- **Deleting** erases the text, files and reactions at once, and takes its pictures off the
+  [wall](#photo-wall). A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -928,6 +931,45 @@ To share a file:
 - A download can ask for part of a file with `Range`, for example to resume.
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
+
+### Photo wall
+
+People can put pictures from the channels on the wall of their server. `has_wall` in the server's
+details is `true` on servers that have one, and missing on older ones.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/wall?before=&limit=` | | Membership |
+| `GET /servers/{server}/wall/first?from=&until=` | | Membership |
+| `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | `send_messages` to put up. See below for taking off |
+| `GET /me/wall` | | |
+| `PUT /me/wall/seen` | `file_ids` | |
+
+- **The wall** is a list of `messages` with a picture on it, the newest first. Page with the
+  `seq` of the last one as `before`. Everyone gets only those from channels that they can see,
+  and nothing says that there are others. The app puts them into months.
+- **`first`** answers with the first `message` on the wall that was sent from `from` and before
+  `until`, or `null`. Apps ask for this day a year ago, as it was in the reader's time zone.
+- **What counts as a picture** goes by the name of the file, because the server never looks into
+  one: `png`, `jpg`, `jpeg`, `gif` and `webp`, and `mp4`, `m4v`, `webm`, `mov`, `mkv` and `avi` for
+  clips.
+- **Putting up** takes all pictures of the message, or those in `file_ids`. The answer is the
+  message. Repeating it changes nothing.
+- **In a message,** `wall` has an entry for each file that is on the wall, with its `file_id`,
+  `put_by`, `put_by_name` and `put_at`. For a deleted account the first two are as for the author of
+  a message. An entry with `stays_off` set to `true` is not on the wall, and only the person who
+  posted it can put it there. Its other fields are `null`. A change arrives live as
+  `message_updated`, leaves `edited_at` alone and makes nothing unread.
+- **Taking off** is for the person who posted the picture, whoever put it up, and `manage_messages`.
+  Everyone else who can see it can send `shows_me`, because they may be in it. Nobody has to
+  prove it, and the server does not keep or tell who it was.
+- **The last word.** What the person who posted it took off, or someone with `shows_me`, only that
+  first person can put back. Others get `409`, or only the other pictures of the message go up.
+- **Telling the person who posted it.** `GET /me/wall` lists their `pictures` that someone else put
+  up, each with `server_id`, `channel_id`, `message_id`, `file`, `put_by`, `put_by_name` and
+  `put_at`. It starts 10 seconds after, so that a mistake can be undone. Then `wall_news` arrives
+  live. `PUT /me/wall/seen` removes pictures from the list, and they never return to it.
+- The quiet connection for phones does not tell about this yet.
 
 ## Notifications
 
@@ -1312,6 +1354,7 @@ start from now. The server then sends:
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |
@@ -1554,7 +1597,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
-| Reactions added or removed by one person | 20, then 1 a second |
+| Reactions and pictures on the wall, added or removed by one person, together | 20, then 1 a second |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |

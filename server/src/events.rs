@@ -82,6 +82,8 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Someone put a picture of theirs on the wall, or they saw that on another device.
+    WallNews,
 }
 
 #[derive(Clone, Copy)]

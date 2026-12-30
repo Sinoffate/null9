@@ -84,6 +84,7 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod wall;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -251,6 +252,8 @@ fn router(app: App) -> Router {
         .route("/me/pokes", put(pokes::set))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
+        .route("/me/wall", get(wall::news))
+        .route("/me/wall/seen", put(wall::see))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
@@ -337,9 +340,12 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/messages/{message}/wall", put(wall::set))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/wall", get(wall::list))
+        .route("/servers/{server}/wall/first", get(wall::first))
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))

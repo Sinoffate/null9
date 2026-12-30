@@ -75,6 +75,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
     ("users.username", "goes with the row"),
+    ("wall.put_by", "emptied. The picture is someone else's"),
     ("whisper_blocks.blocked_id", "goes with the row"),
     ("whisper_blocks.user_id", "goes with the row"),
 ];
@@ -128,6 +129,7 @@ const OTHERS: &str = "
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes
+    wall: file_id put_at stays_off seen
 ";
 
 fn others() -> Vec<String> {
@@ -234,6 +236,15 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     }
     zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);
 
+    // A picture of someone else that they put on the wall, and one of their own.
+    for person in [ann, zan] {
+        let picture = person.announce(channel, "a.png", 5).await;
+        assert_eq!(person.upload(&picture, b"hello".to_vec()).await, 204);
+        let sent = person.post_message(channel, json!({ "file_ids": [picture] })).await.ok(201);
+        let wall = format!("/messages/{}/wall", text(&sent["id"]));
+        zan.put(&wall, json!({ "up": true })).await.ok(200);
+    }
+
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
     let why = json!({ "minutes": 5, "reason": "spam" });
@@ -309,6 +320,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    // Ann's picture is still on the wall. Hers is the only file left, so it goes last.
+    let on_wall: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(
+        "SELECT w.put_by, f.message_id FROM wall w JOIN files f ON f.id = w.file_id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!((on_wall.len(), on_wall[0].0), (1, None));
+    ann.delete(&format!("/messages/{}", on_wall[0].1)).await.ok(204);
     wait_until_empty(&server.files).await;
 
     // What they did to others still holds, and the log keeps both.
