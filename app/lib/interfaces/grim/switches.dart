@@ -13,6 +13,12 @@ import 'still.dart';
 class SwitchBoard extends StatelessWidget {
   const SwitchBoard({super.key});
 
+  /// What it takes for all of them, each large enough for a finger.
+  static double heightFor(double width) {
+    final across = max(3, (width - 28 + _gap) ~/ (_width + _gap));
+    return (grimSwitches.length / across).ceil() * (50 + _gap) + 58;
+  }
+
   static const _width = 60.0, _gap = 2.0, _least = 40.0, _most = 92.0;
 
   @override

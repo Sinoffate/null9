@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../state/settings.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../scene_fonts.dart';
@@ -77,13 +78,33 @@ abstract final class GrimColours {
   /// For the buttons that just work.
   static const plainLook = Look(
     name: 'Plain',
-    list: Color(0xFFFFFFFF),
+    list: Color(0xFFC8C8C8),
     background: Color(0xFFFFFFFF),
     text: Color(0xFF1A1A1A),
-    accent: Color(0xFFFFD23F),
+    accent: Color(0xFF553A00),
     corners: Corners.square,
   );
 }
+
+/// The palettes that the app's own parts get here, each made once. Warnings on the plain
+/// panel are a strong red on a light grey, because the usual one turns brown there.
+Palette grimPalette(Look look, Settings settings) {
+  final Settings(:showsRoleColours, :showsChannelLooks) = settings;
+  final isPlain = look == GrimColours.plainLook;
+  return _palettes[(
+    look.name,
+    showsRoleColours,
+    showsChannelLooks,
+  )] ??= Palette.of(
+    look,
+    showsRoleColours: showsRoleColours,
+    showsChannelLooks: showsChannelLooks,
+    bar: isPlain ? const Color(0xFFDEDEDE) : null,
+    listDanger: isPlain ? const Color(0xFF960000) : Palette.leaveColour,
+  );
+}
+
+final _palettes = <(String, bool, bool), Palette>{};
 
 /// The two typefaces of the engine. The app's own typeface stands in for letters that they
 /// lack.
