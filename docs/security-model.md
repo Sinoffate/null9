@@ -160,12 +160,14 @@ and so can everyone who can read the channel. The app says so each time someone 
   the app is out of sight.
 - What was recorded stays in memory until it is sent. Nothing of it is written to the disk, so
   throwing it away or closing the app leaves nothing.
-- It goes through no call and no media server. The app sends it as [any other
-  file](server-api.md#files), with the same limits, and the permission to attach files covers it.
+- It goes through no call and no media server. To record, the app opens a connection to itself,
+  which only knows this device's own addresses and drops what it gets. The app sends the message
+  as [any other file](server-api.md#files), with the same limits, and the permission to attach
+  files covers it.
 - What others send can be anything. The app loads at most 6 MB of it, and only when someone
   presses play. It plays only a file that has exactly the form that Null9 records: Opus in Ogg,
   one voice, at most ten minutes. It reads the container with safe Rust, checks every packet
-  before Opus gets it, and ignores the volume that a file asks for.
+  before Opus gets it, and refuses a file that asks to be played louder.
 - Playing goes to the person's own speaker and never into a call. During a call with
   loudspeakers, the microphone can still pick it up, as it does any sound in the room.
 - **The file says only its length and what was said,** not the device or the system. Its name has

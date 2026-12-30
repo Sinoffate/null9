@@ -11,6 +11,7 @@ import 'package:soundboard/soundboard.dart';
 
 import 'loudness.dart';
 import 'microphone_use.dart';
+import 'own_loop.dart';
 import 'share_sound.dart';
 import 'steady_recording.dart';
 
@@ -207,12 +208,32 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     source: TrackSource.screenShareAudio,
   );
 
-  /// The same for a voice message. It goes into no connection that sends anything.
+  /// The same for a voice message, without a call. WebRTC hands over sound only while it
+  /// sends it somewhere, so this sends it to the app itself, which does not play it.
   static Future<GatedMicrophone> openForMessage(
     bool Function() isAllowed, {
     required bool builtInNoiseRemoval,
     String? deviceId,
-  }) => _open(isAllowed, builtInNoiseRemoval, deviceId: deviceId);
+  }) async {
+    final stream = await LocalTrack.createStream(
+      _options(builtInNoiseRemoval, deviceId),
+    );
+    final loop = OwnLoop();
+    final microphone = GatedMicrophone(
+      stream,
+      stream.getAudioTracks().first,
+      isAllowed,
+      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    ).._loop = loop;
+    try {
+      await loop.open(microphone.mediaStreamTrack, stream, isHeard: false);
+      return microphone;
+    } catch (_) {
+      await microphone.stop();
+      await microphone.dispose();
+      rethrow;
+    }
+  }
 
   static Future<GatedMicrophone> _open(
     bool Function() isAllowed,
@@ -240,6 +261,7 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   }
 
   SteadyRecording? _recording;
+  OwnLoop? _loop;
 
   /// Closes the track first. WebRTC only counts open ones, and would go on recording
   /// without any if one goes away while it is open.
@@ -248,10 +270,13 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     mediaStreamTrack.enabled = false;
     final recording = _recording;
     _recording = null;
+    final loop = _loop;
+    _loop = null;
     try {
       return await super.stop();
     } finally {
       await recording?.stop();
+      await loop?.close();
     }
   }
 

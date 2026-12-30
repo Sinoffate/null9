@@ -41,6 +41,7 @@ void main() {
     ) async {
       final recording = VoiceRecording();
       var ends = 0;
+      final speaker = await _listenToSpeaker();
       await recorder.start(
         onSound: recording.add,
         onEnded: () => ends++,
@@ -49,6 +50,7 @@ void main() {
       final took = Stopwatch()..start();
       await Future<void>.delayed(const Duration(seconds: 5));
       await recorder.stop();
+      expect(await speaker(), 0, reason: 'nobody hears themselves');
       final heard = voiceLength(recording.samples);
       expect(ends, 1);
       expect(
@@ -104,6 +106,8 @@ void main() {
         ),
       );
     final message = (await VoiceMessage.read(recording.finish()!))!;
+    // This also keeps the speaker awake. One without hardware takes 2 s to wake up.
+    final speaker = await _listenToSpeaker();
     for (final (speed, seconds) in [(1.0, 4.0), (2.0, 2.0)]) {
       final took = Stopwatch()..start();
       final playback = VoiceOutput.forThisSystem().start(
@@ -126,7 +130,43 @@ void main() {
     playback.stop();
     expect(await playback.done, isFalse);
     expect(took.elapsedMilliseconds, lessThan(1000));
+    expect(await speaker(), greaterThan(4000));
   });
+}
+
+/// Listens to what this machine plays from now. The answer ends that and has the loudest
+/// sample.
+Future<Future<int> Function()> _listenToSpeaker() async {
+  final silence = await Process.start('pacat', [
+    '--raw',
+    '--latency-msec=30',
+    '/dev/zero',
+  ]);
+  final listening = await Process.start('parec', [
+    '--device=@DEFAULT_MONITOR@',
+    '--raw',
+    '--format=s16le',
+    '--latency-msec=30',
+  ]);
+  final sound = BytesBuilder();
+  final all = listening.stdout.forEach(sound.add);
+  addTearDown(() {
+    silence.kill();
+    listening.kill();
+  });
+  await Future<void>.delayed(const Duration(seconds: 3));
+  return () async {
+    silence.kill();
+    listening.kill();
+    await all;
+    final bytes = sound.takeBytes();
+    expect(bytes, isNotEmpty);
+    return Int16List.sublistView(
+      bytes,
+      0,
+      bytes.length ~/ 2 * 2,
+    ).fold<int>(0, (loudest, x) => max(loudest, x.abs()));
+  };
 }
 
 /// Who is recording, from the sound server.
