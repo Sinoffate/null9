@@ -1142,6 +1142,7 @@ class BoardDetails {
     required this.isKept,
     required this.isOpen,
     required this.background,
+    required this.createdAt,
   });
 
   BoardDetails.fromJson(Json json)
@@ -1152,7 +1153,8 @@ class BoardDetails {
       hasGrid = json['grid'] as bool,
       isKept = json['kept'] as bool,
       isOpen = json['is_open'] as bool,
-      background = json['background'] as String?;
+      background = json['background'] as String?,
+      createdAt = DateTime.parse(json['created_at'] as String).toLocal();
 
   final String id;
   final String channelId;
@@ -1166,4 +1168,5 @@ class BoardDetails {
 
   /// The file that lies under it.
   final String? background;
+  final DateTime createdAt;
 }

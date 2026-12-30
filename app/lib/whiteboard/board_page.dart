@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -8,14 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/file_picker.dart';
-import '../files/image_check.dart';
-import '../files/outgoing_file.dart';
-import '../files/photo_details.dart';
-import '../files/shared_picture.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import 'board_connection.dart';
+import 'board_picture.dart';
 import 'board_view.dart';
 
 /// The open whiteboard of a voice channel, connected to the server for as long as it shows.
@@ -42,13 +38,8 @@ class BoardPage extends StatefulWidget {
 }
 
 class _BoardPageState extends State<BoardPage> {
-  /// The server takes no larger picture under a board.
-  static const _mostBytes = 10 * 1024 * 1024;
-
   /// Twice what a board takes on most screens, so that it stays sharp when enlarged.
   static const _mostSide = 3840;
-  static const _wrongPicture =
-      'That is not a PNG, JPEG or WebP picture of up to 10 MB.';
 
   late final BoardConnection _connection;
   Session get _session => widget.session;
@@ -119,10 +110,11 @@ class _BoardPageState extends State<BoardPage> {
     ui.Image? picture;
     if (file != null) {
       try {
-        final bytes = await _session.api.readFile(file, limit: _mostBytes);
-        final codec = await openPicture(bytes, maxSide: _mostSide);
-        picture = (await codec.getNextFrame()).image;
-        codec.dispose();
+        picture = await loadBoardPicture(
+          _session.api,
+          file,
+          maxSide: _mostSide,
+        );
       } on Exception {
         if (!mounted || _backgroundId != file) return;
         // Whatever was there before is not what the others see.
@@ -169,36 +161,16 @@ class _BoardPageState extends State<BoardPage> {
     if (picked == null || !mounted) return;
     setState(() => _isUploading = true);
     try {
-      final picture = await _prepare(picked);
+      final picture = await boardPictureOf(picked);
       if (!mounted) return;
-      if (picture == null) return setState(() => _problem = _wrongPicture);
-      final api = _session.api;
-      final id = await api.announceFile(
-        widget.channelId,
-        // Its real name may say when or where it was taken.
-        name: 'picture.${readImageFacts(picture)!.format.name}',
-        size: picture.length,
-      );
-      await api.uploadFile(id, picture.length, Stream.value(picture));
-      await api.setBoardBackground(widget.boardId, id);
+      if (picture == null) return setState(() => _problem = wrongBoardPicture);
+      if (_connection.details.value case final board?) {
+        await uploadBoardPicture(_session.api, board, picture);
+      }
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
   });
-
-  /// Without place, time and camera. Null for what can't lie under a board.
-  static Future<Uint8List?> _prepare(PickedFile picked) async {
-    if (picked.size > _mostBytes) return null;
-    final all = BytesBuilder(copy: false);
-    await picked.read(_mostBytes).forEach(all.add);
-    final bytes = all.takeBytes();
-    final facts = readImageFacts(bytes);
-    return facts == null ||
-            facts.format == ImageFormat.gif ||
-            !isSafeToDecode(facts)
-        ? null
-        : removePhotoDetails(bytes);
-  }
 
   @override
   Widget build(BuildContext context) {

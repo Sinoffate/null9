@@ -1391,6 +1391,7 @@ class FakeNull9Api implements Null9Api {
       isKept: isKept ?? old.isKept,
       isOpen: isOpen ?? old.isOpen,
       background: background == null ? old.background : background.$1,
+      createdAt: old.createdAt,
     );
     boardList[boardId] = (board, shapes);
     return board;
@@ -1423,6 +1424,7 @@ class FakeNull9Api implements Null9Api {
       isKept: false,
       isOpen: true,
       background: null,
+      createdAt: DateTime(2026, 12, 12, 18),
     );
     boardList[board.id] = (board, const []);
     return board;

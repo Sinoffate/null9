@@ -1222,6 +1222,7 @@ void main() {
       'kept': false,
       'is_open': true,
       'background': 'f1',
+      'created_at': '2026-12-12T18:00:00Z',
     };
     answer = (request, _) => switch ((request.method, request.uri.path)) {
       ('GET', '/api/v1/channels/c1/boards') => reply(request, 200, [board]),
@@ -1242,6 +1243,7 @@ void main() {
     );
     expect((listed.hasGrid, listed.isKept, listed.isOpen), (true, false, true));
     expect(listed.background, 'f1');
+    expect(listed.createdAt.toUtc(), DateTime.utc(2026, 12, 12, 18));
     final (whole, shapes) = await api.board('b1');
     expect(whole.id, 'b1');
     expect(shapes, [

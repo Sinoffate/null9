@@ -43,6 +43,7 @@ void main() {
     'kept': isKept,
     'is_open': true,
     'background': background,
+    'created_at': '2026-12-12T18:00:00Z',
   };
 
   setUp(() {
@@ -189,7 +190,7 @@ void main() {
     expect(find.text('Close the board for everyone…'), findsOneWidget);
   });
 
-  check('changes the name and the squares', (tester) async {
+  check('changes the name and the grid', (tester) async {
     await open(tester);
     await choose(tester, 'Change the name…');
     await tester.enterText(find.byType(TextField), '  Boss ');
@@ -197,7 +198,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.log, contains('change board b1 Boss'));
     expect(find.byType(TextField), findsNothing);
-    await choose(tester, 'Show squares');
+    await choose(tester, 'Show a grid');
     expect(api.log, contains('change board b1 true'));
   });
 

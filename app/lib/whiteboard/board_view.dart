@@ -354,7 +354,7 @@ class _BoardViewState extends State<BoardView> {
                   widget.hasGrid ? Icons.grid_off : Icons.grid_on,
                 ),
                 onPressed: () => widget.onShowGrid!(!widget.hasGrid),
-                child: Text(widget.hasGrid ? 'Hide squares' : 'Show squares'),
+                child: Text(widget.hasGrid ? 'Hide the grid' : 'Show a grid'),
               ),
             MenuItemButton(
               leadingIcon: const Icon(Icons.save_alt),
