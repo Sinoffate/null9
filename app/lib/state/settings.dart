@@ -179,6 +179,12 @@ class Settings extends ChangeNotifier {
   bool get sharesTyping => choice<bool>(_typing) ?? true;
   set sharesTyping(bool shares) => setChoice(_typing, shares ? null : false);
 
+  static const _idle = 'idle.shared';
+
+  /// Whether others see that this person is away once nobody uses this device.
+  bool get sharesIdle => choice<bool>(_idle) ?? false;
+  set sharesIdle(bool shares) => setChoice(_idle, shares ? true : null);
+
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
 

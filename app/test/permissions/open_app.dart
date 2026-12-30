@@ -87,7 +87,9 @@ ServerDetails serverWith({
   bool knowsAway = true,
   bool hasVoice = true,
   int? maxFileBytes,
+  bool hasParts = false,
 }) => ServerDetails(
+  hasPermissionParts: hasParts,
   id: 's1',
   name: name,
   screenLimits: screenLimits,

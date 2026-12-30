@@ -63,6 +63,9 @@ class VoiceInput extends ChangeNotifier {
   StreamSubscription<void>? _lost;
   Timer? _devices;
   var _use = _Use.none;
+
+  /// How many calls are being joined. The call service doesn't know of them at first.
+  var _joining = 0;
   var _isCheckingDevices = false;
   var _isDisposed = false;
 
@@ -99,19 +102,25 @@ class VoiceInput extends ChangeNotifier {
     bool isMuted = false,
     bool isDeafened = false,
   }) async {
-    await test.stop();
-    await recorder.stop();
-    if (isCancelled?.call() ?? false) return;
-    await calls.join(
-      access,
-      microphoneOpen: false,
-      isMuted: isMuted,
-      isDeafened: isDeafened,
-    );
+    _joining++;
+    try {
+      await test.stop();
+      await recorder.stop();
+      if (isCancelled?.call() ?? false) return;
+      await calls.join(
+        access,
+        microphoneOpen: false,
+        isMuted: isMuted,
+        isDeafened: isDeafened,
+      );
+    } finally {
+      _joining--;
+    }
   }
 
   /// Whether nothing else needs the microphone, so that a voice message can have it.
   bool get canRecord =>
+      _joining == 0 &&
       calls.state.value.phase == CallPhase.idle &&
       !calls.viewerVoice.state.value.isOn;
 

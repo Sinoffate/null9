@@ -136,6 +136,9 @@ class Palette extends ThemeExtension<Palette> {
   /// Black or white, whichever is easier to see on [back].
   static Color inkOn(Color back) => _ink(back);
 
+  /// A sign in [colour] that can be seen on [back].
+  static Color signOn(Color back, Color colour) => _readable(colour, [back]);
+
   Color get leave => leaveColour;
   Color get onLeave => const Color(0xFF2B0B04);
 

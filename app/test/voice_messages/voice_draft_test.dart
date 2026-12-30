@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/voice_messages/voice_draft.dart';
 import 'package:voice_messages/voice_messages.dart';
@@ -64,6 +65,25 @@ void main() {
     recorder.hear(const Duration(seconds: 3));
     calls.state.value = const CallState(phase: CallPhase.joining);
     expect(recorder.isRecording, isFalse);
+    expect(await draft.finish(), isNotNull);
+    expect(draft.end, DraftEnd.call);
+  });
+
+  test('says so too when the person joins the call', () async {
+    final voice = voiceFor(calls, recorder: recorder);
+    final draft = VoiceDraft(voice, maxBytes: 25000000);
+    addTearDown(draft.dispose);
+    await draft.start();
+    recorder.hear(const Duration(seconds: 3));
+    expect(calls.state.value.phase, CallPhase.idle);
+    // It lets go of the microphone before the call knows of it.
+    await voice.join(
+      CallAccess.parse(
+        server: 'ws://127.0.0.1:7880',
+        token: 'a.b.c',
+        testKey: 'a key for this test',
+      ),
+    );
     expect(await draft.finish(), isNotNull);
     expect(draft.end, DraftEnd.call);
   });

@@ -80,7 +80,6 @@ WITHOUT_A_LICENCE = {
 
 # The notice of Opus stays out of the repository. scripts/opus_notice.sh puts this very text
 # into the app.
-OPUS_CRATE = "opusic-sys"
 OPUS_NOTICE = "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
 
 STANDARD_LIBRARY = "Rust standard library"

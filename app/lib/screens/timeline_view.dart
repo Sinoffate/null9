@@ -340,7 +340,7 @@ class _TimelineViewState extends State<TimelineView>
       isInThread: isInThread,
       follows: follows,
       mayReact: widget.channel.may('add_reactions'),
-      mayModerate: widget.channel.may('manage_messages'),
+      mayModerate: widget.channel.may('remove_reactions'),
       onReact: (emoji, {required reacted}) => unawaited(
         _attempt(
           () async => _timeline.apply(

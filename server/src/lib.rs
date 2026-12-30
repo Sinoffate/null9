@@ -52,6 +52,7 @@ mod overrides;
 mod permissions;
 mod phones;
 mod png;
+mod pokes;
 mod presence;
 mod previews;
 mod priority;
@@ -63,6 +64,7 @@ mod servers;
 pub mod setup;
 mod sound;
 mod spacers;
+mod statuses;
 mod streams;
 mod talking;
 mod temporary;
@@ -98,6 +100,7 @@ pub struct Shared {
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
+    pokes: broadcast::Sender<pokes::Poke>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -107,6 +110,7 @@ pub struct Shared {
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
+    idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
     security_keys: security_keys::SecurityKeys,
@@ -132,6 +136,7 @@ impl App {
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
+            idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
@@ -147,6 +152,7 @@ impl App {
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
+            pokes: broadcast::Sender::new(256),
             erase: Notify::new(),
             started: Instant::now(),
         }))
@@ -178,6 +184,7 @@ pub async fn serve(
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
+        tokio::spawn(statuses::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -207,6 +214,7 @@ fn router(app: App) -> Router {
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
         .route("/me", get(accounts::me).patch(profiles::update))
+        .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))
@@ -228,6 +236,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications", get(notifications::get))
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
+        .route("/me/pokes", put(pokes::set))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
@@ -241,6 +250,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
+        .route("/servers/{server}/members/{user}/poke", post(pokes::send))
         .route(
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
