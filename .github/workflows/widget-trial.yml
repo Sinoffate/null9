@@ -1,0 +1,82 @@
+name: Widget trial
+
+# Never merged. Tries the widget with voice channels on an Android emulator.
+on:
+  push:
+    branches: [claude/project-thread-2w2ixa]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: widget-trial
+  cancel-in-progress: true
+
+jobs:
+  widget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the server
+        run: |
+          (cd server && cargo build --locked > /tmp/cargo.log 2>&1; echo done >> /tmp/cargo.log) &
+          git clone --quiet --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          wait
+          tail -5 /tmp/cargo.log
+          find server/target -name null9-server -type f
+      - name: Build the app
+        env:
+          NOTES: A trial.
+        run: |
+          python3 -I release/test_builds.py stamp 9999
+          cd app
+          flutter pub get --enforce-lockfile
+          ../scripts/opus_notice.sh
+          flutter build apk --release --target-platform android-x64
+      - name: Look for mistakes with Android's own checks
+        if: always()
+        working-directory: app/android
+        run: |
+          ./gradlew -q :app:lintVitalRelease || true
+          find ../build -name "lint-results*.txt" -exec cat {} + | tail -60
+      - name: Start the server
+        run: |
+          pw=$(openssl rand -hex 12) code=$(openssl rand -hex 12)
+          docker run -d --name db --network host -e POSTGRES_PASSWORD="$pw" postgres:17 > /dev/null
+          sleep 8
+          export DATABASE_URL="postgres://postgres:$pw@127.0.0.1/postgres" NULL9_LISTEN=0.0.0.0:8080 NULL9_SETUP_CODE="$code"
+          export LIVEKIT_PUBLIC_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=trial LIVEKIT_API_SECRET="$(openssl rand -hex 24)" NULL9_CALL_SIGNING_KEY="$(openssl rand -hex 32)"
+          nohup "$(find server/target -name null9-server -type f | head -1)" > /tmp/server.log 2>&1 &
+          sleep 4
+          curl -fsS http://127.0.0.1:8080/api/v1/about
+          echo "CODE=$code" >> "$GITHUB_ENV"
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          image='system-images;android-35;default;x86_64'
+          yes | "$tools/sdkmanager" --install emulator "$image" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > /tmp/emulator.log 2>&1 &
+          for _ in $(seq 200); do [ "$(timeout 10 adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || break; sleep 2; done
+          sleep 10
+          adb shell settings put global window_animation_scale 0
+          adb reverse tcp:7880 tcp:7880; adb reverse tcp:8080 tcp:8080
+          adb install app/build/app/outputs/flutter-apk/app-release.apk
+      - name: Try it
+        run: |
+          pip install -q websockets --break-system-packages
+          which convert || { sudo apt-get update > /dev/null; sudo apt-get install -y imagemagick > /dev/null; }
+          timeout 1500 python3 -u trial/widget.py "$CODE"
+      - if: always()
+        run: |
+          tail -5 /tmp/emulator.log
+          timeout 30 adb logcat -d -t 8000 | grep -iE "AndroidRuntime|flutter|null9|AppWidget" | tail -80 || true
