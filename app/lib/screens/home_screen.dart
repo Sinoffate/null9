@@ -275,15 +275,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Says it to a screen reader, as the cards themselves take no focus.
   void _onLiveNews() {
-    final news = widget.notifications.liveNews.value.lastOrNull;
-    if (news == _toldOfLive) return;
-    _toldOfLive = news;
-    if (news == null) return;
+    final before = _liveCards;
+    _liveCards = widget.notifications.liveNews.value;
+    final news = _liveCards.lastOrNull;
+    // The one before is the last again when a newer one closes.
+    if (news == null || before.contains(news)) return;
     final LiveNews(:stream, :isNamed) = news;
     _say(isNamed ? '${liveTitle(stream)}. ${liveText(stream)}' : someoneIsLive);
   }
 
-  LiveNews? _toldOfLive;
+  List<LiveNews> _liveCards = const [];
 
   void _watchLive(LiveNews news) {
     widget.notifications.closeLive(news);

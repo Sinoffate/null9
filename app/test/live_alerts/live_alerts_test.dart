@@ -206,6 +206,22 @@ void main() {
       expect(it.api.log, contains('read room ${stream.seq}'));
     });
 
+    testDesktop('a screen reader hears of each one once', (tester) async {
+      await it.open(tester);
+      tester.takeAnnouncements();
+      await goLive(tester, title: 'First');
+      await goLive(tester, title: 'Second');
+      await tapOn(tester, find.text('Not now').last);
+      expect(find.byType(LiveCard), findsOne);
+      expect(
+        [for (final one in tester.takeAnnouncements()) one.message],
+        [
+          'Mako is live. First. In Staff room',
+          'Mako is live. Second. In Staff room',
+        ],
+      );
+    });
+
     testDesktop('nothing comes without the switch for later', (tester) async {
       it.settings.triesLater = false;
       await it.open(tester);
