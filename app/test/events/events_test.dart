@@ -2,11 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/events/events_view.dart';
+import 'package:null9/events/event_clock.dart';
 import 'package:null9/events/event_page.dart';
+import 'package:null9/events/plan_window.dart';
 import 'package:null9/events/event_words.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/ranks.dart';
+import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 
 import '../permissions/open_app.dart';
@@ -417,6 +420,31 @@ void main() {
       await tapOn(tester, button('Plan it'));
       expect(shown('Valheim'), findsOneWidget);
     });
+
+    testWidgets('leaves the buttons of a call in sight on a phone', (
+      tester,
+    ) async {
+      await openWindow(tester, size: phone);
+      Finder inWindow(Finder finder) =>
+          find.descendant(of: find.byType(PlanWindow), matching: finder);
+      expect(inWindow(find.byType(CallBar)), findsOneWidget);
+      await tester.tap(inWindow(find.byTooltip('Back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlanWindow), findsNothing);
+      expect(find.byType(EventsView), findsOneWidget);
+    });
+  });
+
+  test('waits for the next minute, also when the clocks change', () {
+    expect(
+      untilNextMinute(DateTime(2026, 11, 1, 1, 30, 20, 5)),
+      const Duration(seconds: 39, milliseconds: 995),
+    );
+    // A year has every change of the clocks, where there are any.
+    for (var hours = 0; hours < 366 * 24; hours++) {
+      final now = DateTime.utc(2026, 1, 1, hours, 30, 20).toLocal();
+      expect(untilNextMinute(now), const Duration(seconds: 40));
+    }
   });
 
   testWidgets('goes back step by step on a phone, also in large text', (

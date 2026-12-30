@@ -63,11 +63,13 @@ class CallPlaces extends InheritedWidget {
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }
 
-/// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
+/// Opens a window that can use [CallPlaces], in place of the open one if [replaces]. A click
+/// beside it closes it if [closesBeside].
 Future<void> showCallWindow(
   BuildContext context,
   Widget window, {
   bool replaces = false,
+  bool closesBeside = true,
 }) {
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -79,6 +81,7 @@ Future<void> showCallWindow(
   if (replaces) navigator.pop();
   return showDialog<void>(
     context: navigator.context,
+    barrierDismissible: closesBeside,
     builder: (_) => CallPlaces(
       session: places.session,
       priority: places.priority,
