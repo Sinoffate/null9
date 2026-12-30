@@ -185,8 +185,9 @@ pub async fn update(
     .bind(new.align)
     .execute(&mut *tx)
     .await?;
+    let mut reordered = false;
     if let Some(after) = body.after {
-        order::place_channel(&mut tx, &access, new.group_id, id, after).await?;
+        reordered = order::place_channel(&mut tx, &access, new.group_id, id, after).await?;
     }
     if moved {
         // Only for those who see it now, and without what it said before: that was for
@@ -198,6 +199,7 @@ pub async fn update(
             .change("style", old.style, new.style)
             .change("text", &old.text, &new.text)
             .change("align", old.align, new.align)
+            .change("reordered", false, reordered)
             .add_if_changed(&mut tx, &access)
             .await?;
     }

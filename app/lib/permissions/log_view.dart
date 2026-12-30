@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'log_details.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'parts.dart';
+import 'ranks.dart';
 import 'timeouts.dart';
 
 /// Who changed what, the newest first.
@@ -26,6 +29,14 @@ class _LogViewState extends State<LogView> {
   String? _action;
   String? _actorId;
   String? _userId;
+  Place? _place;
+
+  /// How far back to look. Null for everything that is kept.
+  int? _days;
+  bool _canFilterMore = false;
+
+  /// The entries that show all their details.
+  final _open = <String>{};
 
   List<LogEntry>? _entries;
   bool _hasMore = false;
@@ -60,6 +71,11 @@ class _LogViewState extends State<LogView> {
         action: _action,
         actorId: _actorId,
         userId: _userId,
+        placeId: _place?.id,
+        since: switch (_days) {
+          null => null,
+          final days => DateTime.now().subtract(Duration(days: days)),
+        },
       );
     } on ApiException catch (error) {
       problem = error.message;
@@ -71,6 +87,7 @@ class _LogViewState extends State<LogView> {
       if (page == null) return;
       _entries = [...?_entries, ...page.entries];
       _hasMore = page.hasMore;
+      _canFilterMore = page.canFilterByPlaceAndTime;
     });
   }
 
@@ -110,12 +127,77 @@ class _LogViewState extends State<LogView> {
     ],
   );
 
+  Widget _choice<T>(
+    String label,
+    String none,
+    T? value,
+    Map<T, String> choices,
+    void Function(T?) onPicked, {
+    double width = 220,
+  }) => SizedBox(
+    width: width,
+    child: DropdownButtonFormField<T?>(
+      initialValue: value,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      items: [
+        DropdownMenuItem(value: null, child: Text(none)),
+        for (final MapEntry(:key, :value) in choices.entries)
+          DropdownMenuItem(
+            value: key,
+            child: Text(value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (picked) {
+        onPicked(picked);
+        unawaited(_load());
+      },
+    ),
+  );
+
+  /// The groups and channels that are there now.
+  Map<Place, String> get _places => {
+    for (final group in _session.server?.groups ?? const <Group>[])
+      Place.group(group.id): 'Group ${group.name}',
+    for (final channel in _session.server?.channels ?? const <Channel>[])
+      Place.channel(channel.id): channel.name,
+    // One that was deleted while it is picked.
+    if (_place case final place? when _session.nameOfPlace(place) == null)
+      place: 'A deleted channel or group',
+  };
+
+  Widget _allDetails(LogEntry entry) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 4),
+    child: SelectionArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          for (final (label, value) in logDetails(context, _session, entry))
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '$label: ',
+                    style: TextStyle(color: context.palette.muted),
+                  ),
+                  TextSpan(text: value),
+                ],
+              ),
+              style: const TextStyle(fontSize: 15),
+            ),
+        ],
+      ),
+    ),
+  );
+
   Widget _entry(LogEntry entry) {
     final actorId = entry.actorId;
     final name = logActor(_session, entry);
     final isDeleted = actorId == null && entry.isByServer == false;
     final text = logText(_session, entry);
     final reason = logReason(entry);
+    final isOpen = _open.contains(entry.id);
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -124,6 +206,7 @@ class _LogViewState extends State<LogView> {
       ),
       child: Row(
         spacing: 14,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (actorId == null)
             Icon(
@@ -133,7 +216,7 @@ class _LogViewState extends State<LogView> {
           else
             PersonPicture(
               id: actorId,
-              name: _session.nameOf(actorId),
+              name: logPersonName(_session, actorId, entry.actor),
               size: 28,
             ),
           Expanded(
@@ -163,8 +246,16 @@ class _LogViewState extends State<LogView> {
                     if (reason != null) 'Reason: $reason',
                   ].join('. '),
                 ),
+                if (isOpen) _allDetails(entry),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: isOpen ? 'Hide details' : 'Show details',
+            onPressed: () => setState(
+              () => isOpen ? _open.remove(entry.id) : _open.add(entry.id),
+            ),
+            icon: Icon(isOpen ? Icons.expand_less : Icons.expand_more),
           ),
         ],
       ),
@@ -182,28 +273,31 @@ class _LogViewState extends State<LogView> {
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.end,
           children: [
-            SizedBox(
+            _choice<String>(
+              'What',
+              'Everything',
+              _action,
+              {
+                for (final MapEntry(:key, :value) in logActions.entries)
+                  // They come with the next release.
+                  if (_session.triesNext || !key.startsWith('emoji_'))
+                    key: value,
+              },
+              (action) {
+                _action = action;
+              },
               width: 300,
-              child: DropdownButtonFormField<String?>(
-                initialValue: _action,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'What'),
-                items: [
-                  const DropdownMenuItem(
-                    value: null,
-                    child: Text('Everything'),
-                  ),
-                  for (final MapEntry(:key, :value) in logActions.entries)
-                    // They come with the next release.
-                    if (_session.triesNext || !key.startsWith('emoji_'))
-                      DropdownMenuItem(value: key, child: Text(value)),
-                ],
-                onChanged: (action) {
-                  _action = action;
-                  unawaited(_load());
-                },
-              ),
             ),
+            if (_canFilterMore) ...[
+              _choice<Place>('Where', 'Anywhere', _place, _places, (place) {
+                _place = place;
+              }),
+              _choice<int>('When', 'The last 90 days', _days, const {
+                1: 'The last 24 hours',
+                7: 'The last 7 days',
+                30: 'The last 30 days',
+              }, (days) => _days = days),
+            ],
             _personFilter('Who did it', 'Anyone', _actorId, (id) {
               _actorId = id;
             }),
@@ -219,11 +313,11 @@ class _LogViewState extends State<LogView> {
         if (entries != null)
           for (final entry in entries) _entry(entry),
         if (entries != null && entries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
+          Padding(
+            padding: const EdgeInsets.all(12),
             child: Text(
-              'Nothing in the last 90 days.',
-              style: TextStyle(fontSize: 16),
+              _days == null ? 'Nothing in the last 90 days.' : 'Nothing found.',
+              style: const TextStyle(fontSize: 16),
             ),
           ),
         const SizedBox(height: 12),

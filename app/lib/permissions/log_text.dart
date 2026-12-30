@@ -7,6 +7,8 @@ import 'timeouts.dart';
 
 /// What can be looked for in the log, and the words for it.
 const logActions = {
+  'member_joined': 'People who joined',
+  'member_left': 'People who left',
   'timeout_given': 'Timeouts given',
   'timeout_ended': 'Timeouts ended',
   'member_kicked': 'People removed',
@@ -44,13 +46,14 @@ const logActions = {
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
+  'server_created': 'Server made',
   'server_updated': 'Server settings',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
 };
 
-/// What [entry] says happened, to go after the name of who did it. Names are
-/// those of now, so something that is gone has none.
+/// What [entry] says happened, to go after the name of who did it. Roles, channels and groups
+/// have the name of that moment if the server kept it, and people have the one of now.
 String logText(Session session, LogEntry entry) {
   final details = entry.details;
   String? text(String name) => switch (details[name]) {
@@ -62,16 +65,22 @@ String logText(Session session, LogEntry entry) {
       ? (entry.isByServer == null ? 'someone' : 'a deleted account')
       : entry.userId == session.account.id
       ? 'you'
-      : session.nameOfSubject(Subject.person(entry.userId!));
+      : logPersonName(session, entry.userId!, entry.user);
   final role =
       text('name') ??
-      (entry.roleId == null ? 'a role' : session.roleName(entry.roleId!));
-  final channel = session.channelOf(entry.channelId)?.name;
+      (entry.roleId == null ? 'a role' : logRoleName(session, entry));
   final place =
-      channel ??
+      entry.placeName ??
+      session.channelOf(entry.channelId)?.name ??
       session.groupOf(entry.groupId)?.name ??
       (entry.groupId != null ? 'a deleted group' : 'a deleted channel');
   return switch (entry.action) {
+    'member_joined' when entry.userId == null => 'joined with an invite',
+    'member_joined' when entry.userId == entry.actorId =>
+      'joined with their own invite',
+    'member_joined' => 'joined with an invite that $whom made',
+    'member_left' => 'left the server',
+    'server_created' => 'made the server',
     'timeout_given' => switch (details['minutes']) {
       final int minutes => 'timed out $whom for ${minutesText(minutes)}',
       _ => 'timed out $whom',
@@ -122,6 +131,8 @@ String logText(Session session, LogEntry entry) {
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
       (final from, final to) => 'renamed the group $from to $to',
+      null when details['reordered'] != null =>
+        'moved the group $place in the channel list',
       null => 'changed the group $place',
     },
     'spacer_created' => 'made ${_spacer(details)} in the channel list',
@@ -134,7 +145,7 @@ String logText(Session session, LogEntry entry) {
           } +
           (entry.roleId == null
               ? ''
-              : ' that gives the role ${session.roleName(entry.roleId!)}'),
+              : ' that gives the role ${logRoleName(session, entry)}'),
     // An account that was deleted leaves nobody, which says nothing about who
     // made the invite.
     'invite_deleted' when entry.userId == null => 'deleted an invite',
@@ -142,16 +153,7 @@ String logText(Session session, LogEntry entry) {
       'deleted their own invite',
     'invite_deleted' => 'deleted an invite that $whom made',
     'owner_changed' => 'made $whom the owner',
-    'server_updated' => switch (_change(details, 'name')) {
-      (final from, final to) => 'renamed the server from $from to $to',
-      null when details['screen_limits'] != null =>
-        'changed the limits for shared screens',
-      null when details['recording_allowed'] != null =>
-        'changed whether people may record calls',
-      null when details['max_viewers'] != null =>
-        'changed how many people outside a call can watch a shared screen',
-      null => 'changed the server settings',
-    },
+    'server_updated' => _serverChange(details),
     'away_channel_set' => switch (details['minutes']) {
       final int minutes =>
         'made $place the away channel, after ${minutesText(minutes)}',
@@ -171,7 +173,20 @@ String? logActor(Session session, LogEntry entry) => switch (entry.actorId) {
     null => 'Someone',
   },
   final id when id == session.account.id => 'You',
-  final id => session.nameOfSubject(Subject.person(id)),
+  final id => logPersonName(session, id, entry.actor),
+};
+
+/// The name that someone has now. [known] is what the log says about them, for someone who
+/// left.
+String logPersonName(Session session, String id, LogPerson? known) =>
+    session.memberOf(id)?.displayName ??
+    known?.displayName ??
+    session.nameOfSubject(Subject.person(id));
+
+/// What the role of [entry] was called at that moment, or is called now.
+String logRoleName(Session session, LogEntry entry) => switch (entry.roleName) {
+  null || 'everyone' => session.roleName(entry.roleId!),
+  final name => name,
 };
 
 /// The reason that was given, if any.
@@ -207,6 +222,9 @@ String _spacer(Json details) => switch (details) {
 };
 
 String _spacerChange(Json details) {
+  if (details['reordered'] != null && details.length == 1) {
+    return 'moved a spacer in the channel list';
+  }
   if (details['moved'] != null) {
     return 'moved ${_spacer(details)} to another place in the channel list';
   }
@@ -220,9 +238,7 @@ String _spacerChange(Json details) {
 
 String _roleChange(Session session, LogEntry entry) {
   final details = entry.details;
-  final name = entry.roleId == null
-      ? 'a role'
-      : session.roleName(entry.roleId!);
+  final name = entry.roleId == null ? 'a role' : logRoleName(session, entry);
   final parts = <String>[
     if (_change(details, 'name') case (final from, final to))
       'renamed it from $from to $to',
@@ -252,7 +268,7 @@ String _overrideChange(
 ) {
   final whom = entry.roleId == null
       ? person
-      : 'the role ${session.roleName(entry.roleId!)}';
+      : 'the role ${logRoleName(session, entry)}';
   (Set<String>, Set<String>) sets(String name) {
     final (from, to) = _change(entry.details, name) ?? (null, null);
     return (_names(from), _names(to));
@@ -279,6 +295,20 @@ String _overrideChange(
 
 String _capital(String text) => text[0].toUpperCase() + text.substring(1);
 
+String _serverChange(Json details) {
+  final parts = [
+    if (_change(details, 'name') case (final from, final to))
+      'renamed the server from $from to $to',
+    if (details['screen_limits'] != null)
+      'changed the limits for shared screens',
+    if (details['recording_allowed'] != null)
+      'changed whether people may record calls',
+    if (details['max_viewers'] != null)
+      'changed how many people outside a call can watch a shared screen',
+  ];
+  return parts.isEmpty ? 'changed the server settings' : listed(parts);
+}
+
 String _channelChange(Json details, String place) {
   final parts = [
     if (_change(details, 'name') case (final from, final to))
@@ -299,6 +329,8 @@ String _channelChange(Json details, String place) {
           ? 'took the color of $place away'
           : 'gave $place the color $to',
     if (_change(details, 'moved') != null) 'moved $place to another group',
+    if (_change(details, 'reordered') != null)
+      'moved $place in the channel list',
     if (_change(details, 'follows_group') case (_, final follows))
       follows == true
           ? 'made $place follow its group'

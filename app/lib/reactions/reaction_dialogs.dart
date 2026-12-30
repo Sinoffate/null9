@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -83,7 +84,8 @@ class _ChooserState extends State<_Chooser> {
         spacing: 12,
         children: [
           TextField(
-            autofocus: true,
+            // On a phone, the keyboard would cover the emoji.
+            autofocus: defaultTargetPlatform != TargetPlatform.android,
             decoration: const InputDecoration(
               hintText: 'Search, or type any emoji',
             ),
@@ -107,6 +109,7 @@ class _ChooserState extends State<_Chooser> {
                           for (final emoji in _own)
                             IconButton(
                               key: ValueKey(emoji.id),
+                              padding: EdgeInsets.zero,
                               tooltip: emoji.name,
                               onPressed: () => _chooseOwn(emoji),
                               icon: ExcludeSemantics(
@@ -122,6 +125,7 @@ class _ChooserState extends State<_Chooser> {
                         for (final emoji in _found)
                           IconButton(
                             key: ValueKey(emoji),
+                            padding: EdgeInsets.zero,
                             tooltip: emojiName(emoji) ?? emoji,
                             onPressed: () => _choose(emoji),
                             icon: ExcludeSemantics(

@@ -341,6 +341,25 @@ void main() {
       expect(find.bySemanticsLabel('Emoji to choose'), findsNothing);
     });
 
+    for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+      testWidgets('the search has the focus only with a keyboard', (
+        tester,
+      ) async {
+        await it.open(tester, size: phone);
+        await tapOn(tester, find.text('netcode').first);
+        await letPicturesLoad(tester);
+        await tapOn(tester, find.byTooltip('Add an emoji'));
+        final search = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(EditableText),
+        );
+        expect(
+          tester.widget<EditableText>(search).focusNode.hasFocus,
+          platform == TargetPlatform.linux,
+        );
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
     testDesktop('the button puts one where the cursor is', (tester) async {
       await open(tester);
       await tester.enterText(box, 'ab');
