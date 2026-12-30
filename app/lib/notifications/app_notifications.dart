@@ -7,6 +7,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/server_address.dart';
 import '../direct/direct_messages.dart';
+import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -35,6 +36,7 @@ class AppNotifications {
         connectQuiet =
         connectQuiet,
     this._isInFront = _isAppInFront,
+    this.readAloud,
   }) : _store = ServerNotificationSettings(_device) {
     if (system != null) {
       _notifier = Notifier(
@@ -90,6 +92,9 @@ class AppNotifications {
   final Settings _device;
 
   final AppModel _app;
+
+  /// Reads messages out loud. This only hands it to the settings and the hotkeys.
+  final ReadAloud? readAloud;
   final bool Function() _isInFront;
 
   static bool _isAppInFront() =>

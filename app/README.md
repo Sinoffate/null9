@@ -252,6 +252,8 @@ first.
   never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
+  a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -399,6 +401,9 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
+  recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
+  nothing else may play meanwhile.
 - `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
   needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
