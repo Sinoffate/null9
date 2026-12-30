@@ -67,6 +67,10 @@ class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
 
+class LockdownPlace extends ServerPlace {
+  const LockdownPlace();
+}
+
 class LogPlace extends ServerPlace {
   const LogPlace();
 }
@@ -172,6 +176,10 @@ extension Openable on Session {
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
     GifsPlace() => triesNext && _mayAny(const {'manage_emoji'}),
     InvitesPlace() => _mayAny(const {'create_invites'}),
+    LockdownPlace() =>
+      triesNext &&
+          (server?.knowsLockdown ?? false) &&
+          _mayAny(const {'lock_down'}),
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
     // No role gives this: it is about the installation and every server on it.
@@ -191,6 +199,7 @@ extension Openable on Session {
     EmojiPlace() => 'Emoji',
     GifsPlace() => 'GIFs',
     InvitesPlace() => 'Invites',
+    LockdownPlace() => 'Lockdown',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
@@ -215,6 +224,7 @@ extension Openable on Session {
           'on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
     ReportsPlace() => "You don't see who sent a report.",
+    LockdownPlace() => 'Stops new people, and writing, for a while.',
     HealthPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>

@@ -71,6 +71,9 @@ const logActions = {
   'server_created': 'Server made',
   'moved_in': 'Moved in from an old server',
   'server_updated': 'Server settings',
+  'lockdown_started': 'Lockdowns started',
+  'lockdown_changed': 'Lockdowns changed',
+  'lockdown_ended': 'Lockdowns ended',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
 };
@@ -222,6 +225,12 @@ String logText(Session session, LogEntry entry) {
     'invite_deleted' => 'deleted an invite that $whom made',
     'owner_changed' => 'made $whom the owner',
     'server_updated' => _serverChange(details),
+    'lockdown_started' =>
+      details['read_only'] == true
+          ? 'started a lockdown, in which only moderators can write'
+          : 'started a lockdown, in which everyone can write',
+    'lockdown_changed' => _lockdownChange(details),
+    'lockdown_ended' => 'ended the lockdown',
     'away_channel_set' => switch (details['minutes']) {
       final int minutes =>
         'made $place the away channel, after ${minutesText(minutes)}',
@@ -443,4 +452,15 @@ String _channelChange(Json details, String place) {
           : 'let people write in $place without its form again',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
+}
+
+String _lockdownChange(Json details) {
+  final parts = [
+    if (_change(details, 'until') != null) 'changed when the lockdown ends',
+    if (_change(details, 'read_only') case (_, final isReadOnly))
+      isReadOnly == true
+          ? 'left writing to moderators during the lockdown'
+          : 'let everyone write again during the lockdown',
+  ];
+  return parts.isEmpty ? 'changed the lockdown' : listed(parts);
 }

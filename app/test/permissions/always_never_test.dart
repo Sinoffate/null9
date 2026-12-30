@@ -35,6 +35,7 @@ const _serverOnly = {
   'use_join_sound',
   'poke',
   'make_events',
+  'lock_down',
 };
 const _seeing = 'See channels and read them';
 const _writing = 'Write messages';

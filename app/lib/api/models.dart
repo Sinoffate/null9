@@ -172,6 +172,30 @@ class Away {
   int get hashCode => Object.hash(channelId, minutes);
 }
 
+/// While it is on, a server takes nobody new, and perhaps leaves writing to moderators.
+@immutable
+class Lockdown {
+  const Lockdown({
+    required this.until,
+    required this.isReadOnly,
+    this.startedBy,
+  });
+
+  Lockdown.fromJson(Json json)
+    : until = DateTime.parse(json['until'] as String).toLocal(),
+      isReadOnly = json['read_only'] as bool,
+      startedBy = json['started_by'] as String?;
+
+  /// When it ends by itself.
+  final DateTime until;
+
+  /// Whether only moderators can write.
+  final bool isReadOnly;
+
+  /// Only known to people who may end it.
+  final String? startedBy;
+}
+
 @immutable
 class ServerDetails extends ServerSummary {
   const ServerDetails({
@@ -212,6 +236,8 @@ class ServerDetails extends ServerSummary {
     this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.lockdown,
+    this.knowsLockdown = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -259,6 +285,11 @@ class ServerDetails extends ServerSummary {
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      lockdown = switch (json['lockdown']) {
+        final Json lockdown => Lockdown.fromJson(lockdown),
+        _ => null,
+      },
+      knowsLockdown = json.containsKey('lockdown'),
       super.fromJson();
 
   final String? ownerId;
@@ -397,6 +428,12 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
 
+  /// The one that is on now.
+  final Lockdown? lockdown;
+
+  /// Whether the server is new enough to have lockdowns.
+  final bool knowsLockdown;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -464,6 +501,8 @@ class ServerDetails extends ServerSummary {
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
+    lockdown: lockdown,
+    knowsLockdown: knowsLockdown,
   );
 }
 

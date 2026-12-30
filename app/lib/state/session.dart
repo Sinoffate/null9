@@ -883,14 +883,15 @@ class Session extends ChangeNotifier {
   static const _pause = Duration(seconds: 10);
   final Map<String, Timer> _loadLater = {};
 
-  /// Loads a server again when the person's timeout there ends, because the
+  /// Loads a server again when the person's timeout or a lockdown there ends, because the
   /// server does not say so by itself.
   final Map<String, Timer> _timeouts = {};
 
   void _watchTimeout(ServerDetails server) {
     _timeouts.remove(server.id)?.cancel();
-    final until = server.timedOutUntil;
-    if (until == null) return;
+    final ends = [?server.timedOutUntil, ?server.lockdown?.until]..sort();
+    if (ends.isEmpty) return;
+    final until = ends.first;
     final left = until.difference(DateTime.now());
     // This device's clock may be ahead of the server's.
     final wait = left.isNegative ? const Duration(seconds: 30) : left;

@@ -110,6 +110,8 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  Lockdown? lockdown,
+  bool knowsLockdown = false,
 }) => ServerDetails(
   hasForms: hasForms,
   cameraLimits: cameraLimits,
@@ -123,6 +125,8 @@ ServerDetails serverWith({
   hasPermissionParts: hasParts,
   limits: limits,
   hasTournaments: hasTournaments,
+  lockdown: lockdown,
+  knowsLockdown: knowsLockdown || lockdown != null,
   id: 's1',
   name: name,
   screenLimits: screenLimits,

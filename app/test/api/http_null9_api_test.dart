@@ -1889,6 +1889,22 @@ void main() {
     expect(requests.last.$2, '/api/v1/health/history');
   });
 
+  test('says when joining is paused', () async {
+    answer = (request, _) => reply(request, 403, {
+      'error': {'code': 'joining_paused', 'message': 'Not right now.'},
+    });
+    await expectLater(
+      api.acceptInvite('c0de'),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.problem,
+          'problem',
+          ApiProblem.joiningPaused,
+        ),
+      ),
+    );
+  });
+
   test('says how long slow mode still lasts', () async {
     answer = (request, _) => reply(request, 429, {
       'error': {

@@ -290,6 +290,34 @@ void main() {
       expect(api.log, contains('register ann as Ann B with c0de'));
     });
 
+    testWidgets('keeps all but the password while joining is paused', (
+      tester,
+    ) async {
+      await open(tester, isSignedIn: false, size: _phone);
+      await tapOn(tester, button('I have an invite'));
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
+      await tapOn(tester, button('Continue'));
+      await tester.enterText(field('Username'), 'ann');
+      const password = 'Password, at least 10 characters';
+      await tester.enterText(field(password), 'long enough');
+      api.failure = const ApiException(
+        ApiProblem.joiningPaused,
+        'This server is not taking new people right now.',
+      );
+      await tester.ensureVisible(button('Make account'));
+      await tapOn(tester, button('Make account'));
+      expect(
+        find.text('This server is not taking new people right now.'),
+        findsOne,
+      );
+      String typed(String label) =>
+          tester.widget<EditableText>(field(label)).controller.text;
+      expect((typed('Username'), typed(password)), ('ann', ''));
+    });
+
     group('on a server without accounts', () {
       const password = 'Password, at least 10 characters';
 

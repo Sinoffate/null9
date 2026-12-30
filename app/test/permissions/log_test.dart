@@ -187,6 +187,21 @@ void main() {
         },
       ): 'set the sound of Staff room to music and set the bitrate of Staff '
           'room to 192 kbps',
+      entry('lockdown_started', details: {'read_only': true}):
+          'started a lockdown, in which only moderators can write',
+      entry('lockdown_started', details: {'read_only': false}):
+          'started a lockdown, in which everyone can write',
+      entry(
+        'lockdown_changed',
+        details: {
+          ...change('until', '2026-01-02T09:00:00Z', '2026-01-02T10:00:00Z'),
+          ...change('read_only', true, false),
+        },
+      ): 'changed when the lockdown ends and let everyone write again during '
+          'the lockdown',
+      entry('lockdown_changed', details: change('read_only', false, true)):
+          'left writing to moderators during the lockdown',
+      entry('lockdown_ended'): 'ended the lockdown',
       entry(
         'channel_updated',
         channel: 'netcode',

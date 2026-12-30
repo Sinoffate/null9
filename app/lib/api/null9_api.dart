@@ -558,6 +558,9 @@ enum ApiProblem {
   /// The channel has slow mode, and this person wrote there a moment ago.
   slowMode,
 
+  /// The server takes nobody new right now. The invite still works later.
+  joiningPaused,
+
   /// It clashes with how things are now.
   conflict,
 

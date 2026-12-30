@@ -25,6 +25,7 @@ String reasonText(
     'administrator' => 'Administrator, through $theRoles',
     'cannot_view' => '$name cannot see this channel',
     'timeout' => '$name is timed out',
+    'lockdown' => 'Only moderators can write during the lockdown',
     'mute' => 'A moderator muted $name here',
     'camera_stop' => "A moderator stopped $name's camera here",
     'removal' => 'A moderator took $name out of the call here',

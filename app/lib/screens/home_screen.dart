@@ -44,6 +44,7 @@ import '../live_alerts/live_card.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../notifications/notice_text.dart';
+import '../permissions/lockdown.dart';
 import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
@@ -101,6 +102,7 @@ import '../voice_widgets/voice_widgets.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
+import 'menu_parts.dart' show MenuAction;
 import 'channel_settings.dart';
 import '../requests/requests_view.dart';
 import 'join_call.dart';
@@ -1498,6 +1500,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Above everything about the server.
+  Widget _lockdownLine() => LockdownLine(
+    session: _session,
+    isOnPage: _pane == _Pane.server && _serverPlace is LockdownPlace,
+    onOpen: () => _openServer(const LockdownPlace()),
+  );
+
   /// An edge bar shows the call only when asked, so [hasSleepNews] opens it for that.
   Widget _notices({bool hasSleepNews = false}) => ListenableBuilder(
     listenable: Listenable.merge([
@@ -2242,6 +2251,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
+          _lockdownLine(),
           if (isList && phone == null && strip == null)
             if (chosenInterface(widget.settings) case final chosen?
                 when chosen == _broken || isTooLarge && !_isKeyboardOpen)
@@ -2523,6 +2533,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Column(
       children: [
         host.bar,
+        _lockdownLine(),
         host.notices,
         Expanded(child: _withBoard(palette, size.width, view)),
       ],
@@ -2691,6 +2702,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : () => _showPeople(of: _peopleChannel),
           arePeopleOpen: hasPeople,
         ),
+        _lockdownLine(),
         Expanded(
           child: _withBoard(
             palette,
@@ -3174,44 +3186,59 @@ class _ServerTab extends StatelessWidget {
     final hasUnread = !isOpen && session.hasUnread(server.id);
     final corner = palette.corners.topLeft;
     final shape = BorderRadius.only(topLeft: corner, topRight: corner);
-    return Semantics(
-      button: true,
-      selected: isOpen,
-      label: '${server.name}, server${hasUnread ? ', unread' : ''}',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: isOpen ? palette.list : Colors.transparent,
-        borderRadius: shape,
-        child: InkWell(
-          borderRadius: shape,
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(
-              minHeight: palette.tabHeight,
-              maxWidth: 260,
+    return ActionMenu(
+      title: server.name,
+      actions: [
+        if (isOpen && session.mayLockDown && session.lockdown == null)
+          [
+            MenuAction(
+              Icons.lock_outline,
+              'Start a lockdown…',
+              () => unawaited(showLockdownDialog(context, session)),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Flexible(
-                  child: Text(
-                    server.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: isOpen || hasUnread
-                          ? palette.listText
-                          : palette.listMuted,
-                      fontWeight: isOpen || hasUnread ? FontWeight.bold : null,
+          ],
+      ],
+      builder: (_) => Semantics(
+        button: true,
+        selected: isOpen,
+        label: '${server.name}, server${hasUnread ? ', unread' : ''}',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: Material(
+          color: isOpen ? palette.list : Colors.transparent,
+          borderRadius: shape,
+          child: InkWell(
+            borderRadius: shape,
+            onTap: onTap,
+            child: Container(
+              constraints: BoxConstraints(
+                minHeight: palette.tabHeight,
+                maxWidth: 260,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Flexible(
+                    child: Text(
+                      server.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: isOpen || hasUnread
+                            ? palette.listText
+                            : palette.listMuted,
+                        fontWeight: isOpen || hasUnread
+                            ? FontWeight.bold
+                            : null,
+                      ),
                     ),
                   ),
-                ),
-                if (hasUnread)
-                  Icon(Icons.circle, size: 8, color: palette.listAccent),
-              ],
+                  if (hasUnread)
+                    Icon(Icons.circle, size: 8, color: palette.listAccent),
+                ],
+              ),
             ),
           ),
         ),

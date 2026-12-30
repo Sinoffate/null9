@@ -18,6 +18,7 @@ import '../files/attach_files.dart';
 import '../files/line_link.dart' show countText;
 import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
+import '../permissions/lockdown.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
@@ -855,6 +856,8 @@ class _TimelineViewState extends State<TimelineView>
                   )
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
+                : _session.lockdown?.isReadOnly ?? false
+                ? LockdownNote(_session.lockdown!)
                 : Text(
                     'You can read this channel but not write in it. Ask someone '
                     'who manages the server.',

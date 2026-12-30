@@ -67,6 +67,7 @@ const _onServer = {
   'pin_messages',
   'manage_emoji',
   'use_camera',
+  'lock_down',
 };
 
 void main() {
@@ -198,6 +199,7 @@ void main() {
           'handle_reports',
           'manage_emoji',
           'use_camera',
+          'lock_down',
         }),
       );
       expect(

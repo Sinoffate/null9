@@ -216,6 +216,11 @@ void main() {
         isAllowed: false,
         decidedBy: 'timeout',
       ),
+      Reason(
+        permission: 'attach_files',
+        isAllowed: false,
+        decidedBy: 'lockdown',
+      ),
     ]);
     await it.openSettings(tester, 'Channel permissions');
     await choosePlace(tester, 'roadmap');
@@ -226,6 +231,10 @@ void main() {
     );
     expect(
       find.text('Allowed here, but Tess cannot: Tess is timed out'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Only moderators can write during the lockdown'),
       findsOneWidget,
     );
   });

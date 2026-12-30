@@ -390,6 +390,43 @@ class FakePermissionApi implements PermissionApi {
     ];
   }
 
+  /// Thrown when someone starts a lockdown while it is set.
+  ApiException? lockdownFailure;
+
+  /// Who joined lately, the newest first.
+  List<Joined> joined = [];
+
+  @override
+  Future<void> startLockdown(
+    String serverId, {
+    required int minutes,
+    required bool isReadOnly,
+  }) async {
+    _save('start lockdown $minutes $isReadOnly');
+    if (lockdownFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> changeLockdown(
+    String serverId, {
+    int? minutes,
+    bool? isReadOnly,
+  }) async => _save('change lockdown $minutes $isReadOnly');
+
+  @override
+  Future<void> endLockdown(String serverId) async => _save('end lockdown');
+
+  @override
+  Future<JoinedPage> joinedLately(
+    String serverId, {
+    required int hours,
+    int? before,
+  }) async {
+    _note('joined $hours $before');
+    final rest = joined.where((one) => before == null || one.seq < before);
+    return JoinedPage([...rest.take(2)], hasMore: rest.length > 2);
+  }
+
   @override
   Future<LogPage> log(
     String serverId, {

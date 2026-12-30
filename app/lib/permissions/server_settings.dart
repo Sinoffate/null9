@@ -10,6 +10,7 @@ import '../theme/palette.dart';
 import '../updates/server_updates.dart';
 import 'channels_page.dart';
 import 'invites_page.dart';
+import 'lockdown.dart';
 import 'log_view.dart';
 import 'navigation.dart';
 import 'people_page.dart';
@@ -42,6 +43,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     'Safety',
     [
       ('Reports', Icons.flag_outlined, ReportsPlace()),
+      ('Lockdown', Icons.lock_outline, LockdownPlace()),
       ('Log', Icons.history, LogPlace()),
     ],
   ),
@@ -195,6 +197,7 @@ class ServerSettingsView extends StatelessWidget {
               GifsPlace() => GifsPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
+              LockdownPlace() => LockdownPage(session: session),
               LogPlace() => LogView(session: session),
               HealthPlace(:final showsWeek) => HealthPage(
                 session: session,

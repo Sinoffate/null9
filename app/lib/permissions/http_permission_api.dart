@@ -452,6 +452,46 @@ class HttpPermissionApi implements PermissionApi {
       _ask('DELETE', '/servers/$serverId/invites/$inviteId');
 
   @override
+  Future<void> startLockdown(
+    String serverId, {
+    required int minutes,
+    required bool isReadOnly,
+  }) => _ask(
+    'POST',
+    '/servers/$serverId/lockdown',
+    body: {'minutes': minutes, 'read_only': isReadOnly},
+  );
+
+  @override
+  Future<void> changeLockdown(
+    String serverId, {
+    int? minutes,
+    bool? isReadOnly,
+  }) => _ask(
+    'PATCH',
+    '/servers/$serverId/lockdown',
+    body: {'minutes': ?minutes, 'read_only': ?isReadOnly},
+  );
+
+  @override
+  Future<void> endLockdown(String serverId) =>
+      _ask('DELETE', '/servers/$serverId/lockdown');
+
+  @override
+  Future<JoinedPage> joinedLately(
+    String serverId, {
+    required int hours,
+    int? before,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/joined-lately',
+      query: {'hours': '$hours', 'before': ?before?.toString()},
+    ),
+    JoinedPage.fromJson,
+  );
+
+  @override
   Future<LogPage> log(
     String serverId, {
     String? before,

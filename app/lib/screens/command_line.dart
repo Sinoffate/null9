@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../permissions/lockdown.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
@@ -273,6 +274,9 @@ class _CommandLineState extends State<CommandLine> {
         !channel.may('send_messages')) {
       if (_session.server?.timedOutUntil case final until?) {
         return TimeoutNote(until: until);
+      }
+      if (_session.lockdown case final lockdown? when lockdown.isReadOnly) {
+        return LockdownNote(lockdown);
       }
       return Text(
         'You can read this channel but not write in it. Commands still work.',

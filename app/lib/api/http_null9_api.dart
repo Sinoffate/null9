@@ -229,6 +229,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
           'slow_mode' => ApiProblem.slowMode,
+          'joining_paused' => ApiProblem.joiningPaused,
           'conflict' => ApiProblem.conflict,
           'answer_changed' => ApiProblem.answerChanged,
           'form_changed' => ApiProblem.formChanged,

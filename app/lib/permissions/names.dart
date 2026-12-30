@@ -147,6 +147,7 @@ class PermissionGroup {
       _camera,
       makeEvents,
       handleReports,
+      _lockDown,
     }.contains(parts.first.name)) {
       return const [];
     }
@@ -203,6 +204,7 @@ const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
 const makeEvents = 'make_events';
 const _camera = 'use_camera';
+const _lockDown = 'lock_down';
 
 /// Lets someone read what people report.
 const handleReports = 'handle_reports';
@@ -482,6 +484,15 @@ const _groups = [
       'Handle reports',
       detail: 'Read what people report, and close it',
       alsoFor: 'moderate complaints abuse',
+      ),
+    ]),
+  PermissionGroup._(_server, 'Start and end a lockdown', [
+    PermissionInfo._(
+      _lockDown,
+      _Reach.serverOnly,
+      'Start and end a lockdown',
+      detail: 'Stops new people, and writing, for up to 3 days',
+      alsoFor: 'raid pause joining read only',
     ),
   ]),
   PermissionGroup._(
