@@ -830,6 +830,7 @@ class _Person extends StatelessWidget {
           name: person.name,
           size: isTile ? 64 : 38,
           opensProfile: true,
+          ring: palette.accent,
         ),
       ),
     );

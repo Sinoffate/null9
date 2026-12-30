@@ -1,12 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/profiles/person_name.dart';
 import 'package:null9/profiles/person_picture.dart';
 import 'package:null9/profiles/picture_frame.dart';
 import 'package:null9/screens/people_sidebar.dart';
 import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/screens/voice_view.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/person_looks.dart';
@@ -184,6 +186,46 @@ void main() {
       it.settings.showsLooks = false;
       await tester.pumpAndSettle();
       expect(frameOf(timeline), findsNothing);
+    });
+
+    testDesktop('is never mistaken for the ring of who talks', (tester) async {
+      give(_tess(frame: 'ring'));
+      await it.open(tester);
+      final channel = it.session.server!.channels.firstWhere(
+        (one) => one.kind == ChannelKind.voice,
+      );
+      it.session.selectChannel(channel.id);
+      await it.session.joinCall(channel);
+      it.calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [
+          CallPerson(
+            id: 'tess:phone',
+            name: 'Tess',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final frame = find.descendant(
+        of: find.byType(VoiceView),
+        matching: find.byType(FramedPicture),
+      );
+      expect(frame, findsOneWidget);
+      // Its accent is as blue as the frame.
+      it.settings.look = Look.readyMade.firstWhere(
+        (look) => look.name == 'Harbor',
+      );
+      await tester.pumpAndSettle();
+      expect(frame, findsNothing);
+      give(_tess(frame: 'leaves'));
+      it.live.drop();
+      await tester.pump(const Duration(seconds: 5));
+      it.live.ready({'s1': 100});
+      await tester.pumpAndSettle();
+      expect(frame, findsOneWidget);
     });
 
     for (final frame in PictureFrame.values) {

@@ -50,6 +50,7 @@ class EdgeFace extends StatelessWidget {
                 name: caller.name,
                 size: 38,
                 takesFocus: false,
+                ring: palette.listAccent,
               ),
             ),
           ),

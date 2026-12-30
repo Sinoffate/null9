@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../theme/palette.dart';
 import '../state/settings.dart';
 import '../theme/people_look.dart';
 import '../theme/person_looks.dart';
@@ -97,6 +98,7 @@ class PersonPicture extends StatefulWidget {
     this.opensProfile = false,
     this.takesFocus = true,
     this.showsFrame = true,
+    this.ring,
   });
 
   final String id;
@@ -115,6 +117,10 @@ class PersonPicture extends StatefulWidget {
   /// Whether it has the frame that the person chose, if it is large enough for one.
   final bool showsFrame;
 
+  /// The color of a ring around the picture that says who talks. A frame that looks like it
+  /// is left out, or its owner would seem to talk all the time.
+  final Color? ring;
+
   @override
   State<PersonPicture> createState() => _PersonPictureState();
 }
@@ -128,9 +134,16 @@ class _PersonPictureState extends State<PersonPicture> {
   @override
   Widget build(BuildContext context) {
     final PersonPicture(:id, :name) = widget;
-    final frame = widget.showsFrame && widget.size >= FramedPicture.smallest
+    final chosen = widget.showsFrame && widget.size >= FramedPicture.smallest
         ? ProfileScope.frameOf(context, id)
         : null;
+    final ring = widget.ring;
+    final frame =
+        chosen != null &&
+            ring != null &&
+            context.palette.isFrameLike(chosen, ring)
+        ? null
+        : chosen;
     // The frame lies inside the room of the picture, so that nothing around it moves.
     final size = frame == null
         ? widget.size

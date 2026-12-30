@@ -176,6 +176,14 @@ class Palette extends ThemeExtension<Palette> {
   Color frameColour(PictureFrame frame) =>
       _readable(_isDark(main) ? frame.onDark : frame.onLight, [main, panel]);
 
+  /// Whether [frame] could be mistaken for a line of [colour].
+  bool isFrameLike(PictureFrame frame, Color colour) {
+    final own = frameColour(frame);
+    final (r, g, b) = (own.r - colour.r, own.g - colour.g, own.b - colour.b);
+    // Of 3, which is from black to white.
+    return r * r + g * g + b * b < 0.08;
+  }
+
   static bool _isDark(Color back) => _ink(back) == _white;
 
   Color? _role(Color? colour, List<Color> backs) =>
