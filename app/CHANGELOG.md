@@ -29,6 +29,10 @@ The first version of the app, for testing calls between a few people.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
   games to show. Discord may miss a game's details while this is on.
+- Poke someone who is online, with a few words if you like: right-click them in the list of
+  people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
+  pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
+  may poke. The person who runs the server has to update it first.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.

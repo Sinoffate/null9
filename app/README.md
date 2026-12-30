@@ -414,6 +414,10 @@ c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
 /tmp/window_place_test
 ```
 
+The runners flash the window on the taskbar when someone is poked (`flash` in
+`linux/runner/my_application.cc` and `windows/runner/flutter_window.cpp`). Under Wayland that
+does nothing.
+
 The runners also hide the window in the tray (`tray` in `linux/runner` and `windows/runner`).
 On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
 extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do

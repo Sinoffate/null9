@@ -4,6 +4,7 @@ import '../activity/activity_text.dart';
 import '../activity/game_activity.dart';
 import '../api/models.dart';
 import '../permissions/models.dart';
+import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../profiles/person_picture.dart';
 import '../profiles/profile_window.dart';
@@ -13,6 +14,7 @@ import '../state/settings.dart';
 import '../status/person_status.dart';
 import '../status/status_look.dart';
 import '../theme/palette.dart';
+import 'menu_gestures.dart';
 
 /// Who is on the server on screen, or who of them can see [channel]: first who is online,
 /// then who is not.
@@ -66,9 +68,27 @@ class _PeopleListState extends State<PeopleList> {
       status: status,
       isOnList: widget.isOnList,
       isDim: isDim,
+      onMenu: _openMenu,
     );
     _rows[member.id] = (from, row);
     return row;
+  }
+
+  final _menu = MenuController();
+  final _anchor = GlobalKey();
+
+  /// Whose menu was opened last. One menu does for all the rows.
+  String? _menuOf;
+
+  void _openMenu(String userId, Offset position) {
+    if (personActions(context, widget.session, userId).isEmpty) return;
+    setState(() => _menuOf = userId);
+    // Its entries are built first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final box = _anchor.currentContext?.findRenderObject() as RenderBox?;
+      if (!mounted || box == null) return;
+      _menu.open(position: box.globalToLocal(position));
+    });
   }
 
   @override
@@ -143,7 +163,7 @@ class _PeopleListState extends State<PeopleList> {
         );
       }
 
-      return CustomScrollView(
+      final list = CustomScrollView(
         slivers: [
           SliverPadding(
             padding: padding,
@@ -191,6 +211,22 @@ class _PeopleListState extends State<PeopleList> {
               ],
             ),
           ),
+        ],
+      );
+      return Stack(
+        children: [
+          Positioned.fill(child: list),
+          if (_menuOf case final userId?)
+            Positioned(
+              top: 0,
+              left: 0,
+              child: PersonMenu(
+                session: session,
+                userId: userId,
+                controller: _menu,
+                child: SizedBox(key: _anchor),
+              ),
+            ),
         ],
       );
     },
@@ -268,6 +304,7 @@ class _Person extends StatelessWidget {
     required this.status,
     required this.isOnList,
     required this.isDim,
+    required this.onMenu,
   });
 
   final Member member;
@@ -281,6 +318,9 @@ class _Person extends StatelessWidget {
   final PersonStatus status;
   final bool isOnList;
   final bool isDim;
+
+  /// Opens what can be done about them, at a place on the screen.
+  final void Function(String userId, Offset position) onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -313,81 +353,88 @@ class _Person extends StatelessWidget {
       null => null,
     };
     final spoken = nameWithSign(name, status.availability);
-    final row = MergeSemantics(
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: palette.corners,
-          onTap: () => showProfile(context, member.id),
-          child: Container(
-            constraints: BoxConstraints(minHeight: isTouch ? 48 : 0),
-            padding: EdgeInsets.symmetric(vertical: isShort ? 3 : 5),
-            child: Row(
-              spacing: isShort ? 9 : 11,
-              children: [
-                // Only the picture, so that the name stays easy to read.
-                Opacity(
-                  opacity: isDim ? 0.45 : 1,
-                  child: WithStatusSign(
-                    availability: status.availability,
-                    size: isShort ? 24 : 30,
-                    back: isOnList ? palette.list : palette.main,
-                    child: PersonPicture(
-                      id: member.id,
-                      name: member.displayName,
+    final row = MenuGestures(
+      onOpen: (position) => onMenu(member.id, position),
+      child: MergeSemantics(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: palette.corners,
+            onTap: () => showProfile(context, member.id),
+            child: Container(
+              constraints: BoxConstraints(minHeight: isTouch ? 48 : 0),
+              padding: EdgeInsets.symmetric(vertical: isShort ? 3 : 5),
+              child: Row(
+                spacing: isShort ? 9 : 11,
+                children: [
+                  // Only the picture, so that the name stays easy to read.
+                  Opacity(
+                    opacity: isDim ? 0.45 : 1,
+                    child: WithStatusSign(
+                      availability: status.availability,
                       size: isShort ? 24 : 30,
+                      back: isOnList ? palette.list : palette.main,
+                      child: PersonPicture(
+                        id: member.id,
+                        name: member.displayName,
+                        size: isShort ? 24 : 30,
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: isShort
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              spacing: 6,
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    spacing: 6,
-                                    children: [
-                                      Flexible(
-                                        flex: 3,
-                                        child: line(name, big, spoken: spoken),
-                                      ),
-                                      // Someone could take the name of another person,
-                                      // but not their username.
-                                      if (member.displayName.toLowerCase() !=
-                                          member.username.toLowerCase())
+                  Expanded(
+                    child: isShort
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                spacing: 6,
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      spacing: 6,
+                                      children: [
                                         Flexible(
-                                          flex: 2,
-                                          child: line(username, small),
+                                          flex: 3,
+                                          child: line(
+                                            name,
+                                            big,
+                                            spoken: spoken,
+                                          ),
                                         ),
-                                    ],
-                                  ),
-                                ),
-                                if (role case final role?)
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 88,
+                                        // Someone could take the name of another person,
+                                        // but not their username.
+                                        if (member.displayName.toLowerCase() !=
+                                            member.username.toLowerCase())
+                                          Flexible(
+                                            flex: 2,
+                                            child: line(username, small),
+                                          ),
+                                      ],
                                     ),
-                                    child: line(role.name, small),
                                   ),
-                              ],
-                            ),
-                            ?below,
-                          ],
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(name, semanticsLabel: spoken, style: big),
-                            Text(about, style: small),
-                            ?below,
-                          ],
-                        ),
-                ),
-              ],
+                                  if (role case final role?)
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 88,
+                                      ),
+                                      child: line(role.name, small),
+                                    ),
+                                ],
+                              ),
+                              ?below,
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(name, semanticsLabel: spoken, style: big),
+                              Text(about, style: small),
+                              ?below,
+                            ],
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

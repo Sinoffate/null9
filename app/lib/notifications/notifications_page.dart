@@ -80,6 +80,17 @@ class NotificationsPage extends StatelessWidget {
               onChanged: (on) =>
                   saveSetting(context, () => store.setHideText(on)),
             ),
+          if (settings.acceptsPokes case final acceptsPokes?)
+            SwitchListTile(
+              title: const Text('Let people poke you'),
+              subtitle: const Text(
+                'A poke opens a window in Null9 and flashes it on the taskbar. '
+                'With do not disturb on, it only opens the window',
+              ),
+              value: acceptsPokes,
+              onChanged: (on) =>
+                  saveSetting(context, () => store.setAcceptsPokes(on)),
+            ),
           for (final MapEntry(key: id, value: name) in servers.entries)
             ListTile(
               title: Text(name),

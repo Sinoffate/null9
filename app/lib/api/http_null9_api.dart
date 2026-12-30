@@ -942,6 +942,18 @@ class HttpNull9Api implements Null9Api {
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
 
   @override
+  Future<void> poke(String serverId, String userId, {String message = ''}) =>
+      _ask(
+        'POST',
+        '/servers/$serverId/members/$userId/poke',
+        body: {'message': message},
+      );
+
+  @override
+  Future<void> setAcceptsPokes(bool on) =>
+      _ask('PUT', '/me/pokes', body: {'on': on});
+
+  @override
   Future<WhisperChoices> whisperChoices() =>
       readAnswer(_ask('GET', '/me/whispers'), WhisperChoices.fromJson);
 

@@ -30,6 +30,7 @@ use crate::{
     events::{self, Wake},
     keys,
     messages::Message,
+    pokes,
     presence::Present,
     reactions, statuses,
     talking::{self, Talkers},
@@ -101,6 +102,11 @@ enum ToApp {
         #[serde(flatten)]
         news: News,
     },
+    /// Someone wants this person's attention.
+    Poke {
+        #[serde(flatten)]
+        news: Arc<pokes::News>,
+    },
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -118,6 +124,10 @@ impl Connections {
         }
         *count += 1;
         Ok(Slot(self.clone(), user))
+    }
+
+    pub fn has(&self, user: Uuid) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&user)
     }
 
     /// Everyone with at least one open connection, and how many they have.
@@ -192,6 +202,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut presence = app.presence.subscribe();
     let mut talkers = app.talkers.subscribe();
     let mut typing = app.typing.subscribe();
+    let mut pokes = app.pokes.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -266,6 +277,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(poke) = pokes.recv() => {
+                    if poke.to == feed.wire.caller.user_id {
+                        feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.

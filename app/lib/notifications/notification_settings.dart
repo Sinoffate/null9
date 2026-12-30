@@ -16,6 +16,7 @@ class NotificationSettings {
   const NotificationSettings({
     this.doNotDisturb = false,
     this.hideText = false,
+    this.acceptsPokes,
     this.servers = const {},
     this.channels = const {},
   });
@@ -24,6 +25,7 @@ class NotificationSettings {
   NotificationSettings.fromJson(Json json)
     : doNotDisturb = json['do_not_disturb'] as bool,
       hideText = false,
+      acceptsPokes = json['accepts_pokes'] as bool?,
       servers = _levels(json['servers'] as Json),
       channels = _levels(json['channels'] as Json);
 
@@ -38,6 +40,9 @@ class NotificationSettings {
   /// Leaves the message text out of notifications on this device.
   final bool hideText;
 
+  /// Whether others can poke this person. Null on a server that knows no pokes.
+  final bool? acceptsPokes;
+
   /// Levels by server id. A server that is not listed is on [NotifyLevel.mentions].
   final Map<String, NotifyLevel> servers;
 
@@ -50,18 +55,23 @@ class NotificationSettings {
   NotifyLevel levelFor({required String serverId, required String channelId}) =>
       channels[channelId] ?? serverLevel(serverId);
 
-  NotificationSettings copyWith({bool? doNotDisturb, bool? hideText}) =>
-      NotificationSettings(
-        doNotDisturb: doNotDisturb ?? this.doNotDisturb,
-        hideText: hideText ?? this.hideText,
-        servers: servers,
-        channels: channels,
-      );
+  NotificationSettings copyWith({
+    bool? doNotDisturb,
+    bool? hideText,
+    bool? acceptsPokes,
+  }) => NotificationSettings(
+    doNotDisturb: doNotDisturb ?? this.doNotDisturb,
+    hideText: hideText ?? this.hideText,
+    acceptsPokes: acceptsPokes ?? this.acceptsPokes,
+    servers: servers,
+    channels: channels,
+  );
 
   NotificationSettings withServer(String serverId, NotifyLevel level) =>
       NotificationSettings(
         doNotDisturb: doNotDisturb,
         hideText: hideText,
+        acceptsPokes: acceptsPokes,
         servers: {...servers, serverId: level},
         channels: channels,
       );
@@ -71,6 +81,7 @@ class NotificationSettings {
       NotificationSettings(
         doNotDisturb: doNotDisturb,
         hideText: hideText,
+        acceptsPokes: acceptsPokes,
         servers: servers,
         channels: {
           for (final entry in channels.entries)
@@ -91,6 +102,8 @@ abstract interface class NotificationSettingsStore {
   Future<void> setDoNotDisturb(bool on);
 
   Future<void> setHideText(bool on);
+
+  Future<void> setAcceptsPokes(bool on);
 
   Future<void> setServer(String serverId, NotifyLevel level);
 
