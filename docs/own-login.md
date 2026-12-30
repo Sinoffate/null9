@@ -64,7 +64,8 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **Tying also ends every session of the account,** and gives the app that did it a new one. The others have no renewal token, so someone who was removed at the service would stay in on another device. **A tied account never has a session without such a token.**
 - **A second step in Null9 stays** if the person has one, and is asked after the login service. It protects them from whoever runs that service.
 - **Deleting a Null9 account** deletes the tie. Changing the address of the login service makes all ties useless, because the ids belong to the old one. The command from above says so.
-  A second one, `untie-all`, takes off all ties and makes a code for each account, which works once within 7 days. The host hands them out, and people tie their account to the new service with it.
+- **`untie-all`,** a second command, is for a new login service. It takes off all ties and **ends all sessions of those accounts,** because nobody would check them any more. It makes a code for each account with 128 random bits, which works once within 7 days and is stored
+  only as a hash. The host hands them out. Someone signs in at the new service, and the code ties the account, but only together with the ticket and the second step if there is one. This is the only way to tie an account without being signed in to it.
 
 ## When someone is removed there
 
@@ -102,7 +103,7 @@ app opens the browser once more, for a **fresh sign-in**:
 | Someone who was removed there meanwhile | Is still in, for 24 hours at most. The host can [remove or ban](security-model.md) them in Null9 at once |
 | The host | Has one account that keeps its Null9 password |
 
-- **At least one account that can host keeps its password.** The server refuses to tie the last one, and to delete it. The app advises a long password, a second step, and to keep it for emergencies.
+- **At least one account that can host keeps its password.** The server refuses to tie the last one, to delete it, and to take its right to host away. The app advises a long password, a second step, and to keep it for emergencies.
 - **On the machine,** `reset-password` works as today. For an account that is tied, it also takes off the tie, and says so.
 - An answer that is broken, late or not signed counts as "down", never as a yes and never as "removed".
 - **On a [spare server](spare-server.md)** people have to get in too. So it gets the client secret and the key that seals the renewal tokens, as it gets `two-factor-key`. Its address has to be allowed at the login service as well.
@@ -138,7 +139,8 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 9. No log holds a code, token, ticket or secret.
 10. A list of all addresses that ask for a password, taken from the code, shows that each uses the one function. A tied account can do each of these steps.
 11. A server gives the app an address with `file:`, `http:` and an app's own scheme. Nothing opens.
-12. Before the first account exists, a sign-in through the service makes none, also with `everyone`. The last host account with a password can't be tied or deleted.
+12. Before the first account exists, a sign-in through the service makes none, also with `everyone`. The last host account with a password can't be tied or deleted, and can't lose the right to host.
+13. After `untie-all`, no session of those accounts works, also not one that rested. A code is refused when it is used twice, after 7 days, without a ticket and without the second step.
 
 ## For whoever builds it
 

@@ -57,7 +57,7 @@ fixed text helps the answers. It is no protection, and no test may count on it.
 - **Plain text, shown as it is.** No links to press, no formatting, no emoji or pictures of the server, no [link preview](https://github.com/Sinoffate/null9/issues/471), and no text that opens anything.
 - **It mentions nobody.** The server doesn't look for mentions in this kind, and `@ai` in an answer starts nothing. Only the person who asked is notified.
 - The person who asked and moderators can delete it. **If a message is deleted, every answer that was given it goes too,** because it may repeat it. The app says so before. The server keeps with each
-  answer which messages it got. The same happens when someone deletes their account.
+  answer which messages it got. If one of them is deleted while the model still works, the answer is dropped. An edit changes no answer, so the app says that an answer has the older words, and offers to delete it. The same happens when someone deletes their account.
 
 ## Where the host may point it
 
@@ -111,7 +111,7 @@ The answer is a message and lives as long as one. The Null9 server keeps nothing
 6. No address lets a member send a message of the AI's kind, or change one.
 7. A display name "AI" and one with look-alike letters don't look like the frame, in every interface.
 8. No log holds a question or an answer.
-9. Someone deletes a message that was given to the AI, and one that a second answer got through the first. Both answers are gone.
+9. Someone deletes a message that was given to the AI, and one that a second answer got through the first. Both answers are gone. The same while the model still works on it.
 
 ## For whoever builds it
 

@@ -20,7 +20,7 @@ device and can't keep a secret, and every host has another address.
 ## Decision
 
 - OpenID Connect with a code, PKCE and a client secret on the server. The address is set only on the machine.
-- The account belongs to `iss` and `sub`, never to a name or email address. An existing account is tied only by someone who is signed in to it.
+- The account belongs to `iss` and `sub`, never to a name or email address. An existing account is tied only by someone who is signed in to it. The one exception is a one-time code from the host, after the login service was replaced.
 - A sign-in, a tie and an approved step count only once the ticket is handed in by the app that started. The press on the page counts only from the browser that got it.
 - A tied account has no Null9 password, and no session without a renewal token. At least one account that can host is never tied.
 - Every session is renewed each hour. A "no" ends it, and silence ends it after 24 hours.

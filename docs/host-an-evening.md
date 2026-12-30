@@ -62,7 +62,8 @@ try it, because we have no company in the middle that could. Three settings of L
 
 - `use_external_ip` stays off, because it asks a public service. Instead `node_ip` is the address that the router reported, with `advertise_internal_ip` on for friends in the same house. Without `node_ip`, friends outside would be sent to an address in the host's home and hear nothing.
 - The port for voice and pictures is the same inside and outside, because the media server names only one.
-- **The friend's app sets an empty list of helpers itself.** The media server [adds public ones](https://github.com/livekit/livekit/blob/master/pkg/service/roommanager.go) when none are set, and the app would ask them.
+- **No helpers for anyone,** neither the friends' apps nor the host's app and [share part](../app/share_part/README.md). The media server [names public ones](https://github.com/livekit/livekit/blob/master/pkg/service/roommanager.go) when it has none of its own. So `stun_servers` is set to a port on `127.0.0.1` where nothing listens. The apps set an empty list as well, but the kit
+  of the share part [takes the server's list](https://github.com/livekit/rust-sdks/blob/main/livekit/src/rtc_engine/rtc_session.rs) when its own is empty, so it sets that same port itself. If the trial shows that this isn't enough, the kit needs a patch. LiveKit's own helper (`turn`) stays off.
 
 ## Programs on someone's own PC
 
@@ -71,7 +72,8 @@ A server at home usually has a machine of its own. This one runs next to photos,
 - **They can't read the person's files.** The server, the media server and the database run with rights to their own folder only: in an AppContainer on Windows, with Landlock and without new rights on Linux.
   If the trial shows that this can't be done, the feature isn't built. This is a condition and not a wish.
 - **They start no other programs.**
-- **The Null9 server and the database reach nothing** but each other and the media server on this computer. Friends connect to them, never the other way round.
+- **The Null9 server and the database reach nothing** but each other and the media server on this computer. Friends connect to them, never the other way round. On Linux, Landlock
+  does that for TCP, and for UDP only in new versions. So a filter for system calls (seccomp) takes UDP away from both. On Windows, their AppContainer gets no right to the network but on this computer, and for the server to take connections.
 - **The media server can't be shut off as tightly.** It has to send voice to the addresses that friends' apps name, and one of these could be a machine in the host's home. Landlock can limit ports, and not addresses. What stays possible for a harmful guest is to have it send small
   packets for setting up a connection there, without seeing an answer. With `use_ice_lite`, it should never send first. The trial has to check that, and whether friends outside still get through.
 - **They live as long as the app.** If it closes or crashes, the system ends them too, through a job object on Windows and the matching signal on Linux.
@@ -122,7 +124,7 @@ An evening can't become a lasting server. Whoever wants that [sets one up](self-
 ## How it is tested
 
 1. Between friend and host, someone shows another certificate, one from a public authority for the same address, and the right one together with another key. All connections of the app are tried one by one, also the media library's. Nothing is sent.
-2. A list from the network of everything that the app and the programs contact during an evening has only the router, the host and the friends on it.
+2. A list from the network of everything that the app and the programs contact during an evening has only the router, the host and the friends on it. The friends' apps, the host's app and the share part are each checked by name, also while a screen is shared.
 3. From outside and from the home network, only the two ports answer, and nothing without a code.
 4. Each program tries to read a file in the person's own folder, and to start another program. The Null9 server and the database also try to reach another machine in the home network. All of it fails, on Windows and Linux. A guest's app names a machine in the host's home as its own address, and nothing arrives there.
 5. The app is killed, and the computer loses power, during an evening. No program runs on, the ports close, and the next start leaves neither folder nor ports.
