@@ -219,8 +219,8 @@ server's information. We read "group" as one Null9 server.
   nothing is encoded twice. Three things stand in the way:
   - A clip can only start at a full picture. Null9's own streams send those only when a viewer needs
     one, so the app has to ask for one every few seconds. That costs some upload.
-  - Our media library has no opening for pictures that are decrypted but still encoded. It needs a
-    new patch and [a build of our own](../decisions/0011-own-build-of-the-media-library.md), which
+  - Our media library does not hand over pictures that are decrypted but still encoded. It needs a
+    small patch and [a build of our own](../decisions/0011-own-build-of-the-media-library.md), which
     `security-engineer` reviews. Android uses the ready-made library, so desktop comes first.
   - Memory: 30 seconds take about 30 MB at 8 Mbps, and 105 MB at 28 Mbps. There is a limit, and a
     heavy stream gets a shorter clip. The buffer is never written to the disk.

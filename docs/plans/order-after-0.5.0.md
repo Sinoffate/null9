@@ -8,8 +8,9 @@ developer tools of 0.6.0.
   0.5.1, and can change it.
 - **The 18 that came later have a plus.** The owner agreed to the places of the six from S. The places of
   the other 12 are a suggestion.
-- **Of the plans below, the owner has agreed to M, S and H.** C goes to the owner before anything of
-  it is built.
+- **The owner chose the features of all these plans,** and agreed to the plans M, S, C and H.
+  The owner also asked for work on several features at once, so the order says what is reviewed and
+  shipped first, not what may start.
 
 Five plans say what each feature does:
 

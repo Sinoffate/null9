@@ -24,9 +24,16 @@ the same day. **Nothing of it is built.** Each feature gets its issues when its 
 - **The last 5 saves stay,** and each can be made the newest again. Older ones are deleted.
 - **Where a save lives:** each person picks the folder once on each computer. Null9 looks in no other
   place, and first puts aside what was there.
-- **A save from someone else is a stranger's file.** The app unpacks only normal files, only into
-  that folder, with a limit on number and size, and refuses links and programs. A save can still harm
-  a game that reads it carelessly, and the app says so.
+- **A save from someone else is a stranger's file.** The [conditions of
+  `security-engineer`](https://github.com/Sinoffate/null9/pull/562) for unpacking it:
+  - Nothing can land outside the chosen folder. Names that lead elsewhere, links and special files are
+    refused, and the app checks each final place before it writes.
+  - There are limits on the number of files, the size of each and of all, and how far they were
+    packed.
+  - Null9 never starts anything from it.
+  - It unpacks into a new folder first, and puts aside what was there.
+  - Names of files are checked for what the system and the screen can show safely.
+  - The app says which member made the save, and that a game could still be harmed by a bad one.
 - **Who may:** roles, as for a section of the shelf.
 - **Size:** the server's limits for files hold, which are 100 MB for a file at first. Larger worlds
   need a host who raises that.
