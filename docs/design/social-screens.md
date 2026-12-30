@@ -2,8 +2,8 @@
 
 **Status:** Proposals for release 0.5.0
 ([#472](https://github.com/Sinoffate/null9/issues/472)). The project owner has not seen them
-yet. [Direct messages](#direct-messages) and [link previews](#link-previews) can still change,
-because their security design is not done.
+yet. [Link previews](#link-previews) can still change, because their security design
+is not done. A few points of [direct messages](#still-open-for-direct-messages) are open too.
 
 The rules from [main screens](main-screens.md) and
 [encryption status](verify-screens.md) hold here too. Until 0.4.0 is out, all of this is
@@ -293,9 +293,9 @@ removes them.
 | | "Away" by itself only once every device of the person says so |
 | The app | How long the computer or phone was not used, read only on the device. Only "away" or "not away" is sent, and only if the person turned that on |
 
-**For `security-engineer` to decide:** whether "Show when you are away" starts turned off, as
-these screens assume. Also, nobody but the person can remove their words, because they belong
-to no single server. A moderator can only remove the person.
+`security-engineer` agreed in #475 that "Show when you are away" starts turned off.
+Nobody but the person can remove their words, because they belong to no single server. A
+moderator can only remove the person.
 
 ## Pinned messages
 
@@ -482,8 +482,8 @@ For [#474](https://github.com/Sinoffate/null9/issues/474).
 
 For [#483](https://github.com/Sinoffate/null9/issues/483) and
 [#484](https://github.com/Sinoffate/null9/issues/484). How messages are encrypted, stored and
-sent is decided in [#470](https://github.com/Sinoffate/null9/issues/470). Where these screens
-assume something about it, [the end of this part](#what-waits-for-the-security-design) says so.
+sent is decided in [#470](https://github.com/Sinoffate/null9/issues/470). The answers of
+`security-engineer` there are part of these screens.
 
 ### Finding a conversation
 
@@ -512,17 +512,40 @@ assume something about it, [the end of this part](#what-waits-for-the-security-d
 - It is the chat of a channel, with formatted text, reactions, replies to a message, files and
   voice messages. Threads and polls are not there.
 - **"Private"** beside the name opens what stands at the start of every conversation: who can
-  read it, and what the server knows. It is not "Encrypted" with a tick for people, because
-  nobody has compared anything yet.
-- **A new device** of someone is a line in the conversation, with "Look closer", which opens the
-  same window as [in a call](verify-screens.md). Warnings about a verified person are in coral
-  and stand above the message box until the person has looked.
+  read it, and that the server knows who writes to whom, when and how much. It
+  is not "Encrypted" with a tick for people, because nobody has compared anything yet.
 - **A message** that waits for the connection says "Waiting". One that failed says "Not sent",
   with "Try again" and "Delete". One that was refused has only "Delete".
 - **One that can't be read** says "This message can't be opened on this device". It never shows
   letters without meaning.
 - **Search** in the top bar has a part "On this device" for conversations. The words are not
   sent to the server, and the page says so.
+
+### Devices
+
+![A device nobody confirmed, adding an own device, and one without older messages](desktop-direct-devices.png)
+
+A device of someone else is in one of three states, and the app never turns one into another by
+itself:
+
+| State | In "Details" | In the conversation |
+| --- | --- | --- |
+| This person compared codes with it | "verified", with the sign from calls | Nothing |
+| Another device of the same person confirmed it | "confirmed by their other device", without that sign | A quiet line, with "Look closer" |
+| Nobody confirmed it | "not confirmed", in coral with a triangle | The warning, in place of the message box |
+
+- **The warning** stops sending in this conversation, calls too, until the person decides. "Compare
+  codes" opens [the same window as in a call](verify-screens.md#comparing-a-code-with-one-person).
+  "Send anyway" is there only if they had never verified this person. If they had, comparing is
+  the only way on. A screen reader reads the warning at once.
+- In a group, it names the person, and holds back the messages of the whole group.
+- **Adding an own device** shows a code on the new one and on one that is already in use. Both have
+  to answer "It is the same", and the button waits a second, as in calls. "It is different" adds
+  nothing and says to change the password.
+- **Older messages** come from the person's other devices, never from the server. Until then, the
+  new device says so where they would be. While they arrive, it shows how far it is.
+- **Without another device,** "I have no other device" is below the code. It says that the old
+  messages are gone, and that people will see a warning about this device.
 
 ### A group
 
@@ -531,6 +554,9 @@ assume something about it, [the end of this part](#what-waits-for-the-security-d
 - **"Details"** lists everyone, with their devices and whether they are verified.
 - **Anyone** in the group can add someone and rename it. A line says who did it. Whoever is added
   reads only what comes after that.
+- **Anyone** can take someone out too, in the menu beside the name, after a question that says what
+  happens. Everyone sees who did it. Whoever was taken out keeps what they already had and gets
+  nothing new.
 - **Leaving** asks first. The messages on this device then go too, unless the person chooses to
   keep them. The others see "Orrin left".
 - "Empty it on this device" says that the others keep theirs.
@@ -549,14 +575,21 @@ assume something about it, [the end of this part](#what-waits-for-the-security-d
 | Everyone who shares a server with me | It arrives like any other |
 | Nobody new | They read "You can't write to Ann now" |
 
-- **A request** shows the name, the username, the servers both are on, and the text. Files,
-  pictures and links in it stay closed. "Accept", "Delete" and "Block" are the only buttons, and
-  the other person learns of none of them. Someone can send one message until it is accepted.
+- **A request** shows the name, the username, the servers both are on, and when it came. The
+  message itself shows only after "Accept", so that nobody can force words or pictures on
+  someone. "Show messages in requests" is a setting, and starts turned off. Links and files stay
+  closed even then.
+- "Accept", "Delete" and "Block" are the only buttons. The other person learns nothing, and their
+  message looks the same as any that was sent. Until it is accepted, they can't send a second one.
 - **Being added to a group** by someone new is a request too.
 - **Blocking** says what it does before it happens. There is one list, for messages, calls and
   pokes. It can be undone in the conversation and in the settings.
-- **The one who is blocked** reads the same words as someone who wrote to a person who wants
-  nobody new. So the app never tells anyone that they were blocked.
+- **One refusal** for all cases: "You can't write to Priya now". It is the same for someone who is
+  blocked, for "Nobody new", and for an account that is gone. It comes equally fast. Someone who
+  wrote with this person before may still guess the reason, so the app never promises that
+  nobody will notice.
+- **No sign of arrival or reading** shows for any message, because its absence would tell of a
+  block. For the same reason, nobody sees who is typing before a request is accepted.
 - **In a group** that both are in, messages of someone blocked are folded to "A message from
   someone you blocked", with "Show".
 
@@ -598,22 +631,19 @@ assume something about it, [the end of this part](#what-waits-for-the-security-d
 | --- | --- |
 | The server | The conversations of a person, with people, unread messages and the time of the last one |
 | | Who may write, the list of blocked people, and one refusal for all reasons |
-| | Requests, apart from conversations |
+| | Requests, apart from conversations, without a word to the sender |
 | | Ringing, and that it was answered or declined on another device |
 | The app | Text, files and voice messages, opened on the device, with one state for each message |
-| | The devices of each person, new ones, and what is verified |
+| | The devices of each person, in one of the three states, and whether sending is stopped |
+| | Older messages from an own device, with how far it is |
 | | Search in what is stored on the device |
 
-### What waits for the security design
+### Still open for direct messages
 
-- What a new device shows of older messages. These screens assume nothing, with the line "Older
-  messages are on your other devices".
-- Whether "People I accept" can be the first choice, and whether the text of a request can show
-  before someone accepts.
-- Who may take someone out of a group. These screens have no button for it.
 - Reporting a private message ([#171](https://github.com/Sinoffate/null9/issues/171)).
 - Whether deleting a message can erase it on the devices of others, and what the app may promise.
-- What the server can say when it refuses, so that it doesn't give a block away.
+- Whether a blocked person still sees the status of whoever blocked them. These screens change
+  nothing there, because both are in the same channels.
 
 ## Link previews
 
