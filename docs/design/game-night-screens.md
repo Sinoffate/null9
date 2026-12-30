@@ -3,9 +3,8 @@
 **Status:** Proposals for release 0.5.1
 ([#550](https://github.com/Sinoffate/null9/issues/550)). The project owner has not seen them
 yet. What each part does comes from the plan in
-[pull request 549](https://github.com/Sinoffate/null9/pull/549), which is still in review. Where
-these screens go further than the plan, it is listed under
-[beyond the plan](#beyond-the-plan).
+[pull request 549](https://github.com/Sinoffate/null9/pull/549), which is still in review. What
+the screens added to it is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and
 [messages and cameras](social-screens.md) hold here too.
@@ -264,7 +263,7 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
 - **No blinking and no red** at the end. With reduced motion the ring moves in steps.
 - A screen reader hears "Mako started a timer, 15 minutes", "10 seconds left" and "Time is up". It
   can read the time left at any moment, and it is never announced each second.
-- **When everyone has left the channel,** the timer ends.
+- **When everyone has left the channel and its teams,** the timer ends.
 
 ![Starting, in a call, on another page and at the end on Android](android-timer.png)
 
@@ -283,12 +282,10 @@ stands where an interface shows the state of the call. The command line gets `/p
 
 ## Beyond the plan
 
-The plan left these open, or says something else. `planner`, `software-engineer` and
-`security-engineer` can object in the review.
+These points came up while drawing. `planner` agreed on 2026-12-30, and the plan says the same.
 
-1. **An ask for a later time waits for that time,** also when it is full. The plan opens the
-   voice channel as soon as it is full. A temporary channel that opens seven hours early would be empty,
-   and gone before anyone plays.
+1. **An ask for a later time waits for that time,** also when it is full. A temporary channel that
+   opens seven hours early would be empty, and gone before anyone plays.
 2. **The timer goes with the teams.** Otherwise a round's timer would be out of sight as soon as
    the call is split.
 3. **Empty team channels stay** while the call is split, unlike other temporary ones.
