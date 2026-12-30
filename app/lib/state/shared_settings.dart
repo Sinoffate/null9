@@ -21,6 +21,7 @@ class SharedSettings {
     'look.interface': _isWord,
     'look.role_colors': _isSwitch,
     'look.channel_looks': _isSwitch,
+    'look.pets': _isSwitch,
     'pictures.motion': _isWord,
     'people.offline_folded': _isSwitch,
     'front_page.day': _isSwitch,

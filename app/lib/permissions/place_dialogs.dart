@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../screens/call_places.dart';
 import '../screens/channel_settings.dart';
 import '../screens/menu_parts.dart';
 import '../screens/temporary_channel.dart';
@@ -234,6 +235,7 @@ class PlaceMenu extends StatelessWidget {
           onPressed: () => showChannelSettings(
             context,
             session,
+            CallPlaces.of(context).settings,
             channel,
             open: ServerNavigation.of(context),
           ),

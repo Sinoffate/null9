@@ -803,6 +803,7 @@ class Channel implements ListRow {
 
   /// Whether every new message needs one of [forms]. Replies in threads don't.
   final bool isFormOnly;
+
   /// Only voice channels have one.
   final Pet? pet;
 

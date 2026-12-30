@@ -448,6 +448,17 @@ class _LookPageState extends State<LookPage> {
           value: _settings.showsChannelLooks,
           onChanged: (isOn) => _settings.showsChannelLooks = isOn,
         ),
+        if (_settings.triesLater)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Show pets'),
+            subtitle: const Text(
+              'Whoever manages a voice channel can add one. Off hides them on '
+              'every server.',
+            ),
+            value: _settings.showsPets,
+            onChanged: (isOn) => _settings.showsPets = isOn,
+          ),
       ],
     );
   }

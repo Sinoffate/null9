@@ -134,6 +134,13 @@ without the switch "Try what comes after 0.5.0", which
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
+- **A pet for a voice channel.** Whoever manages a voice channel can add a pet in its settings:
+  a Pebble, a Moth or a Newt. It lives on the page of the channel, sleeps while nobody is there,
+  and grows with your game nights. A game night is a call there with at least 3 people for 30
+  minutes, and counts once a day. The server keeps the pet's name, its kind and that number, and not
+  who was there.
+- **You decide whether you see pets.** Press one to hide all of them, or use "Show pets" in the
+  settings, under Look. It counts on all of your devices.
 
 ## New people
 

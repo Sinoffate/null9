@@ -9,7 +9,10 @@ import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
+import '../pets/add_pet.dart';
+import '../pets/pet_card.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import 'call_places.dart';
 import 'channel_look.dart';
 import 'parts.dart';
@@ -21,21 +24,29 @@ import 'sound_picker.dart';
 Future<void> showChannelSettings(
   BuildContext context,
   Session session,
+  Settings settings,
   Channel channel, {
   required void Function(ServerPlace place) open,
 }) => showCallWindow<void>(
   context,
-  _ChannelSettings(session: session, channel: channel, open: open),
+  _ChannelSettings(
+    session: session,
+    settings: settings,
+    channel: channel,
+    open: open,
+  ),
 );
 
 class _ChannelSettings extends StatefulWidget {
   const _ChannelSettings({
     required this.session,
+    required this.settings,
     required this.channel,
     required this.open,
   });
 
   final Session session;
+  final Settings settings;
 
   /// As it was when the window opened.
   final Channel channel;
@@ -134,6 +145,23 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     ],
   );
 
+  Widget _pet(Channel channel) => switch (channel.pet) {
+    null => _elsewhere(
+      'Pet',
+      'It lives here and grows with your game nights.',
+      'Add a pet',
+      () => unawaited(showAddPet(context, widget.session, channel)),
+    ),
+    final pet => _elsewhere(
+      'Pet',
+      '${pet.name}. ${petWords(pet)}',
+      'Open',
+      () => unawaited(
+        showPetCard(context, widget.session, widget.settings, channel.id),
+      ),
+    ),
+  };
+
   Widget _permissions(Channel channel, {required bool isChanged}) {
     final place = Place.channel(channel.id);
     final group = widget.session.groupOf(channel.groupId)?.name ?? 'its group';
@@ -210,6 +238,8 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
             ),
             const Muted('People in the call switch at once.'),
           ],
+          if (channel.may('manage_channels') && canHavePet(session, channel))
+            _pet(channel),
           if (channel.may('arrange_channels') &&
               (session.server?.groups.isNotEmpty ?? false))
             _elsewhere(

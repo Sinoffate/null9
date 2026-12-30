@@ -86,6 +86,8 @@ flutter:
     - CHANGELOG.md
     # The keys that updates must be signed with.
     - release-keys/
+    # The pets of voice channels, the same as in docs/design/pets.
+    - pets/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
     # The font for people who choose it, read only then. Its licence asks for unchanged files.

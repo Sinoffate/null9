@@ -13,6 +13,8 @@ import '../cameras/camera_tile.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
+import '../pets/channel_pet.dart';
+import '../pets/pet_room.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -108,87 +110,125 @@ class _Join extends StatelessWidget {
     final mayConnect = channel.may('connect');
     final other = session.callChannel;
     final isBusy = session.isJoining(channel);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 448),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 16,
-            children: [
-              if (session.server?.timedOutUntil case final until?)
-                TimeoutNote(until: until)
-              else if (channel.isTakenOut)
+    return _PetPage(
+      place: PetPlace.above,
+      inset: 28,
+      session: session,
+      channel: channel,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 448),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            if (session.server?.timedOutUntil case final until?)
+              TimeoutNote(until: until)
+            else if (channel.isTakenOut)
+              Note(
+                text:
+                    'A moderator took you out of this call. You can come '
+                    'back when one lets you in, or after the call has ended.',
+                action: OutlinedButton(
+                  onPressed: () => attempt(context, session, () async {}),
+                  child: const Text('Try again'),
+                ),
+              )
+            else if (!mayConnect)
+              const Text(
+                'You may not join calls here. Ask someone who manages the '
+                'server.',
+                style: TextStyle(fontSize: 16),
+              )
+            // The error about this call has the button.
+            else if (!_hasError) ...[
+              if (channel.sound.isForMusic) const _ForMusic(),
+              const Text(
+                'Calls are encrypted between the people in them.',
+                style: TextStyle(fontSize: 16, height: 1.5),
+              ),
+              if (_recorders case final names when names.isNotEmpty)
                 Note(
-                  text:
-                      'A moderator took you out of this call. You can come '
-                      'back when one lets you in, or after the call has ended.',
-                  action: OutlinedButton(
-                    onPressed: () => attempt(context, session, () async {}),
-                    child: const Text('Try again'),
-                  ),
-                )
-              else if (!mayConnect)
-                const Text(
-                  'You may not join calls here. Ask someone who manages the '
-                  'server.',
-                  style: TextStyle(fontSize: 16),
-                )
-              // The error about this call has the button.
-              else if (!_hasError) ...[
-                if (channel.sound.isForMusic) const _ForMusic(),
-                const Text(
-                  'Calls are encrypted between the people in them.',
-                  style: TextStyle(fontSize: 16, height: 1.5),
+                  icon: Icons.radio_button_checked,
+                  title:
+                      '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
+                  text: 'You join muted.',
                 ),
-                if (_recorders case final names when names.isNotEmpty)
-                  Note(
-                    icon: Icons.radio_button_checked,
-                    title:
-                        '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
-                    text: 'You join muted.',
-                  ),
-                FilledButton(
-                  onPressed: isBusy
-                      ? null
-                      : () => joinCall(context, session, channel),
-                  child: Text(
-                    isBusy
-                        ? 'Joining…'
-                        : other == null
-                        ? 'Join call'
-                        : 'Leave ${other.name} and join',
-                  ),
+              FilledButton(
+                onPressed: isBusy
+                    ? null
+                    : () => joinCall(context, session, channel),
+                child: Text(
+                  isBusy
+                      ? 'Joining…'
+                      : other == null
+                      ? 'Join call'
+                      : 'Leave ${other.name} and join',
                 ),
-              ],
-              for (final MapEntry(key: id, value: caller)
-                  in session.callers(channel.id).entries)
-                if (caller.isSharing || caller.watchGroups.isNotEmpty)
-                  Row(
-                    spacing: 11,
-                    children: [
-                      Avatar(id: id, name: session.nameOf(id)),
-                      Expanded(
-                        child: Text(
-                          '${session.nameOf(id)} shares a screen',
-                          style: const TextStyle(fontSize: 16),
-                        ),
-                      ),
-                      WatchButton(
-                        session: session,
-                        channelId: channel.id,
-                        userId: id,
-                      ),
-                    ],
-                  ),
-              CallLimits(session: session, channel: channel),
+              ),
             ],
-          ),
+            for (final MapEntry(key: id, value: caller)
+                in session.callers(channel.id).entries)
+              if (caller.isSharing || caller.watchGroups.isNotEmpty)
+                Row(
+                  spacing: 11,
+                  children: [
+                    Avatar(id: id, name: session.nameOf(id)),
+                    Expanded(
+                      child: Text(
+                        '${session.nameOf(id)} shares a screen',
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                    ),
+                    WatchButton(
+                      session: session,
+                      channelId: channel.id,
+                      userId: id,
+                    ),
+                  ],
+                ),
+            CallLimits(session: session, channel: channel),
+          ],
         ),
       ),
     );
   }
+}
+
+/// A page that scrolls if it must, and has the channel's pet where it leaves room.
+class _PetPage extends StatelessWidget {
+  const _PetPage({
+    required this.place,
+    this.alignment = Alignment.center,
+    this.inset = 0,
+    required this.session,
+    required this.channel,
+    required this.child,
+  });
+
+  final PetPlace place;
+  final Alignment alignment;
+  final double inset;
+  final Session session;
+  final Channel channel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => SingleChildScrollView(
+      padding: EdgeInsets.all(inset),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: max(0, box.maxHeight - 2 * inset),
+        ),
+        child: PetRoom(
+          place: place,
+          alignment: alignment,
+          pet: ChannelPet(session: session, channel: channel),
+          child: child,
+        ),
+      ),
+    ),
+  );
 }
 
 class _ForMusic extends StatelessWidget {
@@ -412,6 +452,20 @@ class _InCallState extends State<_InCall> {
     ];
   }
 
+  /// The people as rows from the top. Beside pictures there is no place for a pet.
+  Widget _list(List<Widget> rows, {required bool hasPictures}) => hasPictures
+      ? ListView(children: rows)
+      : _PetPage(
+          place: PetPlace.corner,
+          alignment: Alignment.topLeft,
+          session: session,
+          channel: channel,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
+        );
+
   Widget _picture(CallShare share) => share.isMine
       ? Semantics(
           label: 'Your shared screen',
@@ -540,35 +594,35 @@ class _InCallState extends State<_InCall> {
               for (final share in state.shares)
                 Expanded(flex: 3, child: _picture(share)),
               Expanded(
-                child: ListView(
-                  children: [
-                    ?blocked,
-                    if (isJoining)
-                      ..._waitingFor(context)
-                    else
-                      for (final person in state.people) _person(person),
-                    CallLimits(session: session, channel: channel),
-                    // The button to talk needs the room below the list.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 12,
-                        children: [
-                          ...about,
-                          if (hasLargeText(context) && !isTalkBelow)
-                            TalkModeSwitch(voice: voice),
-                        ],
-                      ),
+                child: _list(hasPictures: state.shares.isNotEmpty, [
+                  ?blocked,
+                  if (isJoining)
+                    ..._waitingFor(context)
+                  else
+                    for (final person in state.people) _person(person),
+                  CallLimits(session: session, channel: channel),
+                  // The button to talk needs the room below the list.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        ...about,
+                        if (hasLargeText(context) && !isTalkBelow)
+                          TalkModeSwitch(voice: voice),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ]),
               ),
             ] else ...[
               Expanded(
                 child: isJoining
                     ? ListView(children: _waitingFor(context))
                     : _CallRoom(
+                        session: session,
+                        channel: channel,
                         people: state.people.length,
                         pictures: [
                           for (final share in state.shares) _picture(share),
@@ -703,6 +757,8 @@ class _OwnMenu extends StatelessWidget {
 /// Shared screens and the people of a call, placed so that they use the room there is.
 class _CallRoom extends StatelessWidget {
   const _CallRoom({
+    required this.session,
+    required this.channel,
     required this.people,
     required this.pictures,
     required this.person,
@@ -710,6 +766,8 @@ class _CallRoom extends StatelessWidget {
     required this.below,
   });
 
+  final Session session;
+  final Channel channel;
   final int people;
   final List<Widget> pictures;
 
@@ -735,7 +793,7 @@ class _CallRoom extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final width = box.maxWidth, height = box.maxHeight;
-      if (pictures.isEmpty) return _tiles(width, height);
+      if (pictures.isEmpty) return _tiles(width);
       if (above case final above?) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -747,6 +805,8 @@ class _CallRoom extends StatelessWidget {
             ),
             Expanded(
               child: _CallRoom(
+                session: session,
+                channel: channel,
                 people: people,
                 pictures: pictures,
                 person: person,
@@ -805,35 +865,34 @@ class _CallRoom extends StatelessWidget {
     },
   );
 
-  Widget _tiles(double width, double height) {
+  Widget _tiles(double width) {
     final fit = max(1, (width + _gap) ~/ (_narrowestTile + _gap));
     final rows = (people / fit).ceil();
     // Rows of the same length, where that works out.
     final across = rows == 0 ? 1 : (people / rows).ceil();
     final tile = min(_widestTile, (width - _gap * (across - 1)) / across);
-    return SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: height, minWidth: width),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            ?above,
-            SizedBox(
-              // A little more, or rounding could push the last one to the next row.
-              width: across * tile + _gap * (across - 1) + 0.5,
-              child: Wrap(
-                spacing: _gap,
-                runSpacing: _gap,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (var n = 0; n < people; n++)
-                    SizedBox(width: tile, child: person(n, isTile: true)),
-                ],
-              ),
+    return _PetPage(
+      place: PetPlace.corner,
+      session: session,
+      channel: channel,
+      child: Column(
+        children: [
+          ?above,
+          SizedBox(
+            // A little more, or rounding could push the last one to the next row.
+            width: across * tile + _gap * (across - 1) + 0.5,
+            child: Wrap(
+              spacing: _gap,
+              runSpacing: _gap,
+              alignment: WrapAlignment.center,
+              children: [
+                for (var n = 0; n < people; n++)
+                  SizedBox(width: tile, child: person(n, isTile: true)),
+              ],
             ),
-            below,
-          ],
-        ),
+          ),
+          below,
+        ],
       ),
     );
   }

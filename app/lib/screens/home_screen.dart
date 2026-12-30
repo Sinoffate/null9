@@ -1743,6 +1743,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       showChannelSettings(
         _inside.currentContext!,
         session,
+        widget.settings,
         channel,
         open: _openServer,
       ),
