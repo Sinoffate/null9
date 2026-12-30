@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
+import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
 import '../theme/theme_file.dart';
 
@@ -178,6 +179,8 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPermissionParts = false,
+    this.seerrAddress,
+    this.knowsSeerr = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -204,6 +207,8 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      seerrAddress = seerrAddressIn(json['seerr_address']),
+      knowsSeerr = json.containsKey('seerr_address'),
       super.fromJson();
 
   final String? ownerId;
@@ -266,6 +271,13 @@ class ServerDetails extends ServerSummary {
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
 
+  /// Where members can ask for films and series. The app checked how it is written, and nobody
+  /// can check who runs it.
+  final String? seerrAddress;
+
+  /// Whether the server is new enough to keep such an address.
+  final bool knowsSeerr;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -312,6 +324,8 @@ class ServerDetails extends ServerSummary {
     away: away,
     knowsAway: knowsAway,
     maxViewers: maxViewers,
+    seerrAddress: seerrAddress,
+    knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
   );
 }

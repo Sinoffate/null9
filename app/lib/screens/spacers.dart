@@ -277,7 +277,7 @@ class _SpacerDialogState extends State<_SpacerDialog> {
       action: isNew ? 'Add' : 'Save',
       onAction: _save,
       children: [
-        _Choice(
+        LabelledChoice(
           label: 'Kind',
           values: const {
             SpacerStyle.heading: 'Heading',
@@ -294,7 +294,7 @@ class _SpacerDialogState extends State<_SpacerDialog> {
             controller: _text,
             autofocus: true,
           ),
-          _Choice(
+          LabelledChoice(
             label: 'Where it stands',
             isShown: true,
             values: const {
@@ -326,8 +326,10 @@ class _SpacerDialogState extends State<_SpacerDialog> {
   }
 }
 
-class _Choice<T extends Object> extends StatelessWidget {
-  const _Choice({
+/// A row of choices that shows them all.
+class LabelledChoice<T extends Object> extends StatelessWidget {
+  const LabelledChoice({
+    super.key,
     required this.label,
     this.isShown = false,
     required this.values,

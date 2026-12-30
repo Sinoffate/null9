@@ -42,6 +42,8 @@ void main() {
     'https://ann:secret@voice.example.org',
     'https://voice.example.org/somewhere',
     'https://voice.example.org?x=1',
+    'voice.example.org:99999',
+    'voice.example.org:0',
     'voice example org',
   ]) {
     test('refuses "$typed"', () {
@@ -59,6 +61,21 @@ void main() {
       final read = Invitation.parse(' voice.example.org#aB-1\n');
       expect(read.address, invite.address);
       expect(read.code, 'aB-1');
+    });
+
+    test('can be the whole address of its page', () {
+      final read = Invitation.parse(
+        'https://voice.example.org:8443/invite#aB-1',
+      );
+      expect('$read', 'voice.example.org:8443#aB-1');
+      for (final typed in [
+        'http://voice.example.org/invite#aB-1',
+        'https://voice.example.org/invite/x#aB-1',
+        'https://voice.example.org/invite?x=1#aB-1',
+        'https://ann:secret@voice.example.org/invite#aB-1',
+      ]) {
+        expect(() => Invitation.parse(typed), throwsFormatException);
+      }
     });
 
     test('is refused without a code', () {
