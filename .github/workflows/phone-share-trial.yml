@@ -18,7 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 34, image: default}
+          - {api: 29, image: default, turn: 1}
+          - {api: 34, image: default, turn: 1}
+          - {api: 34, image: default, turn: 2}
+          - {api: 34, image: default, turn: 3}
+          - {api: 34, image: default, turn: 4}
+          - {api: 36, image: google_apis, turn: 1}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -82,6 +87,7 @@ jobs:
           echo "== flutter"; grep " flutter \|null9" /tmp/pictures/logcat.txt | cut -c1-300 | grep -v "null key\|res success\|chatty" | tail -120 || true
           echo "== crashes"; grep "AndroidRuntime\|FATAL" /tmp/pictures/logcat.txt | tail -30 || true
           echo "== media server"; grep -iE "candidate|warn|error" /tmp/livekit.log | cut -c1-600 | tail -20 || true
+          grep -E "video" /tmp/livekit.log | grep -iE "rtp stats|published|forwarder" | cut -c1-900 | tail -40 || true
           echo "== pictures"
           command -v convert || { sudo apt-get update -qq; sudo apt-get install -qq imagemagick > /dev/null; }
           for file in /tmp/pictures/*.png; do
@@ -90,5 +96,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: phone-share-${{ matrix.api }}
+          name: phone-share-${{ matrix.api }}-${{ matrix.turn }}
           path: /tmp/pictures

@@ -129,19 +129,20 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
         private var isListening = false
         private var size = Point()
 
-        /** When the last picture came, or 0. Another thread sets it. */
+        /** When the last picture came. Another thread sets it. */
         @Volatile
-        private var lastPicture = 0L
+        private var lastPicture = SystemClock.elapsedRealtime()
 
         /**
          * Android sends a picture only when something on the screen changes. The first ones
          * come before anyone may see them, so a share of a still screen would stay empty, and
-         * someone who starts watching later would wait for the next change.
+         * someone who starts watching later would wait for the next change. WebRTC also drops
+         * a picture that comes before it listens, and that can be the only one.
          */
         private val repeat = object : Runnable {
             override fun run() {
                 val isStill = SystemClock.elapsedRealtime() - lastPicture >= STILL_MS
-                if (lastPicture != 0L && isStill) helper?.forceFrame()
+                if (isStill) helper?.forceFrame()
                 main.postDelayed(this, STILL_MS)
             }
         }
