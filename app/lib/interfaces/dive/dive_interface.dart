@@ -181,7 +181,16 @@ class _DiveInterfaceState extends State<DiveInterface> {
                   ],
                 ),
               ),
-              Expanded(child: _bottles(hasGlass: !isLow)),
+              Expanded(
+                child: isLow
+                    ? _bottles(hasGlass: false)
+                    // Deep enough for the waves to cover the lower half of the glass.
+                    : Container(
+                        height: _grown(context, 146) - 12 - 38,
+                        alignment: Alignment.bottomRight,
+                        child: _bottles(hasGlass: true),
+                      ),
+              ),
             ],
           ),
         ),
@@ -475,6 +484,7 @@ class _BottleOf extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(
