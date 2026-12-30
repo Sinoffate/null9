@@ -96,6 +96,19 @@ void main() {
     expect(find.text('Nothing'), findsOneWidget);
     expect(told(), ['Hollow Hills', null]);
 
+    final all = find.widgetWithText(SwitchListTile, 'All games');
+    bool isAllOn() => tester.widget<SwitchListTile>(all).value;
+    await tapOn(tester, find.text('Tiny Trains'));
+    expect(find.textContaining('1 of 2 are on.'), findsOneWidget);
+    expect(isAllOn(), isFalse);
+    await tapOn(tester, all);
+    expect(find.textContaining('2 of 2 are on.'), findsOneWidget);
+    expect(isAllOn(), isTrue);
+    expect(find.text('Playing Hollow Hills'), findsOneWidget);
+    await tapOn(tester, all);
+    expect(find.textContaining('0 of 2 are on.'), findsOneWidget);
+    expect(find.text('Nothing'), findsOneWidget);
+
     await tapOn(tester, find.text('Show what the game says too'));
     expect(computer.door.say, isNull);
     await tapOn(tester, find.text('Show others which game you play'));
