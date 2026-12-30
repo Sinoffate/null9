@@ -250,6 +250,8 @@ too.
 - **In the list of people** the words stand below the name. They come before the game someone
   plays, because the person chose them. Both are in the profile. A line that is too long ends in
   "…", and the tooltip has all of it.
+- **Someone who is offline** keeps their words, for example "On holiday", until these end or are
+  removed. The moon and the bar are not shown then.
 - **Nobody moves** in the list because of their status. Only people who are offline are dimmed
   and stand apart.
 - **The profile** says the status in words, and until when the words hold. It never says since
@@ -270,11 +272,9 @@ A page "Status" in the settings of the app:
   is on, the app says "away" after 10 minutes in which the person used none of their devices,
   and "online" again with the first key, click or touch. Talking or watching something in a call
   counts as use. Someone who chose a status themselves keeps it.
-- **"Do not disturb"** is the switch that is already on the page about notifications. It is the
-  same one in both places.
-- **"Show others that you do not want to be disturbed"** turns on with the choice in the menu.
-  Someone who used the switch before this version never agreed to show it, so for them it
-  starts turned off, until they choose "Do not disturb" in the menu.
+- **"Do not disturb"** has no switch here. Others see it only if the person chose it in the menu.
+  The page says that the switch under "Notifications" makes the app silent without showing it.
+  Turning that switch off also ends the one that others see.
 
 ### A status in the other interfaces
 
@@ -286,7 +286,7 @@ removes them.
 
 | From | What |
 | --- | --- |
-| The server | For each person online: online, away or not to be disturbed, the emoji, the words and when they end. Sent with who is online, to people who share a server |
+| The server | For each person online: online, away or not to be disturbed. For everyone: the emoji, the words and when they end. Sent with who is online, to people who share a server |
 | | The words end on the server too, without the app |
 | | Whether "Do not disturb" may be shown, apart from the switch itself |
 | | Whether it knows a status, so that the menu leaves it out on an older one |
