@@ -55,8 +55,10 @@ async fn only_those_who_share_can_compare(db: PgPool) {
     let path = format!("/servers/{id}/games/compare");
     let body = json!({ "user_ids": ids(&[&bob]) });
     ann.post(&path, body.clone()).await.ok(409);
+    assert_eq!(ann.get("/me").await.ok(200)["shares_games"], false);
 
     share(&ann, &["Zoo"]).await;
+    assert_eq!(ann.get("/me").await.ok(200)["shares_games"], true);
     assert_eq!(compare(&ann, &id, &[&bob]).await["games"][0]["name"], "Zoo");
     // Whoever stops sharing is out at once, and so is their list.
     ann.delete("/me/games").await.ok(204);

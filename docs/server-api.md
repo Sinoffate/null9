@@ -57,7 +57,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status) |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`shares_games`](#games-in-common) |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -1346,6 +1346,8 @@ The games that people let others compare with their own.
 
 - A person shares nothing until their app sends a game. **Send only games that the person chose to
   share.** `DELETE` forgets the whole list.
+- `shares_games` in the person's own account says whether they share any. A server without it is too
+  old to compare games.
 - `PATCH` changes the list instead of replacing it, so that each device can add the games it
   knows. `add` holds games with a `name` and, if known, `steam_app`, Steam's number for the game.
   `remove` holds names. One request changes at most 1,000 games, and a list has at most 5,000. It

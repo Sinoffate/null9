@@ -31,6 +31,8 @@ pub struct Account {
     pub picture: Option<Uuid>,
     pub join_sound: Option<Uuid>,
     pub status: Option<sqlx::types::Json<Status>>,
+    /// Whether they let others compare their games. Only they are told.
+    pub shares_games: bool,
 }
 
 #[derive(Serialize)]
@@ -92,6 +94,7 @@ pub async fn insert(
         picture: None,
         join_sound: None,
         status: None,
+        shares_games: false,
     };
     let inserted = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin)
@@ -191,7 +194,8 @@ pub async fn me(app: State, caller: Caller) -> Result<Json<Account>> {
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
-             s.id AS join_sound, st.status
+             s.id AS join_sound, st.status,
+             EXISTS (SELECT FROM shared_games g WHERE g.user_id = u.id) AS shares_games
          FROM users u LEFT JOIN pictures p ON p.user_id = u.id
          LEFT JOIN shown_statuses st ON st.user_id = u.id
          LEFT JOIN join_sounds s ON s.user_id = u.id WHERE u.id = $1",
