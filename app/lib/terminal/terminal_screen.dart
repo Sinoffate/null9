@@ -25,6 +25,13 @@ class TerminalScreen extends ChangeNotifier {
       UnmodifiableListView(_lines);
   final _lines = <List<TerminalRun>?>[];
 
+  /// How many [lines] there ever were. So a view can stay where it is when more come.
+  int get lineCount => _lineCount;
+  int _lineCount = 0;
+
+  /// Whether a picture is missing. The next whole one comes within seconds.
+  bool get isBehind => _needsWhole && _rows.isNotEmpty;
+
   /// What had to be left out so that a large screen fits.
   TerminalLeft get left => _left;
   TerminalLeft _left = TerminalLeft.nothing;
@@ -88,9 +95,11 @@ class TerminalScreen extends ChangeNotifier {
         picture.firstLine != expected &&
         (_lines.isEmpty || _lines.last != null)) {
       _lines.add(null);
+      _lineCount++;
     }
     _nextLine = (picture.firstLine + picture.lines.length) & 0xffffffff;
     _lines.addAll(picture.lines);
+    _lineCount += picture.lines.length;
     if (_lines.length > mostLines) {
       _lines.removeRange(0, _lines.length - mostLines);
     }
