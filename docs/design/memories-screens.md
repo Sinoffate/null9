@@ -17,6 +17,10 @@ too.
   "hidden" for what comes from it. The server checks this, not the app.
 - **Nothing is ranked.** No page compares people with each other.
 - **Private messages stay out.** Nothing from them can go on the wall or into the quote book.
+- **During a call,** mute, deafen and leave are never covered. On a computer they stay in the list of channels. On a
+  phone every page and every sheet from below ends above them.
+- **Notifications** say who did what and on which server, such as "Mako saved something you said". They never hold the
+  quote, the picture or the name of a badge, so a locked phone doesn't show them.
 - **On an older server,** none of this is there.
 
 ## Where to find them
@@ -34,7 +38,11 @@ too.
 
 These places come from the map of the whole app that `ux-engineer` keeps, so that no feature adds a button of its own
 to the main window. "Memories" has no number beside it, because nothing there waits for anyone. A tab that a
-server doesn't have is not there.
+server doesn't have is not there. The line is called "Memories" from the first tab on, and with a single one the page
+has no row of tabs.
+
+**An empty tab** is there only for someone who can fill it. Someone who may not write in any channel, or is in a timeout,
+does not see "Photos" or "Quotes" while they are empty.
 
 ## Photo wall
 
@@ -66,9 +74,10 @@ For [#577](https://github.com/Sinoffate/null9/issues/577).
 
 - **The opened picture** says who posted it, where and when, and who put it on the wall. The arrow keys
   go to the next one, and Escape closes it.
-- **It never covers the call.** On a computer it fills the place of the channel, so mute, deafen and leave stay in
-  view beside it. On a phone they stay below it. Today the app covers them with an opened picture, which needs an
-  issue of its own.
+- **It never covers the call.** On a computer it fills the place of the channel, and on a phone the call stays below it.
+  Today the app covers the call with an opened picture. That is
+  [#697](https://github.com/Sinoffate/null9/issues/697).
+- **The arrow down to a line** saves the picture.
 - **"Show message"** goes to it in its channel.
 - **"Take off the wall"** is there for the person who posted it, the one who put it up, and those who may manage
   messages. It works at once, with "Undo".
@@ -77,8 +86,9 @@ For [#577](https://github.com/Sinoffate/null9/issues/577).
   was taken off, and not by whom.
 - **"It shows me" works 20 times a day** for each person, so that nobody can empty the wall. After that the app says
   "You can do this again tomorrow. Someone who may manage messages can help today."
+  The server's log says that a picture was taken off this way, and not by whom.
 
-![Being told, the menu, right after, taken off for good, empty, without the permission, not loaded, and for others](desktop-wall-states.png)
+![Being told, the menu, right after, taken off for good, empty, not loaded, and for others](desktop-wall-states.png)
 
 - **Being told** happens once for each picture, in the app and as a notification. Nobody is told about their own
   press.
@@ -230,9 +240,9 @@ they are "badges", because Null9 doesn't watch what anyone achieves.
 
 ## Celebrations
 
-For [#583](https://github.com/Sinoffate/null9/issues/583). `security-engineer` still has to say whether a day
-of the year, without asking for a birthday, keeps to the rules on
-[children's privacy](../childrens-privacy.md#rules-for-every-feature).
+For [#583](https://github.com/Sinoffate/null9/issues/583). `security-engineer` agreed
+to a day and a month, without a year and without ever calling it a birthday, as the rules on
+[children's privacy](../childrens-privacy.md#rules-for-every-feature) ask.
 
 ![A small celebration in a channel](desktop-celebration.png)
 
@@ -274,7 +284,8 @@ of the year, without asking for a birthday, keeps to the rules on
 
 ## Stats
 
-`security-engineer` has to agree to what is kept before this gets an issue for building.
+For [#715](https://github.com/Sinoffate/null9/issues/715). `security-engineer` agreed to it with conditions, which are
+in here.
 
 ![What is counted, before joining](desktop-stats-join.png)
 
@@ -286,32 +297,34 @@ of the year, without asking for a birthday, keeps to the rules on
 
 ![The stats of a month](desktop-stats.png)
 
-- **"Everyone added up"** is the sum of the hours of all who joined in. It shows from three people on. With
-  two, each could work out the hours of the other.
+- **"Everyone"** is the sum of the hours of all who joined in. It shows only if at least three people were
+  counted in that month. With two, each could work out the hours of the other.
+- **Rounded to tens,** or "under 10", are the hours of the group and of the games. Otherwise people could still work
+  out what one person added. The server rounds them, not the app.
 - **One's own hours** are seen only by that person. There is no list of who was there most.
-- **"Most played"** shows up to 5 games. The bars all have one color, and each has its number. It also shows only
-  from three people on, for the same reason.
+- **"Most played"** shows up to 5 games that at least three of those people played in that month. A game with fewer is
+  left out. The bars all have one color, and each has its number. Games with the same number stand by name.
 - **"Longest calls"** shows up to 10, with the month and the pictures of those who joined in. A press on
-  the pictures opens the names.
+  the pictures opens the names. A call shows only to people who can see its channel.
 - **The arrows** go through the months, back to the first one counted, and at most a year. The longest calls
   stay the same.
 - **After a year,** the totals of a month are deleted, and so is a call in the list.
 - **The next month** starts at midnight by the server's clock.
 
-![Nobody else yet, only two people, a month without calls, games not counted, the menu, leaving, and not loaded](desktop-stats-states.png)
+![Nobody else yet, too few people, a game with too few players, a month without calls, games not counted, the menu, leaving, and not loaded](desktop-stats-states.png)
 
 - **"Leave and delete"** works at once. The person sees the page from before joining again, and a new start
   counts from zero. A long call in which fewer than two names are left goes off the list. The totals of games
   stay until their year is over, because they hold no names.
 - **Games** count only for people who show which one they play. "Change this…" opens that setting.
-- A screen reader reads a game as "Deep Rock Galactic, 21 hours".
+- A screen reader reads a game as "Deep Rock Galactic, about 60 hours".
 
 ![Before joining, the stats, nothing to count yet and leaving on Android](android-stats.png)
 
 | From | What |
 | --- | --- |
 | The server | Whether this person has joined in |
-| | Only then: the sum of a month, the games, the longest calls, and one's own hours |
+| | Only then: the rounded hours of a month and of its games, if enough people were counted, the longest calls that they may see, and one's own hours |
 | | Which months have numbers |
 
 ## In the other interfaces
@@ -322,14 +335,14 @@ random one.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to them on 2026-12-30, apart from what
-`qc-reviewer` found later: nobody can put a picture back after "It shows me", its limit of 20 a day, and the same limit
-of three people for the hours of games. `security-engineer` has not agreed to any of them yet.
+These points came up while drawing and in the reviews. `planner` agreed to them on 2026-12-30, and the plan now says
+the same. `security-engineer` agreed to 2, 8 and what the stats keep, and has not said anything about the others.
 
 1. **A picture that its poster took off** can only be put back by them. Without this, someone else
    could put it up again at once.
 2. **"It shows me. Take it off"** is there for everyone who can see a picture. The app can't know who is in
    it, so anyone can take one down. We think that is better than a page that someone can't get off.
+   Nobody can put it back, and each person can do it 20 times a day.
 3. **A typed quote waits for a yes,** because it can be false or mean. One from a message shows at once. The
    switch "Others may quote me" covers both, and is on at first, because the person is told or asked each time.
 4. **Quotes that others typed go away** when the person leaves the server.
@@ -337,7 +350,7 @@ of three people for the hours of games. `security-engineer` has not agreed to an
 6. **A badge shows only after the person agreed.** The plan says that a person can hide or refuse it, but
    not that it waits for them. Its own rule says that pages show nobody who did not agree.
 7. **A badge that was given** keeps its name and emoji, and nobody gets the same one twice.
-8. **The hours of the group and of the games show from three people on,** and nobody sees the hours of another person.
+8. **The hours of the group and of each game show from three people on,** and rounded, and nobody sees the hours of another person.
 9. **The hours of games stay** when someone leaves the stats, because the server keeps them without names
    and can't tell whose they were. The app says so before. They go after a year, like the rest.
 10. **A question about a typed quote** ends after 30 days, and nobody can ask the same person more than
