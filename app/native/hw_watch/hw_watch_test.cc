@@ -13,8 +13,10 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -55,6 +57,22 @@ bool Expect(bool is_right, const char* what) {
   ++problems;
   std::printf("  WRONG: %s\n", what);
   return false;
+}
+
+// What the test does right now, to say so if a driver crashes or never answers.
+char step[200] = "starting";
+std::atomic<int64_t> step_began{0};
+
+int64_t Seconds() {
+  return std::chrono::duration_cast<std::chrono::seconds>(Clock::now().time_since_epoch()).count();
+}
+
+void Step(const char* format, ...) {
+  va_list values;
+  va_start(values, format);
+  std::vsnprintf(step, sizeof(step), format, values);
+  va_end(values);
+  step_began = Seconds();
 }
 
 // This program and null9-decode.exe, which has to be in the same folder.
@@ -252,24 +270,55 @@ ComPtr<ID3D11Device> MakeDevice(IDXGIAdapter1* adapter) {
   return device;
 }
 
+// Never gives nullptr. It throws the reason instead.
 using Open = std::function<std::unique_ptr<Encoder>(ID3D11Device*, const Wanted&)>;
+
+// Through a texture that the processor can write, because then the driver says how long its
+// rows are.
+class Upload {
+ public:
+  Upload(ID3D11Device* device, int width, int height) {
+    device->GetImmediateContext(&context_);
+    const CD3D11_TEXTURE2D_DESC about(DXGI_FORMAT_NV12, static_cast<UINT>(width),
+                                      static_cast<UINT>(height), 1, 1, 0, D3D11_USAGE_STAGING,
+                                      D3D11_CPU_ACCESS_WRITE);
+    Check(device->CreateTexture2D(&about, nullptr, &texture_), "a texture to write");
+  }
+
+  void Put(const Picture& picture, ID3D11Texture2D* target) {
+    D3D11_MAPPED_SUBRESOURCE rows = {};
+    Check(context_->Map(texture_.Get(), 0, D3D11_MAP_WRITE, 0, &rows), "Map");
+    const auto width = static_cast<size_t>(picture.width);
+    for (int y = 0; y < picture.height * 3 / 2; ++y) {
+      std::memcpy(static_cast<uint8_t*>(rows.pData) + static_cast<size_t>(y) * rows.RowPitch,
+                  picture.data.data() + static_cast<size_t>(y) * width, width);
+    }
+    context_->Unmap(texture_.Get(), 0);
+    context_->CopySubresourceRegion(target, 0, 0, 0, 0, texture_.Get(), 0, nullptr);
+  }
+
+ private:
+  ComPtr<ID3D11DeviceContext> context_;
+  ComPtr<ID3D11Texture2D> texture_;
+};
 
 // An encoder as shares use it.
 struct Maker {
-  const char* name;
+  std::string name;
   ComPtr<IDXGIAdapter1> adapter;
   Open open;
 };
 
 Test Encode(const Maker& maker, const Wanted& wanted, int count) {
+  const char* const format = wanted.format == hw_share::Format::kH265 ? "H.265" : "H.264";
+  Step("opening the %s encoder for %dx%d", format, wanted.width, wanted.height);
   const auto device = MakeDevice(maker.adapter.Get());
-  ComPtr<ID3D11DeviceContext> context;
-  device->GetImmediateContext(&context);
+  Upload upload(device.Get(), wanted.width, wanted.height);
   const auto encoder = maker.open(device.Get(), wanted);
-  if (!encoder) throw Failure{E_FAIL, "opening the encoder"};
   Test test = {wanted, {}};
   Frame frame;
   for (int i = 0; i < count; ++i) {
+    Step("encoding %s, picture %d of %dx%d", format, i, wanted.width, wanted.height);
     ID3D11Texture2D* target = nullptr;
     for (int attempt = 0; attempt < 500 && !target; ++attempt) {
       while (encoder->Take(&frame, {})) test.frames.push_back(std::move(frame));
@@ -277,10 +326,7 @@ Test Encode(const Maker& maker, const Wanted& wanted, int count) {
       if (!target) Sleep(2);
     }
     if (!target) throw Failure{E_FAIL, "the encoder stopped taking pictures"};
-    const Picture picture = Draw(wanted.width, wanted.height, i);
-    context->UpdateSubresource(target, 0, nullptr, picture.data.data(),
-                               static_cast<UINT>(wanted.width),
-                               static_cast<UINT>(picture.data.size()));
+    upload.Put(Draw(wanted.width, wanted.height, i), target);
     // As when somebody new begins to watch in the middle.
     encoder->Send(1'000'000LL * i / wanted.frame_rate, i == 0 || i == count / 2);
   }
@@ -291,7 +337,29 @@ Test Encode(const Maker& maker, const Wanted& wanted, int count) {
   if (test.frames.size() != static_cast<size_t>(count)) {
     throw Failure{E_FAIL, "the encoder left out frames"};
   }
+  Step("closing the %s encoder for %dx%d", format, wanted.width, wanted.height);
   return test;
+}
+
+// A window can have any even size. If an encoder refuses the first of these, that is wrong, but
+// the rest of the test goes on with another.
+Test EncodeUneven(const Maker& maker, hw_share::Format format) {
+  Failure last = {};
+  // Neither length of the first is a multiple of 4 or 16.
+  constexpr int kLengths[][2] = {{1366, 766}, {1366, 768}, {1360, 766}, {1360, 768}, {1280, 720}};
+  for (const auto& [width, height] : kLengths) {
+    Wanted wanted = {width, height, 60, 8000};
+    wanted.format = format;
+    try {
+      return Encode(maker, wanted, 12);
+    } catch (const Failure& failure) {
+      last = failure;
+      ++problems;
+      std::printf("  WRONG: %dx%d failed at \"%s\" with 0x%08lX\n", width, height, failure.where,
+                  static_cast<unsigned long>(failure.code));
+    }
+  }
+  throw last;
 }
 
 // ---- Checks ----
@@ -340,6 +408,7 @@ bool HasEnded(uint32_t program) {
 void CheckPictures(Stream* stream, const Test& test) {
   double worst = 99;
   for (size_t i = 0; i < test.frames.size(); ++i) {
+    Step("decoding frame %zu of %dx%d", i, test.wanted.width, test.wanted.height);
     const Frame& frame = test.frames[i];
     View view;
     const Answer answer = stream->Decode(frame.data.data(), frame.data.size(), &view);
@@ -418,6 +487,7 @@ void CheckDamage(const Test& test) {
   int programs = 0;
   milliseconds longest{};
   std::unique_ptr<Stream> stream;
+  Step("decoding damaged frames");
   const auto until = Clock::now() + std::chrono::seconds(10);
   for (int round = 0; round < 40 && Clock::now() < until; ++round) {
     for (size_t i = 0; i < std::min<size_t>(test.frames.size(), 12); ++i) {
@@ -566,6 +636,7 @@ int64_t ProcessorMicroseconds(HANDLE process) {
 // Decodes in real time for some seconds, as when somebody watches.
 void Measure(const Test& test, const std::wstring& how) {
   constexpr int kSeconds = 4;
+  Step("decoding %dx%d in real time", test.wanted.width, test.wanted.height);
   std::string failure;
   const auto opening = Clock::now();
   const auto stream = StartStream(decode_path, &failure, how);
@@ -618,155 +689,243 @@ void Measure(const Test& test, const std::wstring& how) {
          "the card has to keep up");
 }
 
-// Runs one part of the test, and goes on with the next if it fails.
-template <typename Part>
-void Try(const char* what, Part part) {
-  std::printf("%s\n", what);
-  try {
-    part();
-  } catch (const Failure& failure) {
-    ++problems;
-    std::printf("  WRONG: failed at \"%s\" with 0x%08lX\n", failure.where,
-                static_cast<unsigned long>(failure.code));
-  }
-  std::fflush(stdout);
+void Print(const Failure& failure) {
+  std::printf("  WRONG: failed at \"%s\" with 0x%08lX\n", failure.where,
+              static_cast<unsigned long>(failure.code));
 }
 
-// The encoders on this computer's cards, or else Windows' own.
-std::vector<Maker> FindMakers() {
+// Whether it can encode this at all. It says why not.
+bool IsThere(const Maker& maker, const Wanted& wanted) {
+  Step("trying the encoder");
+  try {
+    maker.open(MakeDevice(maker.adapter.Get()).Get(), wanted);
+    return true;
+  } catch (const Failure& failure) {
+    std::printf("  not here (\"%s\", 0x%08lX)\n", failure.where,
+                static_cast<unsigned long>(failure.code));
+    return false;
+  }
+}
+
+template <typename Function>
+Open MustOpen(Function open) {
+  return [open](ID3D11Device* device, const Wanted& wanted) {
+    Failure failure = {};
+    auto encoder = open(device, wanted, &failure);
+    if (!encoder) throw failure.code ? failure : Failure{E_FAIL, "no such encoder"};
+    return encoder;
+  };
+}
+
+// The ways to an encoder that this computer may have. The last is always there.
+std::vector<Maker> ListMakers() {
   std::vector<Maker> makers;
   ComPtr<IDXGIFactory1> factory;
   Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
   ComPtr<IDXGIAdapter1> adapter;
-  constexpr Wanted kTrial = {1920, 1080, 60, 12000};
   for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
     DXGI_ADAPTER_DESC1 about;
     Check(adapter->GetDesc1(&about), "GetDesc1");
     constexpr UINT kMicrosoft = 0x1414;
     if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE || about.VendorId == kMicrosoft) continue;
-    std::printf("Graphics card: %ls\n", about.Description);
-    const Maker ways[] = {
-        {"NVENC", adapter,
-         [](ID3D11Device* device, const Wanted& wanted) {
-           Failure failure = {};
-           return hw_share::OpenNvenc(device, wanted, hw_share::kBestPreset, &failure);
-         }},
-        {"Windows' way to the encoder", adapter,
-         [](ID3D11Device* device, const Wanted& wanted) {
-           Failure failure = {};
-           return hw_share::OpenMediaFoundation(device, wanted, &failure);
-         }},
-    };
-    for (const Maker& maker : ways) {
-      try {
-        if (maker.open(MakeDevice(adapter.Get()).Get(), kTrial)) makers.push_back(maker);
-      } catch (const Failure&) {
-        // Not here.
-      }
+    char card[256] = {};
+    WideCharToMultiByte(CP_UTF8, 0, about.Description, -1, card, sizeof(card) - 1, nullptr,
+                        nullptr);
+    constexpr UINT kNvidia = 0x10DE;
+    if (about.VendorId == kNvidia) {
+      makers.push_back({std::string("NVENC on ") + card, adapter,
+                        MustOpen([](ID3D11Device* device, const Wanted& wanted, Failure* failure) {
+                          return hw_share::OpenNvenc(device, wanted, hw_share::kBestPreset,
+                                                     failure);
+                        })});
     }
+    makers.push_back({std::string("Windows' way to ") + card, adapter,
+                      MustOpen(hw_share::OpenMediaFoundation)});
   }
-  makers.push_back({"Windows' encoder on the processor", nullptr,
-                    [](ID3D11Device* device, const Wanted& wanted) {
-                      return hw_share::OpenOnProcessor(device, wanted);
-                    }});
+  makers.push_back({"Windows' encoder on the processor", nullptr, hw_share::OpenOnProcessor});
   return makers;
 }
 
+constexpr Wanted kFull = {1920, 1080, 60, 12000};
+
+const Maker& FirstThatWorks(const std::vector<Maker>& makers) {
+  for (const Maker& maker : makers) {
+    if (IsThere(maker, kFull)) return maker;
+  }
+  throw Failure{E_FAIL, "no encoder"};
+}
+
+void CheckH264(const Maker& maker) {
+  if (!IsThere(maker, kFull)) {
+    Expect(maker.adapter != nullptr, "Windows' own encoder has to be there");
+    return;
+  }
+  const Test first = Encode(maker, kFull, 30);
+  CheckOrder(first, EncodeUneven(maker, hw_share::Format::kH264));
+  CheckDamage(first);
+  if (mode != hw_watch::kH264) return;
+  for (const Wanted& wanted : {Wanted{2560, 1440, 60, 20000}, Wanted{3840, 2160, 60, 40000}}) {
+    const Test large = Encode(maker, wanted, 30);
+    if (const auto stream = MustStart()) CheckPictures(stream.get(), large);
+  }
+}
+
 // Needs a graphics card, as Windows has no other decoder for it.
-void CheckH265(const std::vector<Maker>& makers) {
+void CheckH265(const Maker& maker) {
   std::string failure;
   if (!StartStream(decode_path, &failure, hw_watch::kH265)) {
     std::printf("  No graphics card here can decode it: %s\n", failure.c_str());
     return;
   }
-  const std::wstring before = std::exchange(mode, hw_watch::kH265);
+  mode = hw_watch::kH265;
   const auto wanted = [](int width, int height, int kbps) {
     Wanted made = {width, height, 60, kbps};
     made.format = hw_share::Format::kH265;
     return made;
   };
-  bool has_encoder = false;
+  const Wanted full = wanted(1920, 1080, 12000);
+  if (!IsThere(maker, full)) return;
+  const Test first = Encode(maker, full, 30);
+  hw_share::PrintParts(first.frames, hw_share::Format::kH265);
+  CheckOrder(first, EncodeUneven(maker, hw_share::Format::kH265));
+  CheckDamage(first);
+  for (const Wanted& large : {wanted(2560, 1440, 20000), wanted(3840, 2160, 40000)}) {
+    const Test test = Encode(maker, large, 30);
+    if (const auto stream = MustStart()) CheckPictures(stream.get(), test);
+    Measure(test, hw_watch::kH265);
+  }
+}
+
+void CheckLoad(const Maker& maker) {
+  const bool is_on_card = mode == hw_watch::kH264;
+  std::vector<Wanted> sizes = {kFull};
+  if (is_on_card) {
+    sizes.push_back({2560, 1440, 60, 20000});
+    sizes.push_back({3840, 2160, 60, 40000});
+  }
+  for (const Wanted& wanted : sizes) {
+    const Test test = Encode(maker, wanted, 60);
+    if (is_on_card) Measure(test, hw_watch::kH264);
+    // For comparison.
+    Measure(test, L"processor");
+  }
+}
+
+struct Part {
+  std::string name;
+  std::function<void()> run;
+};
+
+// The same in every copy of the test. `makers` has to outlive it.
+std::vector<Part> ListParts(const std::vector<Maker>& makers) {
+  std::vector<Part> parts = {{"The walls around the program", CheckWalls},
+                             {"Programs that break", CheckBadPrograms},
+                             {"A crash of the app", CheckCrashOfTheApp}};
+  for (const Maker& maker : makers) {
+    parts.push_back({"H.264: " + maker.name, [&maker] { CheckH264(maker); }});
+  }
   for (const Maker& maker : makers) {
     if (!maker.adapter) continue;
-    Try(maker.name, [&] {
-      const Wanted full = wanted(1920, 1080, 12000);
-      try {
-        if (!maker.open(MakeDevice(maker.adapter.Get()).Get(), full)) return;
-      } catch (const Failure&) {
-        std::printf("  can't make it\n");
-        return;
-      }
-      has_encoder = true;
-      const Test first = Encode(maker, full, 30);
-      hw_share::PrintParts(first.frames, hw_share::Format::kH265);
-      CheckOrder(first, Encode(maker, wanted(1366, 766, 8000), 12));
-      CheckDamage(first);
-      for (const Wanted& large : {wanted(2560, 1440, 20000), wanted(3840, 2160, 40000)}) {
-        const Test test = Encode(maker, large, 30);
-        if (const auto stream = MustStart()) CheckPictures(stream.get(), test);
-        Measure(test, hw_watch::kH265);
-      }
-    });
+    parts.push_back({"H.265: " + maker.name, [&maker] { CheckH265(maker); }});
   }
-  mode = before;
-  if (!has_encoder) std::printf("  No encoder here makes it, so nobody tried the decoder.\n");
+  parts.push_back({"The switch", [&makers] {
+                     CheckSwitch(Encode(FirstThatWorks(makers), kFull, 2));
+                   }});
+  parts.push_back({"What it takes to watch",
+                   [&makers] { CheckLoad(FirstThatWorks(makers)); }});
+  return parts;
+}
+
+// How a copy of the test ends if it got to its end. The number of problems is added.
+constexpr DWORD kReachedTheEnd = 0x1000;
+constexpr int kMostProblems = 0xFFF;
+
+LONG WINAPI SayWhereItCrashed(EXCEPTION_POINTERS* about) {
+  const EXCEPTION_RECORD& record = *about->ExceptionRecord;
+  HMODULE module = nullptr;
+  wchar_t path[MAX_PATH] = L"?";
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         static_cast<const wchar_t*>(record.ExceptionAddress), &module)) {
+    GetModuleFileNameW(module, path, MAX_PATH);
+  }
+  const wchar_t* const slash = std::wcsrchr(path, L'\\');
+  std::printf("  crashed in %ls while %s\n", slash ? slash + 1 : path, step);
+  std::fflush(stdout);
+  return EXCEPTION_EXECUTE_HANDLER;
+}
+
+// One part, in a copy of the test of its own.
+int RunPart(size_t number) {
+  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+  SetUnhandledExceptionFilter(SayWhereItCrashed);
+  Step("starting");
+  std::thread([] {
+    constexpr int64_t kLongest = 60;
+    while (Seconds() - step_began < kLongest) Sleep(500);
+    std::printf("  no end after %lld seconds of %s\n", static_cast<long long>(kLongest), step);
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), WAIT_TIMEOUT);
+  }).detach();
+  try {
+    const auto makers = ListMakers();
+    const auto parts = ListParts(makers);
+    if (number >= parts.size()) return 1;
+    parts[number].run();
+    Step("closing");
+  } catch (const Failure& failure) {
+    ++problems;
+    Print(failure);
+  }
+  std::fflush(stdout);
+  // Without the drivers' own endings, which are not what this tests.
+  TerminateProcess(GetCurrentProcess(), kReachedTheEnd + std::min(problems, kMostProblems));
+  return 1;
+}
+
+// So that a driver which crashes or hangs ends only its own part.
+void StartPart(size_t number) {
+  std::wstring command =
+      L"\"" + own_path + L"\" part " + std::to_wstring(number) + L" " + mode;
+  STARTUPINFOW start = {};
+  start.cb = sizeof(start);
+  PROCESS_INFORMATION started = {};
+  if (!CreateProcessW(own_path.c_str(), command.data(), nullptr, nullptr, TRUE, 0, nullptr,
+                      nullptr, &start, &started)) {
+    throw Failure{HRESULT_FROM_WIN32(GetLastError()), "starting a part of the test"};
+  }
+  DWORD code = 0;
+  WaitForSingleObject(started.hProcess, INFINITE);
+  GetExitCodeProcess(started.hProcess, &code);
+  CloseHandle(started.hThread);
+  CloseHandle(started.hProcess);
+  if (code >= kReachedTheEnd && code <= kReachedTheEnd + kMostProblems) {
+    problems += static_cast<int>(code - kReachedTheEnd);
+    return;
+  }
+  ++problems;
+  std::printf("  WRONG: this part stopped with 0x%08lX\n", code);
 }
 
 int Run() {
-  Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
-  timeBeginPeriod(1);
-
   std::string failure;
   if (!StartStream(decode_path, &failure)) {
     std::printf("No graphics card here can decode: %s\n", failure.c_str());
     std::printf("So Windows' decoder on the processor stands in for it.\n");
     mode = L"processor";
   }
-  const bool is_on_card = mode == L"card";
-  const auto makers = FindMakers();
-
-  Try("The walls around the program", CheckWalls);
-  Try("Programs that break", CheckBadPrograms);
-  Try("A crash of the app", CheckCrashOfTheApp);
-
-  const Wanted full = {1920, 1080, 60, 12000};
-  for (const Maker& maker : makers) {
-    Try(maker.name, [&] {
-      const Test first = Encode(maker, full, 30);
-      // Its width is no multiple of 16, and its height neither.
-      const Test second = Encode(maker, {1366, 766, 60, 8000}, 12);
-      CheckOrder(first, second);
-      CheckDamage(first);
-      if (!is_on_card) return;
-      for (const Wanted& wanted : {Wanted{2560, 1440, 60, 20000}, Wanted{3840, 2160, 60, 40000}}) {
-        const Test large = Encode(maker, wanted, 30);
-        if (const auto stream = MustStart()) CheckPictures(stream.get(), large);
-      }
-    });
+  const auto makers = ListMakers();
+  const auto parts = ListParts(makers);
+  for (size_t i = 0; i < parts.size(); ++i) {
+    std::printf("%s\n", parts[i].name.c_str());
+    std::fflush(stdout);
+    StartPart(i);
+    std::fflush(stdout);
   }
-
-  Try("H.265", [&] { CheckH265(makers); });
-
-  Try("The switch", [&] { CheckSwitch(Encode(makers.front(), full, 2)); });
-
-  Try("What it takes to watch", [&] {
-    const Maker& maker = makers.front();
-    std::vector<Wanted> sizes = {full};
-    if (is_on_card) {
-      sizes.push_back({2560, 1440, 60, 20000});
-      sizes.push_back({3840, 2160, 60, 40000});
-    }
-    for (const Wanted& wanted : sizes) {
-      const Test test = Encode(maker, wanted, 60);
-      if (is_on_card) Measure(test, L"card");
-      // For comparison.
-      Measure(test, L"processor");
-    }
-  });
 
   if (problems) {
     std::printf("%d things are wrong.\n", problems);
-  } else if (is_on_card) {
+  } else if (mode == hw_watch::kH264) {
     std::printf("Everything is right. The graphics card decodes.\n");
   } else {
     std::printf("Everything is right, but no graphics card was tested.\n");
@@ -788,6 +947,12 @@ int wmain(int count, wchar_t** arguments) {
   decode_path = folder + L"\\null9-decode.exe";
   if (count == 2 && std::wstring(arguments[1]) == L"hold") return Hold();
   try {
+    Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
+    timeBeginPeriod(1);
+    if (count == 4 && std::wstring(arguments[1]) == L"part") {
+      mode = arguments[3];
+      return RunPart(std::wcstoul(arguments[2], nullptr, 10));
+    }
     return Run();
   } catch (const Failure& failure) {
     std::printf("Failed at \"%s\" with 0x%08lX\n", failure.where,

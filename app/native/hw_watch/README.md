@@ -88,11 +88,13 @@ The test makes streams with the encoders of [hw_share](../hw_share/README.md) an
 - what a locked-in program can reach,
 - the switch.
 
-Then it measures how much of the processor watching takes. GitHub's machines have no graphics
+Then it measures how much of the processor watching takes. Each part runs in a copy of the test of
+its own. So if a driver crashes or never answers, the test says where, and goes on with the next
+part. GitHub's machines have no graphics
 card, so there Windows' decoder on the processor stands in for it. Run it on a computer with a
 real card after a change to `decoder.cc`, `h265_decoder.cc`, `on_card.cc` or `stream.cc`. Only such
-a run tries H.265. The run of "Hardware watch" on a pull
-request has the finished test: put both of its files into one folder.
+a run tries H.265. The run of "Hardware watch" on a pull request has
+the finished test: put both of its files into one folder.
 
 The filters are tested on Linux, with clang and ffmpeg:
 
