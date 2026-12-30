@@ -4,6 +4,7 @@ import '../activity/activity_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
+import '../profiles/profile_page.dart';
 import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -93,6 +94,13 @@ final statusPage = SettingsPage(
   (settings, _, _) => StatusPage(settings: settings),
 );
 
+/// Only for who sees what comes after the next release.
+final profilePage = SettingsPage(
+  'Profile',
+  Icons.badge_outlined,
+  (_, session, _) => ProfilePage(session: session),
+);
+
 /// Only where the app can play sounds into a call.
 final soundboardPage = SettingsPage(
   'Soundboard',
@@ -114,6 +122,7 @@ final settingsPages = [
     Icons.person_outline,
     (settings, session, _) => AccountPage(session: session, settings: settings),
   ),
+  profilePage,
   statusPage,
   SettingsPage(
     'Look',
@@ -159,6 +168,7 @@ class SettingsList extends StatelessWidget {
     required this.hasCardDecoding,
     required this.hasTray,
     required this.hasStatuses,
+    required this.hasLooks,
     this.selected,
   });
 
@@ -169,6 +179,7 @@ class SettingsList extends StatelessWidget {
   final bool hasCardDecoding;
   final bool hasTray;
   final bool hasStatuses;
+  final bool hasLooks;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -195,6 +206,7 @@ class SettingsList extends StatelessWidget {
               (page != activityPage || hasGames) &&
               (page != streamsPage || hasCardDecoding) &&
               (page != statusPage || hasStatuses) &&
+              (page != profilePage || hasLooks) &&
               (page != windowPage || hasTray))
             ListButton(
               icon: page.icon,

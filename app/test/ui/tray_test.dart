@@ -142,6 +142,7 @@ void main() {
               hasCardDecoding: false,
               hasTray: has,
               hasStatuses: false,
+              hasLooks: false,
             ),
           ),
         ),

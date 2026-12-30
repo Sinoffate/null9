@@ -218,6 +218,7 @@ class _LogViewState extends State<LogView> {
               id: actorId,
               name: logPersonName(_session, actorId, entry.actor),
               size: 28,
+              showsFrame: false,
             ),
           Expanded(
             child: Column(
@@ -279,8 +280,9 @@ class _LogViewState extends State<LogView> {
               _action,
               {
                 for (final MapEntry(:key, :value) in logActions.entries)
-                  // They come with the next release.
-                  if (_session.triesNext || !key.startsWith('emoji_'))
+                  // They come with the next releases.
+                  if ((_session.triesNext || !key.startsWith('emoji_')) &&
+                      (_session.triesLater || !key.startsWith('banner_')))
                     key: value,
               },
               (action) {

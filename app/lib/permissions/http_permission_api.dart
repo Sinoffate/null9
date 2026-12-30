@@ -321,6 +321,16 @@ class HttpPermissionApi implements PermissionApi {
   );
 
   @override
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) => _ask(
+    isOff ? 'PUT' : 'DELETE',
+    '/servers/$serverId/members/$userId/banner/off',
+  );
+
+  @override
   Future<void> removeMember(String serverId, String userId) =>
       _ask('DELETE', '/servers/$serverId/members/$userId');
 

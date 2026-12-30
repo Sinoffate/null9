@@ -14,3 +14,12 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Make it yours
+
+- Choose a color for your name and a frame around your picture. In the settings, open
+  "Profile". Where a role gives your name a color, people see that color.
+- Put a banner at the top of your profile, and pick which part of a picture it shows.
+- If you would rather not see the effects, frames or banners of others, turn them off on the
+  page "Look", under "What others may show you".
+- Moderators can turn off someone's banner on their server, from the menu of that person.

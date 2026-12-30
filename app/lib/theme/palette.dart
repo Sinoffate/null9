@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'lettering.dart';
 import 'look.dart';
+import 'person_looks.dart';
 import 'raised_border.dart';
 
 /// Every colour and size that the screens use, worked out from a [Look].
@@ -155,6 +156,27 @@ class Palette extends ThemeExtension<Palette> {
 
   /// The same, on the channel list.
   Color? roleOnList(Color? colour) => _role(colour, [list, selection]);
+
+  /// The colours of a name with [effect], from its first letter to its last. There are one
+  /// or two, corrected like the colour of a role. Between two that can be read on something,
+  /// every other can be read too.
+  List<Color> effectOnMain(NameEffect effect) =>
+      _effect(effect, [main, panel, art, artAccent]);
+
+  /// The same, on the channel list.
+  List<Color> effectOnList(NameEffect effect) =>
+      _effect(effect, [list, selection]);
+
+  static List<Color> _effect(NameEffect effect, List<Color> backs) => [
+    for (final colour in _isDark(backs.first) ? effect.onDark : effect.onLight)
+      _readable(colour, backs),
+  ];
+
+  /// The colour of [frame] around a picture.
+  Color frameColour(PictureFrame frame) =>
+      _readable(_isDark(main) ? frame.onDark : frame.onLight, [main, panel]);
+
+  static bool _isDark(Color back) => _ink(back) == _white;
 
   Color? _role(Color? colour, List<Color> backs) =>
       colour == null || !showsRoleColours ? null : _readable(colour, backs);

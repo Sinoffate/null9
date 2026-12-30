@@ -337,6 +337,16 @@ class FakePermissionApi implements PermissionApi {
     required bool isOff,
   }) async => joinSoundsOff.add((userId, isOff));
 
+  /// The same for banners.
+  final bannersOff = <(String, bool)>[];
+
+  @override
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) async => bannersOff.add((userId, isOff));
+
   @override
   Future<void> setMutedInCall(
     String channelId,

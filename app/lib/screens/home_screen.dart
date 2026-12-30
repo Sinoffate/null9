@@ -1245,6 +1245,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
                           hasStatuses: _session.showsStatuses,
+                          hasLooks: _session.triesLater,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -1666,6 +1667,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
                       hasStatuses: _session.showsStatuses,
+                      hasLooks: _session.triesLater,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),

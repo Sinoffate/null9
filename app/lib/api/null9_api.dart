@@ -66,6 +66,19 @@ abstract interface class Null9Api {
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
 
+  /// Replaces both. Null takes one away.
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  });
+
+  /// Takes a picture as `makeBanner` draws it.
+  Future<Account> setBanner(Uint8List banner);
+  Future<Account> removeBanner();
+
+  /// Someone's banner. It is untrusted.
+  Future<Uint8List> readBanner(String bannerId);
+
   /// Takes a sound as `joinSoundToBytes` makes it.
   Future<Account> setJoinSound(Uint8List sound);
   Future<Account> removeJoinSound();

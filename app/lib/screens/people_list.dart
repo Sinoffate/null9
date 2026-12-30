@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../permissions/models.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../profiles/profile_window.dart';
 import '../state/channel_people.dart';
@@ -326,9 +327,9 @@ class _Person extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final colour = isOnList
-        ? palette.roleOnList(role?.color) ?? palette.listText
-        : palette.roleOnMain(role?.color) ?? palette.text;
+    final roleColour = isOnList
+        ? palette.roleOnList(role?.color)
+        : palette.roleOnMain(role?.color);
     final isShort = palette.hasShortRows;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final name = isMe ? '${member.displayName} (you)' : member.displayName;
@@ -336,18 +337,16 @@ class _Person extends StatelessWidget {
     // Says the role in words too, for whoever cannot tell the colours apart.
     final hidesUsername = isMe && StreamerScope.hidesDetails(context);
     final about = [if (!hidesUsername) username, ?role?.name].join(', ');
-    final big = TextStyle(fontSize: 16, color: colour);
+    final big = TextStyle(
+      fontSize: 16,
+      color: isOnList ? palette.listText : palette.text,
+    );
     final small = TextStyle(
       fontSize: 13,
       color: isOnList ? palette.listMuted : palette.muted,
     );
-    Widget line(String text, TextStyle style, {String? spoken}) => Text(
-      text,
-      semanticsLabel: spoken,
-      style: style,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    Widget line(String text, TextStyle style) =>
+        Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     // Their own words come first, because they chose them. The profile has both.
     final below = switch (activity) {
       _ when status.line.isNotEmpty => StatusLine(status.line, style: small),
@@ -355,6 +354,16 @@ class _Person extends StatelessWidget {
       null => null,
     };
     final spoken = nameWithSign(name, status.availability);
+    Widget nameText({int? maxLines, TextOverflow? overflow}) => PersonName(
+      name,
+      id: member.id,
+      style: big,
+      roleColour: roleColour,
+      isOnList: isOnList,
+      semanticsLabel: spoken,
+      maxLines: maxLines,
+      overflow: overflow,
+    );
     final row = MenuGestures(
       onOpen: (position) => onMenu(member.id, position),
       child: MergeSemantics(
@@ -397,10 +406,9 @@ class _Person extends StatelessWidget {
                                       children: [
                                         Flexible(
                                           flex: 3,
-                                          child: line(
-                                            name,
-                                            big,
-                                            spoken: spoken,
+                                          child: nameText(
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                         // Someone could take the name of another person,
@@ -430,7 +438,7 @@ class _Person extends StatelessWidget {
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(name, semanticsLabel: spoken, style: big),
+                              nameText(),
                               if (about.isNotEmpty) Text(about, style: small),
                               ?below,
                             ],

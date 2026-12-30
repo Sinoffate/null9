@@ -169,6 +169,8 @@ void main() {
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
+      entry('banner_turned_off', user: 'tess'): 'turned off the banner of Tess',
+      entry('banner_allowed', user: 'tess'): 'allowed the banner of Tess again',
       entry('member_joined', by: 'mako', user: 'tess'):
           'joined with an invite that Tess made',
       entry('member_joined'): 'joined with an invite',

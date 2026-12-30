@@ -65,6 +65,7 @@ void main() {
               hasCardDecoding: has,
               hasTray: false,
               hasStatuses: false,
+              hasLooks: false,
             ),
           ),
         ),

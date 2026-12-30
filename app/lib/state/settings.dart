@@ -153,6 +153,19 @@ class Settings extends ChangeNotifier {
     motion == PictureMotion.pointedAt ? null : motion.name,
   );
 
+  static const _looks = 'look.name_effects';
+
+  /// Whether names and pictures have the effects and frames that people chose for
+  /// themselves.
+  bool get showsLooks => choice<bool>(_looks) ?? true;
+  set showsLooks(bool shows) => setChoice(_looks, shows ? null : false);
+
+  static const _banners = 'look.banners';
+
+  /// Whether profiles have the banners that people chose.
+  bool get showsBanners => choice<bool>(_banners) ?? true;
+  set showsBanners(bool shows) => setChoice(_banners, shows ? null : false);
+
   static const _channelLooks = 'look.channel_looks';
 
   /// Whether channels have the emoji and colour that someone chose for them.

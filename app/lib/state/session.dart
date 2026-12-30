@@ -212,6 +212,7 @@ class Session extends ChangeNotifier {
   late final _connections = ConnectionNews(_live.send);
   late final pictures = ProfilePictures(api);
   late final emojiPictures = ProfilePictures.emoji(api);
+  late final banners = ProfilePictures.banners(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
   /// What people stream, also without being in voice.
@@ -1572,6 +1573,30 @@ class Session extends ChangeNotifier {
     return null;
   }
 
+  /// The words for how someone's name and picture look. Both are null if they chose
+  /// nothing, or share no server any more.
+  ({String? effect, String? frame}) lookOf(String userId) {
+    if (userId == account.id) {
+      return (effect: account.nameEffect, frame: account.frame);
+    }
+    for (final members in _members.values) {
+      if (members[userId] case final member?) {
+        return (effect: member.nameEffect, frame: member.frame);
+      }
+    }
+    return (effect: null, frame: null);
+  }
+
+  /// The id of someone's banner on the server on screen. Their profile belongs to no server,
+  /// and does not say that a moderator turned the banner off here.
+  String? bannerOf(String userId) => memberOf(userId)?.banner;
+
+  /// The servers where a moderator turned off this person's own banner.
+  List<ServerSummary> get serversWithoutMyBanner => [
+    for (final server in servers)
+      if (_members[server.id]?[account.id]?.isBannerOff ?? false) server,
+  ];
+
   /// Loads the sound that someone in the call chose for joining. Null if they have none, or
   /// a moderator of the server that the call is on turned it off.
   LoadJoinSound? joinSoundOf(String userId) =>
@@ -2461,6 +2486,7 @@ class Session extends ChangeNotifier {
     _connections.dispose();
     pictures.dispose();
     emojiPictures.dispose();
+    banners.dispose();
     typing.dispose();
     _startAgain?.cancel();
     _live.stop();

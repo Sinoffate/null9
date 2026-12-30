@@ -64,6 +64,7 @@ void main() {
       final Object? body;
       if (request.uri.path.endsWith('/me/picture') ||
           request.uri.path.endsWith('/me/join-sound') ||
+          request.uri.path.endsWith('/me/banner') ||
           request.uri.path.endsWith('/themes')) {
         body = await request.expand((part) => part).toList();
       } else {
@@ -1413,6 +1414,56 @@ void main() {
       await expectLater(api.readJoinSound('j1'), throwsA(isA<ApiException>()));
     });
 
+    test(
+      'sends an effect and a frame together, and a banner as it is',
+      () async {
+        answer = (request, _) => reply(request, 200, {
+          ...me,
+          'name_effect': 'ocean',
+          'frame': null,
+          'banner': 'b1',
+        });
+        final account = await api.setLook(nameEffect: 'ocean', frame: null);
+        expect(
+          (account.nameEffect, account.frame, account.banner, account.hasLooks),
+          ('ocean', null, 'b1', true),
+        );
+        expect(
+          (requests.last.$1, requests.last.$2),
+          ('PUT', '/api/v1/me/look'),
+        );
+        expect(requests.last.$3, {'name_effect': 'ocean', 'frame': null});
+
+        await api.setBanner(Uint8List.fromList([1, 2]));
+        expect(requests.last.$1, 'PUT');
+        expect(requests.last.$3, [1, 2]);
+        await api.removeBanner();
+        expect(
+          (requests.last.$1, requests.last.$2),
+          ('DELETE', '/api/v1/me/banner'),
+        );
+
+        var size = 1000000;
+        answer = (request, _) async {
+          request.response.add(Uint8List(size));
+          await request.response.close();
+        };
+        expect(await api.readBanner('b1'), hasLength(size));
+        expect(requests.last.$2, '/api/v1/banners/b1');
+        size++;
+        await expectLater(api.readBanner('b1'), throwsA(isA<ApiException>()));
+
+        answer = (request, _) => reply(request, 204);
+        await api.permissions.setBannerOff('s1', 'u2', isOff: true);
+        expect(
+          (requests.last.$1, requests.last.$2),
+          ('PUT', '/api/v1/servers/s1/members/u2/banner/off'),
+        );
+        await api.permissions.setBannerOff('s1', 'u2', isOff: false);
+        expect(requests.last.$1, 'DELETE');
+      },
+    );
+
     test('is empty of what an older server does not know', () async {
       answer = (request, _) => reply(request, 200, {
         'id': 'u1',
@@ -1422,6 +1473,7 @@ void main() {
       });
       final account = await api.me();
       expect((account.about, account.picture), (null, null));
+      expect((account.hasLooks, account.banner), (false, null));
     });
   });
 

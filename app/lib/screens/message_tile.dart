@@ -10,6 +10,7 @@ import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -398,19 +399,18 @@ class MessageFrame extends StatelessWidget {
                   spacing: 10,
                   crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
-                    Text(
+                    PersonName(
                       name,
+                      id: authorId,
                       style:
-                          (PeopleLook.of(context)?.name ??
-                                  const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ))
-                              .copyWith(
-                                color: authorId == deletedAccountId
-                                    ? palette.muted
-                                    : nameColour,
-                              ),
+                          PeopleLook.of(context)?.name ??
+                          const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                      roleColour: authorId == deletedAccountId
+                          ? palette.muted
+                          : nameColour,
                     ),
                     Text(timeOf(context, time), style: small),
                     if (detail case final detail?) Text(detail, style: small),
@@ -440,12 +440,17 @@ class MessageFrame extends StatelessWidget {
     final palette = context.palette;
     final scaler = MediaQuery.textScalerOf(context);
     final when = timeOf(context, time);
-    final whoStyle = TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.bold,
-      color: authorId == deletedAccountId
-          ? palette.muted
-          : nameColour ?? palette.warning,
+    Widget who({int? maxLines, TextOverflow? overflow}) => PersonName(
+      name,
+      id: authorId,
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.bold,
+        color: palette.warning,
+      ),
+      roleColour: authorId == deletedAccountId ? palette.muted : nameColour,
+      maxLines: maxLines,
+      overflow: overflow,
     );
     final said = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,7 +477,7 @@ class MessageFrame extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(when, style: small),
-                      Text(name, style: whoStyle),
+                      who(),
                     ],
                   ),
                 said,
@@ -494,12 +499,7 @@ class MessageFrame extends StatelessWidget {
             width: scaler.scale(96),
             child: follows
                 ? null
-                : Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: whoStyle,
-                  ),
+                : who(maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           Expanded(child: said),
         ],

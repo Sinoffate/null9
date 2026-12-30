@@ -444,6 +444,37 @@ class _LookPageState extends State<LookPage> {
     );
   }
 
+  /// None of these is part of a theme either.
+  Widget _fromOthers() {
+    final wantsContrast = MediaQuery.highContrastOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Name effects and frames'),
+          subtitle: Text(
+            wantsContrast
+                ? 'Your system asks for more contrast, so names have plain '
+                      'colors.'
+                : 'Role colors stay. They have a switch of their own.',
+          ),
+          value: !wantsContrast && _settings.showsLooks,
+          onChanged: wantsContrast
+              ? null
+              : (isOn) => _settings.showsLooks = isOn,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Banners'),
+          subtitle: const Text('The wide pictures at the top of profiles.'),
+          value: _settings.showsBanners,
+          onChanged: (isOn) => _settings.showsBanners = isOn,
+        ),
+      ],
+    );
+  }
+
   Widget _buttons() => Wrap(
     spacing: 10,
     runSpacing: 10,
@@ -493,6 +524,10 @@ class _LookPageState extends State<LookPage> {
     _backdrop(),
     _heading('Layout'),
     _layout(),
+    if (_settings.triesLater) ...[
+      _heading('What others may show you'),
+      _fromOthers(),
+    ],
     const SizedBox(height: 28),
     _buttons(),
     if (_problem case final problem?)

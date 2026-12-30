@@ -14,6 +14,7 @@ import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -1443,13 +1444,19 @@ class _CallerRow extends StatelessWidget {
                     spacing: 6,
                     children: [
                       Flexible(
-                        child: Text(
+                        child: PersonName(
                           isLeaving ? '$name, not yet removed' : name,
+                          id: id,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15,
-                            color: colour ?? palette.listMuted,
+                            color: palette.listMuted,
                           ),
+                          // A warning has no effects.
+                          roleColour: isLeaving
+                              ? colour ?? palette.listMuted
+                              : colour,
+                          isOnList: true,
                         ),
                       ),
                       if (sign

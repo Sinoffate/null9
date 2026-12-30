@@ -90,6 +90,8 @@ class _Null9State extends State<Null9> {
             builder: (_, child) => ProfileScope(
               session: app.session,
               motion: settings.pictureMotion,
+              showsLooks: settings.triesLater && settings.showsLooks,
+              showsBanners: settings.triesLater && settings.showsBanners,
               child: child!,
             ),
           ),

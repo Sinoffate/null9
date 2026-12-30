@@ -31,6 +31,10 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.nameEffect,
+    this.frame,
+    this.banner,
+    this.hasLooks = true,
   });
 
   Account.fromJson(Json json)
@@ -43,7 +47,11 @@ class Account {
       joinSound = json['join_sound'] as String?,
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
-      hasStatuses = json.containsKey('status');
+      hasStatuses = json.containsKey('status'),
+      nameEffect = json['name_effect'] as String?,
+      frame = json['frame'] as String?,
+      banner = json['banner'] as String?,
+      hasLooks = json.containsKey('name_effect');
 
   final String id;
   final String username;
@@ -70,6 +78,17 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// The words for the color of their name and the frame around their picture. They can be
+  /// from a newer app, so ask `NameEffect.named` and `PictureFrame.named` what they mean.
+  final String? nameEffect;
+  final String? frame;
+
+  /// The id of the wide picture at the top of their profile.
+  final String? banner;
+
+  /// False for a server that is too old for the three above.
+  final bool hasLooks;
+
   Account withStatus(PersonStatus status) => Account(
     id: id,
     username: username,
@@ -81,6 +100,10 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    nameEffect: nameEffect,
+    frame: frame,
+    banner: banner,
+    hasLooks: hasLooks,
   );
 }
 
@@ -754,6 +777,10 @@ class Member {
     this.joinSound,
     this.isJoinSoundOff = false,
     this.status = const PersonStatus(),
+    this.nameEffect,
+    this.frame,
+    this.banner,
+    this.isBannerOff = false,
   });
 
   Member.fromJson(Json json)
@@ -763,6 +790,10 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      nameEffect = json['name_effect'] as String?,
+      frame = json['frame'] as String?,
+      banner = json['banner'] as String?,
+      isBannerOff = json['banner_off'] == true,
       status = _statusIn(json),
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
@@ -784,6 +815,16 @@ class Member {
   final bool isJoinSoundOff;
 
   final PersonStatus status;
+
+  /// As in [Account].
+  final String? nameEffect;
+  final String? frame;
+
+  /// The id of their banner. Null too while a moderator of this server has turned it off.
+  final String? banner;
+
+  /// Told to the same people as [isJoinSoundOff].
+  final bool isBannerOff;
 }
 
 /// One kind of reaction to a message.

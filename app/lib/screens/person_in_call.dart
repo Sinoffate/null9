@@ -5,6 +5,7 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_name.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -157,14 +158,12 @@ class PersonInCall {
         spacing: 6,
         children: [
           Flexible(
-            child: Text(
+            child: PersonName(
               name,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: palette.roleOnMain(
-                  session.colourRoleOf(person.userId)?.color,
-                ),
+              id: person.userId,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              roleColour: palette.roleOnMain(
+                session.colourRoleOf(person.userId)?.color,
               ),
             ),
           ),

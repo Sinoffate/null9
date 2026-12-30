@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/person_looks.dart';
 import 'package:null9/theme/palette.dart';
 
 void main() {
@@ -17,6 +18,15 @@ void main() {
     expect(palette.list, const Color(0xFF0D2B2F));
     expect(palette.bar, const Color(0xFF091E21));
     expect(palette.accent, const Color(0xFFFFD24D));
+  });
+
+  test('gives names the colours that were drawn, on dark and on light', () {
+    final dark = Palette.of(Look.standard), light = Palette.of(Look.light);
+    for (final effect in NameEffect.values) {
+      expect(dark.effectOnMain(effect), effect.onDark, reason: effect.name);
+      expect(light.effectOnMain(effect), effect.onLight, reason: effect.name);
+      expect(dark.effectOnList(effect), effect.onDark, reason: effect.name);
+    }
   });
 
   test('knows the contrast between two colours', () {
@@ -114,6 +124,15 @@ void main() {
           '$role on main': (p.roleOnMain(role)!, p.main),
           '$role on panel': (p.roleOnMain(role)!, p.panel),
           '$role on list': (p.roleOnList(role)!, p.list),
+        },
+        for (final effect in NameEffect.values) ...{
+          for (final (end, colour) in p.effectOnMain(effect).indexed) ...{
+            '$effect $end on main': (colour, p.main),
+            '$effect $end on panel': (colour, p.panel),
+            '$effect $end on art': (colour, p.art),
+          },
+          for (final (end, colour) in p.effectOnList(effect).indexed)
+            '$effect $end on list': (colour, p.list),
         },
       };
       for (final MapEntry(key: pair, value: (front, back)) in pairs.entries) {
