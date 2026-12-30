@@ -43,6 +43,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
+| How voice effects, placing people, moods and music look | [Screens for sound](docs/design/sound-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How name effects, sound packs, settings for each game and arranging the app look | [Screens to make Null9 yours](docs/design/make-it-yours-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
