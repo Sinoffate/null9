@@ -1034,7 +1034,7 @@ class _PhoneLead extends StatelessWidget {
         _Kicker(channel: channel, paper: paper),
         if (newest != null) ...[
           _FittedHeadline(
-            _headline(host, newest),
+            _headline(context, host, newest),
             largest: 44,
             maxHeight:
                 180 * max(1.0, MediaQuery.textScalerOf(context).scale(1)),
