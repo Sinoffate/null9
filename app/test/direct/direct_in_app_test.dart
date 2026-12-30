@@ -10,6 +10,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:path/path.dart' as path;
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -69,9 +70,10 @@ void main() {
     return app;
   }
 
+  /// By name, because the systems write a path in their own ways.
   List<String> files() => [
     for (final one in folder.listSync(recursive: true))
-      if (one is File) one.path,
+      if (one is File) path.basename(one.path),
   ];
 
   // First, while the library is not loaded.
@@ -81,12 +83,12 @@ void main() {
     for (final end in ['.db', '.db-journal', '.db.damaged']) {
       File('${folder.path}/direct/$name$end').createSync(recursive: true);
     }
-    final other = File('${folder.path}/direct/other.db')..createSync();
+    File('${folder.path}/direct/other.db').createSync();
     final app = await start();
     expect(app.session!.direct, isNull);
     await app.signOut();
     expect(app.notice, isNull);
-    expect(files(), [other.path]);
+    expect(files(), ['other.db']);
     expect(library, isNull);
   });
 
