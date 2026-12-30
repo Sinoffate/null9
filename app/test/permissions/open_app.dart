@@ -8,6 +8,8 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/plex/plex_account.dart';
+import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -18,6 +20,7 @@ import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
+import '../direct/fake_direct.dart';
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -88,8 +91,16 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  Map<String, int>? limits,
+  CameraLimits? cameraLimits,
+  String? seerrAddress,
+  bool knowsSeerr = true,
 }) => ServerDetails(
+  cameraLimits: cameraLimits,
+  seerrAddress: seerrAddress,
+  knowsSeerr: knowsSeerr,
   hasPermissionParts: hasParts,
+  limits: limits,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -183,6 +194,14 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+
+  /// Null unless a test sets them before it opens the app.
+  PlexAccount? plex;
+  SeerrAccounts? seerr;
+
+  /// Private conversations. Null as in an app that has none, unless a test sets it before it
+  /// opens the app.
+  FakeDirect? direct;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -233,6 +252,9 @@ class OpenApp {
       idleTime: idleTime,
       askStillThere: askStillThere,
       games: games,
+      plex: plex,
+      seerr: seerr,
+      makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

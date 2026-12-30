@@ -43,6 +43,11 @@ The first version of the app, for testing calls between a few people.
   Press a permission to see its parts, or look for one by name. Copy what another role says,
   or the permissions of another channel or group. The person who runs the server has to
   update it first. Nobody gains or loses anything with that.
+- Set how much a role's people may do: their longest timeout or ban, the size of their files,
+  how many temporary channels they have at once, how far their invites go, and the quality of
+  what they share. With several roles, the most generous limit counts. The person who runs the
+  server has to update it first.
+- Choose when a ban ends by itself, for example after 3 days. That needs the server update too.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -76,6 +81,8 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- See what is being built, what is planned and new ideas: "Open the feature list" on the
+  Updates page opens it in your browser.
 - Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread

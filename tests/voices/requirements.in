@@ -1,0 +1,7 @@
+numpy==2.6.0
+sherpa-onnx==2.0.4
+psutil; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Foundation.Collections; sys_platform == "win32"
+winrt-Windows.Media.SpeechSynthesis; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"

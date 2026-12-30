@@ -17,7 +17,7 @@ extension SoundboardVolume on Settings {
 class CallVolumes {
   CallVolumes(this._calls, this._settings) {
     _calls.state.addListener(_apply);
-    _settings.addListener(_applySoundboards);
+    _settings.addListener(_onSettings);
     _apply();
     _applySoundboards();
   }
@@ -28,7 +28,7 @@ class CallVolumes {
   final CallService _calls;
   final Settings _settings;
 
-  /// What was chosen since the app started, by user id.
+  /// What was chosen and not kept yet, by user id.
   final Map<String, double> _chosen = {};
 
   static const _prefix = 'volume.';
@@ -36,6 +36,16 @@ class CallVolumes {
 
   /// Removes what was kept about everyone.
   static void forget(Settings settings) => settings.dropChoices(_prefix);
+
+  /// These volumes as [Settings.choicesForNow], by user id. Null leaves the soundboards as
+  /// they are.
+  static Map<String, Object> forNow({
+    Map<String, double> people = const {},
+    double? soundboards,
+  }) => {
+    for (final MapEntry(:key, :value) in people.entries) _name(key): value,
+    SoundboardVolume._name: ?soundboards,
+  };
 
   double of(String userId) =>
       _chosen[userId] ??
@@ -50,6 +60,7 @@ class CallVolumes {
   /// Keeps it for later calls too.
   void keep(String userId) {
     final volume = of(userId);
+    _chosen.remove(userId);
     _settings.setChoice(_name(userId), volume == 1 ? null : volume);
   }
 
@@ -60,6 +71,11 @@ class CallVolumes {
       if (person.isMe || person.volume == volume) continue;
       unawaited(_calls.setVolume(person, volume));
     }
+  }
+
+  void _onSettings() {
+    _apply();
+    _applySoundboards();
   }
 
   double? _soundboards;
@@ -73,6 +89,6 @@ class CallVolumes {
 
   void dispose() {
     _calls.state.removeListener(_apply);
-    _settings.removeListener(_applySoundboards);
+    _settings.removeListener(_onSettings);
   }
 }

@@ -178,6 +178,64 @@ async fn only_those_with_the_key_see_what_a_graphics_card_encoded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_those_with_the_key_see_av1() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let mut app = App::connect_as(&room, "av1");
+    app.wait(1).await;
+    assert_eq!(watcher.packets().await, 0);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
+    late.sees_more().await;
+    app.wait(2).await;
+    assert!(watcher.packets().await > 0);
+    assert_eq!((watcher.right(), stranger.right()), (0, 0));
+    assert_eq!((watcher.wrong.load(Relaxed), stranger.wrong.load(Relaxed)), (0, 0));
+    assert_eq!(friend.size.load(Relaxed), 360);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stays_encrypted_when_the_format_changes() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect_as(&room, "av1");
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+
+    // H.264 goes without a name.
+    for format in ["h265", "h264", "av1"] {
+        app.say(json!({ "format": format }));
+        app.expect(match format {
+            "h264" => json!({ "is": "encoded_by", "encoder": "nvenc" }),
+            _ => json!({ "is": "encoded_by", "encoder": "nvenc", "format": format }),
+        });
+        app.expect(json!({ "is": "lost" }));
+        friend.sees_it_leave().await;
+        app.say(json!({ "use": { "slot": null } }));
+        app.say(to_server(share_token(&room)));
+        app.expect(json!({ "is": "connected" }));
+        app.wait(1).await;
+        // The new connection begins without a key, and with nothing sent.
+        assert_eq!(watcher.packets().await, 0, "{format}");
+        app.say(json!({ "use": { "slot": 0 } }));
+        app.expect(json!({ "is": "encrypted" }));
+        app.wait(1).await;
+        // The media library here has no decoder for H.265, so nobody here can ask for it.
+        if format != "h265" {
+            assert!(watcher.packets().await > 0, "{format}");
+            friend.sees_more().await;
+        }
+        assert_eq!(watcher.right(), 0, "{format}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn loses_nothing_when_a_graphics_card_gives_two_at_once() {
     let room = room();
     let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;

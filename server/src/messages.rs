@@ -11,7 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
-    emoji,
+    counters, emoji,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
@@ -21,7 +21,7 @@ use crate::{
     permissions::Permissions,
     pins,
     reactions::{self, Reaction},
-    streams, text, threads,
+    slow_mode, streams, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -64,6 +64,9 @@ pub struct Message {
     /// Empty while it is running.
     #[serde(with = "time::serde::rfc3339::option")]
     pub stream_ended_at: Option<OffsetDateTime>,
+    /// The counter that apps draw over the picture. Left out without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -80,7 +83,9 @@ macro_rules! select_messages {
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
-                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
+                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
+                 (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
+                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
              LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (
@@ -286,10 +291,11 @@ pub async fn create(
     if !body.file_ids.is_empty() {
         access.require_in(channel_id, Permissions::ATTACH_FILES)?;
     }
-    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (kind, slow_mode_seconds): (Kind, i32) =
+        sqlx::query_as("SELECT kind, slow_mode_seconds FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(&mut *tx)
+            .await?;
     // Only streams start a thread in a voice channel.
     if kind != Kind::Text && body.thread_root_id.is_none() {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
@@ -328,6 +334,8 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(message)));
     }
 
+    // After looking for the nonce: sending again is not writing again.
+    slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };

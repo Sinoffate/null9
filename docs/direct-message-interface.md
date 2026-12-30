@@ -263,7 +263,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `my_devices` | `device_keys`: a list. The author says that these devices in the conversation are its person's. Only keys that the own group approved, and only of members with the author's own user id | yes |
 | `device_revoked` | `device_keys`: a list of the author's person's devices that nobody should trust any more. In the own conversation and in every other one | yes |
 | `backup` | `key`: the backup key, or `null` when it was turned off or waits for a new code. Only in the own conversation, from an approved device | yes |
-| `history` | `session_id`: the device it is for, `file`. Only in the own conversation | yes |
+| `history` | `session_id`: the device it is for, `file`. Only in the own conversation, from an approved device | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
 a higher `v`. Something about a message that the app doesn't have is kept for when it arrives.
@@ -291,9 +291,24 @@ last one has 0 to 65,536. Each is sealed with AES-256-GCM and grows by a tag of 
 last piece, otherwise `0`. That is `EncryptorBE32` in `aead-stream`. The zero bytes are safe because a
 key seals one file, once. Sealing anything again takes a new key.
 
-**The history file** holds one JSON text for each line, sealed like any other file. The first line is `{"v": 1}`. The others
-have `conversation_id`, `number`, `sent_at`, `from`, `device_key` and `message`, which is what was in the MLS
-message. Nothing else from the old device goes along. The new device skips ids that it has.
+**The history file** holds one JSON text for each line, sealed like any other file. The first line is `{"v": 1}`. An app refuses
+a higher `v`, and says that it needs a newer version. Then each conversation has one line about itself, before its messages:
+
+```json
+{ "conversation_id": "<id>", "kind": "pair", "people": ["<user id>", "<user id>"], "number": 340, "seen_at": 1798617600000, "read": 331, "missing": [] }
+{ "conversation_id": "<id>", "number": 1, "sent_at": 1798617600000, "from": { "user_id": "<user id>", "session_id": "<session id>" }, "device_key": "<base64>", "message": "{\"v\":1, ...}" }
+```
+
+- Times are in milliseconds since 1970.
+- `kind` is `pair` or `group`, never `own`. `people` is empty for a group.
+- `number` is the last entry that the old device knows of, `seen_at` its time, and `read` how far the person has read.
+- `missing` has what the old device doesn't have itself: `first` and `last`, the entries, `until`, and `since`, which is `null`
+  if that device wasn't there before.
+- `message` is the text that was in the MLS message, letter for letter. `doubtful` is `true` for one from a device that nobody
+  vouched for, if it would change something older. It is left out otherwise.
+- Only messages that people see go along, and what corrects, deletes or reacts to them. Deleted ones don't.
+- The new device skips ids and numbers that it has. It ignores a line without `kind` and `message`. Anything else
+  that doesn't fit makes the whole file unusable.
 
 ## The locked backup
 
