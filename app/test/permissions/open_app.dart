@@ -8,6 +8,8 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/plex/plex_account.dart';
+import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -88,7 +90,11 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  String? seerrAddress,
+  bool knowsSeerr = true,
 }) => ServerDetails(
+  seerrAddress: seerrAddress,
+  knowsSeerr: knowsSeerr,
   hasPermissionParts: hasParts,
   id: 's1',
   name: name,
@@ -183,6 +189,10 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+
+  /// Null unless a test sets them before it opens the app.
+  PlexAccount? plex;
+  SeerrAccounts? seerr;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -233,6 +243,8 @@ class OpenApp {
       idleTime: idleTime,
       askStillThere: askStillThere,
       games: games,
+      plex: plex,
+      seerr: seerr,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

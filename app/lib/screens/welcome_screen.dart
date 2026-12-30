@@ -4,6 +4,8 @@ import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../certificates/card_order.dart';
+import '../invites/invite_links.dart';
+import '../invites/invite_question.dart';
 import '../state/app_model.dart';
 import '../theme/palette.dart';
 import '../two_factor/device_proof.dart';
@@ -16,9 +18,10 @@ import 'parts.dart';
 
 /// Signing in, or making an account: with an invite, or as the first on a new server.
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key, required this.app});
+  const WelcomeScreen({super.key, required this.app, this.links});
 
   final AppModel app;
+  final InviteLinks? links;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +33,7 @@ class WelcomeScreen extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 448),
-            child: _Form(app: app),
+            child: _Form(app: app, links: links),
           ),
         ),
       ),
@@ -78,9 +81,10 @@ class WelcomeScreen extends StatelessWidget {
 enum _Step { signIn, code, invite, register, setUp }
 
 class _Form extends StatefulWidget {
-  const _Form({required this.app});
+  const _Form({required this.app, required this.links});
 
   final AppModel app;
+  final InviteLinks? links;
 
   @override
   State<_Form> createState() => _FormState();
@@ -105,6 +109,9 @@ class _FormState extends State<_Form> {
   /// What the person chose to use.
   ProofDevice? _device;
 
+  /// The invite that a link brought, until the person leaves [_Step.invite].
+  Invitation? _linked;
+
   /// What the invite led to. Set in the last step.
   Invitation? _invitation;
   HostInfo _host = HostInfo.nothing;
@@ -117,7 +124,28 @@ class _FormState extends State<_Form> {
   String? _problem;
 
   @override
+  void initState() {
+    super.initState();
+    widget.links?.addListener(_takeLink);
+    _takeLink();
+  }
+
+  /// Shows which server the invite of a link is for. The person still has to go on.
+  void _takeLink() {
+    if (_isBusy) return;
+    final invite = widget.links?.take();
+    if (invite == null) return;
+    _invite.text = '$invite';
+    setState(() {
+      _linked = invite;
+      _step = _Step.invite;
+      _problem = null;
+    });
+  }
+
+  @override
   void dispose() {
+    widget.links?.removeListener(_takeLink);
     for (final field in [
       _address,
       _invite,
@@ -229,7 +257,10 @@ class _FormState extends State<_Form> {
         _step = _Step.signIn;
       }
     }
-    if (mounted) setState(() => _isBusy = false);
+    if (!mounted) return;
+    setState(() => _isBusy = false);
+    // One may have come in the meantime.
+    _takeLink();
   }
 
   /// What can be the second step in place of a code, on this device.
@@ -275,6 +306,10 @@ class _FormState extends State<_Form> {
   }
 
   void _go(_Step step) => setState(() {
+    if (_step == _Step.invite && _linked != null) {
+      _linked = null;
+      _invite.clear();
+    }
     _step = step;
     _problem = null;
   });
@@ -368,6 +403,13 @@ class _FormState extends State<_Form> {
         'Back',
         _Step.signIn,
       ),
+      _Step.invite when _linked != null => (
+        'Join this server?',
+        'Go on',
+        'Looking for the server…',
+        'Not now',
+        _Step.signIn,
+      ),
       _Step.invite => (
         'Use an invite',
         'Continue',
@@ -409,7 +451,15 @@ class _FormState extends State<_Form> {
               takesFocus: isSecondStep,
             ),
             if (widget.app.notice case final notice?) Note(text: notice),
-            if (_step == _Step.invite) ...[
+            if (_linked case final invite? when _step == _Step.invite) ...[
+              InviteAddress('${invite.address}'),
+              ...problem,
+              const Text(
+                'Null9 contacts this server once you go on. It then sees your '
+                'internet address. Only join a server of people you know.',
+                style: TextStyle(fontSize: 16, height: 1.5),
+              ),
+            ] else if (_step == _Step.invite) ...[
               LabelledField(
                 key: const ValueKey('invite'),
                 label: 'Invite or setup code',

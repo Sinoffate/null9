@@ -280,6 +280,8 @@ void main() {
     );
     await api.updateServer('s1', away: (null,));
     await api.updateServer('s1', maxViewers: 0);
+    await api.updateServer('s1', seerrAddress: ('https://a.example',));
+    await api.updateServer('s1', seerrAddress: (null,));
     expect(requests.map((one) => (one.$1, one.$2)).toSet(), {
       ('PATCH', '/servers/s1'),
     });
@@ -294,6 +296,8 @@ void main() {
       },
       {'away': null},
       {'max_viewers': 0},
+      {'seerr_address': 'https://a.example'},
+      {'seerr_address': null},
     ]);
   });
 
