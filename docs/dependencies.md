@@ -48,6 +48,7 @@ would warn us.
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | Limelight and Josefin Sans | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the old radio. Shipped whole, because their licences reserve the names for unchanged files. Read only when that interface is chosen |
+| Baloo 2 | From Google Fonts, 2026-12-29 | SIL OFL 1.1 | Not applicable | The letters of the dive. Cut down to Latin letters, which its licence allows under the same name. Read only when that interface is chosen |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
 | libfido2 | The system's own, `libfido2.so.1` | BSD 2-Clause | Not in a database we could reach | Talks to security keys under Linux. By Yubico, for keys of any maker. Not shipped: it is loaded only where it is installed. OpenSSH brings it to Ubuntu |

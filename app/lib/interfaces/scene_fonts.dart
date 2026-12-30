@@ -8,7 +8,8 @@ import 'package:flutter/widgets.dart';
 /// that it costs nobody else any memory.
 enum SceneFont {
   limelight('Limelight', 'Limelight'),
-  josefinSans('Josefin Sans', 'JosefinSans');
+  josefinSans('Josefin Sans', 'JosefinSans'),
+  baloo2('Baloo 2', 'Baloo2');
 
   const SceneFont(this.family, this._file);
 

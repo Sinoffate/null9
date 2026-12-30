@@ -78,6 +78,8 @@ flutter:
     - fonts/OFL-Limelight.txt
     - fonts/JosefinSans.ttf
     - fonts/OFL-JosefinSans.txt
+    - fonts/Baloo2.ttf
+    - fonts/OFL-Baloo2.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

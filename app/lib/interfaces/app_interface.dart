@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
 import 'command_line_interface.dart';
+import 'dive/dive_interface.dart';
 import 'interface_host.dart';
 import 'radio/radio_interface.dart';
 
@@ -47,7 +48,11 @@ class AppInterface {
 
 /// Every interface besides the normal view, in the order of the settings. Add one here to
 /// offer it. `test/interfaces/every_interface_test.dart` then tests it too.
-final interfaces = <AppInterface>[commandLineInterface, radioInterface];
+final interfaces = <AppInterface>[
+  commandLineInterface,
+  radioInterface,
+  diveInterface,
+];
 
 /// Whether there is anything to choose from. A phone has its own layout.
 bool get hasInterfaces =>
