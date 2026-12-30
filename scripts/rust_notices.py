@@ -10,6 +10,7 @@ parts of the share part that Cargo doesn't fetch:
     python3 -I app/share_part/prepare_kit.py
 """
 
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ LIBRARIES = {
     "app/packages/voice_cleaner/rust": COMPUTERS,
     "app/packages/soundboard/rust": COMPUTERS,
     "app/packages/call_recorder/rust": COMPUTERS,
+    "app/packages/voice_messages/rust": COMPUTERS + PHONES,
     "app/share_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
@@ -85,6 +87,10 @@ BUILT_IN = {
     "openssl-src": ("OpenSSL", ["openssl/LICENSE.txt"]),
     "sqlcipher-src": ("SQLCipher", ["sqlcipher/LICENSE-sqlcipher"]),
 }
+
+# The notice of Opus stays out of the repository. scripts/opus_notice.sh puts this very text
+# into the app.
+OPUS_NOTICE = "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
 
 STANDARD_LIBRARY = "Rust standard library"
 # Parts of it with notices of their own, from the folder of its source.
@@ -196,7 +202,8 @@ def collect():
             if package["source"] is None and not is_from_kit:
                 continue  # Our own.
             for text in notices_of(package, unused):
-                add(package["name"], text)
+                if hashlib.sha256(text.encode()).hexdigest() != OPUS_NOTICE:
+                    add(package["name"], text)
             if "MPL" in (package["license"] or ""):
                 source_wanted.add((package["name"], package["version"]))
     if unused:

@@ -82,6 +82,8 @@ would warn us.
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
 | flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
+| opusic-sys | 0.7.9 | BSD 3-Clause | None found | Records and plays voice messages, on every system. It builds the unchanged C code of Opus 1.6.1, which comes with it. WebRTC has Opus inside, but gives no access to it. Our own code around it is small. The "Voice messages" workflow checks it |
+| ogg | 0.9.2 | BSD 3-Clause | None found | Reads and writes the container of voice messages. It is all Rust, so a damaged file can't break memory. Brings in only `byteorder` (MIT or Unlicense) |
 | fs4 | 1.1.1 | MIT or Apache 2.0 | None found | Says how much room a disk has, before a recording starts |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |

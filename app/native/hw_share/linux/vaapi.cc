@@ -535,6 +535,10 @@ class Vaapi : public Encoder {
 std::unique_ptr<Encoder> OpenVaapiOn(const std::string& device, const Wanted& wanted,
                                      Failure* failure) {
   *failure = {};
+  if (wanted.format != Format::kH264) {
+    *failure = {ENOTSUP, "H.265"};
+    return nullptr;
+  }
   const Va* const va = Load();
   if (!va) {
     *failure = {ENODEV, "libva"};
