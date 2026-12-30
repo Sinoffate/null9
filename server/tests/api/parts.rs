@@ -21,7 +21,7 @@ fn needed_with(permission: &str) -> &'static [&'static str] {
     match permission {
         "manage_invites" => &["create_invites"],
         "share_themes" | "attach_files" => &["send_messages"],
-        "share_screen" => &["connect"],
+        "share_screen" | "use_camera" => &["connect"],
         "start_streams" => &["connect", "share_screen"],
         "share_sound" => &["connect", "speak", "share_screen"],
         _ => &[],
@@ -104,7 +104,9 @@ impl Scene {
                 let one = who.patch(&server, json!({ "screen_limits": limits })).await;
                 let most = json!({ "max_viewers": number % 90 });
                 let other = who.patch(&server, most).await;
-                assert_eq!(one.status, other.status);
+                let cameras = json!({ "camera_limits": { "max_cameras": number % 25 } });
+                let last = who.patch(&server, cameras).await;
+                assert_eq!((one.status, one.status), (other.status, last.status));
                 one
             }
             "switch_recording" => {
@@ -243,6 +245,13 @@ impl Scene {
                 let message = text(&ann.say(channel, "hi").await["id"]);
                 who.delete(&format!("/messages/{message}")).await
             }
+            "pin_messages" => {
+                let message = text(&ann.say(channel, "hi").await["id"]);
+                let path = format!("/messages/{message}/pin");
+                let set = who.put(&path, Value::Null).await;
+                assert_eq!(who.delete(&path).await.status, set.status);
+                set
+            }
             "add_reactions" | "remove_reactions" => {
                 let message = text(&ann.say(channel, "hi").await["id"]);
                 let path = format!("/messages/{message}/reactions");
@@ -275,10 +284,12 @@ impl Scene {
                 let body = json!({ "title": "x", "nonce": Uuid::new_v4() });
                 who.post(&format!("/channels/{voice}/streams"), body).await
             }
-            "share_sound" => {
+            "share_sound" | "use_camera" => {
+                let source =
+                    if permission == "use_camera" { "camera" } else { "screen_share_audio" };
                 let call = who.post(&format!("/channels/{voice}/call"), Value::Null).await.ok(200);
                 let sources = claims(&call)["video"]["canPublishSources"].clone();
-                return sources.as_array().unwrap().contains(&json!("screen_share_audio"));
+                return sources.as_array().is_some_and(|all| all.contains(&json!(source)));
             }
             _ => panic!("say here what someone with {permission} can do"),
         };
@@ -342,7 +353,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 47);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 49);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

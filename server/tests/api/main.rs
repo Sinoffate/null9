@@ -3,6 +3,7 @@
 mod accounts;
 mod activity;
 mod away;
+mod cameras;
 mod certificates;
 mod common;
 mod deletion;
@@ -20,6 +21,7 @@ mod overrides;
 mod parts;
 mod permissions;
 mod phones;
+mod pins;
 mod pokes;
 mod presence;
 mod previews;

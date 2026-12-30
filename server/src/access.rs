@@ -27,6 +27,8 @@ pub struct Access {
     /// took them out of. Neither can happen to the owner.
     muted_in: Vec<Uuid>,
     removed_from: Vec<Uuid>,
+    /// Those where a moderator stopped their camera.
+    no_camera_in: Vec<Uuid>,
     /// What their roles allow, without regard to a timeout.
     from_roles: Permissions,
     /// The overrides that apply to this person, by the id of the channel or group.
@@ -66,13 +68,15 @@ impl Access {
         server_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
-        type Found = (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>);
+        type Found = (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
                        AND l.user_id = m.user_id AND l.kind = 'muted'),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
-                       AND l.user_id = m.user_id AND l.kind = 'removed')
+                       AND l.user_id = m.user_id AND l.kind = 'removed'),
+                 ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
+                       AND l.user_id = m.user_id AND l.kind = 'camera_stopped')
              FROM servers s JOIN members m ON m.server_id = s.id
              LEFT JOIN timeouts t ON t.server_id = s.id AND t.user_id = m.user_id
                  AND t.until > clock_timestamp()
@@ -102,7 +106,7 @@ impl Access {
         });
         let built = Self::build(db, server_id, people.collect()).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
-            let (user_id, is_owner, until, muted_in, removed_from) = found;
+            let (user_id, is_owner, until, muted_in, removed_from, no_camera_in) = found;
             if !is_owner {
                 if until.is_some() {
                     access.timed_out_until = until;
@@ -110,6 +114,7 @@ impl Access {
                 }
                 access.muted_in = muted_in;
                 access.removed_from = removed_from;
+                access.no_camera_in = no_camera_in;
             }
             (user_id, access)
         });
@@ -188,6 +193,7 @@ impl Access {
             server,
             timed_out_until: None,
             muted_in: Vec::new(),
+            no_camera_in: Vec::new(),
             removed_from: Vec::new(),
             from_roles: server,
             overrides: HashMap::new(),
@@ -250,6 +256,9 @@ impl Access {
             // Otherwise a mute in one channel would be a reason to whisper from another.
             lost = lost | Permissions::WHISPER;
         }
+        if self.has_camera_stopped_in(place) {
+            lost = lost | Permissions::USE_CAMERA;
+        }
         if self.is_removed_from(place) {
             lost = lost | Permissions::CONNECT;
         }
@@ -267,6 +276,10 @@ impl Access {
 
     pub fn is_muted_in(&self, channel_id: Uuid) -> bool {
         self.muted_in.contains(&channel_id)
+    }
+
+    pub fn has_camera_stopped_in(&self, channel_id: Uuid) -> bool {
+        self.no_camera_in.contains(&channel_id)
     }
 
     pub fn is_removed_from(&self, channel_id: Uuid) -> bool {
@@ -290,6 +303,9 @@ impl Access {
         if self.can_view(channel_id) {
             if permission == Permissions::SPEAK && self.is_muted_in(channel_id) {
                 return Reason::Muted;
+            }
+            if permission == Permissions::USE_CAMERA && self.has_camera_stopped_in(channel_id) {
+                return Reason::CameraStopped;
             }
             if permission == Permissions::WHISPER && !self.muted_in.is_empty() {
                 return Reason::Muted;
@@ -367,6 +383,7 @@ pub enum Reason {
     CannotView,
     /// A moderator muted them, or took them out of the call.
     Muted,
+    CameraStopped,
     Removed,
     /// They are timed out, whatever else would apply.
     Timeout,
@@ -680,7 +697,8 @@ mod tests {
                     let about = format!("round {round}, {person}, {what}");
                     assert_eq!(is & old_ones, was & old_ones, "{about}");
                     for (broad, parts) in parts {
-                        let parts = parts & settable;
+                        // Pinning came later, with a migration and a test of its own.
+                        let parts = parts & settable & !Permissions::PIN_MESSAGES;
                         let expected = if was.contains(broad) { parts } else { Permissions::NONE };
                         assert_eq!(is & parts, expected, "{about}");
                     }

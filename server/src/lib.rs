@@ -26,6 +26,7 @@ pub mod auth;
 mod away;
 mod batches;
 mod calls;
+mod cameras;
 mod certificates;
 mod challenges;
 mod channels;
@@ -52,6 +53,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pins;
 mod png;
 mod pokes;
 mod presence;
@@ -106,6 +108,7 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
+    cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -141,6 +144,7 @@ impl App {
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
+            cameras: cameras::Cameras::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
@@ -312,6 +316,10 @@ fn router(app: App) -> Router {
             put(voice::mute).delete(voice::unmute),
         )
         .route(
+            "/channels/{channel}/call/members/{user}/camera-stop",
+            put(voice::stop_camera).delete(voice::allow_camera),
+        )
+        .route(
             "/channels/{channel}/call/members/{user}/removal",
             put(voice::take_out).delete(voice::let_in),
         )
@@ -322,6 +330,8 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/pins", get(pins::list))
+        .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))

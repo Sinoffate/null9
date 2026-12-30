@@ -327,7 +327,7 @@ see it, in the account, the profile and the list of members:
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `recording_allowed`?, `away`? | `manage_server` for the name, `limit_shares` for the limits and viewers, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`? | `manage_server` for the name, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -349,9 +349,11 @@ see it, in the account, the profile and the list of members:
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
-[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
-`removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
+[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
+`has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
+`camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
+camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
 counts leave out threads and stop at 100. `threads` says how many followed threads have
@@ -473,9 +475,10 @@ or name of a person.
 | `member_unbanned` | `reason` and `banned_at` of the ban |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
 | `timeout_ended` | `until` and `reason` of the timeout |
-| `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
+| `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
@@ -495,7 +498,7 @@ or name of a person.
 | `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
-| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `recording_allowed` |
+| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
@@ -536,7 +539,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -569,7 +572,7 @@ it also covered has names of its own:
 | `mute_members` | Muting in calls | `turn_off_join_sounds` |
 | `move_members` | Moving to another call | `take_out_members`, `join_full_channels` |
 | `share_screen` | Sharing in a call | `start_streams`, `share_sound` |
-| `manage_messages` | Deleting messages of others | `remove_reactions`, `remove_themes` |
+| `manage_messages` | Deleting messages of others | `remove_reactions`, `remove_themes`, `pin_messages` |
 | `attach_files` | Files in messages | `share_themes` |
 
 - The update to this version gave every part to whoever had the broad name, in roles, channels
@@ -580,8 +583,10 @@ it also covered has names of its own:
 - **Older apps** leave it out, and send back the names they don't know. So the server ignores
   the parts in such a request. If a broad name changed, its parts change with it. If it did
   not, they stay as they were.
-- `record_calls` and `use_join_sound` belong to no broad name, so an older app can't change
-  them. `poke` belongs to none either, but it came later, and any app can change it.
+- `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
+  can't change them. The update that brought `use_camera` gave it to whoever could share a
+  screen, and denied it wherever `share_screen` was denied. `poke` belongs to none either, but
+  any app can change it.
 
 ## Channels
 
@@ -707,7 +712,7 @@ The server works through these in order, and a later step beats an earlier one:
 4. the override for the person
 
 Without `view_channel` at the end, nothing in the channel is allowed. After that, a
-timeout, a mute and being taken out of a call can only take permissions away.
+timeout, a mute, a stopped camera and being taken out of a call can only take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
   of its own. A new channel in a group follows it, unless it is created with
@@ -773,6 +778,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
+| `camera_stop` | A moderator stopped their camera in this channel |
 | `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |
 | `override_for_person` | The override for them |
@@ -798,6 +804,8 @@ time, because saying it only sometimes would give a hidden channel away.
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
 | `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
+| `GET /channels/{channel}/pins` | | `view_channel` |
+| `PUT`, `DELETE /messages/{message}/pin` | | `pin_messages` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -863,7 +871,14 @@ time, because saying it only sometimes would give a hidden channel away.
   - If a message has reactions with two emoji of the same name, because one was removed, the
     second is shown as `:name~2:`.
   - A removed emoji can be taken back, but adding it answers `409`.
-- **Deleting** erases the text, files and reactions at once. A deleted message that still has replies
+- **Pins.** `PUT` pins a message to its channel and `DELETE` takes that back. Both answer with
+  the message, and repeating them changes nothing. `pinned` in a message says whether it is
+  pinned. `GET` lists the `pins` of a channel, the newest pin first, each with the `message`,
+  `pinned_by`, `pinned_by_name` and `pinned_at`. For a deleted account, the first two are as in
+  a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
+  pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
+  `edited_at` alone and makes nothing unread.
+- **Deleting** erases the text, files, reactions and pin at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -986,8 +1001,8 @@ kind of message, at the start and whenever it changes:
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
-person can join from two devices. `speak` allows a microphone, and `share_screen` a
-screen. The sound of a screen needs both and `share_sound`, because nobody can check what is
+person can join from two devices. `speak` allows a microphone, `use_camera` a
+camera, and `share_screen` a screen. The sound of a screen needs both and `share_sound`, because nobody can check what is
 in it. LiveKit's own data messages are off for everyone. The Null9
 server never sees call keys.
 
@@ -996,6 +1011,20 @@ sharing a screen. `null` means no limit, and all three start that way. The app m
 apply them before a share starts, and again when `server_updated` arrives. They spare
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
+
+**Cameras.** `camera_limits` of a server holds `max_cameras`, how many may be on in one call,
+from 0 to 25, and `max_height`, the most lines of a picture, from 180 to 2160 or `null` for no
+limit. It starts with 10 cameras of any height. Setting `camera_limits` replaces both. A server
+without it is an older one that knows no cameras.
+
+- Each device with a camera on counts once, also while it is paused. When one too many is
+  turned on, it loses the right to send a camera within about a second, though the person still
+  has `use_camera`. The right comes back when there is room. The ones that came first stay on,
+  also when the limit goes down.
+- The app must keep to `max_height` by itself, as with `screen_limits`.
+- Someone with a camera on has `has_camera_on` set to `true` in `presence`. Otherwise it is left
+  out.
+- The connections for shares, whispers and watching never may send a camera.
 
 `POST /channels/{channel}/share` lets the device send its screen from a separate program,
 as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
@@ -1049,7 +1078,8 @@ call with what they may do now:
 - Someone who was kicked, banned, timed out or signed out, or who lost `connect` or
   `view_channel`, also through a group, is disconnected. So is everyone in a deleted
   channel. Coming back with an old token does not last.
-- Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
+- Someone who lost `speak`, `use_camera` or `share_screen` stays, but their microphone, camera
+  or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - A share from a separate program ends with its device's place in the call, whatever the
   reason, or with the watch group of its stream if that needs no call. After a restart of
@@ -1081,8 +1111,9 @@ what to share.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `GET /channels/{channel}/call/limits` | | `mute_members`, `move_members` or `take_out_members` |
+| `GET /channels/{channel}/call/limits?cameras=` | | `mute_members`, `move_members` or `take_out_members` |
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/mute` | | `mute_members` |
+| `PUT` or `DELETE /channels/{channel}/call/members/{user}/camera-stop` | | `mute_members` |
 | `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `take_out_members` |
 | `POST /channels/{channel}/call/members/{user}/move` | `channel_id` | `move_members` in both channels |
 
@@ -1099,13 +1130,18 @@ They hold for every device of that person, and for the one voice channel.
 - **Move.** Works only if the person is in the call and may `connect` to the other
   channel. The server disconnects them, and their app joins the other call. They may go
   back. A mute stays with its channel and does not move along.
-- `limits` lists everyone who is muted or taken out, also when they are not in the call.
-  Each has `user_id`, `kind` (`muted` or `removed`), `set_by` and `created_at`.
-- A mute or removal takes effect within about a second, or once LiveKit can be reached.
+- **Stopping a camera** takes away `use_camera` in that channel until a moderator ends it, as a
+  mute does with `speak`. It leaves their voice alone.
+- `limits` lists everyone who is muted, has their camera stopped or is taken out, also when
+  they are not in the call. Stopped cameras are in it only with `cameras=true`, because older
+  apps would take them for mutes.
+  Each has `user_id`, `kind` (`muted`, `camera_stopped` or `removed`), `set_by` and `created_at`.
+- Each of these takes effect within about a second, or once LiveKit can be reached.
   A move is refused with `503` while it cannot.
 
-The server can stop a microphone but never turns one on. When a mute ends, or after a
-move, **the app must keep the microphone off until the person turns it on**.
+The server can stop a microphone or camera but never turns one on. When a mute or a stop ends,
+or after a move, **the app must keep the microphone and the camera off until the person turns
+them on**.
 
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
@@ -1222,6 +1258,7 @@ start from now. The server then sends:
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
+| `call_camera_stopped`, `call_camera_allowed` | The same for their camera | Say who did it. Keep the camera off |
 | `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
@@ -1267,6 +1304,8 @@ start from now. The server then sends:
   can take 75 seconds to end.
 - `sharing_screen` is true if any of the person's devices is sharing, also while nobody
   watches and so nothing is sent.
+- `has_camera_on` is true if any of the person's devices has a [camera](#calls) on. It is left
+  out otherwise. People outside the call can't get the picture.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
 - `streams` has the streams that others can ask to watch, whether the person is in the call or
@@ -1275,7 +1314,8 @@ start from now. The server then sends:
   left out when there is none.
 - `idle` has those who [use none of their devices](#using-no-device), if they want others to know.
   It is left out when there is nobody.
-- `muted` means muted by a moderator.
+- `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
+  when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
   microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
@@ -1422,7 +1462,7 @@ The server tells everyone who can see the channel, in the call or not:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
-| Reactions added or removed by one person | 20, then 1 a second |
+| Reactions and pins added or removed by one person, together | 20, then 1 a second |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
