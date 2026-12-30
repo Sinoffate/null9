@@ -159,8 +159,8 @@ async fn a_call_is_split_and_comes_back_together(db: PgPool) {
     s.media.wait_for(&one, &[]).await;
     assert_eq!(live.next_of("call_moved").await["to_channel_id"], json!(s.lounge));
     s.media.set(json!({ (s.lounge.as_str()): [maxs, bobs, anns] }));
-    let split = s.wait_for_split(&s.bob, |split| !split.is_null()).await;
-    assert_eq!(split["is_ending"], true);
+    // What was last sent to everyone may be from a second ago.
+    s.wait_for_split(&s.bob, |split| split["is_ending"] == true).await;
     // The channels are gone soon after, and not only after 5 minutes.
     let mut left = 0;
     for _ in 0..100 {
@@ -311,6 +311,15 @@ async fn people_can_be_shuffled_again_while_the_call_is_split(db: PgPool) {
     let teams = json!({ "teams": [{ "channel_id": one, "people": [s.bob.id] }] });
     let done = s.max.post(&s.path(""), teams).await.ok(200);
     assert_eq!(done["people"], json!([result(&s.bob, "there")]));
+
+    // Who is muted in the first channel by now is muted in the teams from the next split on.
+    let mute = format!("/channels/{}/call/members/{}/mute", s.lounge, s.bob.id);
+    s.ann.put(&mute, Value::Null).await.ok(204);
+    let teams = json!({ "teams": [{ "channel_id": two, "people": [s.bob.id] }] });
+    s.max.post(&s.path(""), teams).await.ok(200);
+    let seen = s.channels(&s.bob).await;
+    let seen = seen.iter().find(|c| c["id"] == json!(two)).unwrap();
+    assert_eq!(seen["muted"], true);
 }
 
 #[sqlx::test]
