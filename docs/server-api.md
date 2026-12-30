@@ -1357,12 +1357,12 @@ The games that people let others compare with their own.
 - Two games with a `steam_app` are the same if it is the same. One without joins the game that has
   its name, without capitals, spaces, punctuation and signs. Adding a game again changes how its name is written.
 - `compare` takes up to 50 people and always counts the person too. It answers `409` if they share
-  nothing themselves. `games` holds each game that at least two of them have, with its `name`,
-  `steam_app` or `null`, and `user_ids`, those who have it. Those that most people have come first,
-  and there are at most 1,000.
+  nothing themselves. `games` holds each game that at least two of them have, with its `name` and
+  `user_ids`, those who have it. It leaves out `steam_app`, which could show that someone has the game
+  on Steam. Those that most people have come first, and there are at most 1,000.
 - `not_sharing` holds the others. It does not say why: they may share nothing, not be in this
   server, or have blocked the person, or been blocked by them.
-- Changes are limited to 20 at once, then one every 10 seconds, and comparing to 10 at once, then
+- Changes are limited to 60 at once, then one every 2 seconds, and comparing to 10 at once, then
   one every 10 seconds.
 
 ## Live updates

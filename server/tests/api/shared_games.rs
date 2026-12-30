@@ -43,6 +43,10 @@ async fn a_group_finds_what_it_has_in_common(db: PgPool) {
     // Nothing is said about games that only one of them has.
     assert_eq!(who, [&ids(&[&ann, &bob, &cy]), &ids(&[&ann, &bob])]);
     assert_eq!(games[1]["name"], "Zoo");
+    // Which store a game is from is nobody's business.
+    ann.patch("/me/games", json!({ "add": [{ "name": "Zoo", "steam_app": 9 }] })).await.ok(204);
+    let found = compare(&bob, &id, &[&ann]).await;
+    assert!(found["games"].as_array().unwrap().iter().all(|game| game.get("steam_app").is_none()));
 }
 
 #[sqlx::test]

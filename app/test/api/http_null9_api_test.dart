@@ -1460,7 +1460,6 @@ void main() {
       'games': [
         {
           'name': 'Kart',
-          'steam_app': null,
           'user_ids': ['ann', 'ben'],
         },
       ],

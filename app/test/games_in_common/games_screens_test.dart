@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,8 +167,55 @@ void main() {
 
     await tapOn(tester, button('Disconnect'));
     expect(it.steamKey.saved, isNull);
+    expect(find.textContaining('Null9 forgot the key'), findsOneWidget);
+    expect(button('Cancel it on Steam').hitTestable(), findsOneWidget);
     expect(find.text('Deep Space'), findsNothing);
     expect(it.api.gamesOf['ann'], [hills]);
+  });
+
+  testDesktop('says only that the key is still there, if it is', (
+    tester,
+  ) async {
+    await openMyGames(tester);
+    await connectSteam(tester);
+    it.steamKey.isBroken = true;
+    await tapOn(tester, button('Disconnect'));
+    expect(find.textContaining('could not be erased'), findsOneWidget);
+    expect(find.textContaining('forgot the key'), findsNothing);
+    expect(button('Cancel it on Steam').hitTestable(), findsOneWidget);
+  });
+
+  for (final way in ['Cancel', 'Escape']) {
+    testDesktop('$way keeps nothing of what Steam still says', (tester) async {
+      await openMyGames(tester);
+      final hold = it.steam.hold = Completer();
+      await connectSteam(tester);
+      way == 'Cancel'
+          ? await tester.tap(button('Cancel'))
+          : await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // The answer comes while the window still fades away.
+      await tester.pump();
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(it.steamKey.saved, isNull);
+      expect(button('Connect Steam'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testDesktop('whoever shares games can stop without the switch', (
+    tester,
+  ) async {
+    await openMyGames(tester);
+    await tapOn(tester, button('Share these 2 games'));
+    await tapOn(tester, button('Close'));
+    it.settings.triesNext = false;
+    await tester.pumpAndSettle();
+    await tapOn(tester, button('My games'));
+    await tapOn(tester, button('Stop sharing'));
+    await tapOn(tester, button('Close'));
+    expect(it.api.gamesOf, isEmpty);
+    expect(it.session.hasMyGames, isFalse);
   });
 
   testDesktop('asks for the key again when Steam wants another', (
@@ -275,7 +324,7 @@ void main() {
       id: 'ann',
       username: 'ann',
       displayName: 'Ann',
-      comparesGames: false,
+      sharesGames: null,
     );
     await expectNothing(tester);
   });

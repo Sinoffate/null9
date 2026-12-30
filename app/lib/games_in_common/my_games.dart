@@ -253,6 +253,7 @@ class MyGames extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    steam?.cancel();
     super.dispose();
   }
 }

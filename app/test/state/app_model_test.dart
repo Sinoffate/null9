@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/games_in_common/steam_link.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/device_keys.dart';
@@ -28,6 +29,7 @@ void main() {
   late Settings settings;
   late FakeSecretStore deviceKey;
   late FakeSecretStore steam;
+  late FakeSteam steamApi;
   late FakeSecretStore list;
   final address = ServerAddress.parse('voice.example.org');
 
@@ -43,7 +45,7 @@ void main() {
       store: store,
       deviceKey: deviceKey,
       steamKey: steam,
-      steam: FakeSteam(),
+      steam: steamApi = FakeSteam(),
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
@@ -161,6 +163,22 @@ void main() {
       expect(steam.saved, isNull);
       expect(settings.choice<String>('my_games.steam.ann'), isNull);
       expect(app.notice, isNull);
+    });
+
+    test('is not kept if the person signs out while Steam is asked', () async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      final hold = steamApi.hold = Completer();
+      final asking = expectLater(
+        app.session!.steam!.connect(key: steamKey, profile: steamId),
+        throwsA(isA<SteamCancelled>()),
+      );
+      await pumpEventQueue();
+      await app.signOut();
+      hold.complete();
+      await asking;
+      expect(steam.saved, isNull);
+      expect(settings.choice<String>('my_games.steam.ann'), isNull);
     });
 
     test('is named when it could not be erased', () async {

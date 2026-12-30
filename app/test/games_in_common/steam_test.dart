@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -151,6 +152,8 @@ void main() {
       'https://example.org/id/ann',
       'steamcommunity.com/id/',
       'steamcommunity.com/id/a%2Fb',
+      'steamcommunity.com/id/%FF',
+      'steamcommunity.com/id/%',
       'steamcommunity.com/profiles/12',
     ]) {
       expect(() => readSteamProfile(wrong), throwsA(isA<SteamException>()));
@@ -233,6 +236,52 @@ void main() {
       expect(ann.isDue, isTrue);
       await ann.sync();
       expect(ann.isDue, isFalse);
+    });
+
+    test('does not try again by itself right after a failure', () async {
+      final ann = link()..isDaily = true;
+      await connect(ann);
+      now = now.add(const Duration(days: 2));
+      steam.failure = SteamException.offline;
+      await expectLater(ann.sync(), throwsA(SteamException.offline));
+      expect(ann.isDue, isFalse);
+      now = now.add(const Duration(days: 1));
+      expect(ann.isDue, isTrue);
+    });
+
+    test('keeps nothing once the person cancelled', () async {
+      final ann = link();
+      final hold = steam.hold = Completer();
+      final asking = expectLater(connect(ann), throwsA(isA<SteamCancelled>()));
+      await pumpEventQueue();
+      ann.cancel();
+      hold.complete();
+      await asking;
+      expect((keys.saved, ann.last), (null, null));
+
+      // Also while the key is on its way into the key store.
+      final saving = keys.hold = Completer();
+      final keeping = expectLater(connect(ann), throwsA(isA<SteamCancelled>()));
+      await pumpEventQueue();
+      expect(await ann.disconnect(), isTrue);
+      saving.complete();
+      await keeping;
+      expect((keys.saved, ann.last), (null, null));
+    });
+
+    test('disconnecting while Steam is asked leaves nothing behind', () async {
+      final ann = link();
+      await connect(ann);
+      final hold = steam.hold = Completer();
+      final asking = expectLater(
+        ann.sync(key: steamKey),
+        throwsA(isA<SteamCancelled>()),
+      );
+      await pumpEventQueue();
+      await ann.disconnect();
+      hold.complete();
+      await asking;
+      expect((keys.saved, ann.last), (null, null));
     });
 
     test('disconnecting forgets the key and the games', () async {

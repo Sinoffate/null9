@@ -1197,7 +1197,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasSoundboard: _board != null,
                           hasWhispers: _whispers != null,
                           hasGames:
-                              _session.games != null || _session.comparesGames,
+                              _session.games != null || _session.hasMyGames,
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
                           hasStatuses: _session.showsStatuses,
@@ -1595,8 +1595,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasHotkeys: _hotkeys != null,
                       hasSoundboard: _board != null,
                       hasWhispers: _whispers != null,
-                      hasGames:
-                          _session.games != null || _session.comparesGames,
+                      hasGames: _session.games != null || _session.hasMyGames,
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
                       hasStatuses: _session.showsStatuses,

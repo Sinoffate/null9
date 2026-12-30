@@ -19,23 +19,27 @@ Future<void> showMyGames(
   BuildContext context,
   Session session,
   Settings settings,
-) => showDialog<void>(
-  context: context,
-  builder: (context) => AlertDialog(
-    title: const Text('My games'),
-    content: SizedBox(
-      width: 600,
-      height: 760,
-      child: MyGamesList(session: session, settings: settings),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('My games'),
+      content: SizedBox(
+        width: 600,
+        height: 760,
+        child: MyGamesList(session: session, settings: settings),
       ),
-    ],
-  ),
-);
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+  // It says whether the person shares any, and so whether they can stop.
+  unawaited(session.loadAccount());
+}
 
 /// The part of the settings that leads there.
 class MyGamesSection extends StatelessWidget {
@@ -236,7 +240,8 @@ class _MyGamesListState extends State<MyGamesList> {
           text:
               '${_count(waiting)} turned up since you shared your list. '
               'Nobody sees ${waiting == 1 ? 'it' : 'them'} until you turn '
-              '${waiting == 1 ? 'it' : 'them'} on.',
+              '${waiting == 1 ? 'it' : 'them'} on. A game that you left out on '
+              'another device counts as new here.',
           action: OutlinedButton(
             onPressed: _isBusy ? null : () => unawaited(_do(_mine.shareNew)),
             child: Text(waiting == 1 ? 'Share it' : 'Share all'),

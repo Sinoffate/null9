@@ -524,6 +524,7 @@ class FakeNull9Api implements Null9Api {
     String? picture,
     String? Function()? joinSound,
     PersonStatus? status,
+    bool? sharesGames,
   }) => account = Account(
     id: account.id,
     username: account.username,
@@ -535,7 +536,7 @@ class FakeNull9Api implements Null9Api {
     hasJoinSounds: account.hasJoinSounds,
     status: status ?? account.status,
     hasStatuses: account.hasStatuses,
-    comparesGames: account.comparesGames,
+    sharesGames: sharesGames ?? account.sharesGames,
   );
 
   /// Every status that was sent, in order.
@@ -569,12 +570,17 @@ class FakeNull9Api implements Null9Api {
         if (!remove.contains(game.name)) game,
       ...add,
     ];
+    _changeMe(
+      picture: account.picture,
+      sharesGames: gamesOf[account.id]!.isNotEmpty,
+    );
   }
 
   @override
   Future<void> stopSharingGames() async {
     _check('stop sharing games');
     gamesOf.remove(account.id);
+    _changeMe(picture: account.picture, sharesGames: false);
   }
 
   @override

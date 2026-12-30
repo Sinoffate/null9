@@ -1159,7 +1159,10 @@ class Session extends ChangeNotifier {
   bool get showsStatuses => triesNext && account.hasStatuses;
 
   /// Whether the person can compare games with others. The server may be too old for that.
-  bool get comparesGames => triesNext && account.comparesGames;
+  bool get comparesGames => triesNext && account.sharesGames != null;
+
+  /// Whether the person gets to their own games. Whoever shares them can always stop.
+  bool get hasMyGames => comparesGames || (account.sharesGames ?? false);
 
   /// What someone on the server on screen says about themselves, as others see it.
   PersonStatus statusOf(String userId) {
@@ -1342,7 +1345,7 @@ class Session extends ChangeNotifier {
     // everything is asked for again that shows what a server can do.
     if (_wasReady) {
       _reconnections.add(null);
-      unawaited(_loadAccount());
+      unawaited(loadAccount());
       _members.keys.forEach(_loadMembers);
     }
     // Reads on other devices are not repeated after a lost connection.
@@ -1394,7 +1397,7 @@ class Session extends ChangeNotifier {
         unawaited(_loadMembers(serverId));
         if (event.userId case final userId?) {
           _profileChanges.add(userId);
-          if (userId == account.id) unawaited(_loadAccount());
+          if (userId == account.id) unawaited(loadAccount());
         }
       case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
@@ -1602,8 +1605,9 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Another device of the person, or a newer server, may have changed it.
-  Future<void> _loadAccount() async {
+  /// Something else than [changeProfile] may have changed it, such as another device or a newer
+  /// server.
+  Future<void> loadAccount() async {
     try {
       _setAccount(await api.me());
     } on ApiException {

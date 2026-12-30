@@ -68,6 +68,7 @@ The project owner chose on 30 December 2026 that everyone uses a key of their ow
 - **The list is read when the person asks for it:** on connecting, on "Sync now", and if they turn
   that on, when they open "My games", at most once a day. Steam's [terms](https://steamcommunity.com/dev/apiterms) allow no other
   reading.
+- **Cancelling, disconnecting or signing out** while Steam is asked keeps nothing of its answer.
 - **Signing out of Null9** deletes the key and the list from Steam on that device. The key belongs to
   the account that connected it, so someone else who signs in there can't use it.
 - **The list from Steam** is kept in the app's settings on the device, which are not encrypted. The
@@ -91,7 +92,9 @@ less work for each person, but the server would know everyone's Steam account an
 - **Comparing shows only games that at least two of the picked people have.** There is no page
   with someone's whole list. Someone who claims to have every game could still find out most of
   another person's shared list, so the app doesn't promise that it is hidden.
-- Which stores someone uses, their Steam account and their time played are never shown.
+- Which stores someone uses, their Steam account and their time played are never shown. The server
+  uses Steam's number to compare, and leaves it out of its answer.
+- **Whoever shares games can always stop,** also with "Try what is coming in 0.5.0" turned off.
 
 ## What the server keeps
 

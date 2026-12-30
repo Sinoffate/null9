@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/games_in_common/steam.dart';
 
@@ -11,6 +13,9 @@ class FakeSteam implements SteamApi {
     SharedGame('Deep Space', steamApp: 8),
   ];
   SteamException? failure;
+
+  /// Holds back every list of games until it completes.
+  Completer<void>? hold;
 
   /// The keys that came with each question.
   final keys = <String>[];
@@ -26,6 +31,7 @@ class FakeSteam implements SteamApi {
     required String key,
   }) async {
     _check(key);
+    await hold?.future;
     return [...games];
   }
 

@@ -61,7 +61,7 @@ final gamesPage = SettingsPage(
   Icons.sports_esports_outlined,
   (settings, session, _) => ActivityPage(
     games: session.games,
-    above: session.comparesGames
+    above: session.hasMyGames
         ? MyGamesSection(session: session, settings: settings)
         : null,
   ),

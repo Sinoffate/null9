@@ -162,7 +162,9 @@ String readSteamKey(String text) {
   final address = Uri.tryParse(
     trimmed.contains('://') ? trimmed : 'https://$trimmed',
   );
+  // No profile has signs that need a percent sign, and a wrong one could not be read.
   if (address != null &&
+      !address.path.contains('%') &&
       (address.host == 'steamcommunity.com' ||
           address.host == 'www.steamcommunity.com')) {
     switch (address.pathSegments) {

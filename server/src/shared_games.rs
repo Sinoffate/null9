@@ -160,6 +160,8 @@ pub struct Comparison {
 #[derive(Debug, PartialEq, Serialize)]
 struct Common {
     name: String,
+    /// Not told, because it can show that one of the others has it on Steam.
+    #[serde(skip)]
     steam_app: Option<i64>,
     /// Who has it: two people or more.
     user_ids: BTreeSet<Uuid>,

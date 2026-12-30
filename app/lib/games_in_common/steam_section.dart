@@ -25,6 +25,9 @@ class _SteamSectionState extends State<SteamSection> {
   bool _isBusy = false;
   String? _problem;
 
+  /// Whether the key store forgot the key, after the person disconnected.
+  bool? _isKeyGone;
+
   SteamLink get _steam => widget.steam;
 
   @override
@@ -42,6 +45,8 @@ class _SteamSectionState extends State<SteamSection> {
     var needsKey = false;
     try {
       await _steam.sync();
+    } on SteamCancelled {
+      // Nobody waits for it any more.
     } on SteamKeyNeeded {
       needsKey = true;
     } on SteamException catch (error) {
@@ -66,34 +71,24 @@ class _SteamSectionState extends State<SteamSection> {
       builder: (_) => _SteamDialog(steam: _steam, isConnected: isConnected),
     );
     if (!mounted || isKept == null) return;
-    setState(
-      () => _problem = isKept
+    setState(() {
+      _isKeyGone = null;
+      _problem = isKept
           ? null
           : 'This system has no working key store, so Null9 did not keep the '
-                'key and asks for it each time.',
-    );
+                'key and asks for it each time.';
+    });
     widget.onChanged();
   }
 
   Future<void> _disconnect() async {
     final isGone = await _steam.disconnect();
     if (!mounted) return;
-    setState(
-      () => _problem = isGone
-          ? null
-          : "The key could not be erased from the system's key store. Cancel it "
-                "on Steam's page.",
-    );
+    setState(() {
+      _isKeyGone = isGone;
+      _problem = null;
+    });
     widget.onChanged();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: const Text('Null9 forgot the key. Steam still accepts it.'),
-        action: SnackBarAction(
-          label: 'Cancel it on Steam',
-          onPressed: () => unawaited(openInBrowser(steamKeyPage)),
-        ),
-      ),
-    );
   }
 
   @override
@@ -107,6 +102,21 @@ class _SteamSectionState extends State<SteamSection> {
             '${last.games.length} games on your Steam account, read on '
             '${dayInWords(last.at)}. What you share stays shared if you '
             'disconnect.',
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_isKeyGone case final isGone?) ...[
+          Note(
+            text: isGone
+                ? 'Null9 forgot the key. Steam accepts it until you cancel it '
+                      'there.'
+                : "The key could not be erased from the system's key store. "
+                      'Cancel it on Steam, so that it no longer works.',
+            isBelow: true,
+            action: OutlinedButton(
+              onPressed: () => unawaited(openInBrowser(steamKeyPage)),
+              child: const Text('Cancel it on Steam'),
+            ),
           ),
           const SizedBox(height: 12),
         ],
@@ -192,11 +202,16 @@ class _SteamDialogState extends State<_SteamDialog> {
           profile: _profile.text,
         );
       }
+    } on SteamCancelled {
+      return;
     } on SteamException catch (error) {
       problem = error.message;
     }
     if (!mounted) return;
-    if (isKept != null) return Navigator.pop(context, isKept);
+    if (isKept != null) {
+      _isBusy = false;
+      return Navigator.pop(context, isKept);
+    }
     setState(() {
       _isBusy = false;
       _problem = problem;
@@ -204,7 +219,15 @@ class _SteamDialogState extends State<_SteamDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => PopScope(
+    // However it closes, and before it has faded away.
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop && _isBusy) widget.steam.cancel();
+    },
+    child: _window(),
+  );
+
+  Widget _window() => AlertDialog(
     title: Text(widget.isConnected ? 'Your Steam key' : 'Connect Steam'),
     scrollable: true,
     content: SizedBox(

@@ -112,7 +112,7 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
-            games_changes: Bucket::new(20.0, 0.1),
+            games_changes: Bucket::new(60.0, 0.5),
             // Slow, because each time says something about what others have.
             games_compared: Bucket::new(10.0, 0.1),
             pokes: Bucket::new(10.0, 0.2),

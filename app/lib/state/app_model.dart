@@ -324,6 +324,7 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
+    closing.steam?.cancel();
     // Nobody has to connect Steam to sign out, so that asks nothing of the key store.
     final steamKey = _steamKey?.wasSaved ?? false ? _steamKey : null;
     if (isByPerson) SteamLink.forget(settings, closing.account.id);
