@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../quick_switcher/call_spots.dart';
 import '../screens/call_bar.dart';
 import '../theme/palette.dart';
 import 'interface_host.dart';
@@ -31,39 +32,42 @@ class CallDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final channel = host.session.callChannel;
-    return ColoredBox(
-      color: palette.bar,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 350,
-              child: SingleChildScrollView(
-                child: host.callBar(hasButtons: false),
-              ),
-            ),
-            Expanded(
-              child: channel == null
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: _buttons(context, palette, channel),
-                      ),
-                    ),
-            ),
-            const SizedBox(width: 12),
-          ],
-        ),
-      ),
-    );
+    return CallSpot(child: _dock(context, palette, channel));
   }
+
+  Widget _dock(BuildContext context, Palette palette, Channel? channel) =>
+      ColoredBox(
+        color: palette.bar,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 350,
+                child: SingleChildScrollView(
+                  child: host.callBar(hasButtons: false),
+                ),
+              ),
+              Expanded(
+                child: channel == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: _buttons(context, palette, channel),
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+            ],
+          ),
+        ),
+      );
 
   List<Widget> _buttons(
     BuildContext context,

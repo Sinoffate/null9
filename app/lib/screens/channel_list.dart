@@ -850,7 +850,7 @@ class _ChannelListState extends State<ChannelList> {
               ? palette.listText
               : palette.listMuted,
           trailing: server.mentionedThreads > 0
-              ? _Badge(server.mentionedThreads)
+              ? CountBadge(server.mentionedThreads)
               : null,
           onTap: widget.onThreads,
         ),
@@ -968,7 +968,7 @@ class SectionHeading extends StatelessWidget {
               ],
             ),
           ),
-          if (mentions > 0) _Badge(mentions),
+          if (mentions > 0) CountBadge(mentions),
           if (onTap != null)
             Icon(
               isClosed ? Icons.expand_more : Icons.expand_less,
@@ -1098,7 +1098,7 @@ class _ChannelRow extends StatelessWidget {
       isSelected: isSelected,
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
-          ? _Badge(channel.mentions)
+          ? CountBadge(channel.mentions)
           : isJoining && temporary != null
           ? status('Joining…')
           : isRecorded
@@ -1509,8 +1509,9 @@ class _CallerRow extends StatelessWidget {
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.count);
+/// How often this person was mentioned somewhere.
+class CountBadge extends StatelessWidget {
+  const CountBadge(this.count, {super.key});
 
   final int count;
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -10,17 +12,25 @@ import 'parts.dart';
 
 /// Finds messages and replies on the server on screen.
 class SearchView extends StatefulWidget {
-  const SearchView({super.key, required this.session, required this.onOpen});
+  const SearchView({
+    super.key,
+    required this.session,
+    required this.onOpen,
+    this.words = '',
+  });
 
   final Session session;
   final Future<void> Function(Message message) onOpen;
+
+  /// What it looks for at once. Empty to wait for someone to type.
+  final String words;
 
   @override
   State<SearchView> createState() => _SearchViewState();
 }
 
 class _SearchViewState extends State<SearchView> {
-  final _field = TextEditingController();
+  late final _field = TextEditingController(text: widget.words);
 
   /// What the results are for.
   String _query = '';
@@ -31,6 +41,12 @@ class _SearchViewState extends State<SearchView> {
 
   /// Counts the searches, so that a slow answer can't replace a newer one.
   int _search = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
 
   @override
   void dispose() {

@@ -20,6 +20,7 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
+    this.hasSwitcher = false,
   });
 
   final Hotkeys hotkeys;
@@ -33,6 +34,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
+
+  /// Whether the key for searching opens the quick switcher.
+  final bool hasSwitcher;
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -82,11 +86,14 @@ class _HotkeySettingsState extends State<HotkeySettings> {
   }
 
   /// The saved keys don't know what a sound or a whisper is called.
-  String _titleOf(HotkeyUse use) => [
-    ...widget.sounds,
-    ...widget.whispers,
-    use,
-  ].firstWhere((one) => one == use).title;
+  String _titleOf(HotkeyUse use) =>
+      use == HotkeyAction.search && widget.hasSwitcher
+      ? 'Jump to a channel or person'
+      : [
+          ...widget.sounds,
+          ...widget.whispers,
+          use,
+        ].firstWhere((one) => one == use).title;
 
   void _wait(HotkeyUse action) {
     _hotkeys.beginChoosing(_onTaken);
@@ -183,7 +190,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     final action = _waiting!;
     final hotkey = _waitingFor(trigger, _withHeld(trigger));
     if (trigger is HoldButton && action.reach == HotkeyReach.app) {
-      return _refuse('${action.title} only takes keys. Press one.');
+      return _refuse('${_titleOf(action)} only takes keys. Press one.');
     }
     if (_onWayland && action.reach == HotkeyReach.call) {
       if (trigger is! HoldKey || trigger.shortcutName == null) {
@@ -264,10 +271,11 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Reset hotkeys?'),
-        content: const Text(
+        content: Text(
           'Everything in a call, your whispers and your sounds will have no key. '
-          'Next channel, previous channel and search go back to Alt + Down, Alt + Up and '
-          'Ctrl + K. Push to talk stays as it is.',
+          'Next channel, previous channel and '
+          '${widget.hasSwitcher ? 'jumping to a channel or person' : 'search'} '
+          'go back to Alt + Down, Alt + Up and Ctrl + K. Push to talk stays as it is.',
         ),
         actions: [
           TextButton(
@@ -401,12 +409,12 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Row(
             spacing: 8,
             children: [
-              Expanded(child: Text(action.title)),
+              Expanded(child: Text(_titleOf(action))),
               Text(shown, style: key == null ? muted : null),
               _button(
                 key == null
-                    ? 'Set a key for ${action.title}'
-                    : 'Change the key for ${action.title}',
+                    ? 'Set a key for ${_titleOf(action)}'
+                    : 'Change the key for ${_titleOf(action)}',
                 (name) => TextButton(
                   focusNode: _buttonOf(action),
                   onPressed: () => _wait(action),
@@ -422,7 +430,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                 child: key == null
                     ? null
                     : _button(
-                        'Clear the key for ${action.title}',
+                        'Clear the key for ${_titleOf(action)}',
                         (name) => IconButton(
                           onPressed: () => _keep(action, null),
                           icon: Icon(Icons.close, semanticLabel: name),

@@ -25,6 +25,11 @@ import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
+import '../profiles/profile_window.dart';
+import '../quick_switcher/call_spots.dart';
+import '../quick_switcher/places.dart';
+import '../quick_switcher/quick_switcher.dart';
+import '../quick_switcher/visited.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
@@ -136,6 +141,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final Recordings _recordings;
   late final Beside _beside;
 
+  late final VisitedPlaces _visited;
+  final _callSpots = CallSpots();
+
+  /// The quick switcher while it is open.
+  QuickSwitcherRoute? _switcher;
+
+  /// What the search looks for from the start, and how often that was set.
+  var _searchWords = '';
+  var _searches = 0;
+
   /// Null on a phone, which has no keys to hold.
   Whispers? _whispers;
 
@@ -222,6 +237,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       output: widget.app.voiceOutput,
     );
     _beside = Beside(_session, widget.settings);
+    _visited = VisitedPlaces(_session, widget.settings);
     if (widget.app.idleTime case final idleTime?) {
       _away = AwayWatch(
         session: _session,
@@ -327,6 +343,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _board?.dispose();
     _voicePlayer.dispose();
     _beside.dispose();
+    _visited.dispose();
+    // Nobody who signed out may still look through it. The navigator can't change right now.
+    if (_switcher case final switcher?) {
+      scheduleMicrotask(() {
+        if (switcher.isActive) switcher.navigator?.removeRoute(switcher);
+      });
+    }
     super.dispose();
   }
 
@@ -407,7 +430,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case HotkeyAction.previousChannel:
         _openNeighbour(-1);
       case HotkeyAction.search:
-        if (_isInFront && _session.server != null) _show(_Pane.search);
+        if (_switcher case final switcher?) {
+          if (switcher.isCurrent) Navigator.of(context).pop();
+        } else if (_isInFront) {
+          _search(isQuick: true);
+        }
     }
   }
 
@@ -442,6 +469,95 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _show(_Pane pane) => setState(() => _pane = pane);
+
+  /// Opens the quick switcher if [isQuick], for those who have it, and else the search for
+  /// messages.
+  void _search({required bool isQuick}) {
+    if (isQuick && widget.settings.triesLater) {
+      unawaited(_openSwitcher());
+    } else if (_session.server != null) {
+      _searchFor('');
+    }
+  }
+
+  void _searchFor(String words) => setState(() {
+    if (words.isNotEmpty || _searchWords.isNotEmpty) _searches++;
+    _searchWords = words;
+    _pane = _Pane.search;
+  });
+
+  Future<void> _openSwitcher() async {
+    if (_switcher != null || _session.servers.isEmpty) return;
+    // An edge bar has no room for it.
+    final leavesBar =
+        !_isNormalForNow &&
+        (chosenInterface(widget.settings)?.isEdgeBar ?? false);
+    if (leavesBar) setState(() => _isNormalForNow = true);
+    final switcher = _switcher = QuickSwitcherRoute(
+      session: _session,
+      visited: _visited,
+      levels: () => widget.notifications.store.settings.value,
+      spots: _callSpots,
+    );
+    final choice = await Navigator.of(context).push(switcher);
+    _switcher = null;
+    if (!mounted) return;
+    switch (choice) {
+      case null:
+        if (leavesBar) setState(() => _isNormalForNow = false);
+      case SearchFor(:final words):
+        if (_session.server != null) _searchFor(words);
+      case JoinPlace(:final place):
+        await _goToChannel(place, joins: true);
+      case OpenPlace(:final ChannelPlace place):
+        await _goToChannel(place, joins: false);
+      case OpenPlace(place: final StreamPlace place):
+        _goToStream(place.stream);
+      case OpenPlace(place: final PersonPlace place):
+        _visited.add(place.key);
+        if (!_goToServer(place.serverId)) return;
+        await showProfile(context, place.person.id);
+    }
+  }
+
+  /// False if the person is not on it any more.
+  bool _goToServer(String serverId) {
+    if (_session.loadedServer(serverId) == null) return false;
+    if (_session.serverId != serverId) _session.selectServer(serverId);
+    return true;
+  }
+
+  /// Joins only if the person may, and always asks before that ends a share.
+  Future<void> _goToChannel(ChannelPlace place, {required bool joins}) async {
+    final channel = _session.loadedChannel(place.channel.id);
+    if (channel == null) return;
+    final joinsNow = joins && _session.canJoin(channel);
+    if (joinsNow) {
+      if (!await joinCall(context, _session, channel) || !mounted) return;
+    }
+    if (!_goToServer(place.serverId)) return;
+    // The interfaces show who is in a call, but no channel that nobody joined and no button
+    // to hold.
+    final voice = _session.voice;
+    if (channel.kind == ChannelKind.voice &&
+        (!joinsNow ||
+            voice.usesButton && voice.settings.mode == VoiceMode.pushToTalk)) {
+      _isNormalForNow = true;
+    }
+    _open(channel);
+  }
+
+  /// Watches it if the person may. That opens no microphone.
+  void _goToStream(Message stream) {
+    final channel = _session.loadedChannel(stream.channelId);
+    if (channel == null) return;
+    if (stream.authorId != _session.account.id &&
+        _session.mayWatchIn(channel) &&
+        _watching.canWatchStream(channel.id, stream.id)) {
+      _watchStream(stream);
+    }
+    _openStream(stream);
+  }
 
   void _showChannel() => setState(() {
     _isChannelOpen = true;
@@ -662,22 +778,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isCallOpen = true,
     bool isStreamOpen = false,
     bool hasButtons = true,
-  }) => CallBar(
-    session: _session,
-    settings: widget.settings,
-    priority: _priority,
-    recordings: _recordings,
-    whispers: _whispers,
-    onOpen: _openCall,
-    onWatch: _openWatched,
-    onSoundboard: _board == null ? null : _toggleBoard,
-    soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
-    isPhone: isPhone,
-    isTyping: isTyping,
-    isLow: isLow,
-    isCallOpen: isCallOpen,
-    isStreamOpen: isStreamOpen,
-    hasButtons: hasButtons,
+  }) => CallSpot(
+    child: CallBar(
+      session: _session,
+      settings: widget.settings,
+      priority: _priority,
+      recordings: _recordings,
+      whispers: _whispers,
+      onOpen: _openCall,
+      onWatch: _openWatched,
+      onSoundboard: _board == null ? null : _toggleBoard,
+      soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
+      isPhone: isPhone,
+      isTyping: isTyping,
+      isLow: isLow,
+      isCallOpen: isCallOpen,
+      isStreamOpen: isStreamOpen,
+      hasButtons: hasButtons,
+    ),
   );
 
   Future<void> _openMessage(Message message) async {
@@ -1083,9 +1201,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'Search',
         'in $name',
         SearchView(
-          key: ValueKey(_session.serverId),
+          key: ValueKey((_session.serverId, _searches)),
           session: _session,
           onOpen: _openMessage,
+          words: _searchWords,
         ),
       ),
       _Pane.settings when page != null => (
@@ -1242,7 +1361,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
               onStreamerMode: () => _showSettings(streamerPage),
-              onSearch: () => _show(_Pane.search),
+              onSearch: () => _search(isQuick: true),
               isPhone: true,
             )
           else
@@ -1309,10 +1428,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   InterfaceGuard(
                     key: ValueKey(strip.id),
                     onBroken: () => _isBroken(strip),
-                    child: Builder(
-                      builder: (context) => strip.phone!.build(
-                        context,
-                        _hostFor(strip, isPhone: true),
+                    child: CallSpot(
+                      child: Builder(
+                        builder: (context) => strip.phone!.build(
+                          context,
+                          _hostFor(strip, isPhone: true),
+                        ),
                       ),
                     ),
                   ),
@@ -1422,7 +1543,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : _open(channel),
       openCall: _openCall,
       openPage: (page) => switch (page) {
-        InterfacePage.search => _show(_Pane.search),
+        InterfacePage.search => _search(isQuick: isPhone),
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
@@ -1622,7 +1743,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : () => _openSettings(isPhone: false),
           onStreamerMode: () => _showSettings(streamerPage),
           areSettingsOpen: _pane == _Pane.settings,
-          onSearch: () => _show(_Pane.search),
+          onSearch: () => _search(isQuick: false),
+          // The button looks for messages, and the key for places.
+          switcherKey: widget.settings.triesLater
+              ? _hotkeys?.choices[HotkeyAction.search]?.label
+              : null,
           onServer: _closePane,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
@@ -1688,86 +1813,89 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final palette = context.palette;
     _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      body: ListenableBuilder(
-        listenable: Listenable.merge([_session, widget.settings]),
-        builder: (context, _) => ServerNavigation(
-          open: _openServer,
-          child: VoiceMessageScope(
-            isOn: widget.settings.triesNext,
-            voice: _session.voice,
-            player: _voicePlayer,
-            child: SoundboardScope(
-              board: _board,
-              hotkeys: _hotkeys,
-              child: WhisperScope(
-                whispers: _whispers,
-                child: CallPlaces(
-                  session: _session,
-                  priority: _priority,
-                  recordings: _recordings,
+      body: CallSpotScope(
+        spots: _callSpots,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_session, widget.settings]),
+          builder: (context, _) => ServerNavigation(
+            open: _openServer,
+            child: VoiceMessageScope(
+              isOn: widget.settings.triesNext,
+              voice: _session.voice,
+              player: _voicePlayer,
+              child: SoundboardScope(
+                board: _board,
+                hotkeys: _hotkeys,
+                child: WhisperScope(
                   whispers: _whispers,
-                  settings: widget.settings,
-                  openCall: _openCall,
-                  openVerified: _openVerified,
-                  watch: _watch,
-                  openWatched: _openWatched,
-                  openStream: (id) {
-                    if (_session.streams.find(id) case final stream?) {
-                      _openStream(stream);
-                    }
-                  },
-                  child: LeftBehindQuestion(
+                  child: CallPlaces(
                     session: _session,
-                    child: LayoutBuilder(
-                      key: _inside,
-                      builder: (context, box) {
-                        _session.hasRoomForThread = box.maxWidth >= 1040;
-                        final isNarrow = box.maxWidth < phoneWidth;
-                        if (usesPhoneInterfaces) {
-                          final chosen = chosenInterface(widget.settings);
-                          if (chosen != null && chosen != _broken) {
-                            final isInSettings =
-                                _pane == _Pane.settings ||
-                                _pane == _Pane.server;
-                            // On a tablet the settings stay as they are, also while someone
-                            // tries one interface after the other in them.
-                            return isInSettings && !isNarrow
-                                ? _desktop(palette, box.maxWidth)
-                                : _phone(palette, chosen);
+                    priority: _priority,
+                    recordings: _recordings,
+                    whispers: _whispers,
+                    settings: widget.settings,
+                    openCall: _openCall,
+                    openVerified: _openVerified,
+                    watch: _watch,
+                    openWatched: _openWatched,
+                    openStream: (id) {
+                      if (_session.streams.find(id) case final stream?) {
+                        _openStream(stream);
+                      }
+                    },
+                    child: LeftBehindQuestion(
+                      session: _session,
+                      child: LayoutBuilder(
+                        key: _inside,
+                        builder: (context, box) {
+                          _session.hasRoomForThread = box.maxWidth >= 1040;
+                          final isNarrow = box.maxWidth < phoneWidth;
+                          if (usesPhoneInterfaces) {
+                            final chosen = chosenInterface(widget.settings);
+                            if (chosen != null && chosen != _broken) {
+                              final isInSettings =
+                                  _pane == _Pane.settings ||
+                                  _pane == _Pane.server;
+                              // On a tablet the settings stay as they are, also while someone
+                              // tries one interface after the other in them.
+                              return isInSettings && !isNarrow
+                                  ? _desktop(palette, box.maxWidth)
+                                  : _phone(palette, chosen);
+                            }
                           }
-                        }
-                        final (shown, chosen) = _interfaceFor(box.biggest);
-                        if (shown != null) {
-                          _isEdgeBack = shown.isEdgeBar;
-                          return _interface(palette, shown, box.biggest);
-                        }
-                        if (_isEdgeBack && box.maxWidth < 300) {
-                          return _EdgeGoesBack(
-                            onLate: () => setState(() => _isEdgeBack = false),
+                          final (shown, chosen) = _interfaceFor(box.biggest);
+                          if (shown != null) {
+                            _isEdgeBack = shown.isEdgeBar;
+                            return _interface(palette, shown, box.biggest);
+                          }
+                          if (_isEdgeBack && box.maxWidth < 300) {
+                            return _EdgeGoesBack(
+                              onLate: () => setState(() => _isEdgeBack = false),
+                            );
+                          }
+                          _isEdgeBack = false;
+                          if (isNarrow) return _phone(palette);
+                          final normal = _desktop(palette, box.maxWidth);
+                          // While a server loads or can't be reached, it says so itself.
+                          if (chosen == null ||
+                              chosen != _broken &&
+                                  (_session.server == null ||
+                                      _session.problem != null)) {
+                            return normal;
+                          }
+                          return Column(
+                            children: [
+                              NormalForNow(
+                                interface: chosen,
+                                problem: chosen == _broken ? _whyBroken : null,
+                                fits: _fits(chosen, box.biggest),
+                                onBack: _backToInterface,
+                              ),
+                              Expanded(child: normal),
+                            ],
                           );
-                        }
-                        _isEdgeBack = false;
-                        if (isNarrow) return _phone(palette);
-                        final normal = _desktop(palette, box.maxWidth);
-                        // While a server loads or can't be reached, it says so itself.
-                        if (chosen == null ||
-                            chosen != _broken &&
-                                (_session.server == null ||
-                                    _session.problem != null)) {
-                          return normal;
-                        }
-                        return Column(
-                          children: [
-                            NormalForNow(
-                              interface: chosen,
-                              problem: chosen == _broken ? _whyBroken : null,
-                              fits: _fits(chosen, box.biggest),
-                              onBack: _backToInterface,
-                            ),
-                            Expanded(child: normal),
-                          ],
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -1877,6 +2005,7 @@ class _TopBar extends StatelessWidget {
     required this.onSettings,
     required this.onStreamerMode,
     required this.onSearch,
+    this.switcherKey,
     this.onServer,
     this.onPeople,
     this.arePeopleOpen = false,
@@ -1891,6 +2020,9 @@ class _TopBar extends StatelessWidget {
   /// Opens the page about streamer mode.
   final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
+
+  /// The key that opens the quick switcher. Null for people who don't have it.
+  final String? switcherKey;
 
   /// Called when a server is chosen.
   final VoidCallback? onServer;
@@ -1949,7 +2081,10 @@ class _TopBar extends StatelessWidget {
               ),
             if (session.server != null) ...[
               IconButton(
-                tooltip: 'Search',
+                tooltip: switcherKey == null
+                    ? 'Search'
+                    : 'Search messages\n'
+                          '$switcherKey jumps to a channel or person',
                 color: palette.listText,
                 onPressed: onSearch,
                 icon: const Icon(Icons.search),

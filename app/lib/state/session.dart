@@ -281,6 +281,9 @@ class Session extends ChangeNotifier {
         null => false,
       };
 
+  /// Any server that this person is on. Null until it has loaded.
+  ServerDetails? loadedServer(String id) => _details[id];
+
   /// The channel with [id] on the server on screen, or null.
   Channel? channelHere(String? id) => _channel(server, id);
 
@@ -439,6 +442,10 @@ class Session extends ChangeNotifier {
       (a, b) =>
           a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
     );
+
+  /// Everyone on any server that this person is on, in no order.
+  Iterable<Member> membersOn(String serverId) =>
+      _members[serverId]?.values ?? const [];
 
   /// Null for someone who is not on the server on screen.
   Member? memberOf(String userId) => _members[_serverId]?[userId];
@@ -1153,18 +1160,20 @@ class Session extends ChangeNotifier {
   /// Whether the person sees and sets statuses. The server may be too old for them.
   bool get showsStatuses => triesNext && account.hasStatuses;
 
-  /// What someone on the server on screen says about themselves, as others see it.
-  PersonStatus statusOf(String userId) {
+  /// What someone says about themselves, as others see it, on the server on screen or on
+  /// [serverId].
+  PersonStatus statusOf(String userId, {String? serverId}) {
     if (!triesNext) return const PersonStatus();
+    final id = serverId ?? _serverId;
     final status = userId == account.id
         ? account.status
-        : memberOf(userId)?.status ?? const PersonStatus();
+        : _members[id]?[userId]?.status ?? const PersonStatus();
     // Whoever is offline is neither away nor silent.
-    if (!isOnline(userId)) {
+    if (!(_online[id]?.contains(userId) ?? false)) {
       return status.having(Availability.online);
     }
     return status.availability == Availability.online &&
-            (_idle[_serverId]?.contains(userId) ?? false)
+            (_idle[id]?.contains(userId) ?? false)
         ? status.having(Availability.away)
         : status;
   }
@@ -1205,9 +1214,9 @@ class Session extends ChangeNotifier {
       ?.where((id) => _members[_serverId]?.containsKey(id) ?? false)
       .length;
 
-  /// Who is in the call in a channel of the server on screen.
-  Map<String, Caller> callers(String channelId) =>
-      _calls[_serverId]?[channelId] ?? const {};
+  /// Who is in the call in a channel of the server on screen, or of [serverId].
+  Map<String, Caller> callers(String channelId, {String? serverId}) =>
+      _calls[serverId ?? _serverId]?[channelId] ?? const {};
 
   /// The user ids in every call on a server, by channel.
   Map<String, Iterable<String>> peopleInCalls(String serverId) => {
@@ -1730,7 +1739,7 @@ class Session extends ChangeNotifier {
       channel.kind == ChannelKind.voice &&
       channel.may('connect') &&
       !channel.isTakenOut &&
-      server?.timedOutUntil == null &&
+      _details[_serverOf(channel.id)]?.timedOutUntil == null &&
       _callChannelId != channel.id &&
       !isJoining(channel);
 
