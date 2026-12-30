@@ -148,6 +148,9 @@ class _Host implements WatchHost {
 
   @override
   Set<ShareFormat> playableFormats = const {};
+  @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
 
   @override
   void send(Map<String, Object?> message) => sent.add(message);
@@ -861,6 +864,25 @@ void main() {
       host.playableFormats = {ShareFormat.av1};
       watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
       expect(host.sent.single['formats'], ['av1']);
+    });
+
+    testWatching('asks again without a format that it could not play', (
+      _,
+    ) async {
+      host.playableFormats = {ShareFormat.av1};
+      open();
+      // This one was not said to be playable, so asking again would change nothing.
+      watch.cannotPlay(ShareFormat.h265);
+      expect(host.sent, isEmpty);
+      watch.cannotPlay(ShareFormat.av1);
+      expect(watch.mayReceive, isFalse);
+      expect(host.sent.single['type'], 'watch_ask');
+      expect(host.sent.single, isNot(contains('formats')));
+      welcome();
+      expect(watch.phase, WatchPhase.watching);
+      host.sent.clear();
+      watch.cannotPlay(ShareFormat.av1);
+      expect(host.sent, isEmpty);
     });
 
     testWatching('gives up after asking 3 times again in a minute', (_) async {

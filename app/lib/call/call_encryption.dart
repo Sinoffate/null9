@@ -286,6 +286,10 @@ class CallEncryption extends E2EEManager {
   /// Runs when something this app sends is not encrypted.
   void Function()? onSendingFailed;
 
+  /// Runs when the pictures of a track can't be read any more, although they arrive, with
+  /// their codec if it is known.
+  void Function(TrackPublication publication, String? codec)? onUnreadable;
+
   /// Finds the codec of a track, or null when it stays unknown.
   @visibleForTesting
   Future<String?> Function(Track? track) readCodec = _codecInUse;
@@ -330,7 +334,11 @@ class CallEncryption extends E2EEManager {
       // The track may have gone while we waited.
       if (!_gate.isWatching(track)) continue;
       final before = isWorkingOn(publication);
+      final wasReadable = _readable.isReadable(track);
       _readable.update(track, reports, isMuted: publication.muted);
+      if (wasReadable && !_readable.isReadable(track)) {
+        onUnreadable?.call(publication, codecFromReports(reports));
+      }
       if (isWorkingOn(publication) != before) onChanged?.call();
     }
   }

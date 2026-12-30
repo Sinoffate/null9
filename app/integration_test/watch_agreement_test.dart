@@ -143,6 +143,9 @@ class _Person implements WatchHost {
   @override
   Set<ShareFormat> playableFormats = const {};
   @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
+  @override
   void send(Map<String, Object?> message) => server.send(message);
 }
 

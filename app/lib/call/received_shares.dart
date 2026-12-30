@@ -7,6 +7,7 @@ import 'call_encryption.dart';
 import 'incoming_tracks.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
+import 'share_support.dart';
 import 'watch_agreement.dart';
 
 /// Receives shares.
@@ -33,7 +34,9 @@ abstract interface class ShareConnection implements ShareReceiver {
 /// for: not a share that nobody opened, and not the voices.
 class ReceivedShares implements ShareReceiver {
   /// Sound stays off while [_isDeafened].
-  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never});
+  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never}) {
+    _encryption.onUnreadable = _unreadable;
+  }
 
   static bool _never() => false;
 
@@ -121,6 +124,19 @@ class ReceivedShares implements ShareReceiver {
   void askAgain() {
     for (final received in _open.values) {
       unawaited(received.publication.subscribe());
+    }
+  }
+
+  /// Someone who can't play a newer format gets H.264 instead, with everyone else who
+  /// watches.
+  void _unreadable(TrackPublication publication, String? codec) {
+    final format = ShareFormat.newer
+        .where((one) => codec?.toLowerCase() == 'video/${one.name}')
+        .firstOrNull;
+    if (format == null) return;
+    for (final MapEntry(key: (watch, _), value: received)
+        in _open.entries.toList()) {
+      if (received.publication == publication) watch.cannotPlay(format);
     }
   }
 

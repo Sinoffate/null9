@@ -92,7 +92,7 @@ String _partWithNvenc(String start) {
 read -r first
 case "\$first" in
 *'"encoders"'*)
-  echo '{"is":"encoders","work":["nvenc"]}'
+  echo '{"is":"encoders","work":["nvenc"],"newer":[["nvenc","av1"]]}'
   echo '{"is":"done","n":1}'
   echo '{"is":"ended","why":"stopped"}'
   ;;
@@ -223,13 +223,22 @@ class WatchPerson {
       .expand((person) => person.audioTrackPublications)
       .firstOrNull;
 
-  Future<void> share({int? maxKbps, bool withSound = false}) async {
+  Future<void> share({
+    int? maxKbps,
+    bool withSound = false,
+    ShareFormat format = ShareFormat.h264,
+  }) async {
     final source = (await service.shareSources()).first;
     await service.startShare(
       source,
       frameRate: 30,
       maxKbps: maxKbps,
       withSound: withSound,
+      encoder: EncoderChoice(
+        ShareEncoder.automatic,
+        EncoderChoice.bestPreset,
+        format,
+      ),
     );
     await until(
       'the share is sent',

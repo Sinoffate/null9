@@ -68,6 +68,8 @@ class _Host implements WatchHost {
   @override
   Set<ShareFormat> get playableFormats => const {};
   @override
+  void cannotPlay(ShareFormat format) {}
+  @override
   void send(Map<String, Object?> message) => sent.add(message);
 }
 

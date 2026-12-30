@@ -2,10 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/incoming_tracks.dart';
+import 'package:null9/call/share_support.dart';
 
 /// Checks that the media library agrees with `allowed_codecs.dart`. Needs no server.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  final allowed = {
+    'opus',
+    'vp8',
+    'h264',
+    'rtx',
+    for (final format in ShareFormat.playedHere) format.name,
+  };
 
   Set<String> codecsIn(String? sdp) => {
     for (final name in RegExp(
@@ -50,7 +59,7 @@ void main() {
     await ours.setRemoteDescription(everything);
     final answer = await ours.createAnswer();
     expect(codecsIn(answer.sdp), containsAll(['opus', 'vp8', 'rtx']));
-    expect({'opus', 'vp8', 'h264', 'rtx'}, containsAll(codecsIn(answer.sdp)));
+    expect(allowed, containsAll(codecsIn(answer.sdp)));
     await ours.setLocalDescription(answer);
     await other.setRemoteDescription(answer);
 
@@ -58,7 +67,7 @@ void main() {
     await addBoth(sender);
     final offer = await sender.createOffer();
     expect(codecsIn(offer.sdp), containsAll(['opus', 'vp8', 'rtx']));
-    expect({'opus', 'vp8', 'h264', 'rtx'}, containsAll(codecsIn(offer.sdp)));
+    expect(allowed, containsAll(codecsIn(offer.sdp)));
     await sender.setLocalDescription(offer);
   });
 

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 /// What encodes a share.
@@ -24,6 +25,12 @@ enum ShareFormat {
   /// Those that a viewer's app may not play.
   static const newer = {h265, av1};
 
+  /// The newer formats that this app can play. Our build of the media library plays AV1. The
+  /// one on Android does not, because encrypted AV1 needs steps that it lacks. See
+  /// `native/av1_frames/README.md`.
+  static final Set<ShareFormat> playedHere =
+      Platform.isWindows || Platform.isLinux ? const {av1} : const {};
+
   /// The newer formats among [names], which come from another program or app. It leaves out
   /// those that this version doesn't know.
   static Set<ShareFormat> named(Object? names) => {
@@ -34,8 +41,8 @@ enum ShareFormat {
 }
 
 /// The newer formats that this version of the app can send, on a computer whose graphics card
-/// makes them. None yet, because its media library can't carry them.
-const Set<ShareFormat> sendableFormats = {};
+/// makes them.
+const Set<ShareFormat> sendableFormats = {ShareFormat.av1};
 
 /// The encoders of the graphics card that work, the best first, each with the newer formats
 /// that it can make too.

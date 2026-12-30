@@ -46,6 +46,9 @@ abstract interface class WatchHost {
 
   /// The newer formats that this device can play now.
   Set<ShareFormat> get playableFormats;
+
+  /// It turned out that this device can't play [format].
+  void cannotPlay(ShareFormat format);
   void send(Map<String, Object?> message);
 }
 
@@ -804,6 +807,14 @@ class Watch {
 
   /// The person stops watching.
   void stop() => _finish(WatchEnd.stopped, tell: true);
+
+  /// The pictures came as [format], and could not be played. This asks again without it, and
+  /// the person who shares then sends H.264.
+  void cannotPlay(ShareFormat format) {
+    if (_end != null || !_all._host.playableFormats.contains(format)) return;
+    _all._host.cannotPlay(format);
+    _askAgain();
+  }
 
   void _ask() {
     _drop();
