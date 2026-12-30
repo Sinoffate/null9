@@ -337,17 +337,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ChannelList), findsOne);
 
-    // What is written beside the list is shown where it went.
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(CommandLine),
-        matching: find.byType(EditableText),
-      ),
-      'hello from the list',
+    // Beside the list nothing says which channel it would go to.
+    final line = find.descendant(
+      of: find.byType(CommandLine),
+      matching: find.byType(EditableText),
     );
+    await tester.enterText(line, 'hello from the list');
     await tapOn(tester, find.byTooltip('Send'));
-    expect(find.byType(ChannelList), findsNothing);
-    expect(find.text('hello from the list'), findsOne);
+    expect(find.byType(ChannelList), findsOne);
+    expect(find.textContaining('Nothing was sent'), findsOne);
+    expect(it.api.posted, isEmpty);
+    await tapOn(tester, find.text('roadmap').first);
+    expect(tester.widget<EditableText>(line).controller.text, isEmpty);
+
+    // What was begun in a channel waits there.
+    await tester.enterText(line, 'half a');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(line).controller.text, isEmpty);
+    await tapOn(tester, find.text('roadmap').first);
+    expect(tester.widget<EditableText>(line).controller.text, 'half a');
+    expect(tester.takeException(), isNull);
   });
 }
 

@@ -597,6 +597,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The call at the bottom of the screen.
   Widget _callBar({
     bool isPhone = false,
+    bool isTyping = false,
     bool isCallOpen = true,
     bool isStreamOpen = false,
     bool hasButtons = true,
@@ -611,6 +612,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     onSoundboard: _board == null ? null : _toggleBoard,
     soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
     isPhone: isPhone,
+    isTyping: isTyping,
     isCallOpen: isCallOpen,
     isStreamOpen: isStreamOpen,
     hasButtons: hasButtons,
@@ -1051,6 +1053,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Whether the keyboard of a phone takes a part of the screen. The [Scaffold] hides that
+  /// from everything in it.
+  bool _isKeyboardOpen = false;
+
   /// With [interface] in place of the list of channels, and in its colours. Null for the
   /// normal view.
   Widget _phone(Palette palette, [AppInterface? interface]) {
@@ -1135,6 +1141,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     final callBar = _callBar(
       isPhone: true,
+      isTyping: _isKeyboardOpen,
       isStreamOpen: !isList && _shownStream != null,
       isCallOpen:
           !isList &&
@@ -1552,6 +1559,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       body: ListenableBuilder(
         listenable: Listenable.merge([_session, widget.settings]),

@@ -7,6 +7,7 @@ import 'package:null9/interfaces/interface_host.dart';
 import 'package:null9/interfaces/radio/radio_look.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/recording/recording_parts.dart';
+import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
@@ -198,6 +199,38 @@ void main() {
         expect(it.settings.interface, isNull);
         expect(callOf(it), before);
       });
+
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('makes room for the keyboard, not at the cost of a sign, '
+            '$scale', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final semantics = tester.ensureSemantics();
+          await it.open(tester, size: const Size(360, 640));
+          await it.joinWorkshop(tester, {
+            'mako': {'recording': true},
+          });
+          it.calls.showRecordings(const [
+            RecordingSign(id: 't1', personId: 'mako:1'),
+          ]);
+          await tester.pumpAndSettle();
+          final before = tester.getSize(find.byType(CallBar)).height;
+          tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.getSize(find.byType(CallBar)).height,
+            lessThan(before - 40),
+          );
+          expect(find.byType(EncryptionSign).hitTestable(), findsOne);
+          expect(find.byType(RecordingPanel).hitTestable(), findsOne);
+          for (final label in ['Mute', RegExp('^Deafen'), 'Leave call']) {
+            expect(find.bySemanticsLabel(label).hitTestable(), findsOne);
+          }
+          semantics.dispose();
+        });
+      }
 
       for (final (size, scale) in [
         for (final size in _sizes) (size, 1.0),

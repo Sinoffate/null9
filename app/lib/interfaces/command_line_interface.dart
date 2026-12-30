@@ -72,9 +72,18 @@ class _CommandLineViewState extends State<CommandLineView> {
   /// From this width on, a second channel has room.
   static const _twoChannels = 1600.0;
 
-  late final _writer = LineWriter(widget.host.session);
+  late final _writer = LineWriter(
+    widget.host.session,
+    isChannelShown: widget.host.isChannelOpen,
+  );
 
   InterfaceHost get _host => widget.host;
+
+  @override
+  void didUpdateWidget(CommandLineView old) {
+    super.didUpdateWidget(old);
+    _writer.isChannelShown = _host.isChannelOpen;
+  }
 
   @override
   void dispose() {
@@ -130,10 +139,6 @@ class _CommandLineViewState extends State<CommandLineView> {
       _host.session.closeThread();
     }
     _host.closePage();
-    // Sent from the list of a phone, where the message would be out of sight.
-    if (!_host.isChannelOpen) {
-      if (_host.session.channel case final channel?) _host.open(channel);
-    }
   }
 
   void _choose(Channel channel) => _host.session.canJoin(channel)

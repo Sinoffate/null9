@@ -116,6 +116,15 @@ class _CommandLineState extends State<CommandLine> {
   void _send() {
     final channel = _session.channel;
     final timeline = _session.timeline;
+    if (!widget.writer.isChannelShown) {
+      if (_text.text.trim().isEmpty) return;
+      return setState(
+        () => _said = (
+          words: 'Open a channel first. Nothing was sent.',
+          isProblem: true,
+        ),
+      );
+    }
     if (channel == null || timeline == null || !_mayWrite(channel)) return;
     if (!sendWritten(_session, timeline, _text)) return;
     setState(
@@ -124,8 +133,10 @@ class _CommandLineState extends State<CommandLine> {
     widget.onSent();
   }
 
-  static bool _mayWrite(Channel channel) =>
-      channel.kind == ChannelKind.text && channel.may('send_messages');
+  bool _mayWrite(Channel channel) =>
+      widget.writer.isChannelShown &&
+      channel.kind == ChannelKind.text &&
+      channel.may('send_messages');
 
   KeyEventResult _onKey(KeyEvent event) {
     if (!isCommand(_text.text) || _text.value.isComposingRangeValid) {
@@ -250,6 +261,7 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     if (channel != null &&
+        widget.writer.isChannelShown &&
         channel.kind == ChannelKind.text &&
         !channel.may('send_messages')) {
       if (_session.server?.timedOutUntil case final until?) {

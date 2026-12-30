@@ -167,10 +167,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
           width: speaker,
           top: above + 14,
           height: tubes - 24,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: _title(34, maxLines: 2),
-          ),
+          child: Align(alignment: Alignment.topLeft, child: _title()),
         ),
         Positioned.fromRect(
           rect: Rect.fromLTRB(
@@ -246,7 +243,14 @@ class _RadioInterfaceState extends State<RadioInterface> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(height: header, child: _title(28, maxLines: 1)),
+                  SizedBox(
+                    height: header,
+                    // The bar above says which server this is.
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _pages(),
+                    ),
+                  ),
                   SizedBox(
                     height: tubes,
                     child: room == null ? null : _tubes(room, tubes, least: 74),
@@ -280,36 +284,32 @@ class _RadioInterfaceState extends State<RadioInterface> {
   }
 
   /// The name of the server, and the way to the other pages.
-  Widget _title(double size, {required int maxLines}) {
-    final name = Semantics(
-      header: true,
-      child: Text(
-        host.session.server?.name ?? '',
-        maxLines: maxLines,
-        overflow: TextOverflow.ellipsis,
-        style: RadioLook.title.copyWith(fontSize: size, color: RadioLook.brass),
+  Widget _title() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Flexible(
+        child: Semantics(
+          header: true,
+          child: Text(
+            host.session.server?.name ?? '',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: RadioLook.title.copyWith(
+              fontSize: 34,
+              color: RadioLook.brass,
+            ),
+          ),
+        ),
       ),
-    );
-    final pages = ScenePages(
-      host: host,
-      colour: RadioLook.cream,
-      style: RadioLook.label.copyWith(fontSize: 17),
-    );
-    return widget.isPhone
-        ? Row(
-            children: [
-              Expanded(child: name),
-              pages,
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(child: name),
-              pages,
-            ],
-          );
-  }
+      _pages(),
+    ],
+  );
+
+  Widget _pages() => ScenePages(
+    host: host,
+    colour: RadioLook.cream,
+    style: RadioLook.label.copyWith(fontSize: 17),
+  );
 
   Widget _dial(List<Channel> rooms, double at) => TuningDial(
     stations: [for (final room in rooms) _stationOf(room)],

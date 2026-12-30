@@ -208,12 +208,8 @@ class _DiveInterfaceState extends State<DiveInterface> {
             padding: const EdgeInsets.fromLTRB(18, 6, 10, 0),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    Expanded(child: _name()),
-                    _pages(),
-                  ],
-                ),
+                // The bar above says which server this is.
+                Align(alignment: Alignment.centerRight, child: _pages()),
                 const Spacer(),
                 _bottles(hasGlass: true),
                 // Deep enough for the waves to cover the lower half of the glass.

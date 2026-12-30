@@ -731,6 +731,8 @@ On Android, an interface takes the place of the list of channels.
 - The usual panel about the call stays at the bottom, in the interface's colours, with the
   encryption and the buttons to mute, deafen and leave. The app draws it below the interface, not
   as a part of it, so nothing in an interface can hide it. The warnings stand above.
+- While the keyboard is open, that panel is one line, in the normal view too. It keeps the
+  encryption, mute, deafen and leave, and whatever is wrong or being recorded.
 - After joining, the interface stays on screen. If the person holds a button to talk, the page of
   the call opens, because the button is there.
 - The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
@@ -761,7 +763,8 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
 - It uses the colours of the person's theme.
 - On a phone the list of channels or the open one stands above the line, and "Back" goes from one
   to the other. The keyboard stays closed until someone wants to write, and a "/" beside the line
-  opens the commands. A message sent beside the list opens the channel that it went to.
+  opens the commands. Beside the list, the line takes commands only, so that no message goes to
+  a channel that is not on screen.
 
 ![The command line on a phone, with a channel open](android-command-line.png)
 
