@@ -110,7 +110,8 @@ Also build and run `target/through` in `tests/blur/`, as its README says.
 For changes in `tests/extensions/`, run the same four there, also with `--release`. They need
 no database.
 
-For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
+For changes in `app/terminal_part/`, run the same four there for the whole workspace, as above, after
+`cargo build --examples`. They need no database. After a change in its `picture/`, also run those of `call-keys/`.
 
 For changes in `app/words_part/`, run the same four there, with `--release` for clippy and the
 tests. They need no database, but CMake and a C++ compiler, and download Tesseract.

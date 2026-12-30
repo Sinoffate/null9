@@ -38,14 +38,14 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Check for mistakes
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # As in the app, where a program ends at once when something goes wrong in it.
       - name: Build
-        run: cargo build --release --locked --all-targets
+        run: cargo build --release --locked --workspace --all-targets
       - name: Test
-        run: cargo test --release --locked --no-fail-fast
+        run: cargo test --release --locked --workspace --no-fail-fast
 
   dependencies:
     runs-on: ubuntu-24.04

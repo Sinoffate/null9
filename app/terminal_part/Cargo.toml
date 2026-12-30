@@ -7,12 +7,12 @@ publish = false
 [dependencies]
 # Without serde, which it only needs to save its settings.
 alacritty_terminal = { version = "0.26.0", default-features = false }
+null9-terminal-picture = { path = "picture" }
 libc = "0.2.189"
 # The library waits with it, and we wait for the same things.
 polling = "3.11.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
-unicode-width = "0.2.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
@@ -32,6 +32,7 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [workspace]
+members = ["picture"]
 
 [profile.release]
 panic = "abort"

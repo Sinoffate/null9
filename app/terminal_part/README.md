@@ -15,7 +15,7 @@ stranger.
 | `src/run.rs` | Starts the shell, does what the app says, and ends |
 | `src/screen.rs` | The screen, what each side has seen of it, and what the call may see |
 | `src/old_text.rs` | Notices when Windows brings back text from a pause without saying so |
-| `src/picture.rs` | The format of the rows, and the reader that checks every value |
+| `picture/` | The format of the rows, and the reader that checks every value |
 | `src/answers.rs` | The few answers that programs in the shell get |
 | `src/keys.rs` | What a key or pasted text sends to the shell |
 | `src/process/` | Starting clean, the limit on memory, and ending the shell, for each system |
@@ -47,7 +47,7 @@ stranger.
 If the program ends without saying why, it used too much memory or something in it failed. The
 call goes on.
 
-Draw the colors exactly as `Color::rgb` in `src/picture.rs` says, also for viewers. Text in the
+Draw the colors exactly as `Color::rgb` in `picture/` says, also for viewers. Text in the
 color behind it is left out, and other colors could make two of them the same.
 
 ## Build and test it
@@ -57,7 +57,7 @@ setting for Windows is in `.cargo/`. Without it, the build stops and says so.
 
 ```sh
 cargo build --examples
-cargo test
+cargo test --workspace
 ```
 
 The tests in `tests/terminal.rs` start the whole program, with a shell that does what each test
