@@ -273,6 +273,11 @@ class _CommandLineState extends State<CommandLine> {
         style: style,
       );
     }
+    // The bar above has a button for it too.
+    if (widget.isPhone &&
+        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3) {
+      return const SizedBox.shrink();
+    }
     return Text(
       widget.isPhone
           ? '/normal brings the normal view back.'

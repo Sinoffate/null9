@@ -243,6 +243,99 @@ class _Tabs extends StatelessWidget {
   }
 }
 
+/// The text channels on a phone, where each opens as a page. The rest are in a menu behind
+/// the last tab.
+class Canticles extends StatelessWidget {
+  const Canticles({super.key, required this.trailing});
+
+  /// Beside the title.
+  final Widget trailing;
+
+  static const _most = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final GrimScope(:host) = GrimScope.of(context);
+    const tabs = _Tabs();
+    return GrimPanel(
+      colour: GrimColours.wood,
+      label: 'Text channels',
+      child: ListenableBuilder(
+        listenable: host.session,
+        builder: (context, _) {
+          final all = textChannels(host.session);
+          final shown = firstChannels(
+            all,
+            all.length <= _most ? _most : _most - 1,
+            null,
+          );
+          final hidden = all.length - shown.length;
+          final cells = [
+            for (final one in shown)
+              tabs._tab(
+                code: _Tabs._codes[all.indexOf(one) % _Tabs._codes.length],
+                name: _Tabs._news(one),
+                isOpen: false,
+                isNew: one.unread > 0,
+                onTap: () => host.open(one),
+              ),
+            if (hidden > 0)
+              MenuAnchor(
+                menuChildren: [
+                  for (final one in all)
+                    MenuItemButton(
+                      onPressed: () => host.open(one),
+                      child: Text(_Tabs._news(one)),
+                    ),
+                ],
+                builder: (context, menu, _) => tabs._tab(
+                  code: 'Apocrypha',
+                  name: 'and $hidden more',
+                  isOpen: false,
+                  isNew: false,
+                  onTap: () => menu.isOpen ? menu.close() : menu.open(),
+                ),
+              ),
+          ];
+          final text = MediaQuery.textScalerOf(context).scale(1);
+          final across = text > 1.4 ? 1 : 2;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: [
+              Row(
+                children: [
+                  const SizedBox(width: 12),
+                  const Expanded(child: PlateTitle('Book of canticles')),
+                  trailing,
+                ],
+              ),
+              if (all.isEmpty)
+                const Text('There is no text channel here that you can see.'),
+              for (var n = 0; n < cells.length; n += across)
+                SizedBox(
+                  height: max(48, 46 * text),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 6,
+                    children: [
+                      for (var m = n; m < n + across; m++)
+                        Expanded(
+                          child: m < cells.length
+                              ? cells[m]
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _TabPainter extends CustomPainter {
   const _TabPainter({required this.isOpen, required this.isNew});
 

@@ -776,6 +776,8 @@ On Android, an interface takes the place of the list of channels.
   as a part of it, so nothing in an interface can hide it. The warnings stand above.
 - While the keyboard is open, that panel is one line, in the normal view too. It keeps the
   encryption, mute, deafen and leave, and whatever is wrong or being recorded.
+- On a phone held sideways or in split screen, the panel is one long line, or two where that has
+  no room, in the normal view too. It still has every sign, "More" and a stream being watched.
 - After joining, the interface stays on screen. If the person holds a button to talk, the page of
   the call opens, because the button is there.
 - The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
@@ -937,6 +939,14 @@ read everything, or came back to this interface. Once all is read, a chest stand
 When warnings above it take the room in a small window, the scene goes first. The menu and
 everything about the call stay.
 
+On a phone, the monster and the party stand above one window and the menu. "Party" shows
+everyone in the call there, in place of "Volume", because each person's menu has that. A
+channel opens as a page, and the monster remembers meanwhile how strong it was. After joining
+a room, the window goes back to the party. People with a problem come first there, and
+you come last.
+
+![The role-playing game on a phone, during a call](android-game.png)
+
 ### The Grim Engine
 
 ![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
@@ -981,6 +991,12 @@ people.
 - What stands still is kept as a picture, and a computer that draws slowly gets fewer
   movements, so that it takes little from a game beside it.
 - In a small window, the candles, the organ and other toys give way first.
+- On a phone all of it is one long scroll: the choir, the signs, the channels, the rite of
+  joining, and then the toys. The signs slide sideways. A channel opens as a page, and the call
+  panel below stays as plain as the call bar. A hatch covers all of the scroll, never a warning
+  or the panel, and "Back" closes it too.
+
+![The Grim Engine on a phone, during a call](android-grim-engine.png)
 
 ![A hatch over the messages, with cords to put into sockets](desktop-grim-repair.png)
 
@@ -1025,6 +1041,33 @@ When warnings above it take the room in a small window, the name of the paper an
 go first. The signs of the call always show whole, so the people move down below them, and the
 buttons stay at the bottom. A list fades out where it goes on. The notices at the top of the
 window, in every view, have a button "More below" while there is more to read.
+
+### Power lines
+
+![A night street in a cartoon style with three people under a red wire, and old monitors on a desk](desktop-power-lines.png)
+
+- Voice channels are wires over a street, seen from a dark room with old screens. The wire of this
+  person's call is red. Only the tag of a wire joins a call, and it says first who records.
+  In a low window people stand beside the tags instead of below them.
+  When many warnings take the room, the server's name and the light switch go before any person
+  or sign.
+- Everyone else in the call is a made-up character. The look comes only from the account's id, so it
+  is always the same and says nothing about the person. Whoever talks has full color, a moving
+  mouth, a wave on the wire and the sign of sound waves. Everyone else is dim.
+- Mutes, recordings and warnings have the usual signs above the name, and a click opens the usual
+  menu. Whoever is quieter for this person stands further away. In a full call the places go as on
+  the old radio.
+- The reflection in the glass is this person. It has no mouth while they are muted. The usual panel
+  about the call says the same in words.
+- Text channels are small monitors. Noise and a number mean something new, and those come first.
+- The light switch changes between day and night in the street, on this device only.
+- On the way to another wire, a short line shows on black over the street for 1.7 seconds. It lets
+  clicks through. It stays away with less motion, and while anyone records or has a warning.
+- That line and the one beside the light switch are only for the mood. They are about places,
+  weather and time, never about the call, encryption or who is here. A new one needs a security
+  review (`app/lib/interfaces/power/power_words.dart`).
+- Mouths, eyelids, the wave and the fan move only while someone in the call talks, as the fish of
+  the dive.
 
 ## When something is missing or wrong
 

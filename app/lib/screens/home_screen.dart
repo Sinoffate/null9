@@ -642,6 +642,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _callBar({
     bool isPhone = false,
     bool isTyping = false,
+    bool isLow = false,
     bool isCallOpen = true,
     bool isStreamOpen = false,
     bool hasButtons = true,
@@ -657,6 +658,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
     isPhone: isPhone,
     isTyping: isTyping,
+    isLow: isLow,
     isCallOpen: isCallOpen,
     isStreamOpen: isStreamOpen,
     hasButtons: hasButtons,
@@ -1192,6 +1194,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final callBar = _callBar(
       isPhone: true,
       isTyping: _isKeyboardOpen,
+      isLow: MediaQuery.sizeOf(context).height < 480,
       isStreamOpen: !isList && _shownStream != null,
       isCallOpen:
           !isList &&
