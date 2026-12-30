@@ -262,11 +262,12 @@ impl Change<'_> {
     }
 
     /// The person ended the sign-in of one of their devices, and nobody should trust its key
-    /// any more.
-    pub fn revoke(&self, key: &[u8], now: i64) -> Result<()> {
+    /// any more. Returns those that only it had approved.
+    pub fn revoke(&self, key: &[u8], now: i64) -> Result<Vec<Vec<u8>>> {
         if key == self.me.device_key {
             return Err(Rule::NotAllowed.into());
         }
+        let approved = self.approved_only_by(key)?;
         self.distrust(self.me.identity.user, key)?;
         let mut found =
             self.db.prepare("SELECT id FROM conversation WHERE state IN ('open', 'put_back')")?;
@@ -276,7 +277,7 @@ impl Change<'_> {
             let device_keys = vec![DeviceKey(key.to_vec())];
             self.write(id, &Content::DeviceRevoked { device_keys }, now)?;
         }
-        Ok(())
+        Ok(approved)
     }
 
     pub fn wait(conversation: &Conversation) -> Option<Wait> {
@@ -447,7 +448,8 @@ impl Change<'_> {
         Ok(Next::Post(Post { nonce, group_id, epoch, what }))
     }
 
-    /// After joining, says which other devices here are this person's.
+    /// After joining, says which other devices here are this person's, and which are not to be
+    /// trusted any more.
     fn tell_own_devices(
         &self,
         conversation: &Conversation,
@@ -463,21 +465,26 @@ impl Change<'_> {
             .filter(|other| other.identity.user == self.me.identity.user && other != self.me)
             .map(|other| other.device_key)
             .collect();
-        let mut device_keys = Vec::new();
+        let (mut known, mut revoked) = (Vec::new(), Vec::new());
         for key in &others {
             if self.is_own(key)? {
-                device_keys.push(DeviceKey(key.clone()));
+                known.push(DeviceKey(key.clone()));
+            } else if self.is_revoked(self.me.identity.user, key)? {
+                revoked.push(DeviceKey(key.clone()));
             }
         }
         // The own conversation may tell more about the rest later.
-        if device_keys.len() == others.len() || !device_keys.is_empty() {
+        if others.is_empty() || !known.is_empty() || !revoked.is_empty() {
             self.db.execute(
                 "UPDATE conversation SET owes_devices = 0 WHERE id = ?1",
                 [conversation.id],
             )?;
         }
-        if !device_keys.is_empty() {
-            self.write(conversation.id, &Content::MyDevices { device_keys }, now)?;
+        if !known.is_empty() {
+            self.write(conversation.id, &Content::MyDevices { device_keys: known }, now)?;
+        }
+        if !revoked.is_empty() {
+            self.write(conversation.id, &Content::DeviceRevoked { device_keys: revoked }, now)?;
         }
         Ok(())
     }

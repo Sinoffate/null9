@@ -299,9 +299,18 @@ impl Messages {
 
     /// The person ended the sign-in of a lost device. Tells everyone not to trust its key
     /// any more. End the sign-in first, and then read the own line, `own`, to its end: what
-    /// the device did there before was still right.
-    pub fn revoke(&mut self, own: Uuid, key: &[u8], now: i64) -> Result<()> {
-        if !self.caught_up.contains(&own) {
+    /// the device did there before was still right. If the server doesn't let the app get
+    /// there, revoke with `even_if_behind`. A change by that device then counts as wrong.
+    ///
+    /// Returns the keys that only this device had approved. Ask the person about those too.
+    pub fn revoke(
+        &mut self,
+        own: Uuid,
+        key: &[u8],
+        now: i64,
+        even_if_behind: bool,
+    ) -> Result<Vec<Vec<u8>>> {
+        if !even_if_behind && !self.caught_up.contains(&own) {
             return Err(Error::NotCaughtUp);
         }
         self.change(|change| change.revoke(key, now))

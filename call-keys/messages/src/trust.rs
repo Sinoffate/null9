@@ -61,7 +61,7 @@ impl Change<'_> {
         self.has("SELECT 1 FROM verified WHERE user = ?1", [user])
     }
 
-    fn is_revoked(&self, user: Uuid, key: &[u8]) -> Result<bool> {
+    pub fn is_revoked(&self, user: Uuid, key: &[u8]) -> Result<bool> {
         self.has("SELECT 1 FROM revoked WHERE user = ?1 AND key = ?2", params![user, key])
     }
 
@@ -246,6 +246,21 @@ impl Change<'_> {
                 return Ok(());
             }
         }
+    }
+
+    /// The person's own devices that count only because this one approved them.
+    pub fn approved_only_by(&self, key: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let mut found = self.db.prepare(
+            "SELECT key FROM claim AS one WHERE user = ?1 AND by_key = ?2 AND key <> ?3
+             AND NOT EXISTS (SELECT 1 FROM claim WHERE user = ?1 AND key = one.key
+                AND by_key <> ?2)
+             AND NOT EXISTS (SELECT 1 FROM verified WHERE user = ?1 AND key = one.key)",
+        )?;
+        let me = self.me;
+        let keys = found
+            .query_map(params![me.identity.user, key, me.device_key], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(keys)
     }
 
     /// Forgets that this app knew or verified a key.

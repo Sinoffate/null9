@@ -4,8 +4,8 @@
 mod common;
 
 use common::{ANN, App, BO, NOW, PAIR, Server, TESS, approve, person, talk};
-use null9_call_keys::direct::Kind;
-use null9_messages::{Content, Error, Event, Next, Standing, Wait};
+use null9_call_keys::{Call, Error as Rule, direct::Kind};
+use null9_messages::{Content, Error, Event, Joining, Next, Standing, Wait};
 
 /// How one app sees a device in a conversation.
 fn seen(app: &App, id: uuid::Uuid, other: &App) -> Standing {
@@ -251,7 +251,7 @@ fn a_revoked_device_that_comes_back_counts_as_nobodys() {
     ann.run(&mut server, id);
     ann.messages.compared(id, lost.identity, &lost.device_key).unwrap();
 
-    phone.messages.revoke(own, &lost.device_key, NOW).unwrap();
+    phone.messages.revoke(own, &lost.device_key, NOW, false).unwrap();
     phone.messages.remove_own(own, &[lost.identity.session]).unwrap();
     phone.run(&mut server, own);
     phone.messages.remove_own(id, &[lost.identity.session]).unwrap();
@@ -363,10 +363,10 @@ fn a_revoked_device_did_no_wrong_before_that() {
     lost.add(&mut server, own, &[watch.identity]).unwrap();
     lost.run(&mut server, own);
     let _ = phone.messages.caught_up(own, server.last(own));
-    let revoked = phone.messages.revoke(own, &lost.device_key, NOW);
+    let revoked = phone.messages.revoke(own, &lost.device_key, NOW, false);
     assert_eq!(revoked, Err(Error::NotCaughtUp));
     phone.run(&mut server, own);
-    phone.messages.revoke(own, &lost.device_key, NOW).unwrap();
+    phone.messages.revoke(own, &lost.device_key, NOW, false).unwrap();
     phone.messages.remove_own(own, &[lost.identity.session]).unwrap();
     phone.run(&mut server, own);
     phone.run(&mut server, id);
@@ -386,4 +386,128 @@ fn whose_device_it_is_does_not_depend_on_the_order_of_a_pair() {
     ann.add(&mut server, id, &[tess.identity]).unwrap();
     ann.run(&mut server, id);
     assert_eq!(tess.say(&mut server, id, "back"), Next::Nothing);
+}
+
+#[test]
+fn a_welcome_leads_only_where_the_server_says() {
+    let mut server = Server::new();
+    let mut ann = person(&mut server, ANN, 1).1.remove(0);
+    let mut tess = person(&mut server, TESS, 1).1.remove(0);
+    let id = talk(&mut server, PAIR, &mut ann, &[&tess]);
+    let call = Call { group_id: server.lines[&id].group_id, server_key: server.key() };
+    let (message, confirmation_tag, epoch, number) =
+        server.lines[&id].welcomes[&tess.identity].clone();
+    let right = || {
+        let (message, confirmation_tag) = (message.clone(), confirmation_tag.clone());
+        Joining { call, epoch, confirmation_tag, message, number }
+    };
+    let mut tag = confirmation_tag.clone();
+    tag[5] ^= 1;
+    let elsewhere = Call { group_id: uuid::Uuid::new_v4(), ..call };
+    let other_server = Call { server_key: [1; 32], ..call };
+    for (joining, why) in [
+        (Joining { confirmation_tag: tag, ..right() }, Rule::WrongGroup),
+        (Joining { epoch: epoch + 1, ..right() }, Rule::WrongGroup),
+        (Joining { call: elsewhere, ..right() }, Rule::WrongGroup),
+        (Joining { call: other_server, ..right() }, Rule::WrongSettings),
+    ] {
+        assert_eq!(tess.messages.join(id, PAIR, &joining), Err(Error::Rule(why)));
+    }
+    // Ann stands in a conversation that is said to be with Bo.
+    let with_bo = tess.messages.join(id, Kind::Pair(TESS, BO), &right());
+    assert_eq!(with_bo, Err(Error::Rule(Rule::NotAllowed)));
+    // None of that used up the key package.
+    assert_eq!(tess.messages.join(id, PAIR, &right()), Ok(()));
+}
+
+#[test]
+fn a_code_counts_only_for_the_key_that_it_was_shown_with() {
+    let (_, id, _, mut ann, tess) = pair();
+    let other = ann.device_key.clone();
+    let compared = ann.messages.compared(id, tess.identity, &other);
+    assert_eq!(compared, Err(Error::Rule(Rule::NotInGroup)));
+    let anyway = ann.messages.send_anyway(id, tess.identity, &other);
+    assert_eq!(anyway, Err(Error::Rule(Rule::NotInGroup)));
+    assert_eq!(seen(&ann, id, &tess), Standing::NotCompared);
+}
+
+#[test]
+fn approving_needs_the_code() {
+    let mut server = Server::new();
+    let (own, mut apps) = person(&mut server, ANN, 1);
+    let mut waiting = App::new(ANN);
+    server.stock(&mut waiting);
+    apps[0].add(&mut server, own, &[waiting.identity]).unwrap();
+    apps[0].run(&mut server, own);
+    let approved = apps[0].messages.approve(own, waiting.identity, NOW);
+    assert_eq!(approved, Err(Error::NotApproved));
+}
+
+#[test]
+fn once_someone_is_verified_only_that_devices_word_counts() {
+    let (mut server, id, own, mut ann, mut tess) = pair();
+    let mut laptop = App::new(TESS);
+    server.stock(&mut laptop);
+    approve(&mut server, own, &mut tess, &mut laptop);
+    tess.add(&mut server, id, &[laptop.identity]).unwrap();
+    tess.run(&mut server, id);
+    ann.run(&mut server, id);
+    assert_eq!(seen(&ann, id, &laptop), Standing::Confirmed);
+    // Ann verified another device of Tess's in a call. The one that vouched is not it.
+    ann.messages.set_verified(&[(TESS, vec![9; 32])]).unwrap();
+    assert_eq!(seen(&ann, id, &laptop), Standing::Unvouched { only_codes: true });
+    ann.messages.set_verified(&[(TESS, tess.device_key.clone())]).unwrap();
+    assert_eq!(seen(&ann, id, &tess), Standing::Verified);
+    assert_eq!(seen(&ann, id, &laptop), Standing::Confirmed);
+}
+
+#[test]
+fn a_revoked_key_counts_for_nothing_in_a_new_conversation() {
+    let mut server = Server::new();
+    let mut ann = person(&mut server, ANN, 1).1.remove(0);
+    let (own, mut tess) = person(&mut server, TESS, 2);
+    let mut lost = tess.remove(1);
+    let mut phone = tess.remove(0);
+    let id = talk(&mut server, PAIR, &mut ann, &[&phone, &lost]);
+    phone.run(&mut server, own);
+    phone.messages.revoke(own, &lost.device_key, NOW, false).unwrap();
+    // The phone comes into the conversation only now, and still says so there.
+    phone.run(&mut server, id);
+    ann.run(&mut server, id);
+    server.stock(&mut lost);
+    let group = talk(&mut server, Kind::Group, &mut ann, &[&lost]);
+    assert_eq!(seen(&ann, group, &lost), Standing::Unvouched { only_codes: false });
+    assert_eq!(ann.say(&mut server, group, "secret"), Next::Wait(Wait::Held));
+    // Its person may have it back and compare the code there. Then their other device says so.
+    let keys = serde_json::json!({ "device_keys": [null9_messages::base64(&lost.device_key)] });
+    phone.messages.write_raw(id, "my_devices", keys, true, NOW).unwrap();
+    phone.run(&mut server, id);
+    ann.run(&mut server, id);
+    assert_eq!(seen(&ann, id, &lost), Standing::Confirmed);
+}
+
+#[test]
+fn a_revoked_device_may_have_approved_others() {
+    let mut server = Server::new();
+    let (own, mut tess) = person(&mut server, TESS, 2);
+    let mut lost = tess.remove(1);
+    let mut phone = tess.remove(0);
+    let mut thief = App::new(TESS);
+    server.stock(&mut thief);
+    approve(&mut server, own, &mut lost, &mut thief);
+    // The server shows no end of the line, and that must not stop it.
+    let revoked = phone.messages.revoke(own, &lost.device_key, NOW, true);
+    assert_eq!(revoked, Ok(vec![]));
+    phone.run(&mut server, own);
+
+    let (own, mut tess) = person(&mut server, BO, 2);
+    let mut lost = tess.remove(1);
+    let mut phone = tess.remove(0);
+    let mut thief = App::new(BO);
+    server.stock(&mut thief);
+    approve(&mut server, own, &mut lost, &mut thief);
+    phone.run(&mut server, own);
+    assert_eq!(seen(&phone, own, &thief), Standing::Own);
+    let revoked = phone.messages.revoke(own, &lost.device_key, NOW, false);
+    assert_eq!(revoked, Ok(vec![thief.device_key.clone()]));
 }
