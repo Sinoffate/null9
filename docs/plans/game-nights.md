@@ -1,8 +1,9 @@
 # Game nights and hanging out
 
 Nineteen features that the project owner picked on 30 December 2026, in five small releases
-after 0.5.0. **This is a proposal. Nothing of it is built.** Each release gets its issues, with
-an owner and a "done when" line for each, when its turn comes. The owner can change the order.
+after 0.5.0. The owner chose the same day that they come before the developer tools of 0.6.0.
+**Nothing of it is built.** Each release gets its issues, with an owner and a "done when" line for
+each, when its turn comes. The owner can change the order.
 
 ## The five releases
 
@@ -37,6 +38,18 @@ an owner and a "done when" line for each, when its turn comes. The owner can cha
   Android.
 
 ## 0.5.1 Game night
+
+| Task | Owner | Needs |
+| --- | --- | --- |
+| [#550](https://github.com/Sinoffate/null9/issues/550) Design the screens | `ux-engineer` | |
+| [#551](https://github.com/Sinoffate/null9/issues/551) Ask for players | `software-engineer` | [#550](https://github.com/Sinoffate/null9/issues/550), [#477](https://github.com/Sinoffate/null9/issues/477) |
+| [#552](https://github.com/Sinoffate/null9/issues/552) Events with reminders | `software-engineer` | [#550](https://github.com/Sinoffate/null9/issues/550) |
+| [#553](https://github.com/Sinoffate/null9/issues/553) Game night vote | `software-engineer` | [#552](https://github.com/Sinoffate/null9/issues/552), [#477](https://github.com/Sinoffate/null9/issues/477) |
+| [#554](https://github.com/Sinoffate/null9/issues/554) Team splitter | `software-engineer` | [#550](https://github.com/Sinoffate/null9/issues/550) |
+| [#555](https://github.com/Sinoffate/null9/issues/555) Session timer | `software-engineer` | [#550](https://github.com/Sinoffate/null9/issues/550) |
+
+**Done when:** the group plans a game night, plays it in teams and comes back together, all from
+Null9.
 
 ### Ask for players
 

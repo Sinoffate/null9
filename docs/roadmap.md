@@ -127,8 +127,8 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
 
 ### Game nights, after 0.5.0
 
-Proposed: five small releases, 0.5.1 to 0.5.5, with 19 features that the project owner picked on
-2026-12-30. The [plan](plans/game-nights.md) has them: planning game nights, the group's own game
+Five small releases, 0.5.1 to 0.5.5, with 19 features that the project owner picked on
+2026-12-30, before step 6. The [plan](plans/game-nights.md) has them: planning game nights, the group's own game
 servers, shared memories, a whiteboard and tabletop, and sound.
 
 ## 6. Match Slack for development work

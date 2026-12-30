@@ -42,7 +42,7 @@ few lower-case words joined by hyphens, such as `0.2.0-call-server`.
 | `0.3.0` | Step 3: the version nullHybrid uses daily |
 | `0.4.0` | Step 4: gaming voice |
 | `0.5.0` | Step 5: messages and cameras between friends |
-| `0.5.1` to `0.5.5` | [Game nights and hanging out](plans/game-nights.md), if the owner agrees to that plan. These are features, not fixes |
+| `0.5.1` to `0.5.5` | [Game nights and hanging out](plans/game-nights.md). These are features, not fixes |
 | `0.6.0` | Step 6: tools for development work |
 | `1.0.0` | Step 7: the public release |
 
