@@ -178,4 +178,24 @@ void main() {
     _ask('expect no service');
     await Future<void>.delayed(const Duration(seconds: 8));
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('closes everything when the server ends the call', (
+    tester,
+  ) async {
+    await shareAndSee();
+    // The server lets each person in only once.
+    final again = LiveKitCallService();
+    addTearDown(again.leave);
+    await again.join(
+      CallAccess.parse(
+        server: _server,
+        token: _tokens[0],
+        testKey: 'phone-share-test-key',
+      ),
+    );
+    await _until('the first call ends', () => a.room == null);
+    expect(a.state.value.phase, isNot(CallPhase.inCall));
+    _ask('expect no service');
+    await Future<void>.delayed(const Duration(seconds: 8));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }
