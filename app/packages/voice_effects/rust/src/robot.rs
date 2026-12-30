@@ -54,7 +54,7 @@ impl Buzz {
                 Band {
                     voice: [filter; 2],
                     buzz: [filter; 2],
-                    voice_level: Level::new(rate, 0.006),
+                    voice_level: Level::new(rate, 0.004),
                     buzz_level: Level::new(rate, 0.02),
                 }
             }),

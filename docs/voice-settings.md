@@ -338,11 +338,11 @@ seconds each, on Linux on one core of a 2.6 GHz Intel Xeon virtual machine, on 2
 | Lower by 12 | 7 to 8 ms | 14 ms | 0.07 ms | 0.20 ms | 2.99 |
 | Radio | About 1 ms | | 0.02 ms | 0.06 ms | 3.56 |
 | Robot that keeps the melody | 0 ms | | 0.01 ms | 0.02 ms | 3.21 |
-| Robot at one pitch | 10 to 12 ms | | 0.14 ms | 0.22 ms | 3.49 |
+| Robot at one pitch | 8 to 10 ms | | 0.14 ms | 0.22 ms | 3.46 |
 
 - **The 120 ms target still holds, by calculation.** After the strong noise removal, a real
   microphone and speaker may add about 27 ms together. A higher or lower voice leaves about
-  19 ms of that, and the robot at one pitch about 15 ms. No call has been measured with an
+  19 ms of that, and the robot at one pitch about 17 ms. No call has been measured with an
   effect in it, nor real devices.
 - **The work is small** next to the 2.1 ms of the strong noise removal.
 - **A changed pitch waits for about one wave of the voice**, not for a fixed window, as most
