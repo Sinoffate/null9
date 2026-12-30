@@ -1,8 +1,6 @@
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/screens/people_sidebar.dart';
 

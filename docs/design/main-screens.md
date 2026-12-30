@@ -716,9 +716,9 @@ product's name or logo for it.
 ## Other interfaces
 
 An interface is another way to lay out the whole app. The normal view, which the rest of this
-page describes, stays the default. On a computer, people choose one under Look in the
-settings, from cards with a small picture and one line each. The choice is kept on the device
-and is not part of a theme. A phone keeps its own layout.
+page describes, stays the default. People choose one under Look in the settings, from cards with
+a small picture and one line each. The choice is kept on the device and is not part of a theme.
+Android offers those that have a [version for phones](#interfaces-on-a-phone).
 
 These rules hold for every interface, and the app keeps the first five itself:
 
@@ -743,6 +743,29 @@ read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts
 moves in a drawn scene does so through `SceneMotion`, or step by step through `SceneBeat`. Both
 rest while Null9 is not in front and for people who want less motion.
 
+### Interfaces on a phone
+
+![The old radio on a phone, during a call](android-radio.png)
+
+On Android, an interface takes the place of the list of channels.
+
+- A text channel opens over it as the usual page, in colours that go with the interface. "Back"
+  leads back to it. So do the other pages, which keep the person's own theme. The command line
+  shows the channel itself, because its line belongs to both.
+- The usual panel about the call stays at the bottom, in the interface's colours, with the
+  encryption and the buttons to mute, deafen and leave. The app draws it below the interface, not
+  as a part of it, so nothing in an interface can hide it. The warnings stand above.
+- While the keyboard is open, that panel is one line, in the normal view too. It keeps the
+  encryption, mute, deafen and leave, and whatever is wrong or being recorded.
+- After joining, the interface stays on screen. If the person holds a button to talk, the page of
+  the call opens, because the button is there.
+- The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
+  because the keyboard on its screen would leave too little height for the other one.
+- A narrow window on a computer still gets the normal view.
+
+To offer one on Android, give the `AppInterface` a `PhoneInterface`. The tests in
+`app/test/interfaces/phone_interface_test.dart` then run for it too.
+
 ### Command line
 
 ![Channels, messages and the call as lines of text, with a list of commands](desktop-command-line.png)
@@ -762,6 +785,12 @@ Enter does the marked line, Tab completes it, the arrow keys move and Escape emp
 - Everything can also be done with a press, on the same channels, menus and call buttons as in
   the normal view.
 - It uses the colours of the person's theme.
+- On a phone the list of channels or the open one stands above the line, and "Back" goes from one
+  to the other. The keyboard stays closed until someone wants to write, and a "/" beside the line
+  opens the commands. Beside the list, the line takes commands only, so that no message goes to
+  a channel that is not on screen.
+
+![The command line on a phone, with a channel open](android-command-line.png)
 
 ### Edge bar
 
@@ -809,6 +838,8 @@ shows only those who talk or want to be noticed.
   below the dial are the usual four buttons.
 - Text channels are the keys below the paper. When there are many, unread ones get a key first,
   and "All channels" lists the rest.
+- On a phone, the dial, the room at the needle and a key for each text channel stand one below the
+  other. The paper is the page that a key opens.
 - Nothing in it moves by itself.
 
 ### Dive
@@ -824,8 +855,12 @@ shows only those who talk or want to be noticed.
 - Text channels are bottles on the surface. Those with something new shine and come first. A
   press opens the letter, and another one puts it back.
 - The usual panel about the call and the four buttons stand below the water. "Surface" leaves.
+- On a phone everything is one long scroll, from the sky to the deepest channel. A bottle opens
+  its letter as a page of its own.
 - The fish move only while someone in the call talks, the window is in front and the system
   does not ask for less motion.
+
+![The dive on a phone, during a call](android-dive.png)
 
 ### Role-playing game
 
@@ -898,6 +933,44 @@ people.
 It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
 it does not follow the person's theme. A test checks that its text can be read. All drawings
 are our own.
+
+### Front page
+
+![The front page with a headline, the call and the other channels](desktop-front-page.png)
+
+The server is a newspaper. The newest message of the open channel is the headline, and below it
+is the channel as in the normal view. The other text channels are stories on the right, those
+with unread messages first. The call and the voice channels are on the left.
+
+- **Words.** A headline has the words of a message exactly as they were written, cut after a
+  whole word at about 90 letters. The name of its author and the time are always with it. Null9
+  adds nothing, and never says it in other words.
+- **What is left out.** A channel with notifications off never makes a headline or a story, and
+  is only named under "More channels". Until it is known which channels those are, none does.
+  Direct messages are not on the page.
+- **Reading.** Only the open channel marks messages as read, as everywhere else. A story
+  doesn't. Twelve stories at most are loaded, and the rest are only named.
+- **Picture.** The newest picture of the open channel stands whole below the headline, in
+  black and white, with who sent it. It is left out unless at least three messages still show
+  below it, or if the person turned off that pictures load by themselves.
+- **People.** Their pictures are square, and black and white. The names above messages are in
+  the page's letters, and the messages themselves are as everywhere else.
+- **Call.** The panel is that of the normal view without its four buttons, which are below it
+  in the page's own style. In a crowd, three to six people are listed, those who talk and
+  those with a warning first. The rest are behind "and 19 more", so that the rooms stay in view.
+
+![The morning edition, with dark letters on light paper](desktop-front-page-morning.png)
+
+"Morning edition" and "Evening edition" at the top change between light and dark paper. The
+choice stays on the device. The page has its own colours, all in `paper.dart`, whatever theme
+the person uses.
+
+![Two warnings above the front page in a small window](desktop-front-page-warnings.png)
+
+When warnings above it take the room in a small window, the name of the paper and the headline
+go first. The signs of the call always show whole, so the people move down below them, and the
+buttons stay at the bottom. A list fades out where it goes on. The notices at the top of the
+window, in every view, have a button "More below" while there is more to read.
 
 ## When something is missing or wrong
 

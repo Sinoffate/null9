@@ -17,6 +17,7 @@ import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
+import '../theme/people_look.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
@@ -371,13 +372,17 @@ class MessageFrame extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: authorId == deletedAccountId
-                            ? palette.muted
-                            : nameColour,
-                      ),
+                      style:
+                          (PeopleLook.of(context)?.name ??
+                                  const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ))
+                              .copyWith(
+                                color: authorId == deletedAccountId
+                                    ? palette.muted
+                                    : nameColour,
+                              ),
                     ),
                     Text(timeOf(context, time), style: small),
                     if (detail case final detail?) Text(detail, style: small),
@@ -407,47 +412,69 @@ class MessageFrame extends StatelessWidget {
     final palette = context.palette;
     final scaler = MediaQuery.textScalerOf(context);
     final when = timeOf(context, time);
+    final whoStyle = TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.bold,
+      color: authorId == deletedAccountId
+          ? palette.muted
+          : nameColour ?? palette.warning,
+    );
+    final said = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: palette.nameGap,
+      children: [
+        ...children,
+        if (detail case final detail?) Text(detail, style: small),
+      ],
+    );
+    // On a phone, columns would leave a word or two for each line.
+    final isNarrow = MediaQuery.sizeOf(context).width < phoneWidth;
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
       children: [
-        SizedBox(
-          width: scaler.scale(66),
-          child: Padding(
-            // On the line of the name, whose letters are larger.
-            padding: const EdgeInsets.only(top: 3),
+        if (isNarrow)
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!follows)
+                  Wrap(
+                    spacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(when, style: small),
+                      Text(name, style: whoStyle),
+                    ],
+                  ),
+                said,
+              ],
+            ),
+          )
+        else ...[
+          SizedBox(
+            width: scaler.scale(66),
+            child: Padding(
+              // On the line of the name, whose letters are larger.
+              padding: const EdgeInsets.only(top: 3),
+              child: follows
+                  ? null
+                  : Text(when, maxLines: 1, softWrap: false, style: small),
+            ),
+          ),
+          SizedBox(
+            width: scaler.scale(96),
             child: follows
                 ? null
-                : Text(when, maxLines: 1, softWrap: false, style: small),
-          ),
-        ),
-        SizedBox(
-          width: scaler.scale(96),
-          child: follows
-              ? null
-              : Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: authorId == deletedAccountId
-                        ? palette.muted
-                        : nameColour ?? palette.warning,
+                : Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: whoStyle,
                   ),
-                ),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: palette.nameGap,
-            children: [
-              ...children,
-              if (detail case final detail?) Text(detail, style: small),
-            ],
           ),
-        ),
+          Expanded(child: said),
+        ],
         ?trailing,
       ],
     );

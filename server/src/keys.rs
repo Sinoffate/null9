@@ -307,7 +307,8 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     let mut shown = Vec::new();
     match ask {
         Ask::CallRecord { recording_id } => {
-            let allowed = recording::is_allowed(app, channel_id).await.map_err(unavailable)?;
+            let allowed =
+                recording::is_allowed(app, channel_id, device).await.map_err(unavailable)?;
             if !allowed {
                 app.keys.stop_recording(line, channel_id, recording_id);
                 return Err(Code::Forbidden);
@@ -439,7 +440,7 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
         WatchAsk::WatchStart { channel_id, group_info, without, stream_id, outside } => {
             let rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
             let own = rights.and_then(|rights| rights.of(device));
-            if !own.is_some_and(|own| own.contains(Permissions::SHARE_IN_CALL)) {
+            if !own.is_some_and(|own| own.contains(to_share(stream_id.is_some()))) {
                 return Err(Code::Forbidden);
             }
             if outside && stream_id.is_none() {
@@ -520,6 +521,10 @@ async fn ask_to_watch(
     Ok(())
 }
 
+fn to_share(is_stream: bool) -> Permissions {
+    if is_stream { Permissions::STREAM } else { Permissions::SHARE_IN_CALL }
+}
+
 /// Brings every watch group in line with what people may do at this moment.
 async fn check_watching(app: &App) -> Result<()> {
     let questions = app.keys.watch(|all| all.questions()).unwrap_or_default();
@@ -538,7 +543,7 @@ async fn check_watching(app: &App) -> Result<()> {
         let answer = rights.map(|rights| {
             let refused = devices.into_iter().filter(|device| {
                 let needed = if *device == question.sharer {
-                    Permissions::SHARE_IN_CALL
+                    to_share(question.is_stream)
                 } else {
                     Permissions::CONNECT
                 };

@@ -182,13 +182,14 @@ fn extra(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Wanted {
-    /// Only for a share that has some, because losing `speak` ends such a connection.
+    /// Only for a share that has some, because losing `speak` or `share_sound` ends such a
+    /// connection.
     #[serde(default)]
     sound: bool,
 }
 
 /// Lets a device send its screen over a connection of its own, which can send a screen, its
-/// sound if the person may speak, and nothing else, and hears nothing. The device has to be in
+/// sound if the person may send that, and nothing else, and hears nothing. The device has to be in
 /// the call, or have started a stream that does not need the call.
 pub async fn share(
     app: State,
@@ -212,7 +213,7 @@ pub async fn share(
     let limits = screen_limits(&mut db, access.server_id).await?;
     let suffix = media::SHARE_SUFFIX;
     let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
-    let sources: &[_] = if wanted.sound && permissions.contains(Permissions::SPEAK) {
+    let sources: &[_] = if wanted.sound && permissions.contains(Permissions::SEND_SHARE_SOUND) {
         &media::SHARE_WITH_SOUND
     } else {
         &media::SHARE_SOURCES

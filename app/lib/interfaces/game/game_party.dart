@@ -8,37 +8,11 @@ import '../../screens/person_in_call.dart';
 import '../../screens/watch_parts.dart';
 import '../../screens/who_is_here.dart';
 import '../interface_host.dart';
+import '../party.dart';
 import 'game_colours.dart';
 import 'game_parts.dart';
 import 'game_scroll.dart';
 import 'pixel_art.dart';
-
-/// Everyone in this person's own call, or nobody while they are in none.
-List<PersonInCall> partyOf(InterfaceHost host) {
-  final session = host.session;
-  final channel = session.callChannel;
-  final state = session.calls.state.value;
-  if (channel == null) return const [];
-  return [
-    for (final person in state.people)
-      PersonInCall(
-        session: session,
-        channel: channel,
-        person: person,
-        state: state,
-        priority: host.priority,
-        recordings: host.recordings,
-      ),
-  ];
-}
-
-/// What changes [partyOf].
-Listenable partyNews(InterfaceHost host) => Listenable.merge([
-  host.session.calls.state,
-  host.session.codeChecks,
-  host.priority,
-  host.recordings,
-]);
 
 /// A figure for everyone in the call, as large as there is room for. [PartyWindow] says all
 /// of it in words, so the figures say nothing to a screen reader.

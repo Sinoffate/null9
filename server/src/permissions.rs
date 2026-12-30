@@ -41,12 +41,67 @@ permissions! {
     MAKE_TEMPORARY_CHANNELS = 19, "make_temporary_channels";
     WHISPER = 20, "whisper";
     PRIORITY_SPEAKER = 21, "priority_speaker";
-    // 22 to 44 are for the parts in docs/plans/finer-permissions.md.
+    MAKE_CHANNELS = 22, "make_channels";
+    DELETE_CHANNELS = 23, "delete_channels";
+    ARRANGE_CHANNELS = 24, "arrange_channels";
+    CHANGE_CHANNEL_SOUND = 25, "change_channel_sound";
+    GIVE_ROLES = 26, "give_roles";
+    CHANGE_CHANNEL_PERMISSIONS = 27, "change_channel_permissions";
+    EXPLAIN_ACCESS = 28, "explain_access";
+    LIMIT_SHARES = 29, "limit_shares";
+    SWITCH_RECORDING = 30, "switch_recording";
+    SET_AWAY_CHANNEL = 31, "set_away_channel";
+    MANAGE_INVITES = 32, "manage_invites";
+    VIEW_BANS = 33, "view_bans";
+    UNDO_BANS = 34, "undo_bans";
+    TAKE_OUT_MEMBERS = 35, "take_out_members";
+    JOIN_FULL_CHANNELS = 36, "join_full_channels";
+    TURN_OFF_JOIN_SOUNDS = 37, "turn_off_join_sounds";
+    START_STREAMS = 38, "start_streams";
+    SHARE_SOUND = 39, "share_sound";
+    REMOVE_REACTIONS = 40, "remove_reactions";
+    REMOVE_THEMES = 41, "remove_themes";
+    SHARE_THEMES = 42, "share_themes";
+    RECORD_CALLS = 43, "record_calls";
+    USE_JOIN_SOUND = 44, "use_join_sound";
     POKE = 45, "poke";
 }
 
 impl Permissions {
     pub const NONE: Self = Self(0);
+
+    /// The broad permissions, each with the parts that were split off. Older apps know only the
+    /// broad ones.
+    pub const PARTS: [(Self, Self); 9] = [
+        (
+            Self::MANAGE_CHANNELS,
+            Self(
+                Self::MAKE_CHANNELS.0
+                    | Self::DELETE_CHANNELS.0
+                    | Self::ARRANGE_CHANNELS.0
+                    | Self::CHANGE_CHANNEL_SOUND.0,
+            ),
+        ),
+        (
+            Self::MANAGE_ROLES,
+            Self(Self::GIVE_ROLES.0 | Self::CHANGE_CHANNEL_PERMISSIONS.0 | Self::EXPLAIN_ACCESS.0),
+        ),
+        (
+            Self::MANAGE_SERVER,
+            Self(
+                Self::LIMIT_SHARES.0
+                    | Self::SWITCH_RECORDING.0
+                    | Self::SET_AWAY_CHANNEL.0
+                    | Self::MANAGE_INVITES.0,
+            ),
+        ),
+        (Self::BAN_MEMBERS, Self(Self::VIEW_BANS.0 | Self::UNDO_BANS.0)),
+        (Self::MOVE_MEMBERS, Self(Self::TAKE_OUT_MEMBERS.0 | Self::JOIN_FULL_CHANNELS.0)),
+        (Self::MUTE_MEMBERS, Self::TURN_OFF_JOIN_SOUNDS),
+        (Self::SHARE_SCREEN, Self(Self::START_STREAMS.0 | Self::SHARE_SOUND.0)),
+        (Self::MANAGE_MESSAGES, Self(Self::REMOVE_REACTIONS.0 | Self::REMOVE_THEMES.0)),
+        (Self::ATTACH_FILES, Self::SHARE_THEMES),
+    ];
 
     /// What everyone can do on a new server.
     pub const DEFAULT: Self = Self(
@@ -58,6 +113,11 @@ impl Permissions {
             | Self::SPEAK.0
             | Self::WHISPER.0
             | Self::SHARE_SCREEN.0
+            | Self::START_STREAMS.0
+            | Self::SHARE_SOUND.0
+            | Self::SHARE_THEMES.0
+            | Self::RECORD_CALLS.0
+            | Self::USE_JOIN_SOUND.0
             | Self::POKE.0,
     );
 
@@ -65,8 +125,13 @@ impl Permissions {
     pub const MODERATOR: Self = Self(
         Self::CREATE_INVITES.0
             | Self::MANAGE_MESSAGES.0
+            | Self::REMOVE_REACTIONS.0
+            | Self::REMOVE_THEMES.0
             | Self::MUTE_MEMBERS.0
+            | Self::TURN_OFF_JOIN_SOUNDS.0
             | Self::MOVE_MEMBERS.0
+            | Self::TAKE_OUT_MEMBERS.0
+            | Self::JOIN_FULL_CHANNELS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
             | Self::VIEW_LOG.0,
@@ -74,14 +139,38 @@ impl Permissions {
 
     /// The ones that can be changed for a single channel.
     pub const CHANNEL: Self = Self(
-        (Self::DEFAULT.0 & !Self::POKE.0)
-            | Self::MANAGE_ROLES.0
-            | Self::MANAGE_CHANNELS.0
-            | Self::MAKE_TEMPORARY_CHANNELS.0
+        Self::VIEW_CHANNEL.0
+            | Self::SEND_MESSAGES.0
+            | Self::ADD_REACTIONS.0
+            | Self::ATTACH_FILES.0
             | Self::MANAGE_MESSAGES.0
+            | Self::REMOVE_REACTIONS.0
+            | Self::CONNECT.0
+            | Self::SPEAK.0
+            | Self::WHISPER.0
+            | Self::PRIORITY_SPEAKER.0
+            | Self::RECORD_CALLS.0
+            | Self::SHARE_SCREEN.0
+            | Self::START_STREAMS.0
+            | Self::SHARE_SOUND.0
             | Self::MUTE_MEMBERS.0
             | Self::MOVE_MEMBERS.0
-            | Self::PRIORITY_SPEAKER.0,
+            | Self::TAKE_OUT_MEMBERS.0
+            | Self::JOIN_FULL_CHANNELS.0
+            | Self::MAKE_TEMPORARY_CHANNELS.0
+            | Self::MANAGE_ROLES.0
+            | Self::CHANGE_CHANNEL_PERMISSIONS.0
+            | Self::EXPLAIN_ACCESS.0
+            | Self::ANY_OF_CHANNELS.0,
+    );
+
+    /// Managing channels, with every part of it.
+    pub const ANY_OF_CHANNELS: Self = Self(
+        Self::MANAGE_CHANNELS.0
+            | Self::MAKE_CHANNELS.0
+            | Self::DELETE_CHANNELS.0
+            | Self::ARRANGE_CHANNELS.0
+            | Self::CHANGE_CHANNEL_SOUND.0,
     );
 
     /// All that is left to someone during a timeout.
@@ -90,8 +179,23 @@ impl Permissions {
     /// What it takes to share a screen in a call.
     pub const SHARE_IN_CALL: Self = Self(Self::CONNECT.0 | Self::SHARE_SCREEN.0);
 
+    /// What it takes to stream a screen, in the call or not.
+    pub const STREAM: Self = Self(Self::SHARE_IN_CALL.0 | Self::START_STREAMS.0);
+
+    /// What it takes to send the sound of a share. Nobody can check what is in it, so without
+    /// `speak` it would be a way around a mute.
+    pub const SEND_SHARE_SOUND: Self = Self(Self::SPEAK.0 | Self::SHARE_SOUND.0);
+
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub fn has_any(self, other: Self) -> bool {
+        self.0 & other.0 != 0
     }
 
     /// Each permission in the set, with its name.
@@ -101,6 +205,39 @@ impl Permissions {
 
     pub fn is_empty(self) -> bool {
         self.0 == 0
+    }
+}
+
+/// What is allowed and denied somewhere. Nothing is denied in a role itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, sqlx::FromRow)]
+pub struct Rules {
+    pub allow: Permissions,
+    pub deny: Permissions,
+}
+
+impl Rules {
+    /// Reads what an app sent that doesn't know the parts. It sends back every name it was
+    /// given, so the names don't say what the person meant. Only a broad permission that they
+    /// changed says something about its parts, and everything else stays as it is in `stored`.
+    pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
+        // `poke` came later and is no part of anything. An app that doesn't know it sends it
+        // back as it was, so for that one the names do say what the person meant.
+        let unknown = !(Permissions((1 << 22) - 1) | Permissions::POKE);
+        let mut new = Self {
+            allow: self.allow & !unknown | stored.allow & unknown,
+            deny: self.deny & !unknown | stored.deny & unknown,
+        };
+        for (broad, parts) in Permissions::PARTS {
+            let says = |rules: Self| (rules.allow.contains(broad), rules.deny.contains(broad));
+            if says(self) == says(stored) {
+                continue;
+            }
+            let (allowed, denied) = says(self);
+            let only_if = |yes| if yes { parts & settable } else { Permissions::NONE };
+            new.allow = new.allow & !parts | only_if(allowed);
+            new.deny = new.deny & !parts | only_if(denied);
+        }
+        new
     }
 }
 
@@ -147,5 +284,71 @@ impl<'de> Deserialize<'de> for Permissions {
                 .map(|(bit, _)| set | *bit)
                 .ok_or_else(|| D::Error::custom(format!("unknown permission {wanted}")))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn allow(allow: Permissions) -> Rules {
+        Rules { allow, ..Rules::default() }
+    }
+
+    #[test]
+    fn every_new_permission_has_one_origin() {
+        assert_eq!(Permissions::ALL.each().count(), 46);
+        let everyone = Permissions::RECORD_CALLS | Permissions::USE_JOIN_SOUND | Permissions::POKE;
+        for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
+            let origins =
+                Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
+            assert_eq!(origins + usize::from(everyone.contains(permission)), 1, "{name}");
+        }
+        // Nobody would get less from a new server or role than before the split.
+        for (broad, parts) in Permissions::PARTS {
+            for set in [Permissions::DEFAULT, Permissions::MODERATOR] {
+                assert_eq!(set.contains(broad), set.contains(parts));
+                assert_eq!(set.contains(broad), set.has_any(parts));
+            }
+        }
+        assert!(Permissions::DEFAULT.contains(everyone));
+    }
+
+    #[test]
+    fn an_older_app_changes_only_the_parts_of_what_it_changed() {
+        let (broad, one) = (Permissions::MANAGE_CHANNELS, Permissions::MAKE_CHANNELS);
+        let all = Permissions::ANY_OF_CHANNELS;
+        let other = Permissions::KICK_MEMBERS;
+        let save = |stored, sent| allow(sent).read_older_app(allow(stored), Permissions::ALL).allow;
+        let none = Permissions::NONE;
+        // It adds or takes away the broad one, and sends back the names it does not know.
+        assert_eq!(save(none, broad), all);
+        assert_eq!(save(one, broad | one), all);
+        assert_eq!(save(all, all & !broad), none);
+        assert_eq!(save(broad | one, one), none);
+        // It changes something else. What was given in part stays given in part.
+        assert_eq!(save(one, one | other), one | other);
+        assert_eq!(save(broad | one, broad | one | other), broad | one | other);
+        assert_eq!(save(broad | one, broad | other), broad | one | other);
+        let recording = Permissions::RECORD_CALLS;
+        assert_eq!(save(recording, other), recording | other);
+        assert_eq!(save(none, recording | other), other);
+        // Poking is no part of anything, so the names say what is meant.
+        let poke = Permissions::POKE;
+        assert_eq!(save(poke | recording, other), recording | other);
+        assert_eq!(save(none, poke), poke);
+        assert_eq!(save(poke | one, poke | one | other), poke | one | other);
+    }
+
+    #[test]
+    fn an_older_app_sets_a_channel_only_to_what_fits_there() {
+        let (broad, part) = (Permissions::MANAGE_ROLES, Permissions::EXPLAIN_ACCESS);
+        let here = part | Permissions::CHANGE_CHANNEL_PERMISSIONS;
+        let deny = |deny| Rules { deny, ..Rules::default() };
+        let save = |stored: Rules, sent: Rules| sent.read_older_app(stored, Permissions::CHANNEL);
+        assert_eq!(save(deny(broad | here), allow(broad | here)), allow(broad | here));
+        assert_eq!(save(allow(broad | part), deny(broad)), deny(broad | here));
+        assert_eq!(save(deny(broad | here), Rules::default()), Rules::default());
+        assert_eq!(save(deny(part), Rules::default()), deny(part));
     }
 }

@@ -12,7 +12,10 @@ enum SceneFont {
   baloo2('Baloo 2', 'Baloo2'),
   pixelifySans('Pixelify Sans', 'PixelifySans'),
   grenze('Grenze', 'Grenze'),
-  grenzeGotisch('Grenze Gotisch', 'GrenzeGotisch');
+  grenzeGotisch('Grenze Gotisch', 'GrenzeGotisch'),
+  masthead('Null9 Masthead', 'Null9Masthead'),
+  oldStandard('Old Standard TT', 'OldStandardTT'),
+  oswald('Oswald', 'Oswald');
 
   const SceneFont(this.family, this._file);
 

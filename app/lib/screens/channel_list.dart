@@ -1277,13 +1277,21 @@ class _CallerRow extends StatelessWidget {
         ],
       );
     }
-    return Row(
+    final row = Row(
       children: [
         Expanded(child: about),
         watch,
         const SizedBox(width: 12),
       ],
     );
+    // Without pictures the rows are too low to hold a finger on, for the menu.
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    return palette.hasLines && isTouch
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: row,
+          )
+        : row;
   }
 }
 
