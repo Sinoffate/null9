@@ -121,6 +121,11 @@ void main() {
     expect(_frame, isNot(_paints()));
   });
 
+  testWidgets('shows the focus before any key', (tester) async {
+    await _open(tester);
+    expect(FocusManager.instance.highlightMode, FocusHighlightMode.traditional);
+  });
+
   testWidgets('elsewhere, the arrows stay in a text field', (tester) async {
     await _open(tester, isTv: false);
     await tester.tap(field('Server address'));

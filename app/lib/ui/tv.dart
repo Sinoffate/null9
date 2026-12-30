@@ -80,13 +80,19 @@ class _FocusFrameState extends State<_FocusFrame> {
   @override
   void initState() {
     super.initState();
-    FocusManager.instance.addListener(_look);
+    // Flutter takes the keys of some remotes, such as the ones on a phone, for a keyboard on
+    // the screen, and would then show no focus.
+    FocusManager.instance
+      ..highlightStrategy = FocusHighlightStrategy.alwaysTraditional
+      ..addListener(_look);
     _follow();
   }
 
   @override
   void dispose() {
-    FocusManager.instance.removeListener(_look);
+    FocusManager.instance
+      ..highlightStrategy = FocusHighlightStrategy.automatic
+      ..removeListener(_look);
     _place.dispose();
     super.dispose();
   }
@@ -110,7 +116,6 @@ class _FocusFrameState extends State<_FocusFrame> {
         context.mounted &&
         focus is! FocusScopeNode &&
         !focus.skipTraversal &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional &&
         context.findAncestorStateOfType<EditableTextState>() == null;
     final box = canPress ? context.findRenderObject() : null;
     _place.value = box is RenderBox && box.attached && box.hasSize

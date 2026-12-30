@@ -95,7 +95,8 @@ def main(code):
     check("the app is in the list that the TV menu uses", APP in sh("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER"))
     key("HOME", wait=4)
     say("home")
-    tap("Apps")
+    # A tap would put Android into touch mode, which swallows the next key.
+    key("DPAD_UP", "DPAD_RIGHT", wait=2)
     say("apps")
     key("HOME", wait=3)
     sh(f"monkey -p {APP} -c android.intent.category.LEANBACK_LAUNCHER 1")
