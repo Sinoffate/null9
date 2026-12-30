@@ -167,13 +167,26 @@ pub fn check_key_package(
     owner: Identity,
     bytes: &[u8],
 ) -> Result<KeyPackage, Error> {
+    let package = check_owner(crypto, owner, bytes)?;
+    if package.extensions().iter().next().is_some() {
+        return Err(Error::WrongSettings);
+    }
+    Ok(package)
+}
+
+/// Everything but the extensions of the key package itself, which are for the caller.
+pub(crate) fn check_owner(
+    crypto: &impl OpenMlsCrypto,
+    owner: Identity,
+    bytes: &[u8],
+) -> Result<KeyPackage, Error> {
     let package = read_key_package(bytes)?
         .validate(crypto, ProtocolVersion::Mls10)
         .map_err(|_| Error::Invalid)?;
     if Identity::from_credential(package.leaf_node().credential())? != owner {
         return Err(Error::NotAllowed);
     }
-    if package.ciphersuite() != CIPHERSUITE || package.extensions().iter().next().is_some() {
+    if package.ciphersuite() != CIPHERSUITE {
         return Err(Error::WrongSettings);
     }
     check_leaf(package.leaf_node())?;
@@ -265,6 +278,12 @@ pub fn check_commit<'a>(
     if used != listed.map(QueuedProposal::proposal_reference_ref).collect() {
         return Err(Error::WrongProposals);
     }
+    check_same_entry(commit, before)
+}
+
+/// Checks that a commit changes nothing about whoever made it, apart from their encryption
+/// key.
+pub(crate) fn check_same_entry(commit: &StagedCommit, before: &LeafNode) -> Result<(), Error> {
     match commit.update_path_leaf_node() {
         Some(after)
             if after.credential() != before.credential()

@@ -37,6 +37,12 @@ would warn us.
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
+| openmls_sqlite_storage | 0.4.0 | MIT | None found | Keeps the groups of private messages in a file. By the makers of OpenMLS. Brings in `refinery` (MIT) for changes of its tables |
+| rusqlite | 0.41 | MIT | None found | Reads and writes that file. `openmls_sqlite_storage` already uses it |
+| SQLCipher | 4.19.0, from `sqlcipher-src` 419.0.6 | BSD 3-Clause style, and SQLite is in the public domain | None found | Seals that file. The package comes from one person, so see [below](#sqlcipher) |
+| OpenSSL | 4.1.1, from `openssl-src` | Apache 2.0 | None found | For SQLCipher only, built into the app |
+| base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
+| serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | unicode-security | 0.1.4 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |
 | unicode-normalization | 0.1.26 | MIT or Apache 2.0, and Unicode 3.0 | None found | Turns wide or decorated letters into plain ones for the same check |
@@ -169,3 +175,21 @@ change.
 
 The builds for Windows and Linux include FFmpeg, under the LGPL 2.1 or later. Its licence also
 asks us to give people its source code.
+
+## SQLCipher
+
+`sqlcipher-src` holds SQLCipher in one large C file, and is one person's package. On 2026-12-30 we made
+that file from the makers' own release and compared: `sqlite3.h` and `sqlite3ext.h` are the same, and `sqlcipher.c`
+differs in one line, which matters only for browsers and is described in the package. `Cargo.lock` holds the package's hash, so
+only a new version has to be compared again:
+
+```sh
+git clone --depth 1 --branch v4.19.0 https://github.com/sqlcipher/sqlcipher
+mkdir build && cd build
+../sqlcipher/configure --with-tempstore=yes && make sqlite3.c
+diff sqlite3.c ~/.cargo/registry/src/*/sqlcipher-src-*/sqlcipher/sqlcipher.c
+```
+
+- The package also has libtomcrypt from 2018. Only builds for browsers use it. Ours use OpenSSL.
+- `cargo deny` leaves out what only runs while building, and counts these two packages as that. Their
+  licences were read by hand. The app has to show both notices once it holds the library.
