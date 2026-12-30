@@ -20,6 +20,7 @@ class LineWriter {
   final text = TextEditingController();
   final focus = FocusNode();
   Timeline? _timeline;
+  bool _wasCommand = false;
 
   void _follow() {
     final next = _session.timeline;
@@ -31,7 +32,19 @@ class LineWriter {
   }
 
   void _keep() {
-    if (!isCommand(text.text)) _timeline?.draft = text.text;
+    final wasCommand = _wasCommand;
+    _wasCommand = isCommand(text.text);
+    if (_wasCommand) return;
+    final begun = _timeline?.draft ?? '';
+    if (wasCommand && text.text.isEmpty && begun.isNotEmpty) {
+      // The command stood in place of it.
+      text.value = TextEditingValue(
+        text: begun,
+        selection: TextSelection.collapsed(offset: begun.length),
+      );
+      return;
+    }
+    _timeline?.draft = text.text;
   }
 
   void dispose() {

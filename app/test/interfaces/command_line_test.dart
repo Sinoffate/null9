@@ -96,6 +96,26 @@ void main() {
     expect(find.text('This is netcode.'), findsOne);
   });
 
+  testDesktop('What was begun comes back once a command is gone', (
+    tester,
+  ) async {
+    await it.open(tester);
+    await type(tester, 'half a thought');
+    it.session.selectChannel('roadmap');
+    await tester.pumpAndSettle();
+    await type(tester, '/mu');
+    it.session.selectChannel('netcode');
+    await tester.pumpAndSettle();
+    expect(written(tester), '/mu');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(written(tester), 'half a thought');
+    // Emptied by hand, it stays empty.
+    await type(tester, '');
+    expect(written(tester), isEmpty);
+    expect(it.session.timeline!.draft, isEmpty);
+  });
+
   testDesktop('What was begun is still there in the normal view', (
     tester,
   ) async {
