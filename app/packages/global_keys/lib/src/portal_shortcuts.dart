@@ -224,7 +224,11 @@ class _PortalTalk extends _Side implements HoldWatcher {
   bool get isHeld => state.isHeld;
 
   @override
-  Future<StartResult> start(HoldTrigger trigger) async {
+  Future<StartResult> start(
+    HoldTrigger trigger, {
+    // The desktop reports only new presses.
+    bool afterRelease = false,
+  }) async {
     if (trigger is! HoldKey || !PortalShortcuts._canUse(trigger)) {
       await stop();
       return const CannotWatch(CannotWatchReason.triggerNotSupported);

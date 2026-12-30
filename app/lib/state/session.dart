@@ -114,10 +114,12 @@ class Session extends ChangeNotifier {
     this.asksAboutLists = false,
     bool Function()? sharesTyping,
     bool Function()? triesNext,
+    bool Function()? triesLater,
     this.games,
     Idleness? idleness,
     SecretStore? deviceKey,
-  }) : _triesNext = triesNext ?? (() => false) {
+  }) : _triesNext = triesNext ?? (() => false),
+       _triesLater = triesLater ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
         for (final members in _members.values)
@@ -192,6 +194,11 @@ class Session extends ChangeNotifier {
   /// Whether the person sees what is coming in the next release. See `Settings.triesNext`.
   bool get triesNext => _triesNext();
 
+  final bool Function() _triesLater;
+
+  /// Whether the person sees what comes after that. See `Settings.triesLater`.
+  bool get triesLater => _triesLater();
+
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
   ActivityNews? _activity;
@@ -201,6 +208,7 @@ class Session extends ChangeNotifier {
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
   late final pictures = ProfilePictures(api);
+  late final emojiPictures = ProfilePictures.emoji(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
   /// What people stream, also without being in voice.
@@ -656,6 +664,68 @@ class Session extends ChangeNotifier {
     if (_callServerId == serverId && callChannel == null) _loseCall();
   }
 
+  /// The emoji of each server. Null for one that is too old to have any.
+  final Map<String, EmojiList?> _emoji = {};
+  final Set<String> _loadingEmoji = {};
+  final Set<String> _loadEmojiAgain = {};
+  final Map<String, Timer> _loadEmojiLater = {};
+
+  /// The emoji of a server. Null while they load, if it can't have any, and for people who
+  /// don't see what is coming in the next release. Asks for them once someone needs them.
+  EmojiList? emojiOf(String? serverId) {
+    if (serverId == null || !triesNext) return null;
+    if (!_emoji.containsKey(serverId) &&
+        !_loadEmojiLater.containsKey(serverId) &&
+        _cursors.containsKey(serverId) &&
+        !_loadingEmoji.contains(serverId)) {
+      unawaited(_loadEmoji(serverId));
+    }
+    return _emoji[serverId];
+  }
+
+  /// The same for the server that a channel is on.
+  EmojiList? emojiIn(String channelId) => emojiOf(_serverOf(channelId));
+
+  Future<void> _loadEmoji(String serverId) async {
+    _loadEmojiLater.remove(serverId)?.cancel();
+    if (!_loadingEmoji.add(serverId)) {
+      _loadEmojiAgain.add(serverId);
+      return;
+    }
+    do {
+      _loadEmojiAgain.remove(serverId);
+      try {
+        final found = await api.serverEmoji(serverId);
+        if (_isDisposed || !_cursors.containsKey(serverId)) break;
+        _emoji[serverId] = found;
+        notifyListeners();
+      } on ApiException {
+        if (_isDisposed || !_cursors.containsKey(serverId)) break;
+        if (_loadEmojiAgain.contains(serverId)) continue;
+        // Messages show the names until then.
+        _loadEmojiLater[serverId] = Timer(_pause, () => _loadEmoji(serverId));
+      }
+    } while (_loadEmojiAgain.contains(serverId));
+    _loadingEmoji.remove(serverId);
+  }
+
+  /// Loads the emoji of a server again if they were needed before.
+  void _missEmoji(String serverId) {
+    if (_emoji.containsKey(serverId) || _loadingEmoji.contains(serverId)) {
+      unawaited(_loadEmoji(serverId));
+    }
+  }
+
+  /// Changes the emoji of the server on screen, and shows the change at once. Throws an
+  /// [ApiException].
+  Future<void> changeEmoji(
+    Future<void> Function(Null9Api api, String serverId) change,
+  ) async {
+    final serverId = _serverId!;
+    await change(api, serverId);
+    if (!_isDisposed) await _loadEmoji(serverId);
+  }
+
   void _openTimeline() {
     final open = channel;
     if (open == null || open.kind != ChannelKind.text) return;
@@ -874,6 +944,7 @@ class Session extends ChangeNotifier {
       case LiveResync(:final serverId, :final seq):
         _cursors[serverId] = seq;
         _members.remove(serverId);
+        _missEmoji(serverId);
         streams.miss(serverId);
         channelPeople.changed();
         final channels = _details[serverId]?.channels ?? const [];
@@ -1268,7 +1339,10 @@ class Session extends ChangeNotifier {
     }
     // Reads on other devices are not repeated after a lost connection.
     for (final server in servers) {
-      if (_wasReady) streams.miss(server.id);
+      if (_wasReady) {
+        streams.miss(server.id);
+        _missEmoji(server.id);
+      }
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
       }
@@ -1317,6 +1391,8 @@ class Session extends ChangeNotifier {
       case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
         channelPeople.changed();
+      case 'emoji_changed':
+        _missEmoji(serverId);
       case _:
         if (event.kind == 'access_changed') {
           unawaited(_loadMembers(serverId));
@@ -1454,6 +1530,8 @@ class Session extends ChangeNotifier {
     _cursors.remove(serverId);
     _loadLater.remove(serverId)?.cancel();
     _loadMembersLater.remove(serverId)?.cancel();
+    _loadEmojiLater.remove(serverId)?.cancel();
+    _emoji.remove(serverId);
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
@@ -2316,12 +2394,14 @@ class Session extends ChangeNotifier {
     _talking.dispose();
     _connections.dispose();
     pictures.dispose();
+    emojiPictures.dispose();
     typing.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [
       ..._loadLater.values,
       ..._loadMembersLater.values,
+      ..._loadEmojiLater.values,
       ..._loadingSoon.values,
       ..._timeouts.values,
     ]) {

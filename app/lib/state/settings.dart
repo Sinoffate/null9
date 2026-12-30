@@ -115,6 +115,7 @@ class Settings extends ChangeNotifier {
   Look _look = Look.standard;
   List<Look> _themes = const [];
   final Map<String, Object> _choices = {};
+  Map<String, Object> _forNow = const {};
 
   /// Whether the last change could not be kept.
   bool hasFailed = false;
@@ -160,7 +161,7 @@ class Settings extends ChangeNotifier {
       setChoice(_channelLooks, shows ? null : false);
 
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
-  /// nothing can turn on [triesNext].
+  /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;
 
   static const _next = 'next.tried';
@@ -172,6 +173,13 @@ class Settings extends ChangeNotifier {
   /// A choice made in a test version does not count in a stable one.
   bool get triesNext => isTestVersion && (choice<bool>(_next) ?? false);
   set triesNext(bool tries) => setChoice(_next, tries ? true : null);
+
+  static const _later = 'later.tried';
+
+  /// The same as [triesNext], for what is being built for after 0.5.0. Each works whether the
+  /// other is on or off. It goes away once 0.5.0 is out.
+  bool get triesLater => isTestVersion && (choice<bool>(_later) ?? false);
+  set triesLater(bool tries) => setChoice(_later, tries ? true : null);
 
   static const _typing = 'typing.shared';
 
@@ -226,7 +234,7 @@ class Settings extends ChangeNotifier {
   /// A small choice that another part of the app keeps here: a [bool], a [num]
   /// or a [String]. Null if there is none, or it has another type.
   T? choice<T extends Object>(String name) {
-    final value = _choices[name];
+    final value = _forNow[name] ?? _choices[name];
     return value is T ? value : null;
   }
 
@@ -234,8 +242,18 @@ class Settings extends ChangeNotifier {
   Iterable<String> choicesWith(String prefix) =>
       _choices.keys.where((name) => name.startsWith(prefix));
 
+  /// Choices that count in place of the normal ones until this changes, such as while a
+  /// game runs. They are never kept. Anything that the person chooses meanwhile counts at
+  /// once, and stays.
+  set choicesForNow(Map<String, Object> choices) {
+    if (mapEquals(choices, _forNow)) return;
+    _forNow = {...choices};
+    notifyListeners();
+  }
+
   void setChoice(String name, Object? value) {
     assert(value == null || value is bool || value is num || value is String);
+    if (_forNow.containsKey(name)) _forNow = {..._forNow}..remove(name);
     if (value == null) {
       _choices.remove(name);
     } else {
@@ -246,9 +264,10 @@ class Settings extends ChangeNotifier {
 
   /// Removes the choices whose name starts with [prefix].
   void dropChoices(String prefix) {
-    final before = _choices.length;
+    final before = _choices.length + _forNow.length;
     _choices.removeWhere((name, _) => name.startsWith(prefix));
-    if (_choices.length != before) _changed();
+    _forNow = {..._forNow}..removeWhere((name, _) => name.startsWith(prefix));
+    if (_choices.length + _forNow.length != before) _changed();
   }
 
   /// Takes what it can read. Anything else stays as in a new app.

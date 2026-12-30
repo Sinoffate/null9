@@ -4,6 +4,7 @@
 
 #include "edge_window.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "links.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "window_frame.h"
@@ -103,6 +104,8 @@ static void my_application_activate(GApplication* application) {
       self->window_channel, window_call_cb, g_object_ref(window),
       g_object_unref);
   window_frame_start(window, view);
+  links_start(window,
+              fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   stream_windows_start(window, view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
@@ -116,7 +119,7 @@ static gboolean my_application_local_command_line(GApplication* application,
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
-  if (tray_open_other()) {
+  if (links_open_other(self->dart_entrypoint_arguments) || tray_open_other()) {
     *exit_status = 0;
     return TRUE;
   }

@@ -4,6 +4,8 @@ import '../files/file_settings.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_theme.dart';
+import '../invites/invite_links.dart';
+import '../invites/invite_question.dart';
 import '../notifications/app_notifications.dart';
 import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
@@ -27,6 +29,7 @@ class Null9 extends StatefulWidget {
     required this.settings,
     required this.updates,
     required this.notifications,
+    this.links,
     this.streamWindows,
     this.frame,
   });
@@ -35,6 +38,9 @@ class Null9 extends StatefulWidget {
   final Settings settings;
   final UpdateChecks updates;
   final AppNotifications notifications;
+
+  /// Null opens no links.
+  final InviteLinks? links;
 
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
@@ -54,7 +60,7 @@ class _Null9State extends State<Null9> {
   );
 
   Widget _app() {
-    final Null9(:app, :settings, :updates, :notifications) = widget;
+    final Null9(:app, :settings, :updates, :notifications, :links) = widget;
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
@@ -97,17 +103,29 @@ class _Null9State extends State<Null9> {
           if (app.isStarting) {
             return const Scaffold(body: Center(child: Mark()));
           }
+          if (session == null) {
+            return UpdateQuestion(
+              checks: updates,
+              child: WelcomeScreen(app: app, links: links),
+            );
+          }
+          final home = HomeScreen(
+            key: ObjectKey(session),
+            app: app,
+            session: session,
+            settings: settings,
+            updates: updates,
+            notifications: notifications,
+          );
           return UpdateQuestion(
             checks: updates,
-            child: session == null
-                ? WelcomeScreen(app: app)
-                : HomeScreen(
+            child: links == null
+                ? home
+                : InviteQuestion(
                     key: ObjectKey(session),
-                    app: app,
+                    links: links,
                     session: session,
-                    settings: settings,
-                    updates: updates,
-                    notifications: notifications,
+                    child: home,
                   ),
           );
         },

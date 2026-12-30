@@ -153,6 +153,23 @@ Screen readers have the same actions on each channel and heading.
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
+### Muting notifications
+
+Everyone can mute text channels for themselves. Nobody else can see it.
+
+- **One channel:** "Mute notifications" in its menu, behind a right click or a long press, and
+  behind the bell at the top of the open channel.
+- **All text channels of a server at once:** "Mute all text channels" behind the same bell, in the
+  menu of the "Text" heading and of the empty part of the list, and in the settings under
+  Notifications.
+- **A muted channel notifies about nothing,** not even mentions. It still shows what is unread,
+  and a bell with a line through it at the end of its row. A count of mentions takes that place
+  while there is one.
+- **Unmuting brings back** what was chosen before, such as "All messages" for one channel. While
+  all are muted, each channel's menu offers "Unmute all text channels" in place of its own mute.
+- It follows the person to their other devices. An older server knows no mutes, and the app then
+  leaves these entries out.
+
 ### Channel settings
 
 ![The settings of a voice channel in one window](desktop-channel-settings.png)

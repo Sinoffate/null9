@@ -12,16 +12,20 @@ import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'invites/invite_links.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
+import 'game_settings/game_switcher.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
 import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
+import 'message_body/message_body.dart' show openInBrowser;
+import 'plex/plex_account.dart';
 import 'screens/null9.dart';
 import 'screens/title_bar.dart';
 import 'soundboard/board_sound.dart';
@@ -47,7 +51,8 @@ import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 import 'whispers/saved_whisper.dart';
 
-Future<void> main() async {
+/// [arguments] can hold the link of an invite, on a desktop.
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
@@ -122,6 +127,14 @@ Future<void> main() async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
+  final hotkeys = keys == null
+      ? null
+      : Hotkeys(
+          voice: voice,
+          watchers: keys,
+          save: (choices) => saveHotkeys(settings, choices),
+          choices: loadHotkeys(settings),
+        );
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -145,17 +158,23 @@ Future<void> main() async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
-    hotkeys: keys == null
-        ? null
-        : Hotkeys(
-            voice: voice,
-            watchers: keys,
-            save: (choices) => saveHotkeys(settings, choices),
-            choices: loadHotkeys(settings),
-          ),
+    hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    plex: PlexAccount(
+      settings: settings,
+      store: SystemSecret.plex(settings),
+      openPage: openInBrowser,
+    ),
+    gameSwitcher: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : GameSwitcher(
+            settings,
+            voice: voice,
+            hotkeys: hotkeys,
+            switchesKeys: KeySystem.current != KeySystem.wayland,
+          ),
   );
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(
@@ -170,6 +189,7 @@ Future<void> main() async {
       settings: settings,
       updates: updates,
       notifications: notifications,
+      links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       frame: frame,
     ),
