@@ -1,7 +1,6 @@
 # 0015: Add TeamSpeak's level of control with named settings
 
-**Status:** Accepted by the project owner, 2026-12-30. The security review can still change
-the points under "For the security review". This adds to
+**Status:** Accepted by the project owner, 2026-12-30. This adds to
 [0004](0004-permissions-from-ranked-roles.md) and replaces nothing in it.
 
 ## Context
@@ -96,20 +95,41 @@ its group also uses the roles held in that group.
   gets the same for all its parts, in roles and in overrides.
 - An older app sends back every name it was given, also those it does not know. So a request
   says whether its app knows the parts. Without that, a broad name that changed changes all
-  its parts, and one that stayed the same leaves the stored parts alone.
-- Permissions stay one 64-bit number, which has room for 63.
+  its parts, and one that stayed the same leaves the stored parts alone. The expected
+  permissions it sends hold every name too, so a save from an old view answers `409`.
+- An older app may show a broad name for someone who has only what is left of it. That shows
+  too much, but gives nothing: the server refuses the rest, and saving something else
+  changes no part.
+- What a role allows stays one 64-bit number, which has room for 63. Never, always and
+  "may give to others" are each a number of their own, and limits have their own columns.
+  All are read together with the roles, for each check anew.
+- A change to any of them tells every app that access changed, in the same transaction. The
+  database check that guards this for `roles.permissions` covers the new columns too.
+- The limits for screen shares are a rule that apps follow. They protect nothing by
+  themselves, and nothing may rely on them.
 - Each new setting comes with its answer in "why can they do this?", the preview, the trial
   run and the log.
 
-## For the security review
+## Security conditions
+
+From the design review by `security-engineer`. The pull request for each part shows a test
+for its conditions.
 
 - **Rank in a place.** A person ranks there by the highest role they hold there or in the
-  server. It counts only for actions in that place, and moving someone needs it in both
-  channels. A Channel Admin placed below the staff roles can then never act on staff.
-- **Giving a role without holding all it allows.** Today nobody can. Only someone who could
-  give the role themselves may name others. Those can't give it to themselves, and the role
-  can't hold `administrator` or any permission to change or give roles.
-- **Always on `view_channel`** opens every private channel to the role.
+  server, and so does whoever they act on. It counts only for actions in that place, and
+  moving someone needs it in both channels. So a Channel Admin placed below the staff roles
+  can never act on staff.
+- **Giving a role without holding all it allows.** Only someone who could give the role
+  themselves may name others. Those can only give a role below their own rank, and never to
+  themselves. The role can't hold `administrator` or any permission to change or give
+  roles. That is checked again whenever the role changes: the server refuses to add one
+  while others are named.
+- **Giving a permission.** Allowing it for a role takes the right to give it. That never
+  lifts a role to the giver's own rank or above.
+- **Always on `view_channel`** opens every private channel to the role: the channel, its text
+  and who is there. It gives no `connect`, no `speak` and no call key. The "why" answer,
+  the preview and the log show it plainly.
+- **The owner and administrators** can't lose anything to never, a deny or protection.
 
 ## Sources
 
