@@ -30,6 +30,9 @@ case "${1:-} ${2:-}:$#" in
     *) usage ;;
 esac
 cd "$(dirname "$0")"
+if grep -q '^COMPOSE_FILE=.*compose\.spare-copy' .env 2> /dev/null; then
+    fail "this machine is a spare. Turn the backups on where the main server runs"
+fi
 if [ ! -s .env ] || [ ! -d nightly ]; then fail "run setup.sh first, as in the steps for updating"; fi
 
 # Removes a setting from .env, and adds it again with a value.

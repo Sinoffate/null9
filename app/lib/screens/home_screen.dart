@@ -164,6 +164,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
+  late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
   late final StreamSubscription<LivePoke> _fromPokes;
@@ -219,6 +220,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // A dialog would cover it.
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
+    });
+    _fromHealth = widget.notifications.healthOpened.listen((_) {
+      if (!mounted || !_session.mayOpen(const HealthPlace())) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openServer(const HealthPlace());
     });
     void showChat(DirectChat chat) {
       if (!mounted) return;
@@ -382,6 +388,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
     unawaited(_fromPokes.cancel());
@@ -476,6 +483,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         unawaited(call.priority?.call());
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
+      case HotkeyAction.skipMessage:
+        widget.notifications.readAloud?.skip();
+      case HotkeyAction.readAloud:
+        widget.notifications.readAloud?.toggle();
       case HotkeyAction.soundboard:
         if (_isInFront && _session.callChannel != null) _toggleBoard();
       case HotkeyAction.nextChannel:
@@ -930,7 +941,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
     } else if (_pane == _Pane.server && _serverPlace != null) {
-      _openServer(null);
+      _openServer(switch (_serverPlace) {
+        HealthPlace(showsWeek: true) => const HealthPlace(),
+        _ => null,
+      });
     } else if (_pane == _Pane.streams && _openedStream != null) {
       _showStreams();
     } else if (_pane != _Pane.channel) {

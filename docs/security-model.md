@@ -358,8 +358,7 @@ window closes. It is not saved, logged or sent anywhere.
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
-loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
-in the app uses it yet.
+loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messages in calls.
 
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
@@ -375,11 +374,23 @@ in the app uses it yet.
   has it open, and is gone when the phone is done.
 - **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
 
+`app/lib/read_aloud/` reads new messages to a person who turned that on, in the channels that they
+picked:
+
+- **Only they hear it.** The sound goes to their speaker, like the app's other sounds, and never to
+  a microphone track, share, stream or recording. `app/integration_test/read_aloud_test.dart`
+  checks that in a real call. With loudspeakers, their microphone can still pick it up, and the
+  settings say so.
+- **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
+  addresses.
+- **Private messages are never read.** They need a choice of their own first, and must stay silent
+  in [streamer mode](#streamer-mode).
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages and no pokes. A person can also keep this
-on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages, no pokes and no warnings about the
+[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -402,6 +413,8 @@ before something runs full. Only accounts that can host see them, and they go no
 - One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
   it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
   the server's parts.
+- The app keeps the ids of the warnings that it showed, so that none comes twice. They say nothing about the
+  machine.
 - The server reads only what any program on the machine can. It has no control over Docker.
 
 ## Which game someone plays

@@ -6,6 +6,7 @@ import 'dart:math';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
@@ -21,6 +22,7 @@ class QuietConnection {
     required this._connect,
     required this._phone,
     required this._onNotices,
+    required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
   });
@@ -37,6 +39,9 @@ class QuietConnection {
   final Future<LiveSocket> Function() _connect;
   final Phone _phone;
   final void Function(Notices notices) _onNotices;
+
+  /// What to know about the machine, for the people who run the server.
+  final void Function(List<HealthWarning> warnings) _onWarnings;
   final void Function() _onSignedOut;
   final void Function() _onAccountDeleted;
 
@@ -94,8 +99,11 @@ class QuietConnection {
         isPromising = true;
         _failures = 0;
         try {
-          final notices = readNotices(jsonDecode(text) as Json);
-          if (notices != null) _onNotices(notices);
+          final json = jsonDecode(text) as Json;
+          if (readNotices(json) case final notices?) {
+            _onNotices(notices);
+            _onWarnings(HealthWarning.readAll(json['warnings']));
+          }
         } on Object {
           // From a server that this app does not understand. The text goes nowhere.
         }

@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
     paths: ["deploy/**", "server/**", "call-keys/**", ".dockerignore", "docs/self-hosting.md", "release/server_package.sh", "release/sign.py", "app/release-keys/**", ".github/workflows/server-package.yml"]
+  # A new report about a dependency can come at any time.
+  schedule:
+    - cron: "37 6 * * 1"
 
 permissions:
   contents: read
@@ -64,6 +67,39 @@ jobs:
       - name: Update a server the way the app asks for it
         run: python3 -I deploy/test_updates.py
 
+  # Two servers that meet only at one private address.
+  spare:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Keep a copy of a server on a second one
+        run: sudo python3 -I deploy/test_spare.py
+
+  # The tunnel between a server and its spare comes as a finished image, so look at the
+  # Go modules inside the program itself.
+  tunnel:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the program out of the image that we name
+        run: |
+          image=$(sed -n 's/^ *image: \(ghostunnel.*\)/\1/p' deploy/compose.spare-*.yaml | sort -u)
+          echo "$image"
+          container=$(docker create "$image")
+          docker cp "$container:/usr/bin/ghostunnel" /tmp/ghostunnel
+      - name: Check it for known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary /tmp/ghostunnel
+
   # GitHub has no Arch machines, so this runs Docker inside an Arch container. The
   # install command is the one in docs/self-hosting.md.
   arch:
@@ -97,7 +133,7 @@ jobs:
   package:
     name: Server package checks
     if: always()
-    needs: [changes, call, updates, arch]
+    needs: [changes, call, updates, spare, tunnel, arch]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
