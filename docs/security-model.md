@@ -198,6 +198,11 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+On Android, the system asks before every share and shows its own sign while it runs. The
+pictures go through the same keys and the same gate as those of a computer. A share ends when
+the screen turns off. Notifications and passwords being typed can show in the picture, and the
+window for sharing says so.
+
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until

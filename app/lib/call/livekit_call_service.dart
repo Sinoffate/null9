@@ -2356,7 +2356,7 @@ class LiveKitCallService implements CallService {
     if (publication == null || track == null || !_isOpen(publication)) {
       return const SizedBox.shrink();
     }
-    return VideoTrackRenderer(track, fit: VideoViewFit.contain);
+    return wholePicture(track);
   }
 
   @override
