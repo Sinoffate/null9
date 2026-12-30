@@ -15,6 +15,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
+import '../plex/plex_account.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -47,6 +48,7 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.games,
+    this.plex,
     this.gameSwitcher,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
@@ -98,6 +100,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// The sign-in to Plex of whoever is signed in here.
+  final PlexAccount? plex;
 
   /// Null on a phone too.
   final GameSwitcher? gameSwitcher;
@@ -251,6 +256,7 @@ class AppModel extends ChangeNotifier {
       },
     );
     opened.start();
+    unawaited(plex?.open('$address ${account.id}'));
     gameSwitcher?.open();
   }
 
@@ -312,8 +318,12 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
+    // Another account can't see what stays, but their own can once they are back.
+    if (!isByPerson) plex?.close();
     gameSwitcher?.close();
     final left = [
+      if (isByPerson && !(await plex?.signOut() ?? true))
+        "Your sign-in to Plex could not be erased from the system's key store.",
       if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",
       if (isByPerson && !await knownDevices.delete())

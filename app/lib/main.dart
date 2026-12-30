@@ -22,6 +22,8 @@ import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
 import 'interfaces/scene_fonts.dart';
+import 'message_body/message_body.dart' show openInBrowser;
+import 'plex/plex_account.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
@@ -150,6 +152,11 @@ Future<void> main() async {
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    plex: PlexAccount(
+      settings: settings,
+      store: SystemSecret.plex(settings),
+      openPage: openInBrowser,
+    ),
     gameSwitcher: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSwitcher(
