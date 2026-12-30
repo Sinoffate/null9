@@ -116,7 +116,7 @@ def main(code):
         if "mInputShown=true" in sh("dumpsys input_method"):
             sh("input keyevent KEYCODE_BACK"); time.sleep(1.5)
     say("filled")
-    at = [n for n in nodes() if n[0] == "Sign in"]
+    at = [n for n in nodes() if n[0] == "Join server"]
     if not at:
         sys.exit("no button to sign in")
     a, b, c, d = at[-1][1]
