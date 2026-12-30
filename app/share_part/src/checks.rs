@@ -2,12 +2,22 @@
 
 use std::time::{Duration, Instant};
 
+use crate::protocol::Format;
+
 /// How long pictures may go without proof that they are encrypted.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-/// Whether a codec is one that the encryption is known to work with.
-pub fn is_allowed(mime_type: &str) -> bool {
-    ["video/VP8", "video/H264"].iter().any(|codec| codec.eq_ignore_ascii_case(mime_type))
+/// Whether the encryption is known to work with a codec, and it is the one of our pictures. The
+/// encryption leaves other bytes readable in each format, so it must never take one for another.
+/// Without a `format`, the media library encodes them, and never as H.265 or AV1.
+pub fn is_allowed(mime_type: &str, format: Option<Format>) -> bool {
+    let allowed: &[_] = match format {
+        None => &["video/VP8", "video/H264"],
+        Some(Format::H264) => &["video/H264"],
+        Some(Format::H265) => &["video/H265"],
+        Some(Format::Av1) => &["video/AV1"],
+    };
+    allowed.iter().any(|codec| codec.eq_ignore_ascii_case(mime_type))
 }
 
 /// Whether a codec keeps what is heard out of the sizes of its packets. Our patch to the kit
@@ -141,10 +151,20 @@ mod tests {
     }
 
     #[test]
-    fn allows_two_codecs() {
-        assert!(is_allowed("video/VP8") && is_allowed("video/h264"));
-        for codec in ["video/VP9", "video/AV1", "video/H265", "video/VP80", "audio/opus", ""] {
-            assert!(!is_allowed(codec), "{codec}");
+    fn allows_only_the_codec_of_the_pictures() {
+        let codecs = ["video/VP8", "video/h264", "video/H265", "video/AV1"];
+        for (format, right) in [
+            (None, &codecs[..2]),
+            (Some(Format::H264), &codecs[1..2]),
+            (Some(Format::H265), &codecs[2..3]),
+            (Some(Format::Av1), &codecs[3..]),
+        ] {
+            for codec in codecs {
+                assert_eq!(is_allowed(codec, format), right.contains(&codec), "{codec}");
+            }
+            for codec in ["video/VP9", "video/VP80", "video/AV1X", "audio/opus", ""] {
+                assert!(!is_allowed(codec, format), "{codec}");
+            }
         }
     }
 

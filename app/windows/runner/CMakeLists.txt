@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "edge_window.cpp"
   "flutter_window.cpp"
+  "links.cpp"
   "main.cpp"
   "stream_windows.cpp"
   "tray.cpp"

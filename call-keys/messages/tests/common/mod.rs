@@ -307,7 +307,7 @@ impl App {
             let (epoch, confirmation_tag, number) = (*epoch, tag.clone(), *at);
             let message = message.clone();
             let joining = Joining { call, epoch, confirmation_tag, message, number };
-            self.messages.join(id, line.kind, &joining)?;
+            self.messages.join(id, line.kind, &joining, self.now)?;
         }
         let number = self.messages.number(id)?.unwrap_or(0);
         let new: Vec<_> =
@@ -364,7 +364,7 @@ pub fn person(server: &mut Server, user: Uuid, count: usize) -> (Uuid, Vec<App>)
     server.stock(&mut first);
     let new = first.messages.start(Kind::Own(user), &[], server.key()).unwrap();
     let own = server.create(first.identity, Kind::Own(user), &new);
-    first.messages.started(new.nonce, own, new.group_id, 0).unwrap();
+    first.messages.started(new.nonce, own, new.group_id, 0, NOW).unwrap();
     first.run(server, own);
     let mut apps = vec![first];
     for _ in 1..count {
@@ -400,7 +400,7 @@ pub fn talk(server: &mut Server, kind: Kind, by: &mut App, others: &[&App]) -> U
     let offered: Vec<_> = others.iter().map(|app| server.offer(app.identity)).collect();
     let new = by.messages.start(kind, &offered, server.key()).unwrap();
     let id = server.create(by.identity, kind, &new);
-    by.messages.started(new.nonce, id, new.group_id, 0).unwrap();
+    by.messages.started(new.nonce, id, new.group_id, 0, NOW).unwrap();
     by.run(server, id);
     id
 }
