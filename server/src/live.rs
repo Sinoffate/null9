@@ -35,7 +35,7 @@ use crate::{
     planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses, table,
+    statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -726,9 +726,8 @@ impl Feed {
                         tournament_id,
                     });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
-                if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
-                    let own = Arc::make_mut(shared);
-                    reactions::seen_by(&mut own.reactions, self.wire.caller.user_id);
+                if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
+                    Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.

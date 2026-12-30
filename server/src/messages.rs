@@ -21,7 +21,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    pins,
+    pins, polls,
     reactions::{self, Reaction},
     slow_mode, streams, text, threads,
 };
@@ -60,6 +60,11 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    #[serde(skip)]
+    pub has_poll: bool,
+    /// Filled in with the reactions. `body` is the poll as text then, for older apps.
+    #[sqlx(skip)]
+    pub poll: Option<polls::Poll>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -72,6 +77,21 @@ pub struct Message {
     /// The counter that apps draw over the picture. Left out without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
+}
+
+impl Message {
+    /// Whether it says something that depends on who gets it.
+    pub fn is_personal(&self) -> bool {
+        !self.reactions.is_empty() || self.poll.is_some()
+    }
+
+    /// Turns a copy that people share into the one for this person.
+    pub fn seen_by(&mut self, viewer: Uuid) {
+        reactions::seen_by(&mut self.reactions, viewer);
+        if let Some(poll) = &mut self.poll {
+            poll.seen_by(viewer);
+        }
+    }
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -87,6 +107,7 @@ macro_rules! select_messages {
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -131,6 +152,8 @@ pub struct Create {
     /// Files uploaded to this channel beforehand.
     #[serde(default)]
     file_ids: Vec<Uuid>,
+    /// With the body as its question.
+    poll: Option<polls::Create>,
 }
 
 #[derive(Deserialize)]
@@ -235,11 +258,18 @@ async fn load_page(
     if !forwards {
         messages.reverse();
     }
-    reactions::fill(db, &mut messages, Some(viewer)).await?;
+    fill(db, &mut messages, Some(viewer)).await?;
     Ok(Messages { messages, has_more })
 }
 
-/// `viewer` is the person who gets to see them. See `reactions::fill` for None.
+/// Adds what depends on who gets the messages. None is for a copy that people share:
+/// `Message::seen_by` then has to follow for each of them.
+async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
+    reactions::fill(db, messages, viewer).await?;
+    polls::fill(db, messages, viewer).await
+}
+
+/// `viewer` is the person who gets to see them. See `fill` for None.
 pub async fn by_ids(
     db: &mut PgConnection,
     ids: &[Uuid],
@@ -249,7 +279,7 @@ pub async fn by_ids(
         .bind(ids)
         .fetch_all(&mut *db)
         .await?;
-    reactions::fill(db, &mut messages, viewer).await?;
+    fill(db, &mut messages, viewer).await?;
     Ok(messages)
 }
 
@@ -289,6 +319,13 @@ pub async fn create(
     Json(mut body): Json<Create>,
 ) -> Result<(StatusCode, Json<Message>)> {
     app.limits.message(caller.user_id)?;
+    let poll = body.poll.take().map(|poll| poll.check(&body.body)).transpose()?;
+    if let Some(poll) = &poll {
+        if !body.file_ids.is_empty() {
+            return invalid("A poll holds no files.");
+        }
+        body.body.clone_from(&poll.question);
+    }
     let roll = match &body.roll {
         None => None,
         Some(_) if !body.body.is_empty() || !body.file_ids.is_empty() => {
@@ -378,6 +415,9 @@ pub async fn create(
         Err(e) if is_duplicate(&e) => return Err(NONCE_USED),
         other => other?,
     };
+    if let Some(poll) = &poll {
+        poll.add(&mut tx, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -407,6 +447,7 @@ pub async fn update(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
+    polls::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -445,7 +486,7 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files, reactions and pin at once. An empty record stays so that threads
+/// Erases the text, files, reactions, pin and poll at once. An empty record stays so that threads
 /// hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
@@ -478,6 +519,7 @@ pub async fn delete(
             .execute(&mut *tx)
             .await?;
         pins::remove(&mut tx, message_id).await?;
+        polls::remove(&mut tx, message_id).await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if message.author_id != caller.user_id {
@@ -557,7 +599,7 @@ pub async fn search(
     .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
-    reactions::fill(&mut db, &mut messages, Some(caller.user_id)).await?;
+    fill(&mut db, &mut messages, Some(caller.user_id)).await?;
     Ok(Json(Messages { messages, has_more }))
 }
 

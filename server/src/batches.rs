@@ -41,7 +41,7 @@ pub struct Batch {
     /// In order, without gaps.
     pub rows: Vec<Row>,
     /// As they were when the batch was read, by id. Everyone shares them, so
-    /// `reactions::seen_by` has to follow.
+    /// `Message::seen_by` has to follow.
     pub messages: HashMap<Uuid, Arc<Message>>,
 }
 

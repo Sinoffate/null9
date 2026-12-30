@@ -73,6 +73,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("overrides.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("poll_answers.text", "goes with their poll"),
+    ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
@@ -163,6 +165,9 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    poll_answers: message_id position
+    poll_votes: message_id position created_at
+    polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
@@ -286,6 +291,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for (message, person) in [(&theirs, zan), (&root, ann)] {
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
+    }
+    for (maker, voter) in [(zan, ann), (ann, zan)] {
+        let answers = json!([format!("yes, {}", maker.id), "no"]);
+        let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
+        let poll = json!({ "body": "a poll", "poll": poll });
+        let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let answer = json!({ "answers": [0] });
+        voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
     }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
@@ -415,7 +428,17 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    assert_eq!(kept, ["a thread", &ask, "a poll"]);
+    // Their poll went with its votes, and their vote went from the other one.
+    let left: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
+         FROM polls",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(2, 0)]);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.
