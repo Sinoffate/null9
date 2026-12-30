@@ -181,7 +181,16 @@ class _DiveInterfaceState extends State<DiveInterface> {
                   ],
                 ),
               ),
-              Expanded(child: _bottles(hasGlass: !isLow)),
+              Expanded(
+                child: isLow
+                    ? _bottles(hasGlass: false)
+                    // Deep enough for the waves to cover the lower half of the glass.
+                    : Container(
+                        height: _grown(context, 146) - 12 - 38,
+                        alignment: Alignment.bottomRight,
+                        child: _bottles(hasGlass: true),
+                      ),
+              ),
             ],
           ),
         ),
