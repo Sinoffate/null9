@@ -125,9 +125,17 @@ class _TuningDialState extends State<TuningDial> {
   Widget _glass(BuildContext context, BoxConstraints box) {
     final stations = widget.stations;
     final width = box.maxWidth;
-    final step = max(_least, width / max(1, min(stations.length, _most)));
     // So that the first and the last name have room too.
-    final edge = max(step / 2, 82.0);
+    const name = 82.0;
+    final step = max(
+      _least,
+      min(
+        width / max(1, min(stations.length, _most)),
+        // All of them at once, where that is enough for it.
+        _last > 0 ? (width - name * 2) / _last : width,
+      ),
+    );
+    final edge = max(step / 2, name);
     final all = max(width, edge * 2 + step * _last);
     double placeOf(double at) => edge + step * at;
     final wanted = (placeOf(widget.at) - width / 2).clamp(0.0, all - width);

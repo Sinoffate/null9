@@ -1,0 +1,245 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/call/recording_agreement.dart';
+import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/interface_frame.dart';
+import 'package:null9/interfaces/interface_host.dart';
+import 'package:null9/interfaces/radio/radio_look.dart';
+import 'package:null9/interfaces/scene_fonts.dart';
+import 'package:null9/recording/recording_parts.dart';
+import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/encryption_sign.dart';
+import 'package:null9/screens/look_page.dart';
+import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/screens/voice_view.dart';
+import 'package:null9/theme/palette.dart';
+
+import '../permissions/open_app.dart';
+import 'scene_app.dart';
+
+/// A short phone, a usual one, one held sideways, and a tablet both ways.
+const _sizes = [
+  Size(360, 600),
+  phone,
+  Size(844, 390),
+  Size(800, 1280),
+  Size(1280, 800),
+];
+
+/// Tests run as on Android unless they say otherwise.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(
+    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+  );
+
+  final normalView = button('Normal view');
+
+  group('The frame', () {
+    late SceneApp it;
+    late InterfaceHost host;
+    var isBroken = false;
+    final scene = find.text('The scene');
+    final sample = AppInterface(
+      id: 'test_scene',
+      name: 'Test scene',
+      about: 'For tests.',
+      picture: (_) => const SizedBox(),
+      build: (_, _) => const Text('For computers'),
+      phone: PhoneInterface(
+        build: (_, given) {
+          host = given;
+          if (isBroken) throw StateError('no picture');
+          return const Center(child: Text('The scene'));
+        },
+        call: () => RadioLook.plate,
+        page: () => RadioLook.paper,
+      ),
+    );
+
+    setUp(() {
+      isBroken = false;
+      it = SceneApp(sample.id);
+      interfaces.add(sample);
+      addTearDown(() => interfaces.remove(sample));
+    });
+
+    Future<void> back(WidgetTester tester) async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('stands in place of the list, and "Back" leads to it', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      expect(scene, findsOne);
+      expect(find.byType(ChannelList), findsNothing);
+      host.open(it.channel('raids'));
+      await tester.pumpAndSettle();
+      expect(scene, findsNothing);
+      expect(find.byType(TimelineView), findsOne);
+      expect(
+        tester.element(find.byType(TimelineView)).palette,
+        same(RadioLook.paper),
+      );
+      await back(tester);
+      expect(scene, findsOne);
+      for (final page in [
+        InterfacePage.search,
+        InterfacePage.threads,
+        InterfacePage.streams,
+        InterfacePage.settings,
+        InterfacePage.serverSettings,
+      ]) {
+        host.openPage(page);
+        await tester.pumpAndSettle();
+        expect(scene, findsNothing, reason: '$page');
+        await back(tester);
+        expect(scene, findsOne, reason: '$page');
+      }
+    });
+
+    testWidgets('has the button to talk after joining, where one is needed', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await host.join(it.channel('Raid'));
+      await tester.pumpAndSettle();
+      expect(scene, findsOne);
+      host.openCall();
+      await tester.pumpAndSettle();
+      expect(find.byType(VoiceView), findsOne);
+    });
+
+    testWidgets('gives way to the list when the scene breaks', (tester) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      isBroken = true;
+      final before = ErrorWidget.builder;
+      watchInterfaces();
+      it.session.selectChannel('raids');
+      await tester.pump();
+      ErrorWidget.builder = before;
+      expect(tester.takeException(), isStateError);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChannelList), findsOne);
+      expect(find.textContaining('could not be shown'), findsOne);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    for (final size in [phone, const Size(1280, 800)]) {
+      testWidgets('can be chosen and left in the look settings at $size', (
+        tester,
+      ) async {
+        it.settings.interface = null;
+        await it.open(tester, size: size);
+        await tapOn(tester, find.byTooltip('Null9 settings'));
+        await tapOn(tester, find.text('Look'));
+        final page = tester.state(find.byType(LookPage));
+        await tapOn(tester, find.text('Test scene'));
+        expect(it.settings.interface, sample.id);
+        // Still the same page, where it was scrolled to.
+        expect(tester.state(find.byType(LookPage)), same(page));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('offers none that is only for computers', (tester) async {
+      final forComputers = AppInterface(
+        id: 'test_computer',
+        name: 'Only for computers',
+        about: 'For tests.',
+        picture: (_) => const SizedBox(),
+        build: (_, _) => const Text('For computers'),
+      );
+      interfaces.add(forComputers);
+      addTearDown(() => interfaces.remove(forComputers));
+      expect(offeredInterfaces, contains(sample));
+      expect(offeredInterfaces, isNot(contains(forComputers)));
+      it.settings.interface = forComputers.id;
+      await it.open(tester, size: phone);
+      expect(find.byType(ChannelList), findsOne);
+      expect(normalView, findsNothing);
+    });
+
+    testDesktop('leaves a narrow window on a computer as it was', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      expect(scene, findsNothing);
+      expect(find.byType(ChannelList), findsOne);
+    });
+  });
+
+  final forPhones = [
+    for (final one in interfaces)
+      if (one.phone != null) one,
+  ];
+  for (final one in forPhones) {
+    group('${one.name} on a phone', () {
+      late SceneApp it;
+      setUp(() => it = SceneApp(one.id));
+
+      testWidgets('never touches the call when it is chosen or left', (
+        tester,
+      ) async {
+        await it.open(tester, size: phone);
+        await it.joinWorkshop(tester, {'mako': {}});
+        await it.calls.setMuted(true);
+        await tester.pumpAndSettle();
+        final before = callOf(it);
+        for (final id in [null, one.id, null, one.id]) {
+          it.settings.interface = id;
+          await tester.pumpAndSettle();
+          expect(callOf(it), before);
+        }
+        await tapOn(tester, normalView);
+        expect(it.settings.interface, isNull);
+        expect(callOf(it), before);
+      });
+
+      for (final (size, scale) in [
+        for (final size in _sizes) (size, 1.0),
+        (phone, 1.5),
+        (phone, 2.0),
+      ]) {
+        testWidgets('keeps the call and its signs in reach at $size, $scale', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final semantics = tester.ensureSemantics();
+          await it.open(tester, size: size);
+          await it.joinWorkshop(tester, {
+            for (var n = 0; n < 24; n++)
+              'p$n': {if (n == 23) 'recording': true},
+          });
+          it.calls.showRecordings(const [
+            RecordingSign(id: 't1', personId: 'p23:1'),
+          ]);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(normalView.hitTestable(), findsOne);
+          expect(find.byType(EncryptionSign).hitTestable(), findsOne);
+          expect(find.byType(RecordingPanel).hitTestable(), findsOne);
+          // The notice can be closed, and then something else has to say it.
+          await tapOn(tester, find.byTooltip('Close this message'));
+          expect(find.byType(RecordingPanel).hitTestable(), findsOne);
+          for (final label in [
+            RegExp('^(Mute|Unmute)'),
+            RegExp('^(Deafen|Undeafen)'),
+            RegExp('^Leave'),
+          ]) {
+            expect(
+              find.bySemanticsLabel(label).hitTestable(),
+              findsWidgets,
+              reason: '$label',
+            );
+          }
+          semantics.dispose();
+        });
+      }
+    });
+  }
+}

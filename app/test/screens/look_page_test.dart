@@ -79,6 +79,9 @@ void main() {
   }
 
   Future<void> tapOn(WidgetTester tester, Finder finder) async {
+    // The page grows with each interface to choose from.
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }

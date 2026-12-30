@@ -694,10 +694,9 @@ product's name or logo for it.
 ## Other interfaces
 
 An interface is another way to lay out the whole app. The normal view, which the rest of this
-page describes, stays the default. On a computer, people choose one under Look in the
-settings, from cards with a small picture and one line each. The choice is kept on the device
+page describes, stays the default. People choose one under Look in the settings, from cards with a small picture and one line each. The choice is kept on the device
 and is not part of a theme. While there is none besides the normal view, the settings do not
-show the choice. A phone keeps its own layout.
+show the choice. Android offers those that have a [version for phones](#interfaces-on-a-phone).
 
 These rules hold for every interface, and the app keeps the first five itself:
 
@@ -720,6 +719,26 @@ An interface that is a picture of something, such as the old radio, has fixed co
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
 read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`).
 
+### Interfaces on a phone
+
+![The old radio on a phone, during a call](android-radio.png)
+
+On Android, an interface takes the place of the list of channels.
+
+- A text channel opens over it as the usual page, in colours that go with the interface. "Back"
+  leads back to it. So do the other pages, which keep the person's own theme.
+- The usual panel about the call stays at the bottom, in the interface's colours, with the
+  encryption and the buttons to mute, deafen and leave. The app draws it below the interface, not
+  as a part of it, so nothing in an interface can hide it. The warnings stand above.
+- After joining, the interface stays on screen. If the person holds a button to talk, the page of
+  the call opens, because the button is there.
+- The interface scrolls when a phone is small or held sideways. A tablet gets this version too,
+  because the keyboard on its screen would leave too little height for the other one.
+- A narrow window on a computer still gets the normal view.
+
+To offer one on Android, give the `AppInterface` a `PhoneInterface`. The tests in
+`app/test/interfaces/phone_interface_test.dart` then run for it too.
+
 ### Old radio
 
 ![A red radio with four people as tubes on top, rooms on a dial, and the chat on a sheet of paper](desktop-radio.png)
@@ -735,6 +754,8 @@ read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts
   below the dial are the usual four buttons.
 - Text channels are the keys below the paper. When there are many, unread ones get a key first,
   and "All channels" lists the rest.
+- On a phone, the dial, the room at the needle and a key for each text channel stand one below the
+  other. The paper is the page that a key opens.
 - Nothing in it moves by itself.
 
 ## When something is missing or wrong

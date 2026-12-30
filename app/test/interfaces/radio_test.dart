@@ -5,7 +5,9 @@ import 'package:null9/interfaces/radio/radio_interface.dart';
 import 'package:null9/interfaces/radio/tuning_dial.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_people.dart';
+import 'package:null9/interfaces/text_channels.dart';
 import 'package:null9/screens/encryption_sign.dart';
+import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
 
 import '../permissions/open_app.dart';
@@ -167,5 +169,33 @@ void main() {
     await it.open(tester, size: sceneSizes.first);
     expect(tester.takeException(), isNull);
     expect(find.text('Join'), findsNothing);
+  });
+
+  testWidgets('On a phone the needle and "Join" do the same', (tester) async {
+    await it.open(tester, size: phone);
+    await it.show(tester, {
+      'Raid': {
+        'mako': {'recording': true},
+      },
+    });
+    await tester.dragFrom(tester.getCenter(dial), const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(needle(tester), 2);
+    expect(find.text('Mako is recording this call. You join muted.'), findsOne);
+    expect(it.calls.joined, isNull);
+    await tapOn(tester, button('Join'));
+    expect(it.session.callChannel!.id, 'Raid');
+    expect(find.text('On air'), findsOne);
+
+    final before = callOf(it);
+    await tester.dragFrom(tester.getCenter(dial), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('You are still in Raid.'), findsOne);
+    await tapOn(tester, find.byType(ChannelName).last);
+    expect(find.byType(TimelineView), findsOne);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(dial, findsOne);
+    expect(callOf(it), before);
   });
 }

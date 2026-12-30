@@ -24,10 +24,17 @@ final radioInterface = AppInterface(
   name: 'Old radio',
   about: 'Turn the needle to look into rooms. People glow as they talk.',
   picture: (_) => const RadioPicture(),
-  build: (_, host) => SceneFonts(
-    fonts: const [SceneFont.limelight, SceneFont.josefinSans],
-    child: RadioInterface(host: host),
+  build: (_, host) => _withFonts(RadioInterface(host: host)),
+  phone: PhoneInterface(
+    build: (_, host) => _withFonts(RadioInterface(host: host, isPhone: true)),
+    call: () => RadioLook.plate,
+    page: () => RadioLook.paper,
   ),
+);
+
+Widget _withFonts(Widget child) => SceneFonts(
+  fonts: const [SceneFont.limelight, SceneFont.josefinSans],
+  child: child,
 );
 
 /// The app as an old radio: rooms are stations on the dial, and each person in one is a
@@ -35,9 +42,12 @@ final radioInterface = AppInterface(
 ///
 /// The needle only looks. "Join" is the one way into a room, and it is the usual one.
 class RadioInterface extends StatefulWidget {
-  const RadioInterface({super.key, required this.host});
+  const RadioInterface({super.key, required this.host, this.isPhone = false});
 
   final InterfaceHost host;
+
+  /// Then the call and the messages are not on it, because the app shows those itself.
+  final bool isPhone;
 
   @override
   State<RadioInterface> createState() => _RadioInterfaceState();
@@ -96,7 +106,9 @@ class _RadioInterfaceState extends State<RadioInterface> {
         child: DefaultTextStyle(
           style: RadioLook.label.copyWith(fontSize: 17, color: RadioLook.cream),
           child: LayoutBuilder(
-            builder: (context, box) => _radio(context, box, rooms, room, at),
+            builder: (context, box) => widget.isPhone
+                ? _small(box, rooms, room, at)
+                : _radio(context, box, rooms, room, at),
           ),
         ),
       );
@@ -130,7 +142,18 @@ class _RadioInterfaceState extends State<RadioInterface> {
       children: [
         // Only a picture, below everything and out of the way of every click.
         IgnorePointer(
-          child: RepaintBoundary(child: CustomPaint(painter: RadioCase(front))),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: RadioCase(
+                EdgeInsets.fromLTRB(
+                  front.left,
+                  front.top,
+                  box.maxWidth - front.right,
+                  box.maxHeight - front.bottom,
+                ),
+              ),
+            ),
+          ),
         ),
         Positioned(
           left: left + inset + speaker + gap,
@@ -146,30 +169,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
           height: tubes - 24,
           child: Align(
             alignment: Alignment.topLeft,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Flexible(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      host.session.server?.name ?? '',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: RadioLook.title.copyWith(
-                        fontSize: 34,
-                        color: RadioLook.brass,
-                      ),
-                    ),
-                  ),
-                ),
-                ScenePages(
-                  host: host,
-                  colour: RadioLook.cream,
-                  style: RadioLook.label.copyWith(fontSize: 17),
-                ),
-              ],
-            ),
+            child: _title(34, maxLines: 2),
           ),
         ),
         Positioned.fromRect(
@@ -197,6 +197,127 @@ class _RadioInterfaceState extends State<RadioInterface> {
     );
   }
 
+  /// For a phone: one thing below the other, and a key for each text channel in place of the
+  /// paper.
+  Widget _small(
+    BoxConstraints box,
+    List<Channel> rooms,
+    Channel? room,
+    double at,
+  ) {
+    // On a tablet it stands in the middle.
+    final beside = max(8.0, (box.maxWidth - 640) / 2);
+    final tubes = (box.maxHeight * 0.24).clamp(120.0, 180.0);
+    final double dial = max(
+      // Two rows of rooms, each with up to three lines.
+      40 + 136 * MediaQuery.textScalerOf(context).scale(1),
+      min(box.maxHeight * 0.32, 420.0),
+    );
+    const inset = 18.0, header = 52.0;
+    return SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: box.maxHeight),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: RadioCase(
+                      EdgeInsets.fromLTRB(
+                        beside,
+                        header + tubes - 4,
+                        beside,
+                        12 + RadioCase.foot,
+                      ),
+                      corner: 32,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                beside + inset,
+                0,
+                beside + inset,
+                12 + RadioCase.foot + inset,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(height: header, child: _title(28, maxLines: 1)),
+                  SizedBox(
+                    height: tubes,
+                    child: room == null ? null : _tubes(room, tubes, least: 74),
+                  ),
+                  const SizedBox(height: 38),
+                  SizedBox(
+                    height: dial,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: _dial(rooms, at),
+                    ),
+                  ),
+                  const SizedBox(height: 30),
+                  if (room != null)
+                    Row(
+                      spacing: 12,
+                      children: [
+                        Expanded(child: _about(room, isNarrow: true)),
+                        _JoinKey(host: host, room: room, isNarrow: true),
+                      ],
+                    ),
+                  const SizedBox(height: 22),
+                  _TextKeys(host: host, most: 12, hasOpen: false),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The name of the server, and the way to the other pages.
+  Widget _title(double size, {required int maxLines}) {
+    final name = Semantics(
+      header: true,
+      child: Text(
+        host.session.server?.name ?? '',
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: RadioLook.title.copyWith(fontSize: size, color: RadioLook.brass),
+      ),
+    );
+    final pages = ScenePages(
+      host: host,
+      colour: RadioLook.cream,
+      style: RadioLook.label.copyWith(fontSize: 17),
+    );
+    return widget.isPhone
+        ? Row(
+            children: [
+              Expanded(child: name),
+              pages,
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(child: name),
+              pages,
+            ],
+          );
+  }
+
+  Widget _dial(List<Channel> rooms, double at) => TuningDial(
+    stations: [for (final room in rooms) _stationOf(room)],
+    at: at,
+    onTurned: (at) => _turn(rooms, at),
+    onLetGo: _letGo,
+  );
+
   /// The loudspeaker, and on it the app's own panel about the call.
   Widget _speaker() => Stack(
     fit: StackFit.expand,
@@ -214,51 +335,53 @@ class _RadioInterfaceState extends State<RadioInterface> {
     ],
   );
 
-  Widget _tubes(Channel room, double height) => LayoutBuilder(
-    builder: (context, box) {
-      final all = sceneCallers(host, room);
-      const least = 112.0;
-      final fits = max(1, box.maxWidth ~/ least);
-      final hasMore = all.length > fits;
-      final shown = _places.pick(all, hasMore ? max(1, fits - 1) : fits);
-      final width = (box.maxWidth / (shown.length + (hasMore ? 1 : 0))).clamp(
-        least,
-        150.0,
-      );
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final caller in shown)
-            SizedBox(
-              key: ValueKey(caller.id),
-              width: width,
-              child: CallerFigure(
-                host: host,
-                caller: caller,
-                child: _PersonTube(caller, height: height),
-              ),
-            ),
-          if (hasMore)
-            SizedBox(
-              width: width,
-              child: Center(
-                child: TextButton(
-                  onPressed: () => host.open(room),
-                  child: Text(
-                    'and ${all.length - shown.length} more',
-                    textAlign: TextAlign.center,
-                    style: RadioLook.label.copyWith(
-                      fontSize: 17,
-                      color: RadioLook.brass,
+  Widget _tubes(Channel room, double height, {double least = 112}) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          final all = sceneCallers(host, room);
+          final fits = max(1, box.maxWidth ~/ least);
+          final hasMore = all.length > fits;
+          final shown = _places.pick(all, hasMore ? max(1, fits - 1) : fits);
+          final width = (box.maxWidth / (shown.length + (hasMore ? 1 : 0)))
+              .clamp(least, 150.0);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final caller in shown)
+                SizedBox(
+                  key: ValueKey(caller.id),
+                  width: width,
+                  child: CallerFigure(
+                    host: host,
+                    caller: caller,
+                    child: _PersonTube(
+                      caller,
+                      height: height,
+                      isSmall: widget.isPhone,
                     ),
                   ),
                 ),
-              ),
-            ),
-        ],
+              if (hasMore)
+                SizedBox(
+                  width: width,
+                  child: Center(
+                    child: TextButton(
+                      onPressed: () => host.open(room),
+                      child: Text(
+                        'and ${all.length - shown.length} more',
+                        textAlign: TextAlign.center,
+                        style: RadioLook.label.copyWith(
+                          fontSize: 17,
+                          color: RadioLook.brass,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       );
-    },
-  );
 
   Widget _front(
     BuildContext context,
@@ -280,12 +403,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
                 child: Container(
                   constraints: const BoxConstraints(maxHeight: 290),
                   padding: const EdgeInsets.all(16),
-                  child: TuningDial(
-                    stations: [for (final room in rooms) _stationOf(room)],
-                    at: at,
-                    onTurned: (at) => _turn(rooms, at),
-                    onLetGo: _letGo,
-                  ),
+                  child: _dial(rooms, at),
                 ),
               ),
             ),
@@ -382,10 +500,11 @@ class _RadioInterfaceState extends State<RadioInterface> {
 }
 
 class _PersonTube extends StatelessWidget {
-  const _PersonTube(this.caller, {required this.height});
+  const _PersonTube(this.caller, {required this.height, required this.isSmall});
 
   final SceneCaller caller;
   final double height;
+  final bool isSmall;
 
   @override
   Widget build(BuildContext context) {
@@ -421,7 +540,11 @@ class _PersonTube extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
-              caller.isMe ? '${caller.name} (you)' : caller.name,
+              !caller.isMe
+                  ? caller.name
+                  : isSmall
+                  ? 'You'
+                  : '${caller.name} (you)',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: RadioLook.label.copyWith(
@@ -598,11 +721,6 @@ class _Keys extends StatelessWidget {
 class _Paper extends StatelessWidget {
   const _Paper({required this.host});
 
-  static final _nameStyle = RadioLook.label.copyWith(
-    fontSize: 15,
-    color: RadioLook.keyInk,
-  );
-
   final InterfaceHost host;
 
   @override
@@ -637,25 +755,51 @@ class _Paper extends StatelessWidget {
                 ),
               ),
             ),
-            TextChannelKeys(
-              host: host,
-              most: 6,
-              style: _nameStyle,
-              padding: 16,
-              builder: (channel, onTap) => _Key(
-                onTap: onTap,
-                isDown: channel.id == host.textChannel?.id,
-                colour: channel.id == host.textChannel?.id
-                    ? const Color(0xFFFFFFFF)
-                    : channel.unread > 0
-                    ? RadioLook.keyDown
-                    : RadioLook.keyRead,
-                child: ChannelName(channel, style: _nameStyle),
-              ),
-            ),
+            _TextKeys(host: host, most: 6),
           ],
         ),
       ),
     );
   }
+}
+
+/// A key for each text channel.
+class _TextKeys extends StatelessWidget {
+  const _TextKeys({
+    required this.host,
+    required this.most,
+    this.hasOpen = true,
+  });
+
+  static final _nameStyle = RadioLook.label.copyWith(
+    fontSize: 15,
+    color: RadioLook.keyInk,
+  );
+
+  final InterfaceHost host;
+  final int most;
+
+  /// Whether one of them is on screen, whose key stays down.
+  final bool hasOpen;
+
+  @override
+  Widget build(BuildContext context) => TextChannelKeys(
+    host: host,
+    most: most,
+    style: _nameStyle,
+    padding: 16,
+    builder: (channel, onTap) {
+      final isOpen = hasOpen && channel.id == host.textChannel?.id;
+      return _Key(
+        onTap: onTap,
+        isDown: isOpen,
+        colour: isOpen
+            ? const Color(0xFFFFFFFF)
+            : channel.unread > 0
+            ? RadioLook.keyDown
+            : RadioLook.keyRead,
+        child: ChannelName(channel, style: _nameStyle),
+      );
+    },
+  );
 }
