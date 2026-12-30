@@ -30,6 +30,8 @@ wording:
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
+| 409 | `ai_off`, `ai_not_here` | See [the host's own AI](#the-hosts-own-ai) |
+| 429 | `ai_waiting`, `ai_busy`, `ai_too_many` | The same |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
 [Private messages](#private-messages) have a few codes of their own.
@@ -395,9 +397,11 @@ see it, in the account, the profile and the list of members:
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
 `has_pins`, for servers with pinned messages, and `has_counters`, for those with [counters](#counters). `away` is the [away channel](#away-channel).
-`seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
+`seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
+`ai` is [the host's own AI](#the-hosts-own-ai), or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
-and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
+`slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `ai`, which says whether
+[the AI is allowed](#the-hosts-own-ai) there. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -533,7 +537,7 @@ or name of a person.
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message. For an answer of the AI, `by_ai` is true and no person is named |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
@@ -550,7 +554,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people`, `ai` |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -969,7 +973,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`?, [`ask_ai`](#the-hosts-own-ai)? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1116,6 +1120,112 @@ In a channel with slow mode, each person can write once every so many seconds.
   again by yourself, but let the person do it. An app that does not know the code shows `message`.
 - Sending the same `nonce` again after a lost answer still answers `200`.
 - Deleting the message, or leaving and coming back, does not end the wait.
+
+### The host's own AI
+
+A host can connect a model that runs on a machine of theirs. People then ask it in the channels where
+that is allowed. [Asking your own AI](own-ai.md) says what it gets and why.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/ai` | `allowed` | `manage_server`, and seeing the channel. Text channels only |
+| `GET /channels/{channel}/ai` | | `view_channel` |
+| `POST /channels/{channel}/messages` | `ask_ai`: true, and the rest as always | `send_messages` |
+| `POST /messages/{message}/ask` | | Being the author, and `send_messages` |
+| `DELETE /messages/{message}/ask` | | Being the author, or `manage_messages` |
+| `GET /messages/{answer}/given` | | `view_channel` |
+| `POST /channels/{channel}/ai/answers` | `message_ids`, up to 100 | `view_channel` |
+| `GET /ai` | | `is_admin` |
+| `POST /ai/test` | | `is_admin` |
+
+#### Where it is allowed
+
+- `ai` of a server is `null` without a model. Otherwise it has `is_on`, `words` (what the host calls
+  the model, so show that these are the host's words) and `setup_id`, which changes when the model or
+  its address does. Show the notice before someone's first question again then.
+- `ai` of a channel is `null` where it is not allowed. Otherwise it has `allowed_by`,
+  `allowed_by_name`, `since` and `since_seq`. Only messages with a higher `seq` are ever given to the
+  model. The first two are `null` if that person deleted their account.
+- Allowing it or turning it off writes a [line](#what-the-server-writes) in the channel, and
+  `channels_changed` announces it. When the host turns the AI off for the whole machine, or on again,
+  each of these channels gets a line too, and `since` starts again.
+
+#### Asking
+
+- Send the message with `ask_ai`. Its text needs `@ai` as a word of its own, or the answer is `400`.
+  Without `ask_ai`, `@ai` is only text, so an older app never asks.
+- If the question is refused, the message is not sent either:
+
+  | `code` | Meaning |
+  | --- | --- |
+  | `ai_off` | The host has no model, or turned it off |
+  | `ai_not_here` | It is not allowed in this channel. Asking again: the question is older than that |
+  | `ai_waiting` | This person already has a question waiting |
+  | `ai_busy` | 20 questions are waiting |
+  | `ai_too_many` | This person asked 20 times in an hour. `wait_seconds` says for how long to wait |
+
+- The message then has `ai_question`, which `message_updated` announces after each change:
+
+  | `ai_question` | Meaning |
+  | --- | --- |
+  | `waiting` | In the line, or being answered |
+  | `answered` | The answer is in the thread |
+  | `stopped` | The person or a moderator stopped it |
+  | `dropped` | Something that it was given was deleted, the person may not write there any more, or the AI was turned off there |
+  | `no_answer` | The model could not be reached, failed or took more than 2 minutes |
+  | `nothing_said` | It answered without any text to show |
+  | `lost` | The server restarted |
+
+- `POST /messages/{message}/ask` asks once more after any of these but `waiting`. The model gets the
+  thread up to the question. `DELETE` takes a question out of the line, or drops the answer on its way.
+- `GET /channels/{channel}/ai` returns `answers`, which is false if the model failed last time, and
+  `questions`: each with `question_id`, `root_id`, `asked_by`, `ahead` (how many are before it on the
+  whole machine) and `answering`. Everyone who sees the channel gets each change as
+  [`ai_questions`](#live-updates).
+
+#### The answer
+
+- It is a message in the thread of the question with the `kind` `ai_answer`. `author_id` is the nil
+  UUID and `body` is "An AI answered. Update Null9 to read it.", for apps that don't know the kind.
+- `ai_answer` has the real `text` of up to 4,000 characters, `cut_off` if there was more,
+  `question_id`, `asked_by` and `asked_by_name` (`null` if they deleted their account) and `given`,
+  the number of messages that the model got.
+- **Draw the frame and the word "AI" from `kind`, never from a name.** Show `text` exactly as it is:
+  no links, formatting, emoji of the server, mentions or previews. Nothing in it can be pressed.
+- `changed` is `null`, or has `message_id`, `name` and `at` if a message that the model got was
+  edited since. The answer then has older words.
+- `GET /messages/{answer}/given` returns `question_id` and `messages`, each with `id` and `seq`,
+  oldest first. They are all in the same thread, so whoever sees the answer can load them.
+- **Deleting a message deletes every answer that was given it,** and every answer that was given one
+  of those. Say so before. `POST /channels/{channel}/ai/answers` returns `count`: how many answers
+  would go with these messages.
+- The person who asked can delete an answer, and so can people with `manage_messages`. Nobody can edit one.
+- Only the person who asked is notified. For everyone else, it does not count as unread. Search does not find it.
+
+#### For the host
+
+`GET /ai` returns `is_on`, `model`, `words`, `address`, `place` (`this_machine`, `tailscale`, `home_network`,
+or `null` while the address is not allowed or not found), `others_could_read` (no `https` in a home
+network), `last_answer` with `at` and `milliseconds`, `problem` with `kind` and `since`,
+`asked_in_a_day`, and how many `channels` in how many `servers` allow it. It never says who asked, or what.
+`kind` is `address_not_allowed`, `no_answer`, `wrong_model` or `wrong_key`. All of it can only be
+changed [on the machine](self-hosting.md#let-people-ask-your-own-ai).
+
+`POST /ai/test` answers `202` and asks the model a fixed question. `test` in `GET /ai` then has
+`is_running`, and in the end `text` or `problem`.
+
+### What the server writes
+
+Some messages come from the server itself. They have a `kind`, which ordinary messages leave out. Nobody
+can send, edit or delete one, except for an [answer of the AI](#the-hosts-own-ai). For the rest,
+`author_id` is the nil UUID, `author_name` is "Null9" and `body` is the whole sentence with the name
+in it, so an app that does not know the `kind` can show it as it is.
+
+| `kind` | When |
+| --- | --- |
+| `ai_answer` | The AI answered |
+| `ai_allowed`, `ai_turned_off` | Someone allowed the AI in the channel, or turned it off there |
+| `ai_host_off`, `ai_host_on` | The host turned the AI off for the machine, or on again |
 
 ## Files
 
@@ -1282,6 +1392,8 @@ kind of message, at the start and whenever it changes:
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
   stream ends, or when the channel is read up to its `seq`. Without the parameter there are none.
+- An answer of [the AI](#the-hosts-own-ai) has `is_ai_answer` set to `true`, and only the person who
+  asked gets it.
 - For accounts with `is_admin`, `warnings` comes too while there are any about the
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
@@ -1612,6 +1724,7 @@ start from now. The server then sends:
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `ai_questions` | All `questions` that wait for [the AI](#the-hosts-own-ai) in `channel_id` of `server_id` as they are now | Replace what it showed before |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
@@ -1884,6 +1997,8 @@ nobody else, not even the person themselves:
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji added by one person | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
+| Questions to the AI by one person | 20 an hour, and one waiting |
+| Questions to the AI on the whole machine | One at a time, and 20 waiting |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
@@ -1926,6 +2041,10 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
+| `NULL9_AI_URL`, `NULL9_AI_MODEL` | Where [the host's own AI](#the-hosts-own-ai) is, such as `http://127.0.0.1:11434`, and the name of the model there. Both or neither. Only private addresses work. `/v1/chat/completions` is added to an address without a path |
+| `NULL9_AI_NAME` | What members read about the model, up to 60 characters. The name of the model unless set |
+| `NULL9_AI_KEY` | The key of that program, if it wants one |
+| `NULL9_AI` | `off` turns the AI off for the whole machine. `on` unless set |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |

@@ -10,6 +10,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Questions to [the host's own AI](#the-hosts-own-ai) and its answers (the server's part is built, the app's comes later) | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -279,6 +280,25 @@ app itself does not contact that website. The person's browser opens the page af
 and claude.ai then sees their internet address. The address holds nothing about them or their
 server.
 
+If a server's host has connected [their own AI](own-ai.md), the app still contacts nobody else. The server
+passes the question and its thread to the host's model.
+
+## The host's own AI
+
+A host can connect a model that answers questions in the channels where that is allowed. The server has
+this already. The app gets its part later. [Asking your own AI](own-ai.md) has the whole design.
+
+- **We take for granted that people can trick the model.** So it can only answer, and only where
+  everyone who reads the answer can read all that it was given: one thread of one channel.
+- It gets no names, ids or times, nothing from before it was allowed there, and never a private
+  message or anything from a call.
+- Only the host can say where it is, on the machine itself, and only at a private address. The server checks that
+  address again for each question and connects to exactly that one.
+- An answer is a message of a kind that nobody can make. The server keeps only letters, digits, signs and
+  spaces of it, and nothing that hides or turns text.
+- **What the program with the model does with the text is up to the host.** It could pass it on. The app has to say
+  that before anyone's first question.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by
@@ -460,7 +480,6 @@ These have a security design. Nothing of them is built yet:
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
 - [Signing in with your own login service](own-login.md), and losing the way in when removed there
-- [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 
 ## What we do not promise

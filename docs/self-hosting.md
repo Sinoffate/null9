@@ -477,6 +477,50 @@ address in the server's settings, under "Server". What it needs:
 **If you are a member:** a separate, free Plex account that has only the group's library shared with
 it is safer than your main one. Whoever misuses its token then gets little.
 
+### Let people ask your own AI
+
+If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
+`@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
+model here, and then until someone who may manage the server allows it in a channel.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app does not
+have the screens for it yet.
+
+1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
+   `ollama pull <model>`.
+2. **Keep the text on your machine.** Ollama can also use models that run at a company. Turn that off
+   with `sudo systemctl edit ollama.service`. This also closes the network to it, so that a trick in a
+   message can't make it reach anything else:
+
+   ```ini
+   [Service]
+   Environment="OLLAMA_NO_CLOUD=1"
+   IPAddressDeny=any
+   IPAddressAllow=localhost
+   ```
+
+   Then run `sudo systemctl restart ollama`. Its log then says `Ollama cloud disabled: true`. To load another model later,
+   take out the last two lines for that time. With another program, check in its own guide that it
+   passes nothing on. **Null9 can't check any of this,** and tells members so.
+3. Add this to `deploy/settings.env`, then run `docker compose up -d`:
+
+   ```sh
+   NULL9_AI_URL=http://127.0.0.1:11434
+   NULL9_AI_MODEL="the name from ollama list"
+   NULL9_AI_NAME="A small model on the server at my home"
+   ```
+
+- **Members read the last line** before they ask, marked as your words. Say what it is and where it runs.
+- `NULL9_AI=off` turns it off everywhere. After any change here, each channel that allows the AI
+  counts anew if it was off in between: it never gets what people wrote before.
+- **Any program works that speaks the same way as OpenAI's chats,** as Ollama, llama.cpp and vLLM do. If
+  it wants a key, put that alone in `deploy/secrets/ai-key`, then run
+  `docker compose up -d --force-recreate server`.
+- **Only private addresses work:** the same machine, your home network and Tailscale. Null9 refuses all others.
+- On another machine in your home network, others in that network could read along, unless the
+  address starts with `https://` and has a certificate that browsers accept. Tailscale is the easier way: it encrypts
+  everything. Never open the port of the model to the internet, because Ollama asks nobody for a password.
+- Ollama uses much memory and processor time while it answers. If calls suffer, use another machine.
+
 ### Delete an account
 
 People can delete their own account. You can do it for them, for example when a parent asks:

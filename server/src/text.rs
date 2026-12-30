@@ -112,9 +112,10 @@ pub fn plain(value: &str, max: usize) -> (String, bool) {
             GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark
         );
         marks = if is_mark { marks + 1 } else { 0 };
-        if c == '\n' || is_visible(c) && marks <= MOST_MARKS {
-            kept.push(c);
-        } else if works_here(&chars, at, kept.chars().next_back()) {
+        let is_fine = c == '\n'
+            || is_visible(c) && marks <= MOST_MARKS
+            || works_here(&chars, at, kept.chars().next_back());
+        if is_fine {
             kept.push(c);
         }
         at += 1;
