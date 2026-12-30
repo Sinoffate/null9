@@ -541,6 +541,11 @@ itself:
   codes" opens [the same window as in a call](verify-screens.md#comparing-a-code-with-one-person).
   "Send anyway" is there only if they had never verified this person. If they had, comparing is
   the only way on. A screen reader reads the warning at once.
+- It also stands in a new, empty conversation, before the first message, below the words on who can
+  read it. Text that someone already typed is kept and comes back with the message box.
+- **It goes away by itself** once a device that this person trusts says that the new one belongs to
+  the same person. The quiet line takes its place, and a screen reader says "You can write to Tess
+  now". Focus moves to the message box only if it was in the warning, and nothing is sent by itself.
 - In a group, it names the person, and holds back the messages of the whole group.
 - **"Details"** is the list of who can read the conversation, with every device. Below it stands
   what the server knows, in one sentence, with "More" for the whole list.
@@ -577,7 +582,7 @@ itself:
   [one refusal](#who-may-write) takes the place of the message box. It gives no reason, because a
   missing reason would point to a block. What was written stays.
 - When the server takes a device out, the line reads "The server ended the sign-in of a device of
-  Tess's", never "Tess left". `security-engineer` still has to confirm this.
+  Tess's", never "Tess left".
 
 ### A group
 
