@@ -2,7 +2,7 @@
 
 How someone can show a terminal to the people in a call as real text, while nobody can type into it and nothing that a program prints can harm those who watch. This is the security
 design for "Share a terminal" in the [plan for chat and hosting](https://github.com/Sinoffate/null9/pull/560).
-**Nothing of it is built or tried.** It builds on [watch keys](watch-keys.md), so read those first.
+**Nothing of it is built.** A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
 
 ## The idea
 
@@ -11,7 +11,7 @@ terminal send an answer as if someone had typed it. Terminals have had many hole
 
 So the viewers never get what the program printed:
 
-- **The sharer's app reads it** and works out the screen: rows of characters with colors. It does so for its own window anyway.
+- **A small program on the sharer's side reads it** and works out the screen: rows of characters with colors. The sharer's own window shows the same rows.
 - **Viewers get that finished screen,** as a small table. Their app draws it. It has no code that understands a control sequence, so there is nothing to filter and nothing to forget.
 - **There is no way back.** No message from a viewer to the terminal exists, in the app, on the server or in the format.
 
@@ -20,15 +20,31 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
 
 ## The terminal of the person who shares
 
-- **Always a new one,** started by Null9 in a window of its own. Null9 has no code to look into a terminal that is open already.
+- **Always a new one,** started by Null9 and shown in a window of its own. Null9 has no code to look into a terminal that is open already.
 - It runs as the person, with the rights they have, and never asks for more. If Null9 itself runs as an administrator, it refuses.
-- **It gets nothing of Null9's:** no open files or connections, and none of the variables that begin with `NULL9_`. What the shell gets is the person's normal environment.
+- **It gets nothing of Null9's:** no open files or connections, and none of the variables that begin with `NULL9_`. What the shell gets is the person's normal environment. [The program between](#a-program-of-its-own) takes care of that.
 - **Only this window's keyboard** reaches it. Pasting several lines asks first, and control characters are taken out of what is pasted. Nothing in the app can put text into it: no message, link, theme or other window.
-- **Answers to programs** are limited to what they need to run: the position of the cursor, the size, and which kind of terminal it is. The clipboard, in both directions, the window title, links, pictures, and notifications are off. The library hands over most answers as one kind of event with a finished text (`PtyWrite`), so our list has to compare that text with
-  the few forms we allow, and drop the rest. These events are never logged, because they can hold what was on the screen.
-- When the window or Null9 closes, the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object ends them.
-- **Building blocks:** [alacritty_terminal](https://crates.io/crates/alacritty_terminal) 0.26 (Apache 2.0, April 2026) works out the screen, and also starts a shell on Linux and Windows. So `portable-pty`, whose last release is from February 2025, isn't needed.
-  Its way to the clipboard is one setting, which has to be off, and its other wishes reach us as events that we answer or drop. That comes from its source code, and the trial has to confirm it. A dependency check comes before.
+- **Answers to programs** are limited to what they need to run: the position of the cursor, the size, and which kind of terminal it is. The clipboard, in both directions, the window title, links, pictures, and notifications are off. The library hands these wishes over as events:
+  - `PtyWrite` has a finished text. Our list compares it with the few forms we allow, and drops the rest.
+  - `ColorRequest`, `TextAreaSizeRequest` and `ClipboardLoad` would write into the shell as well. They are always dropped, like any kind that a new version adds.
+  - Events are never logged, because they can hold what was on the screen.
+- **When the window or Null9 closes,** the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object then ends all of them. On Linux, the shell is ended by force after 2 seconds, because one that ignores the sign goes on otherwise. The app and the terminal's program each do this if the other one is gone.
+  A program that left the terminal on purpose goes on there, as with any terminal. Nothing that it prints reaches anyone.
+
+### A program of its own
+
+The terminal doesn't run inside the app, but in a small program that the app starts for each one. In the trial, a program in the shell could fill the memory through the library, with a window title that never ends, for example. The library has no limit for that, and it ends the whole process if
+changing the size fails. Inside the app, that would end the call.
+
+- **It never gets a key, a token or a connection.** It gets key presses and the size from the app, and gives back finished rows. The app seals and sends them.
+- **The app doesn't trust it.** It reads the rows with the same code and limits as [a viewer's app](#what-the-viewers-app-does).
+- **It starts clean:** the app removes the `NULL9_` variables, and the program closes every file and connection it was given before it starts the shell. In the trial, both reached the shell otherwise.
+- **It has a limit of 256 MB,** for itself and not for what runs in the shell. So the limit is set after the shell has started, or on Windows in a job object of its own. Beyond it, the terminal ends, and the call goes on.
+- **On Windows it loads libraries only from the system's folder.** `alacritty_terminal` looks for `conpty.dll`, and took one from any folder in `PATH`.
+- It isn't shut off from the person's files, because their shell needs those.
+
+**Building blocks:** [alacritty_terminal](https://crates.io/crates/alacritty_terminal) 0.26 (Apache 2.0, April 2026) works out the screen, and also starts and ends the shell on Linux and Windows. So `portable-pty`, whose last release is from February 2025, isn't needed.
+Its setting for the clipboard has to be turned off, because by default programs may set it. `cargo deny` found nothing against it.
 
 ## Showing it
 
@@ -56,6 +72,8 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
 - The part of the message that is checked but not encrypted holds `null9 terminal v1` and the id of the group. A viewer's app takes nothing else in this group, and a group for a terminal is never used for a picture or a sound.
 - A viewer's app takes messages only from the first member, the one who shares.
 - **The server passes them on** and can't read them. It keeps none, not even for someone who comes later, and logs none.
+- **A lost message** does no harm, because the library goes on with the next. But after more than 1,000 in a row, about 100 seconds, it can open nothing more until the group changes. So a viewer's app that could open nothing for 10 seconds while messages come joins the group anew.
+- **After each change of the group,** the sharer sends a whole screen. A viewer's app keeps messages that came before their change for 2 seconds. It keeps no old keys for those that came too late.
 - **A connection of its own,** not the one for live updates. The messages that change the keys of a call go there, and a program that prints a lot must not hold those up.
 
 ## What is sent
@@ -63,20 +81,21 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
 | Part | Limits |
 | --- | --- |
 | The size | 20 to 300 columns, 5 to 100 rows |
-| Changed rows: characters, colors, bold, underlined, reversed | A character is one visible sign, with at most 4 marks on it |
+| Changed rows: characters, colors, bold, underlined, reversed | A character is one visible sign, with at most 4 marks on it. Hidden text, and text in exactly the color behind it, goes out as spaces |
 | The place of the cursor, and whether it shows | Inside the screen |
 | Lines that left at the top, numbered | The last 2,000 on the viewer's side |
 | A number that goes up | A gap means that something is missing |
 
-- **At most 10 times a second,** and only the newest state. A program that prints a million lines costs no more than one that fills the screen. When it goes too fast, lines at the top are left out, and the viewer sees "Lines are missing here". On average 30 KB a second, with short peaks.
+- **At most 10 times a second,** and only the newest state. A change goes out at once if nothing did for a tenth of a second. A program that prints a million lines costs no more than one that fills the screen. When it goes too fast, lines at the top are left out, and the viewer sees "Lines are missing here". On average 30 KB a second, with short peaks.
 - **A whole screen** goes out when someone starts to watch, and every 5 seconds while something changes. So a viewer who missed something waits for the next one, and never has to ask.
 - **Someone who comes later** gets the current screen. Not the lines before, and not what came before they were in the group.
-- **Lengths say something.** The size of a message could show how much was typed, and compressing it could give away more. So messages are not compressed, and are filled up to 1, 4, 16 or 60 KB.
+- **Lengths say something.** The size of a message could show how much was typed, and compressing it could give away more. So messages are not compressed, and are filled up to 1, 4, 8, 16 or 60 KB.
+- **No message is larger than 60 KB.** A large screen with a color of its own for each character would need 361 KB. Then the sharer's side takes fewer colors, then none and no marks, and at last leaves out rows, until it fits. The window of the person who shares says so.
 
 ## What the viewer's app does
 
 - It checks every value against the limits above and drops the whole message if one is wrong. After three in a row it closes the terminal and says so.
-- **It drops invisible and misleading characters:** control characters, those that turn the direction of the text, and other invisible ones. So what someone copies is what they saw.
+- **It drops invisible and misleading characters:** control characters, those that turn the direction of the text, and other invisible ones. So what someone copies is what they saw, except for text in almost the same color as what is behind it.
 - Text is never a link, and never a mention. Copying takes plain text only.
 - **It stands in a frame with the name of the person who shares,** and never full screen without it. A program could draw something that looks like a question from Null9. There is no place to type anything, and the frame stays.
 - Nothing is saved. When the share ends, the text goes. [Recordings of a call](call-keys.md#recording-a-call) hold sound only.
@@ -90,17 +109,22 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
 - **Commands copied from a stranger's terminal** are as risky as from a website.
 - **Whoever runs a harmful program in the terminal** is harmed as in any other. This only protects those who watch.
 
-## Trial and tests
+## How it is tested
 
-First a trial of a few days on Windows and Linux: `alacritty_terminal` with a shell, OpenMLS messages at 10 a second for an hour, and a voice call beside it. It decides whether the rest gets built. Then:
+The [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) found that voice keeps its targets beside a terminal that prints as fast as it can, with 10 viewers on the same machine, and that 31 harmful sequences gave viewers nothing but rows of characters. It didn't try the real app, the program of its own, Windows 10
+and 11, a change of keys in the call meanwhile, or longer runs. So those come first:
 
 1. A program that prints as fast as it can for 10 minutes. The voice keeps its targets for delay and gaps, and a change of keys in the call takes no longer.
-2. Known harmful sequences, from the tests of other terminals: the sharer's clipboard and title stay as they are, no answer gets typed into the shell but the ones allowed, and viewers get only rows of characters.
+2. Known harmful sequences, from the tests of other terminals: the sharer's clipboard and title stay as they are, no answer gets typed into the shell but the ones allowed, and viewers get only rows of characters. Each kind of event of the library is tried by name.
 3. Random and cut-off messages to the viewer's reader, and values over each limit: no crash, no memory without end.
 4. A changed viewer sends every kind of message there is. The shell gets no byte. The same for a changed server.
 5. Text printed during a pause is in no message, for both answers, and with a program that uses the whole screen.
 6. Someone taken out of the call or the group can't decrypt the next message. Someone who comes late can't decrypt an earlier one.
 7. A message from another viewer, from another group, and one sent twice are all refused.
 8. The shell has no open file, connection or `NULL9_` variable of the app, on both systems.
-9. The app is killed. The share ends for everyone, and the shell is gone.
+9. The app is killed, and the program of the terminal is killed. The share ends for everyone, and the shell is gone, also one that ignores the sign. In the second case the call goes on.
 10. The log files of the app and the server hold none of the text.
+11. Titles without end, saved titles and piled-up marks fill the memory of the terminal's program only. A program in the shell that needs much memory itself still works.
+12. A `conpty.dll` in a folder of `PATH` and in the current folder is not loaded.
+13. The terminal's program sends every kind of broken and oversized answer to the app. The app drops them, as a viewer's app does.
+14. A viewer loses the connection for 5 minutes, and messages arrive before and after a change of the group. The picture is back within 10 seconds, without a message from an old group being opened later.
