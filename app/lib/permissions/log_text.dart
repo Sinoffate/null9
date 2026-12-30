@@ -29,6 +29,7 @@ const logActions = {
   'message_unpinned': 'Messages unpinned',
   'reaction_removed': 'Reactions removed',
   'theme_removed': 'Themes taken out',
+  'tournament_deleted': 'Tournaments deleted',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
@@ -120,6 +121,7 @@ String logText(Session session, LogEntry entry) {
       null => 'renamed an emoji',
     },
     'theme_removed' => 'took out a theme that $whom shared',
+    'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role',

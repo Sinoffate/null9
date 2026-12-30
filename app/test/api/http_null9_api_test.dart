@@ -11,6 +11,7 @@ import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
 
@@ -934,6 +935,134 @@ void main() {
       ],
       'follows_group': true,
     });
+  });
+
+  test('reads and changes tournaments', () async {
+    const base = '/api/v1/tournaments/t1';
+    final about = {
+      'id': 't1',
+      'channel_id': 'c1',
+      'title': 'Cup',
+      'kind': 'knockout',
+      'made_by': 'u1',
+      'players_report': false,
+    };
+    final sides = [
+      {'entrant': 0, 'winner_of': null},
+      {'entrant': 1, 'winner_of': null},
+    ];
+    final whole = {
+      ...about,
+      'entrants': [
+        {'name': 'Reds', 'user_ids': <String>[]},
+        {
+          'name': null,
+          'user_ids': ['u1'],
+        },
+      ],
+      'matches': [
+        {
+          'number': 0,
+          'round': 1,
+          'place': 0,
+          'sides': sides,
+          'version': 3,
+          'is_next': true,
+          'result': null,
+        },
+      ],
+    };
+    answer = (request, _) => switch (request.uri.path) {
+      '/api/v1/servers/s1/tournaments' => reply(request, 200, {
+        'tournaments': [
+          {
+            ...about,
+            'entrants': 2,
+            'matches': 1,
+            'played': 0,
+            'is_over': false,
+            'winners': <Object>[],
+            'own_next': {
+              'number': 0,
+              'opponent': {'name': 'Reds', 'user_ids': <String>[]},
+            },
+          },
+          {...about, 'kind': 'swiss'},
+        ],
+      }),
+      '$base/me' => reply(request, 204),
+      _ when request.method == 'DELETE' => reply(request, 204),
+      _ => reply(request, 200, whole),
+    };
+
+    final list = await api.tournaments.list('s1');
+    expect(list.single.ownOpponent!.name, 'Reds');
+    final tournament = await api.tournaments.get('t1');
+    expect(tournament.entrants.last.userIds, ['u1']);
+    await api.tournaments.create(
+      'c1',
+      title: 'Cup',
+      kind: tournament.kind,
+      entrants: tournament.entrants,
+    );
+    await api.tournaments.letPlayersReport('t1', on: true);
+    final match = tournament.matches.single;
+    await api.tournaments.setResult(
+      't1',
+      match,
+      const MatchResult(winner: 1, scores: (2, 3)),
+    );
+    await api.tournaments.setResult('t1', match, null);
+    await api.tournaments.leave('t1');
+    await api.tournaments.delete('t1');
+
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, body)],
+      [
+            ('GET', '/api/v1/servers/s1/tournaments', null),
+            ('GET', base, null),
+            (
+              'POST',
+              '/api/v1/channels/c1/tournaments',
+              {
+                'title': 'Cup',
+                'kind': 'knockout',
+                'entrants': [
+                  {'name': 'Reds'},
+                  {
+                    'user_ids': ['u1'],
+                  },
+                ],
+              },
+            ),
+            ('PATCH', base, {'players_report': true}),
+            (
+              'PUT',
+              '$base/matches/0',
+              {
+                'version': 3,
+                'result': {
+                  'winner': 1,
+                  'scores': [2, 3],
+                },
+              },
+            ),
+            ('PUT', '$base/matches/0', {'version': 3, 'result': null}),
+            ('DELETE', '$base/me', null),
+            ('DELETE', base, null),
+          ]
+          .map((one) => (one.$1, one.$2, equals(one.$3)))
+          .map(
+            (one) => predicate<(String, String, Object?)>(
+              (sent) =>
+                  sent.$1 == one.$1 &&
+                  sent.$2 == one.$2 &&
+                  one.$3.matches(sent.$3, {}),
+              '${one.$1} ${one.$2}',
+            ),
+          )
+          .toList(),
+    );
   });
 
   test('reads and changes events', () async {

@@ -182,6 +182,7 @@ class ServerDetails extends ServerSummary {
     this.hasPins = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
+    this.hasTournaments = false,
     this.hasEvents = false,
     this.limits,
     this.seerrAddress,
@@ -217,6 +218,7 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
@@ -288,6 +290,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether the server is new enough to have tournaments.
+  final bool hasTournaments;
 
   /// Whether people can plan events there.
   final bool hasEvents;
@@ -368,6 +373,7 @@ class ServerDetails extends ServerSummary {
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
+    hasTournaments: hasTournaments,
     hasEvents: hasEvents,
     limits: limits,
   );

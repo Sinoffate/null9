@@ -564,8 +564,16 @@ List<Command> commandsFor(
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
-    if (session.showsEvents)
-      Command('events', 'See what is planned', () => go(to.events, '')),
+    if (session.hasEventsPage)
+      Command('events', 'See what is planned', () {
+        session.tournaments.isOnTab = false;
+        return go(to.events, '');
+      }),
+    if (session.showsTournaments)
+      Command('tournaments', 'See who plays whom', () {
+        session.tournaments.isOnTab = true;
+        return go(to.events, '');
+      }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (session.servers.length > 1)
       Command.about(
