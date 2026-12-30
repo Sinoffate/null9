@@ -17,7 +17,9 @@ mod content;
 mod conversation;
 mod error;
 mod groups;
+mod history;
 mod line;
+mod news;
 mod outbox;
 mod packages;
 mod store;
@@ -36,8 +38,10 @@ pub use content::{Content, DeviceKey, File, Text, base64};
 pub use conversation::State;
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
+pub use history::{Message, Page, Reaction, Shown, Summary};
 pub use line::{Entry, EntryKind, Event};
-pub use outbox::{Next, Post, Wait, What};
+pub use news::{News, NewsKind};
+pub use outbox::{Next, Outgoing, Post, Wait, What};
 pub use packages::Packages;
 pub use trust::Standing;
 
@@ -74,7 +78,12 @@ impl Messages {
     }
 
     fn change<T>(&mut self, work: impl FnOnce(&Change) -> Result<T>) -> Result<T> {
-        self.store.change(work)
+        self.store.change(|change| {
+            let done = work(change)?;
+            // It may have said whose a device is.
+            change.believe()?;
+            Ok(done)
+        })
     }
 
     /// The public half of this device's key.
@@ -126,9 +135,10 @@ impl Messages {
         conversation: Uuid,
         group_id: Uuid,
         before: u64,
+        now: i64,
     ) -> Result<()> {
         self.caught_up.remove(&conversation);
-        self.change(|change| change.started(nonce, conversation, group_id, before))
+        self.change(|change| change.started(nonce, conversation, group_id, before, now))
     }
 
     /// The new groups that the server has not answered for. Send them again.
@@ -152,9 +162,15 @@ impl Messages {
     }
 
     /// Joins with a welcome. After an error the server has to put this device back.
-    pub fn join(&mut self, conversation: Uuid, kind: Kind, joining: &Joining) -> Result<()> {
+    pub fn join(
+        &mut self,
+        conversation: Uuid,
+        kind: Kind,
+        joining: &Joining,
+        now: i64,
+    ) -> Result<()> {
         self.caught_up.remove(&conversation);
-        self.change(|change| change.join(conversation, kind, joining))
+        self.change(|change| change.join(conversation, kind, joining, now))
     }
 
     /// Takes the next entries of a line. The keys of a message are gone once it was read, so
@@ -229,6 +245,87 @@ impl Messages {
             return Err(Rule::NotAllowed.into());
         }
         self.change(|change| change.write(conversation, content, now))
+    }
+
+    /// The texts that wait in the outbox, oldest first.
+    pub fn outgoing(&self, conversation: Uuid) -> Result<Vec<Outgoing>> {
+        self.store.look(|change| change.outgoing(conversation))
+    }
+
+    /// Sends a refused message once more.
+    pub fn retry(&mut self, conversation: Uuid, message: Uuid) -> Result<()> {
+        self.change(|change| change.retry(conversation, message))
+    }
+
+    /// Drops a message that waits. Fails with [`Error::OnItsWay`] if the server may have it.
+    pub fn discard(&mut self, conversation: Uuid, message: Uuid) -> Result<()> {
+        self.change(|change| change.discard(conversation, message))
+    }
+
+    /// The newest entries of a conversation, or those before the number `before`, oldest
+    /// first. It can be a few more than `most`, because a number is never cut in two.
+    pub fn entries(&self, conversation: Uuid, before: Option<u64>, most: u32) -> Result<Page> {
+        self.store.look(|change| change.entries(conversation, before, most))
+    }
+
+    /// One message as it is now, or `None` if it is not here or was deleted.
+    pub fn message(&self, conversation: Uuid, id: Uuid) -> Result<Option<Message>> {
+        self.store.look(|change| change.message(conversation, id))
+    }
+
+    /// Finds messages with all of these whole words, the newest first. Words in quotation
+    /// marks have to stand together.
+    pub fn search(&self, words: &str, most: u32) -> Result<Vec<(Uuid, Message)>> {
+        self.store.look(|change| change.search(words, most))
+    }
+
+    pub fn summary(&self, conversation: Uuid) -> Result<Summary> {
+        self.store.look(|change| change.summary(conversation))
+    }
+
+    /// Every conversation in the file, also the own one.
+    pub fn summaries(&self) -> Result<Vec<Summary>> {
+        self.store.look(|change| change.summaries())
+    }
+
+    /// The person has read up to `number`, here or on another device. Never goes back.
+    pub fn set_read(&mut self, conversation: Uuid, number: u64) -> Result<()> {
+        self.change(|change| change.set_read(conversation, number))
+    }
+
+    /// Deletes what was written so far, on this device only.
+    pub fn empty(&mut self, conversation: Uuid) -> Result<()> {
+        self.change(|change| change.empty(conversation))
+    }
+
+    /// Deletes everything about a conversation, also its keys. For one that is over.
+    pub fn forget(&mut self, conversation: Uuid) -> Result<()> {
+        self.caught_up.remove(&conversation);
+        self.change(|change| change.forget(conversation))
+    }
+
+    /// Puts news into the history that only the app knows, such as who runs the group now.
+    pub fn add_news(
+        &mut self,
+        conversation: Uuid,
+        kind: NewsKind,
+        by: Option<Uuid>,
+        about: &[Uuid],
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| {
+            let number = change.conversation(conversation)?.number;
+            change.add_news(conversation, number, now, kind, by, about, None)
+        })
+    }
+
+    /// A text that the app keeps in the sealed file.
+    pub fn note(&self, name: &str) -> Result<Option<String>> {
+        self.store.look(|change| change.note(name))
+    }
+
+    pub fn set_note(&mut self, name: &str, text: Option<&str>) -> Result<()> {
+        self.change(|change| change.set_note(name, text))
     }
 
     /// Adds devices, with the key packages that the server just gave out for them.
@@ -338,6 +435,23 @@ impl Messages {
                 change.db.execute("UPDATE outbox SET id = ?2 WHERE id = ?1", [id, false_id])?;
             }
             Ok(id)
+        })
+    }
+
+    /// Whether any table still has this text.
+    pub fn holds(&self, text: &str) -> bool {
+        let places = [
+            ("message", "content"),
+            ("outbox", "content"),
+            ("outbox", "plan"),
+            ("word_content", "c0"),
+            ("word_data", "block"),
+        ];
+        places.iter().any(|(table, column)| {
+            let question = format!(
+                "SELECT 1 FROM {table} WHERE instr(CAST({column} AS BLOB), CAST(?1 AS BLOB)) > 0"
+            );
+            self.store.look(|change| Ok(change.db.prepare(&question)?.exists([text])?)).unwrap()
         })
     }
 

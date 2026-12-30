@@ -192,7 +192,14 @@ impl Change<'_> {
 
     /// Takes the server's answer: which conversation it is, which group it has now, and the
     /// last number before this group.
-    pub fn started(&self, nonce: Uuid, id: Uuid, group_id: Uuid, before: u64) -> Result<()> {
+    pub fn started(
+        &self,
+        nonce: Uuid,
+        id: Uuid,
+        group_id: Uuid,
+        before: u64,
+        now: i64,
+    ) -> Result<()> {
         let new = self.unanswered()?.into_iter().find(|new| new.nonce == nonce);
         let Some(NewGroup { group_id: ours, commit, welcome, .. }) = new else { return Ok(()) };
         let kind: String =
@@ -205,7 +212,7 @@ impl Change<'_> {
             return self.delete_group(ours);
         }
         let kind = read_kind(&kind)?;
-        self.enter(id, kind, group_id, before, before == 0)?;
+        self.enter(id, kind, group_id, before, before, now)?;
         if matches!(kind, Kind::Own(_)) {
             // The server lets only the first device or an approved one start it.
             self.set_approved(true)?;
@@ -222,16 +229,19 @@ impl Change<'_> {
         self.note_members(id, &self.group(group_id)?.ok_or(Error::Storage)?)
     }
 
-    /// Puts a conversation at the start of a group that this device is in.
+    /// Puts a conversation at the start of a group that this device is in. It has nothing of
+    /// what came after its own last entry, up to `missed`.
     fn enter(
         &self,
         id: Uuid,
         kind: Kind,
         group_id: Uuid,
         number: u64,
-        from_the_start: bool,
+        missed: u64,
+        now: i64,
     ) -> Result<()> {
-        if let Some(before) = self.find(id)? {
+        let before = self.find(id)?;
+        if let Some(before) = &before {
             if kind_text(before.kind) != kind_text(kind) {
                 return Err(Rule::NotAllowed.into());
             }
@@ -254,13 +264,13 @@ impl Change<'_> {
         self.db.execute("DELETE FROM counted WHERE conversation = ?1", [id])?;
         self.db.execute(
             "UPDATE conversation SET from_the_start = ?2 WHERE id = ?1",
-            params![id, from_the_start],
+            params![id, missed == 0],
         )?;
-        Ok(())
+        self.tell_entering(before.as_ref(), id, kind, missed, now)
     }
 
     /// Joins with a welcome, and checks that it leads where the server says.
-    pub fn join(&self, id: Uuid, kind: Kind, joining: &Joining) -> Result<()> {
+    pub fn join(&self, id: Uuid, kind: Kind, joining: &Joining, now: i64) -> Result<()> {
         let before = self.find(id)?;
         if let Some(before) = &before {
             if before.state == State::NotPrivate {
@@ -316,7 +326,8 @@ impl Change<'_> {
             // Another own group than before, where this device waits like any new one.
             self.wait_for_approval()?;
         }
-        self.enter(id, kind, joining.call.group_id, joining.number, joining.number == 1)?;
+        let missed = joining.number.saturating_sub(1);
+        self.enter(id, kind, joining.call.group_id, joining.number, missed, now)?;
         self.db.execute(
             "UPDATE conversation SET owes_keys = ?2, owes_devices = ?3 WHERE id = ?1",
             params![id, last_resort, !matches!(kind, Kind::Own(_))],

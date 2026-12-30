@@ -192,7 +192,7 @@ fn the_codes_differ_if_the_server_swaps_the_device() {
     server.stock(&mut false_phone);
     let new = false_phone.messages.start(Kind::Own(ANN), &[], server.key()).unwrap();
     let false_own = server.create(false_phone.identity, Kind::Own(ANN), &new);
-    false_phone.messages.started(new.nonce, false_own, new.group_id, 0).unwrap();
+    false_phone.messages.started(new.nonce, false_own, new.group_id, 0, NOW).unwrap();
     false_phone.read(&server, false_own).unwrap();
     false_phone.add(&mut server, false_own, &[laptop.identity]).unwrap();
     false_phone.run(&mut server, false_own);
@@ -332,7 +332,7 @@ fn a_device_in_a_new_own_group_waits_like_a_new_one() {
     server.stock(&mut phone);
     let new = phone.messages.start(Kind::Own(ANN), &[], server.key()).unwrap();
     let again = server.create(phone.identity, Kind::Own(ANN), &new);
-    phone.messages.started(new.nonce, again, new.group_id, 0).unwrap();
+    phone.messages.started(new.nonce, again, new.group_id, 0, NOW).unwrap();
     phone.run(&mut server, again);
     phone.add(&mut server, again, &[laptop.identity]).unwrap();
     phone.run(&mut server, again);
@@ -411,13 +411,13 @@ fn a_welcome_leads_only_where_the_server_says() {
         (Joining { call: elsewhere, ..right() }, Rule::WrongGroup),
         (Joining { call: other_server, ..right() }, Rule::WrongSettings),
     ] {
-        assert_eq!(tess.messages.join(id, PAIR, &joining), Err(Error::Rule(why)));
+        assert_eq!(tess.messages.join(id, PAIR, &joining, NOW), Err(Error::Rule(why)));
     }
     // Ann stands in a conversation that is said to be with Bo.
-    let with_bo = tess.messages.join(id, Kind::Pair(TESS, BO), &right());
+    let with_bo = tess.messages.join(id, Kind::Pair(TESS, BO), &right(), NOW);
     assert_eq!(with_bo, Err(Error::Rule(Rule::NotAllowed)));
     // None of that used up the key package.
-    assert_eq!(tess.messages.join(id, PAIR, &right()), Ok(()));
+    assert_eq!(tess.messages.join(id, PAIR, &right(), NOW), Ok(()));
 }
 
 #[test]

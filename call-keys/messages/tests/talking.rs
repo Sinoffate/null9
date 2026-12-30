@@ -292,7 +292,7 @@ fn a_lost_group_is_made_again_with_the_same_people() {
     let new = ann.messages.start_again(id, &offered, server.key()).unwrap();
     let last = server.last(id) + 1_000_000;
     server.put_group(id, ann.identity, Kind::Group, &new, last);
-    ann.messages.started(new.nonce, id, new.group_id, last).unwrap();
+    ann.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
     assert_eq!(ann.say(&mut server, id, "after"), Next::Nothing);
     tess.run(&mut server, id);
     bo.run(&mut server, id);

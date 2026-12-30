@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::{
-    content::{self, Content, DeviceKey},
+    content::{self, Content, DeviceKey, Text},
     conversation::{Conversation, State},
     error::{Error, Result},
     groups::{Offered, Plan, bytes, leaving},
@@ -37,6 +37,18 @@ pub enum What {
     Message { message: Vec<u8>, quiet: bool, file_ids: Vec<Uuid> },
     Commit { commit: Vec<u8>, welcome: Option<Vec<u8>>, taken_out: Vec<Uuid> },
     Leave { proposal: Vec<u8> },
+}
+
+/// A text of this device that the server does not have yet. Not `Debug`, so that no log can
+/// hold it.
+#[derive(Clone)]
+pub struct Outgoing {
+    pub id: Uuid,
+    /// By this device's clock.
+    pub written_at: i64,
+    pub text: Text,
+    /// It does not go again by itself.
+    pub is_refused: bool,
 }
 
 /// What to do for a conversation now.
@@ -157,6 +169,69 @@ impl Change<'_> {
             ],
         )?;
         Ok(message)
+    }
+
+    /// The texts that wait here, oldest first.
+    pub fn outgoing(&self, id: Uuid) -> Result<Vec<Outgoing>> {
+        let mut found = self.db.prepare_cached(
+            "SELECT id, sent_at, plan, refused FROM outbox
+             WHERE conversation = ?1 AND what = 'message' ORDER BY seq",
+        )?;
+        let rows = found.query_map([id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?, row.get(3)?))
+        })?;
+        let mut all = Vec::new();
+        for row in rows {
+            let (id, written_at, plan, is_refused) = row?;
+            if let Ok(Content::Text(text)) = serde_json::from_str(&plan) {
+                all.push(Outgoing { id, written_at, text, is_refused });
+            }
+        }
+        Ok(all)
+    }
+
+    /// Sends a refused message once more.
+    pub fn retry(&self, id: Uuid, message: Uuid) -> Result<()> {
+        self.db.execute(
+            "UPDATE outbox SET refused = 0 WHERE conversation = ?1 AND id = ?2",
+            [id, message],
+        )?;
+        Ok(())
+    }
+
+    /// Drops a message that waits, unless the server may have it already.
+    pub fn discard(&self, id: Uuid, message: Uuid) -> Result<()> {
+        let found: Option<(i64, bool, Option<u64>)> = self
+            .db
+            .query_row(
+                "SELECT seq, data IS NOT NULL, count FROM outbox
+                 WHERE conversation = ?1 AND id = ?2",
+                [id, message],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((seq, is_made, count)) = found else { return Ok(()) };
+        if is_made {
+            return Err(Error::OnItsWay);
+        }
+        let Some(count) = count else {
+            self.db.execute("DELETE FROM outbox WHERE seq = ?1", [seq])?;
+            return Ok(());
+        };
+        // Others would think that the server held it back, so something empty takes its place.
+        let Value::Object(nothing) = serde_json::to_value(Content::Nothing)? else {
+            return Err(Error::Internal);
+        };
+        self.db.execute(
+            "UPDATE outbox SET plan = ?2, content = ?3, quiet = 1, file_ids = '[]', refused = 0
+             WHERE seq = ?1",
+            params![
+                seq,
+                serde_json::to_string(&nothing)?,
+                content::seal(&nothing, message, count, 0, true)?
+            ],
+        )?;
+        Ok(())
     }
 
     fn plan(&self, id: Uuid, plan: &Plan) -> Result<()> {
@@ -540,6 +615,19 @@ impl Change<'_> {
     /// The server will never take it. A message stays, marked, for the person to see.
     pub fn refused(&self, id: Uuid, nonce: Uuid) -> Result<()> {
         let conversation = self.conversation(id)?;
+        // Its place in the count is free again, if nothing came after it. Otherwise the next
+        // message would look as if one was held back.
+        let given_back = self.db.execute(
+            "UPDATE conversation SET count = count - 1 WHERE id = ?1 AND count =
+                (SELECT count FROM outbox WHERE conversation = ?1 AND nonce = ?2)",
+            params![id, nonce],
+        )?;
+        if given_back > 0 {
+            self.db.execute(
+                "UPDATE outbox SET count = NULL, content = NULL WHERE nonce = ?1",
+                [nonce],
+            )?;
+        }
         self.db.execute(
             "UPDATE outbox SET refused = 1, data = NULL
              WHERE conversation = ?1 AND nonce = ?2 AND what = 'message'",

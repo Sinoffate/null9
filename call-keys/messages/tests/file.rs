@@ -133,7 +133,7 @@ fn a_new_group_that_was_not_answered_goes_again() {
     assert_eq!(ann.messages.unanswered().unwrap(), std::slice::from_ref(&new));
     // The server had a conversation with Tess already, and ignored this group.
     let id = uuid::Uuid::new_v4();
-    ann.messages.started(new.nonce, id, uuid::Uuid::new_v4(), 0).unwrap();
+    ann.messages.started(new.nonce, id, uuid::Uuid::new_v4(), 0, NOW).unwrap();
     assert!(ann.messages.unanswered().unwrap().is_empty());
     assert_eq!(ann.messages.number(id).unwrap(), None);
 }
