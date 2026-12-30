@@ -46,6 +46,10 @@ class DebugLog {
   final int mostBytes;
   final Duration keptFor;
 
+  /// Hears of every entry, whether or not the log is on.
+  @visibleForTesting
+  void Function(LogEntry entry)? onAdd;
+
   final _waiting = StringBuffer();
   final Map<String, int> _faults = {};
   Timer? _timer;
@@ -73,6 +77,7 @@ class DebugLog {
   }
 
   void add(LogEntry entry) {
+    onAdd?.call(entry);
     if (!_isOpen || !_isOn) return;
     try {
       final text = entry.write(_now());
