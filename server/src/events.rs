@@ -82,6 +82,8 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person ticked off something they missed, or took that back.
+    CatchUpChanged,
 }
 
 #[derive(Clone, Copy)]
@@ -252,6 +254,12 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_mentions WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_threads WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_threads WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_servers WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_servers WHERE at < now() - interval '30 days' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL

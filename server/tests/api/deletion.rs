@@ -30,6 +30,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("bans.user_id", "goes with the row"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
+    ("caught_up_mentions.user_id", "goes with the row"),
+    ("caught_up_servers.user_id", "goes with the row"),
+    ("caught_up_threads.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
@@ -87,6 +90,9 @@ const OTHERS: &str = "
     bans: server_id created_at until
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
+    caught_up_mentions: message_id at
+    caught_up_servers: server_id seq at
+    caught_up_threads: root_id seq at
     certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
@@ -216,7 +222,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     // The name too, because the search index splits some ids into pieces.
     let ask = format!("ask zanzibar, <@{}>", zan.id);
     let mention = json!({ "body": ask, "thread_root_id": root });
-    ann.post_message(channel, mention).await.ok(201);
+    let asked = text(&ann.post_message(channel, mention).await.ok(201)["id"]);
+    let tick = format!("/me/catch-up/mentions/{asked}");
+    zan.put(&tick, json!({ "seen": true })).await.ok(204);
+    zan.put(&format!("/me/catch-up/threads/{root}"), json!({ "seq": 1000 })).await.ok(204);
+    let all_seen = json!({ "servers": { id: { "seq": 1 } } });
+    zan.put("/me/catch-up/servers", all_seen).await.ok(204);
     for (message, person) in [(&theirs, zan), (&root, ann)] {
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);

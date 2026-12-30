@@ -955,6 +955,39 @@ The app decides from them which live updates to show as notifications.
 - Load the settings again after a lost connection, since a change may have been missed.
 - Leaving a server forgets its settings.
 
+### Catch up
+
+What was meant for someone since they last looked, from all their servers here. No
+release of the app shows it yet.
+
+| Request | Body |
+| --- | --- |
+| `GET /me/catch-up?before=&limit=` | |
+| `PUT /me/catch-up/mentions/{message}` | `seen` |
+| `PUT /me/catch-up/threads/{message}` | `seq`, `instead_of`? |
+| `PUT /me/catch-up/servers` | `servers`: by id, each with `seq` and `instead_of`? |
+
+- **Entries** come newest first, from the last 30 days, 50 at a time or up to 100 with `limit`.
+  Each has a `kind` and the `message`. For the next ones, send the `id` of the last entry's message
+  as `before`, while `has_more` is `true`.
+  - `mention`: the message mentions the person. Each mention is an entry of its own.
+  - `reply` and `thread`: the newest reply in a followed thread, that the person started or that
+    someone else did. It stands for `more` older replies as well, which stops at 99.
+- **Only what they can see now** is there, and only what they have not read. Reading the channel or
+  thread takes an entry out, and so does no longer following the thread.
+- **Where the level is `nothing`,** only mentions are listed.
+- **Ticking off** changes nothing about what is read. Tick off a `mention` with `seen`. For the
+  others, send the `seq` of the entry's `message` for the message that started the thread, which
+  covers all replies up to there but no mentions among them.
+- **"All seen":** `servers` in the answer has a `seq` and a `seen_seq` for each server. Send back
+  each `seq` of the first page. What came in after that page stays.
+- **Taking back** a tick: send `seen` as `false`. For threads and servers, send the `seen_seq` that
+  the entry or server had before as `seq`, and what was ticked off as `instead_of`. That does nothing
+  if there was another tick in between. Without `instead_of`, a mark never moves backwards.
+- All of a person's devices get `catch_up_changed` after a tick. For new entries, and those that go
+  because they were read or deleted, watch the other live updates.
+- A server from before this answers `404`.
+
 ### Pokes
 
 A poke asks for the attention of someone who is online. Everyone may do it until a role takes
@@ -1312,6 +1345,7 @@ start from now. The server then sends:
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |

@@ -27,6 +27,7 @@ mod away;
 mod batches;
 mod calls;
 mod cameras;
+mod catch_up;
 mod certificates;
 mod challenges;
 mod channels;
@@ -249,6 +250,10 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/catch-up", get(catch_up::list))
+        .route("/me/catch-up/mentions/{message}", put(catch_up::set_mention))
+        .route("/me/catch-up/threads/{message}", put(catch_up::set_thread))
+        .route("/me/catch-up/servers", put(catch_up::set_servers))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))

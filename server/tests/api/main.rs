@@ -4,6 +4,7 @@ mod accounts;
 mod activity;
 mod away;
 mod cameras;
+mod catch_up;
 mod certificates;
 mod common;
 mod deletion;
