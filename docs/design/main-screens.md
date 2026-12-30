@@ -1122,6 +1122,15 @@ window, in every view, have a button "More below" while there is more to read.
 - Mouths, eyelids, the wave and the fan move only while someone in the call talks, as the fish of
   the dive.
 
+On a phone the tags hang on their wires, up to three people stand below them, and the monitors
+slide sideways under the street, beside the light switch. Lines that do not fit are in a menu,
+which joins none. There is no reflection, fan or line of words. A narrow phone has one wave, on the
+free part of the red wire, for whoever talks. Names on the wires of other calls show only where at
+least eight letters fit, because the tag has their number. The sign of a warning stays. Where
+little height is left, the monitors are only names at the top, and the street scrolls.
+
+![Power lines on a phone, during a call](android-power-lines.png)
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

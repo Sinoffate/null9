@@ -24,18 +24,28 @@ final powerInterface = AppInterface(
   name: 'Power lines',
   about: 'Voice channels are wires over a street, seen from a room of screens.',
   picture: (_) => const PowerPicture(),
-  build: (_, host) => SceneFonts(
-    fonts: const [SceneFont.dotGothic16, SceneFont.zenOldMincho],
-    child: PowerInterface(host: host),
+  build: (_, host) => _withFonts(PowerInterface(host: host)),
+  phone: PhoneInterface(
+    build: (_, host) => _withFonts(PowerInterface(host: host, isPhone: true)),
+    call: (_) => PowerLook.desk,
+    page: (_) => PowerLook.desk,
   ),
+);
+
+Widget _withFonts(Widget child) => SceneFonts(
+  fonts: const [SceneFont.dotGothic16, SceneFont.zenOldMincho],
+  child: child,
 );
 
 /// The app as a dark room with old screens. Outside the window, voice channels are wires,
 /// and the people in the call stand under theirs.
 class PowerInterface extends StatefulWidget {
-  const PowerInterface({super.key, required this.host});
+  const PowerInterface({super.key, required this.host, this.isPhone = false});
 
   final InterfaceHost host;
+
+  /// Then the call and the messages are not on it, because the app shows those itself.
+  final bool isPhone;
 
   @override
   State<PowerInterface> createState() => _PowerInterfaceState();
@@ -73,7 +83,7 @@ class _PowerInterfaceState extends State<PowerInterface> {
           isLively: _isLively,
           // Eight pictures a second, as in drawn films. It is also less than half the work.
           step: const Duration(milliseconds: 125),
-          builder: _room,
+          builder: widget.isPhone ? _small : _room,
         ),
       ),
     ),
@@ -100,6 +110,99 @@ class _PowerInterfaceState extends State<PowerInterface> {
       CallDock(host: host, buttonBuilder: (control) => _Key(control)),
     ],
   );
+
+  /// For a phone: the street with the monitors below it. It scrolls where warnings about the
+  /// call or large text leave little height.
+  Widget _small(BuildContext context, ValueNotifier<double> time) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          final text = max(1.0, MediaQuery.textScalerOf(context).scale(1));
+          final full = 70 + 60 * text;
+          // Then the monitors are only names at the top, and the street gets the height.
+          final isLow = box.maxHeight < 330 * text + full;
+          final row = isLow ? max(56.0, 34 + 22 * text) : full;
+          final call = host.session.callChannel;
+          final isRecorded =
+              call != null &&
+              sceneCallers(host, call).any((caller) => caller.isRecording);
+          // Enough for people beside the lines, or below this person's own line and the menu.
+          final least = box.maxWidth >= StreetView.besideWidth
+              ? 200 * text
+              : 108 + (isRecorded ? 186 : 130) * text;
+          final desk = SizedBox(
+            height: row,
+            child: Row(
+              children: [
+                Expanded(child: _slidingMonitors(text, isLow: isLow)),
+                Flex(
+                  direction: isLow ? Axis.horizontal : Axis.vertical,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ScenePages(
+                      host: host,
+                      colour: PowerLook.paper,
+                      style: PowerLook.label.copyWith(fontSize: 16),
+                    ),
+                    LightSwitch(
+                      look: _look,
+                      onTap: _flip,
+                      isSmall: true,
+                      hasWord: !isLow,
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 6),
+              ],
+            ),
+          );
+          return SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isLow) desk,
+                SizedBox(
+                  height: max(least, box.maxHeight - row),
+                  child: StreetView(
+                    host: host,
+                    look: _look,
+                    places: _places,
+                    time: time,
+                    isPhone: true,
+                  ),
+                ),
+                if (!isLow) desk,
+              ],
+            ),
+          );
+        },
+      );
+
+  /// All of them, those with something new first.
+  Widget _slidingMonitors(double text, {required bool isLow}) {
+    final all = textChannels(host.session);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.fromLTRB(14, isLow ? 1 : 8, 0, isLow ? 1 : 8),
+      child: Row(
+        children: [
+          for (final channel in [
+            ...all.where((one) => one.unread > 0),
+            ...all.where((one) => one.unread == 0),
+          ])
+            SizedBox(
+              key: ValueKey('monitor ${channel.id}'),
+              width: 124 * text,
+              child: _Monitor(
+                channel,
+                isOpen: false,
+                isLow: isLow,
+                onTap: () => host.open(channel),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _desk(
     BuildContext context,
@@ -371,16 +474,31 @@ class LightSwitch extends StatelessWidget {
     required this.look,
     required this.onTap,
     this.isSmall = false,
+    this.hasWord = true,
   });
 
   final StreetLook look;
   final VoidCallback onTap;
   final bool isSmall;
 
+  /// Whether it says what it is now, beside the picture of that.
+  final bool hasWord;
+
   @override
   Widget build(BuildContext context) {
     final isNight = look == StreetLook.night;
     final ink = isSmall ? PowerLook.paper : PowerLook.plate;
+    final spoken = isNight
+        ? 'Night outside. Change to day'
+        : 'Day outside. Change to night';
+    final icon = Icon(
+      isNight ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+      size: 20,
+      color: ink,
+    );
+    if (!hasWord) {
+      return IconButton(onPressed: onTap, tooltip: spoken, icon: icon);
+    }
     return TextButton.icon(
       style: TextButton.styleFrom(
         backgroundColor: isSmall ? null : PowerLook.key,
@@ -388,16 +506,10 @@ class LightSwitch extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: isSmall ? 12 : 18),
       ),
       onPressed: onTap,
-      icon: Icon(
-        isNight ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-        size: 20,
-        color: ink,
-      ),
+      icon: icon,
       label: Text(
         isNight ? 'Night' : 'Day',
-        semanticsLabel: isNight
-            ? 'Night outside. Change to day'
-            : 'Day outside. Change to night',
+        semanticsLabel: spoken,
         style: PowerLook.label.copyWith(fontSize: 16, color: ink),
       ),
     );
