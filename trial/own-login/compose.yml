@@ -1,0 +1,52 @@
+# Throwaway login services for the trial. Every password here is made up and public.
+name: own-login-trial
+x-authentik: &authentik
+  image: docker.io/authentik/server:2026.11.1
+  network_mode: host
+  depends_on: { postgres: { condition: service_healthy } }
+  shm_size: 512mb
+x-authentik-env: &authentik-env
+  AUTHENTIK_POSTGRESQL__HOST: 127.0.0.1
+  AUTHENTIK_POSTGRESQL__NAME: authentik
+  AUTHENTIK_POSTGRESQL__USER: authentik
+  AUTHENTIK_POSTGRESQL__PASSWORD: trial-only
+  AUTHENTIK_SECRET_KEY: trial-only-trial-only-trial-only-trial-only-trial-only
+  AUTHENTIK_BOOTSTRAP_PASSWORD: trial-only
+  AUTHENTIK_BOOTSTRAP_TOKEN: trial-only-token
+  AUTHENTIK_WEB__BASE_URL: https://127.0.0.1:9143
+  AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+  AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+services:
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    network_mode: host
+    command: -c listen_addresses=127.0.0.1
+    environment: { POSTGRES_DB: authentik, POSTGRES_USER: authentik, POSTGRES_PASSWORD: trial-only }
+    healthcheck: { test: pg_isready -h 127.0.0.1 -U authentik, interval: 2s, retries: 30 }
+  authentik:
+    <<: *authentik
+    command: server
+    environment:
+      <<: *authentik-env
+      AUTHENTIK_LISTEN__HTTP: 127.0.0.1:9100
+      AUTHENTIK_LISTEN__HTTPS: 127.0.0.1:9143
+      AUTHENTIK_LISTEN__METRICS: 127.0.0.1:9301
+  authentik-worker:
+    <<: *authentik
+    command: worker
+    environment:
+      <<: *authentik-env
+      AUTHENTIK_LISTEN__HTTP: 127.0.0.1:9110
+      AUTHENTIK_LISTEN__HTTPS: 127.0.0.1:9153
+      AUTHENTIK_LISTEN__METRICS: 127.0.0.1:9302
+  authelia:
+    image: docker.io/authelia/authelia:4.39.28
+    network_mode: host
+    environment: { X_AUTHELIA_CONFIG_FILTERS: template }
+    volumes: [ "./run/authelia:/config" ]
+  keycloak:
+    image: docker.io/keycloak/keycloak:26.8.4
+    network_mode: host
+    command: start-dev --http-host=127.0.0.1 --http-port=8080 --https-port=8443 --https-certificate-file=/tls/cert.pem --https-certificate-key-file=/tls/key.pem
+    environment: { KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: trial-only }
+    volumes: [ "./run/tls:/tls:ro" ]

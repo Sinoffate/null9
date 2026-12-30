@@ -1,0 +1,41 @@
+server:
+  address: 'tcp://127.0.0.1:9091/'
+  tls: { certificate: /config/cert.pem, key: /config/key.pem }
+log: { level: debug }
+identity_validation: { reset_password: { jwt_secret: trial-only-trial-only } }
+authentication_backend:
+  file: { path: /config/users.yml, watch: true }
+access_control: { default_policy: one_factor }
+session:
+  secret: trial-only-trial-only
+  cookies: [ { domain: 127.0.0.1, authelia_url: 'https://127.0.0.1:9091' } ]
+storage:
+  encryption_key: trial-only-trial-only-trial-only
+  local: { path: /config/db.sqlite3 }
+notifier: { filesystem: { filename: /config/mail.txt } }
+identity_providers:
+  oidc:
+    hmac_secret: trial-only-trial-only-trial-only
+    jwks:
+      - key: {{ secret "/config/oidc.pem" | mindent 10 "|" | msquote }}
+    lifespans:
+      custom:
+        null9: { refresh_token: 30d }
+    clients:
+      # As a host would set it up from Authelia's documentation.
+      - &client
+        client_id: null9
+        client_name: Null9
+        client_secret: '$plaintext$trial-only-secret'
+        authorization_policy: one_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris: [ 'http://127.0.0.1:4000/callback' ]
+        scopes: [ openid, offline_access ]
+        grant_types: [ authorization_code, refresh_token ]
+        response_types: [ code ]
+      # The same, but access tokens are signed, so Authelia looks the person up at each renewal.
+      - <<: *client
+        client_id: null9-signed
+        lifespan: null9
+        access_token_signed_response_alg: RS256
