@@ -177,7 +177,8 @@ void Tray::ShowMenu(int x, int y) {
     Open();
   } else if (entry == kStopCameraEntry) {
     // It may have gone off while the menu was open.
-    if (on_stop_camera_) on_stop_camera_();
+    // A copy, because it may be taken away before it returns.
+    if (const auto stop = on_stop_camera_) stop();
   } else if (entry == kQuitEntry) {
     // The same way as without a tray.
     is_ending_ = true;

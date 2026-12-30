@@ -8,6 +8,7 @@ import '../theme/palette.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
 class CallPlaces extends InheritedWidget {
@@ -23,6 +24,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    this.sheet,
     required super.child,
   });
 
@@ -49,8 +51,13 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
-  static CallPlaces of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<CallPlaces>()!;
+  /// What a phone opens above the call panel. Null in a window of its own.
+  final PhoneSheet? sheet;
+
+  static CallPlaces? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CallPlaces>();
+
+  static CallPlaces of(BuildContext context) => maybeOf(context)!;
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;

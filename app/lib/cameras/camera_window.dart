@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -14,19 +15,34 @@ Future<void> showCameraWindow(
   BuildContext context,
   Session session,
   Settings settings,
-) => Theme.of(context).platform == TargetPlatform.android
-    ? showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: context.palette.panel,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) =>
-            CameraWindow(session: session, settings: settings, isPhone: true),
-      )
-    : showDialog<void>(
-        context: context,
-        builder: (_) => CameraWindow(session: session, settings: settings),
-      );
+) {
+  if (Theme.of(context).platform != TargetPlatform.android) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => CameraWindow(session: session, settings: settings),
+    );
+  }
+  final sheet = CallPlaces.maybeOf(context)?.sheet;
+  if (sheet != null && sheet.hasPlace) {
+    return sheet.show(
+      CameraWindow(
+        session: session,
+        settings: settings,
+        isPhone: true,
+        onClose: sheet.close,
+      ),
+    );
+  }
+  // On a tablet the buttons of the call stand beside it.
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: context.palette.panel,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) =>
+        CameraWindow(session: session, settings: settings, isPhone: true),
+  );
+}
 
 class CameraWindow extends StatefulWidget {
   const CameraWindow({
@@ -34,11 +50,15 @@ class CameraWindow extends StatefulWidget {
     required this.session,
     required this.settings,
     this.isPhone = false,
+    this.onClose,
   });
 
   final Session session;
   final Settings settings;
   final bool isPhone;
+
+  /// Null if it is a window of the navigator.
+  final VoidCallback? onClose;
 
   @override
   State<CameraWindow> createState() => _CameraWindowState();
@@ -75,6 +95,7 @@ class _CameraWindowState extends State<CameraWindow> {
   }
 
   void _close() {
+    if (widget.onClose case final close?) return close();
     final route = ModalRoute.of(context);
     if (route?.isActive ?? false) Navigator.of(context).removeRoute(route!);
   }
@@ -115,7 +136,13 @@ class _CameraWindowState extends State<CameraWindow> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _build(context, box.maxHeight));
+
+  /// What the sheet holds besides the picture, with text of the usual size.
+  static const _restOfSheet = 390.0;
+
+  Widget _build(BuildContext context, double room) => ListenableBuilder(
     listenable: Listenable.merge([_own, _cameras, widget.session]),
     builder: (context, _) {
       final palette = context.palette;
@@ -132,7 +159,11 @@ class _CameraWindowState extends State<CameraWindow> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          OwnCameraView(camera: _own, isPhone: widget.isPhone),
+          OwnCameraView(
+            camera: _own,
+            isPhone: widget.isPhone,
+            height: (room - _restOfSheet).clamp(140, 380),
+          ),
           if (_problem case final problem?) Note(text: problem, isError: true),
           Text(about, style: TextStyle(fontSize: 15, color: palette.muted)),
           if (refusal != null)
@@ -161,29 +192,51 @@ class _CameraWindowState extends State<CameraWindow> {
             );
       final title = Text('Your camera', style: windowTitle(context));
       if (widget.isPhone) {
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            20,
-            16,
-            16 + MediaQuery.paddingOf(context).bottom,
-          ),
+        final isLarge = hasLargeText(context);
+        final buttons = isLarge
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 14,
+                children: [?turnOn, cancel],
+              )
+            : Row(
+                spacing: 10,
+                children: [
+                  Expanded(flex: 2, child: cancel),
+                  if (turnOn != null) Expanded(flex: 3, child: turnOn),
+                ],
+              );
+        final top = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            Semantics(header: true, child: title),
+            body,
+            // Large text may leave no room beside them.
+            if (isLarge) buttons,
+          ],
+        );
+        // The call panel below has the edge of the screen already.
+        final edge = widget.onClose == null
+            ? MediaQuery.paddingOf(context).bottom
+            : 0.0;
+        return Padding(
+          padding: EdgeInsets.only(bottom: 16 + edge),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 14,
             children: [
-              Semantics(header: true, child: title),
-              body,
-              if (hasLargeText(context)) ...[
-                ?turnOn,
-                cancel,
-              ] else
-                Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(flex: 2, child: cancel),
-                    if (turnOn != null) Expanded(flex: 3, child: turnOn),
-                  ],
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                  child: top,
+                ),
+              ),
+              if (!isLarge)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: buttons,
                 ),
             ],
           ),

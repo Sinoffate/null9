@@ -19,9 +19,7 @@ bool isBlockedByWindows(String? Function(String key, String name) read) {
   return [all, '$all\\NonPackaged'].any((key) => read(key, 'Value') == 'Deny');
 }
 
-/// Whether the system has a page to allow the camera, which [openCameraSettings] opens.
-bool get hasCameraSettings => Platform.isWindows || Platform.isAndroid;
-
+/// Opens the system's page to allow the camera.
 Future<bool> openCameraSettings() => Platform.isAndroid
     // The page about this app has all its permissions.
     ? const AndroidMicrophoneAccess().openSettings()

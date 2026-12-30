@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -219,11 +220,17 @@ class CallActions {
           _session.callCameraLimits != null &&
           !_session.isCameraOn &&
           _session.cameraRefusal == null
-      ? changeCamera
+      ? openCamera
       : null;
 
-  Future<void> changeCamera() =>
-      showCameraWindow(_context, _session, _settings);
+  /// The same for another camera, while one is on. A phone has one camera at a time, and
+  /// turns that one around in the call: a second picture would change what others see.
+  Future<void> Function()? get changeCamera =>
+      _session.isCameraOn && defaultTargetPlatform != TargetPlatform.android
+      ? openCamera
+      : null;
+
+  Future<void> openCamera() => showCameraWindow(_context, _session, _settings);
 
   /// Turns "priority speaker" on or off. Leaving the call turns it off too.
   Future<void> Function()? get priority =>

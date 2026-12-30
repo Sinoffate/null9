@@ -55,22 +55,37 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
     }
     final before = _chosen;
     if (before == null || !devices.contains(before)) {
-      _chosen =
+      final usual =
           devices.where((one) => one.id == _settings.cameraId).firstOrNull ??
           devices.firstOrNull;
+      // To change it, begin with another. Many systems open a camera only once.
+      _chosen = _cameras.isOn
+          ? devices.where((one) => one != usual).firstOrNull ?? usual
+          : usual;
     }
-    if (_chosen != before || _problem != null) open();
+    _chosen != before ? open() : _openAgain();
     notifyListeners();
   }
 
   /// The system does not say when another program lets go of a camera, or when the person
   /// allowed it. Android would ask the person each time, so there it waits for them.
   void _onLook() {
-    if (_problem != null && !_isPhone && devices.isNotEmpty) open();
+    if (!_isPhone) _openAgain();
     if (_problem == null && devices.isEmpty && _preview == null) {
       _problem = CameraProblem.missing;
       notifyListeners();
     }
+  }
+
+  /// Leaves a camera alone that is still opening, or that gives a picture after all.
+  void _openAgain() {
+    if (_problem == null || _isOpening || hasPicture || devices.isEmpty) return;
+    open();
+  }
+
+  void _onPicture() {
+    if (hasPicture) _problem = null;
+    notifyListeners();
   }
 
   static bool get _isPhone => defaultTargetPlatform == TargetPlatform.android;
@@ -84,6 +99,7 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
   /// Opens the chosen camera, in place of the one that is open.
   void open() {
     _wasTaken = false;
+    if (_isAway) return; // It opens on coming back.
     if (_isOpening) {
       _attempt++;
       return;
@@ -93,11 +109,19 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _open() async {
     _isOpening = true;
+    try {
+      await _openChosen();
+    } finally {
+      _isOpening = false;
+    }
+  }
+
+  Future<void> _openChosen() async {
     int attempt;
     do {
       attempt = _attempt;
       await _drop();
-      if (_isDisposed) break;
+      if (_isDisposed || _isAway) return;
       CameraPreview? preview;
       CameraProblem? problem;
       try {
@@ -107,30 +131,33 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
         );
       } on CameraException catch (error) {
         problem = error.problem;
+      } catch (_) {
+        problem = CameraProblem.noPicture;
       }
       if (attempt != _attempt || _isDisposed) {
         await preview?.close();
         continue;
       }
-      preview?.hasPicture.addListener(notifyListeners);
+      preview?.hasPicture.addListener(_onPicture);
       _preview = preview;
       _patience?.cancel();
-      _patience = Timer(const Duration(seconds: 5), () {
-        if (_preview != preview || hasPicture) return;
-        _problem = CameraProblem.noPicture;
-        notifyListeners();
-      });
+      if (preview != null) {
+        _patience = Timer(const Duration(seconds: 5), () {
+          if (_preview != preview || hasPicture) return;
+          _problem = CameraProblem.noPicture;
+          notifyListeners();
+        });
+      }
       _problem = problem;
       notifyListeners();
-    } while (attempt != _attempt && !_isDisposed);
-    _isOpening = false;
+    } while (attempt != _attempt);
   }
 
   Future<void> _drop() async {
     final preview = _preview;
     if (preview == null) return;
     _preview = null;
-    preview.hasPicture.removeListener(notifyListeners);
+    preview.hasPicture.removeListener(_onPicture);
     if (!_isDisposed) notifyListeners();
     await preview.close();
   }
@@ -138,7 +165,7 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
   /// Hands over the camera to be sent. Null if there is none.
   CameraPreview? take() {
     final preview = _preview;
-    preview?.hasPicture.removeListener(notifyListeners);
+    preview?.hasPicture.removeListener(_onPicture);
     _preview = null;
     _wasTaken = preview != null;
     return preview;
@@ -149,20 +176,21 @@ class OwnCamera extends ChangeNotifier with WidgetsBindingObserver {
     if (!_isDisposed) notifyListeners();
   }
 
-  var _wasAway = false;
+  var _isAway = false;
 
   /// A phone closes its camera when the app leaves the screen, such as for the settings of
   /// the system. A question of the system only makes the app inactive.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_isPhone || _wasTaken) return;
+    if (!_isPhone) return;
     if (state == AppLifecycleState.paused) {
-      _wasAway = true;
+      _isAway = true;
+      if (_wasTaken) return;
       _attempt++;
       unawaited(_drop());
-    } else if (state == AppLifecycleState.resumed && _wasAway) {
-      _wasAway = false;
-      open();
+    } else if (state == AppLifecycleState.resumed && _isAway) {
+      _isAway = false;
+      if (!_wasTaken) open();
     }
   }
 
@@ -184,6 +212,7 @@ class OwnCameraView extends StatelessWidget {
     required this.camera,
     this.isPhone = false,
     this.hasFocus = true,
+    this.height,
   });
 
   final OwnCamera camera;
@@ -191,6 +220,9 @@ class OwnCameraView extends StatelessWidget {
 
   /// Whether the choice of a camera has the focus, so that Enter does nothing else.
   final bool hasFocus;
+
+  /// How high the picture is on a phone. Null means about half of the screen.
+  final double? height;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -227,7 +259,7 @@ class OwnCameraView extends StatelessWidget {
           if (isPhone)
             Center(
               child: SizedBox(
-                height: MediaQuery.sizeOf(context).height * 0.45,
+                height: height ?? MediaQuery.sizeOf(context).height * 0.45,
                 child: AspectRatio(aspectRatio: 3 / 5, child: view),
               ),
             )

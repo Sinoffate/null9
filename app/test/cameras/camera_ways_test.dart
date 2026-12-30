@@ -259,7 +259,7 @@ void main() {
       await tapOn(
         tester,
         size == phone
-            ? find.byTooltip('Settings')
+            ? find.byIcon(Icons.settings_outlined).first
             : find.widgetWithText(TextButton, 'Settings'),
       );
       await tapOn(tester, find.text('Voice and sound'));
@@ -278,6 +278,17 @@ void main() {
       await tapOn(tester, find.text('360p'));
       expect(it.settings.cameraQuality, CameraQuality.low);
       expect(find.text('Load cameras on mobile data'), findsNothing);
+    });
+
+    testWidgets('show none on a phone while others see it', (tester) async {
+      await open(tester, size: phone);
+      await tapOn(tester, button('Test camera'));
+      expect(cameras().done, ['open null normal']);
+      cameras().all = [_own];
+      await tester.pumpAndSettle();
+      expect(cameras().done.last, 'close');
+      expect(isEnabled(tester, 'Test camera'), isFalse);
+      expect(find.textContaining('on in a call'), findsOneWidget);
     });
 
     testDesktop('have no camera while the switch is off', (tester) async {

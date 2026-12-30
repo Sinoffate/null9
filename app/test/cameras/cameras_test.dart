@@ -179,9 +179,10 @@ void main() {
       await tapOn(tester, find.byTooltip('Options for your camera'));
       await tapOn(tester, find.text('Change camera'));
       expect(cameras().isOn, isTrue);
-      expect(cameras().done, ['open one normal']);
+      // The first one is in use already.
+      expect(cameras().done, ['open two normal']);
       await tapOn(tester, button('Use this camera'));
-      expect(cameras().done, ['open one normal', 'on']);
+      expect(cameras().done, ['open two normal', 'on']);
       await tapOn(tester, find.byTooltip('Options for your camera'));
       await tapOn(tester, find.text('Stop camera').last);
       expect(cameras().isOn, isFalse);
@@ -217,6 +218,45 @@ void main() {
         ..problem = null;
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
+      expect(isEnabled(tester, 'Turn on camera'), isTrue);
+    });
+
+    testDesktop('may take its time, also after a first failure', (
+      tester,
+    ) async {
+      await join(tester);
+      cameras()
+        ..problem = const CameraException('No.', CameraProblem.noPicture)
+        ..isBlank = false;
+      await tapOn(tester, button('Camera'));
+      expect(find.text('No picture from this camera'), findsOneWidget);
+      // Longer than the time between two looks at the devices.
+      cameras()
+        ..problem = null
+        ..delay = const Duration(seconds: 3);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(cameras().done, ['open one normal']);
+      expect(isEnabled(tester, 'Turn on camera'), isTrue);
+      await tester.pump(const Duration(seconds: 10));
+      expect(cameras().done, ['open one normal']);
+    });
+
+    testDesktop('is kept when its picture comes late', (tester) async {
+      await join(tester);
+      cameras().isBlank = true;
+      await tester.tap(button('Camera'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4900));
+      expect(find.text('Starting your camera'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('No picture from this camera'), findsOneWidget);
+      cameras().last!.hasPicture.value = true;
+      await tester.pump();
+      expect(find.text('No picture from this camera'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(cameras().done, ['open one normal']);
       expect(isEnabled(tester, 'Turn on camera'), isTrue);
     });
 
@@ -517,6 +557,81 @@ void main() {
       await tapOn(tester, find.text('More'));
       await tapOn(tester, find.text('Camera'));
       expect(window, findsOneWidget);
+    });
+
+    testWidgets('no second look at the camera turns around what others see', (
+      tester,
+    ) async {
+      await join(tester, size: phone);
+      cameras().all = [
+        const CallCamera(personId: 'me', isMine: true, sign: CameraSign.shown),
+      ];
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.byTooltip('Options for your camera'));
+      expect(find.text('Change camera'), findsNothing);
+      await tapOn(tester, find.widgetWithText(MenuItemButton, 'Turn around'));
+      expect(cameras().done, ['around']);
+    });
+
+    testWidgets('nothing opens the camera while Null9 is away', (tester) async {
+      await join(tester, size: phone);
+      cameras().delay = const Duration(seconds: 3);
+      await tester.tap(button('Camera'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump(const Duration(seconds: 20));
+      // The one that was late is closed again, and no other opens.
+      expect(cameras().done, ['open null normal', 'close']);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump(const Duration(seconds: 4));
+      expect(cameras().done, ['open null normal', 'close', 'open null normal']);
+      await tester.pumpAndSettle();
+      expect(isEnabled(tester, 'Turn on camera'), isTrue);
+    });
+
+    testWidgets('the window leaves the buttons of the call in reach', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await join(tester, size: phone);
+      await tapOn(tester, button('Camera'));
+      expect(window, findsOneWidget);
+      for (final name in ['Mute', 'Deafen', 'Leave']) {
+        expect(find.text(name).hitTestable(), findsOneWidget, reason: name);
+        expect(find.bySemanticsLabel(RegExp('^$name')), findsWidgets);
+      }
+      expect(button('Turn on camera').hitTestable(), findsOneWidget);
+      await tapOn(tester, find.text('Mute'));
+      expect(it.calls.state.value.isMuted, isTrue);
+      expect(window, findsOneWidget);
+      // "Back" closes the window, not the page behind it.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(window, findsNothing);
+      expect(cameras().done.last, 'close');
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await tapOn(tester, button('Camera'));
+      await tester.tapAt(const Offset(195, 20));
+      await tester.pumpAndSettle();
+      expect(window, findsNothing);
+      await tapOn(tester, button('Camera'));
+      await tapOn(tester, find.text('Leave'));
+      expect(window, findsNothing);
+      expect(cameras().done.last, 'close');
+      semantics.dispose();
     });
 
     testWidgets('tiles stand in two columns', (tester) async {

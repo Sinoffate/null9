@@ -42,14 +42,20 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   final done = <String>[];
   CallException? problem;
 
+  /// How long a camera takes to open, and whether it has a picture by then.
+  Duration delay = Duration.zero;
+  bool isBlank = false;
+  FakePreview? last;
+
   @override
   Future<CameraPreview> open({
     CameraDevice? device,
     CameraQuality quality = CameraQuality.normal,
   }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (problem case final problem?) throw problem;
     done.add('open ${device?.id} ${quality.name}');
-    return FakePreview(this, device);
+    return last = FakePreview(this, device)..hasPicture.value = !isBlank;
   }
 
   @override

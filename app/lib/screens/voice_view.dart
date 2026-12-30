@@ -614,11 +614,18 @@ class _OwnMenu extends StatelessWidget {
     final actions = CallActions(context, session, settings, priority);
     return MenuAnchor(
       menuChildren: [
-        MenuItemButton(
-          leadingIcon: const Icon(Icons.videocam_outlined),
-          onPressed: actions.changeCamera,
-          child: const Text('Change camera'),
-        ),
+        if (actions.changeCamera case final change?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.videocam_outlined),
+            onPressed: change,
+            child: const Text('Change camera'),
+          )
+        else
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.cameraswitch_outlined),
+            onPressed: session.calls.cameras.turnAround,
+            child: const Text('Turn around'),
+          ),
         MenuItemButton(
           leadingIcon: const Icon(Icons.videocam_off_outlined),
           onPressed: actions.stopCamera,

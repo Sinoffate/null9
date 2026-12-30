@@ -60,7 +60,8 @@ For [#473](https://github.com/Sinoffate/null9/issues/473). Three rules stand abo
   asks for a picture no larger than the tile.
 - **The menu** of someone's tile is their usual one, with "Hide this camera" in addition. That
   of the person's own tile has "Change camera" and "Stop camera". A new camera is first shown
-  in the window above, while the old one goes on.
+  in the window above, while the old one goes on. That window begins with another camera than
+  the one in use.
 - **Who has a camera on** shows in the channel list too, as an icon with the tooltip "Camera
   on". People outside the call see the icon, and never the picture.
 - **No sound and no message** when someone turns theirs on. The app says the person's own "Your
@@ -140,6 +141,11 @@ settings.
 - **"Camera"** stands above the call bar on the page of the call, and under "More" elsewhere.
   The front camera comes first. "Turn around" changes to the other one, before and during the
   call.
+- **The window with the own picture** ends above the call bar, so that mute, deafen and leave
+  stay in reach. "Back" closes it, and so does a press beside it.
+- **One camera at a time.** A second picture would come from the camera that others see. So
+  while it is on, the menu of the own tile has "Turn around" in place of "Change camera", and
+  "Test camera" in the settings says to stop the camera first.
 - **"Others see you"** with "Stop camera" is a line of its own in the call bar, on every page.
   While the keyboard is open, it becomes one yellow button with an icon and the label "Stop
   camera".
