@@ -28,7 +28,7 @@ The first version of the app, for testing calls between a few people.
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
-  games to show. Discord may miss a game's details while this is on.
+  games to show, one by one or all at once. Discord may miss a game's details while this is on.
 - Poke someone who is online, with a few words if you like: right-click them in the list of
   people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
   pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
