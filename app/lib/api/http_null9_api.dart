@@ -18,6 +18,7 @@ import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../tasks/task_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -49,6 +50,9 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
+
+  @override
+  late final TaskApi tasks = HttpTaskApi(_ask);
 
   @override
   void Function()? onSignedOut;

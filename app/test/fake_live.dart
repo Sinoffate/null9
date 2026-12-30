@@ -33,6 +33,7 @@ class FakeLive {
     String server = 's1',
     String? user,
     String? channel,
+    ({String channel, String task})? task,
   }) => push({
     'type': 'event',
     'server_id': server,
@@ -40,7 +41,8 @@ class FakeLive {
     'kind': kind,
     if (message != null) 'message': messageJson(message),
     'user_id': ?user,
-    'channel_id': ?channel,
+    'channel_id': ?(channel ?? task?.channel),
+    'task_id': ?task?.task,
   });
 
   void drop([int? code]) {

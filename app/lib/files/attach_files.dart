@@ -13,13 +13,14 @@ import 'outgoing_file.dart';
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
 
-/// Adds files to a message that someone is writing, or makes a poll instead.
+/// Adds files to a message that someone is writing, or makes something else instead.
 class AttachButton extends StatefulWidget {
   const AttachButton({
     super.key,
     required this.files,
     required this.maxFileBytes,
     this.onMakePoll,
+    this.onAddTask,
     this.picker = const SystemFilePicker(),
   });
 
@@ -30,6 +31,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Null when no tasks can be made here.
+  final VoidCallback? onAddTask;
   final FilePicker picker;
 
   @override
@@ -116,27 +120,31 @@ class _AttachButtonState extends State<AttachButton> {
       final max? => () => unawaited(_pick(max)),
       null => null,
     };
-    final makePoll = widget.onMakePoll;
-    if (addFiles == null || makePoll == null) {
+    final groups = [
+      if (addFiles != null)
+        MenuAction(Icons.attach_file, 'Add files', addFiles),
+      if (widget.onMakePoll case final make?)
+        MenuAction(Icons.notes, 'Make a poll', make),
+      if (widget.onAddTask case final add?)
+        MenuAction(Icons.check_box_outlined, 'Add a task', add),
+    ];
+    if (groups.isEmpty) return const SizedBox();
+    if (groups case [final only]) {
       return IconButton(
-        tooltip: makePoll == null ? 'Add files' : 'Make a poll',
+        tooltip: only.text,
         color: colour,
-        icon: Icon(makePoll == null ? Icons.attach_file : Icons.notes),
-        onPressed: _isBusy ? null : addFiles ?? makePoll,
+        icon: Icon(only.icon),
+        onPressed: _isBusy ? null : only.onPressed,
       );
     }
     return MenuAnchor(
-      menuChildren: [
-        MenuRow(
-          icon: Icons.insert_drive_file_outlined,
-          text: 'Add files',
-          onPressed: addFiles,
-        ),
-        const MenuLine(),
-        MenuRow(icon: Icons.notes, text: 'Make a poll', onPressed: makePoll),
-      ],
+      menuChildren: menuGroups([
+        for (final action in groups) [MenuRow.of(action)],
+      ]),
       builder: (context, menu, _) => IconButton(
-        tooltip: 'Add files or a poll',
+        tooltip: widget.onAddTask != null
+            ? 'Add something'
+            : 'Add files or a poll',
         color: colour,
         icon: const Icon(Icons.add),
         onPressed: _isBusy

@@ -182,6 +182,7 @@ class ServerDetails extends ServerSummary {
     this.hasPins = false,
     this.hasPolls = false,
     this.cameraLimits,
+    this.hasTasks = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
@@ -220,6 +221,7 @@ class ServerDetails extends ServerSummary {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
       },
+      hasTasks = json['has_tasks'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
@@ -294,6 +296,9 @@ class ServerDetails extends ServerSummary {
 
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
+
+  /// Whether the server is new enough for tasks.
+  final bool hasTasks;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
@@ -383,6 +388,7 @@ class ServerDetails extends ServerSummary {
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    hasTasks: hasTasks,
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,

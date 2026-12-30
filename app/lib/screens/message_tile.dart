@@ -48,6 +48,8 @@ class MessageTile extends StatefulWidget {
     this.onEndPoll,
     this.onPin,
     this.onDecide,
+    this.onMakeTask,
+    this.onShowTask,
     this.onDelete,
   });
 
@@ -74,6 +76,12 @@ class MessageTile extends StatefulWidget {
 
   /// Marks the message as what was decided.
   final VoidCallback? onDecide;
+
+  /// Makes a task from the message.
+  final VoidCallback? onMakeTask;
+
+  /// Shows the open task that was made from it. Then nobody makes a second one by accident.
+  final VoidCallback? onShowTask;
   final VoidCallback? onDelete;
 
   @override
@@ -151,6 +159,18 @@ class _MessageTileState extends State<MessageTile> {
         )
       else if (widget.onDecide case final decide? when !message.isDeleted)
         MenuRow(icon: decisionIcon, text: 'Mark as decided', onPressed: decide),
+      if (widget.onShowTask case final show? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.check_box_outlined,
+          text: 'Show its task',
+          onPressed: show,
+        )
+      else if (widget.onMakeTask case final make? when !message.isDeleted)
+        MenuRow(
+          icon: Icons.check_box_outlined,
+          text: 'Make a task',
+          onPressed: make,
+        ),
     ];
     final items = menuGroups([
       [

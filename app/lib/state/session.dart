@@ -34,6 +34,7 @@ import '../status/person_status.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
 import '../tournaments/tournaments.dart';
+import '../tasks/channel_tasks.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -184,6 +185,7 @@ class Session extends ChangeNotifier {
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
+    tasks.addListener(notifyListeners);
   }
 
   final ServerAddress address;
@@ -372,6 +374,7 @@ class Session extends ChangeNotifier {
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
+  final _taskNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -486,6 +489,9 @@ class Session extends ChangeNotifier {
       () => healthWarnings.value = const [],
     );
   }
+
+  /// Each [LiveTaskGiven] and [LiveTaskSeen].
+  Stream<LiveUpdate> get taskNews => _taskNews.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1030,6 +1036,7 @@ class Session extends ChangeNotifier {
   /// Forgets the messages of channels that are gone. They may come back with
   /// more than was here.
   void _dropChannels(Set<String> channelIds) {
+    tasks.forget(channelIds);
     final closing = [
       for (final timeline in _open)
         if (channelIds.contains(timeline.channelId)) timeline,
@@ -1085,6 +1092,7 @@ class Session extends ChangeNotifier {
         streams.miss(serverId);
         events.miss(serverId);
         channelPeople.changed();
+        tasks.missed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
         decisions.lists.allChanged();
@@ -1151,6 +1159,13 @@ class Session extends ChangeNotifier {
         }
       case LiveEventReminderChanged(:final eventId):
         events.reminderChanged(eventId);
+      case LiveTaskGiven():
+        if (triesLater && _cursors.containsKey(update.serverId)) {
+          _taskNews.add(update);
+        }
+      case LiveTaskSeen(:final taskId):
+        tasks.wasSeen(taskId);
+        _taskNews.add(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -1604,12 +1619,18 @@ class Session extends ChangeNotifier {
         if (event.kind == 'member_left') {
           unawaited(events.load(serverId));
           tournaments.changed(serverId);
+          // Nobody has the tasks of someone who left.
+          tasks.missed();
         }
       case 'tournament_changed':
         tournaments.changed(serverId, event.tournamentId);
       case 'decisions_changed':
         if (event.channelId case final channelId?) {
           decisions.lists.changed(channelId);
+        }
+      case 'task_changed':
+        if ((event.channelId, event.taskId) case (final at?, final id?)) {
+          tasks.changed(at, id);
         }
       case 'emoji_changed':
         _missEmoji(serverId);
@@ -1668,6 +1689,15 @@ class Session extends ChangeNotifier {
     await api.removeDecision(id);
     if (!_isDisposed) decisions.lists.changed(channelId);
   }
+
+  /// The tasks of the channels on screen.
+  late final ChannelTasks tasks = ChannelTasks(api.tasks);
+
+  /// Whether the person sees the tasks of [channel].
+  bool hasTasks(Channel channel) =>
+      triesLater &&
+      channel.kind == ChannelKind.text &&
+      (_details[_serverOf(channel.id)]?.hasTasks ?? false);
 
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
@@ -2719,6 +2749,9 @@ class Session extends ChangeNotifier {
     streams
       ..removeListener(notifyListeners)
       ..dispose();
+    tasks
+      ..removeListener(notifyListeners)
+      ..dispose();
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
@@ -2761,6 +2794,7 @@ class Session extends ChangeNotifier {
       _readyMatches,
       _eventNotices,
       _reads,
+      _taskNews,
       _deletions,
       _messageChanges,
       _lostChannels,

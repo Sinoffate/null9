@@ -13,6 +13,7 @@ import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../voice_messages/record_voice.dart';
 import 'commands.dart';
@@ -297,6 +298,7 @@ class _CommandLineState extends State<CommandLine> {
         ? _session.server?.maxFileBytes
         : null;
     final mayMakePolls = mayWrite && _session.hasPolls;
+    final hasTasks = mayWrite && _session.hasTasks(channel);
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -356,12 +358,17 @@ class _CommandLineState extends State<CommandLine> {
                   ),
                 ),
                 Expanded(child: _field(channel, mayWrite: mayWrite)),
-                if (timeline != null && (maxBytes != null || mayMakePolls))
+                if (timeline != null &&
+                    (maxBytes != null || mayMakePolls || hasTasks))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
                     onMakePoll: mayMakePolls
                         ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
+                    onAddTask: hasTasks
+                        ? () =>
+                              unawaited(makeTaskIn(context, _session, channel))
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)

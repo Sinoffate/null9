@@ -27,6 +27,7 @@ import 'message_tile.dart';
 import 'parts.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
+import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
 import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
@@ -124,7 +125,20 @@ class _TimelineViewState extends State<TimelineView>
       PinsScope.of(context) == null,
       DecisionsScope.of(context) == null,
       _session.showsPolls,
+      _session.hasTasks(widget.channel),
+      _session.tasks.of(widget.channel.id),
     );
+  }
+
+  bool _watchesTasks = false;
+
+  /// Keeps the tasks of the channel up to date while someone can see them.
+  void _watchTasks() {
+    final watches = _session.hasTasks(widget.channel);
+    if (watches == _watchesTasks) return;
+    _watchesTasks = watches;
+    final id = widget.channel.id;
+    watches ? _session.tasks.show(id) : _session.tasks.hide(id);
   }
 
   void _dropOldTiles() {
@@ -178,6 +192,7 @@ class _TimelineViewState extends State<TimelineView>
     WidgetsBinding.instance.removeObserver(this);
     if (widget.writer == null) _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
+    if (_watchesTasks) _session.tasks.hide(widget.channel.id);
     _timeline.removeListener(_onChange);
     if (_player case final player?
         when _timeline.messages.any(
@@ -387,6 +402,19 @@ class _TimelineViewState extends State<TimelineView>
               askWhatWasDecided(context, _session, widget.channel, message),
             )
           : null,
+      onMakeTask:
+          _session.hasTasks(widget.channel) && mayChangeTasks(widget.channel)
+          ? () => unawaited(
+              makeTaskIn(context, _session, widget.channel, message: message),
+            )
+          : null,
+      onShowTask: switch (_session.tasks
+          .of(widget.channel.id)
+          ?.of(message.id)) {
+        final task? when _session.hasTasks(widget.channel) =>
+          () => TasksScope.of(context)?.call(widget.channel, taskId: task.id),
+        _ => null,
+      },
       onDelete: isMine || widget.channel.may('manage_messages')
           ? () => _delete(message)
           : null,
@@ -577,6 +605,7 @@ class _TimelineViewState extends State<TimelineView>
 
   @override
   Widget build(BuildContext context) {
+    _watchTasks();
     final held = _heldAt;
     final hasNewer =
         held != null && (_timeline.messages.lastOrNull?.seq ?? 0) > held;
@@ -631,6 +660,11 @@ class _TimelineViewState extends State<TimelineView>
                           : null,
                       onMakePoll: _session.hasPolls
                           ? () => unawaited(_makePoll())
+                          : null,
+                      onAddTask: _session.hasTasks(widget.channel)
+                          ? () => unawaited(
+                              makeTaskIn(context, _session, widget.channel),
+                            )
                           : null,
                       onSend: _send,
                       // Otherwise it would take the keyboard from the command line.
@@ -847,6 +881,7 @@ class Composer extends StatelessWidget {
     this.timeline,
     required this.maxFileBytes,
     required this.onMakePoll,
+    required this.onAddTask,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -869,6 +904,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Null when no tasks can be made here.
+  final VoidCallback? onAddTask;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -941,12 +979,16 @@ class Composer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
-                      prefixIcon: maxFileBytes == null && onMakePoll == null
+                      prefixIcon:
+                          maxFileBytes == null &&
+                              onMakePoll == null &&
+                              onAddTask == null
                           ? null
                           : AttachButton(
                               files: files,
                               maxFileBytes: maxFileBytes,
                               onMakePoll: onMakePoll,
+                              onAddTask: onAddTask,
                             ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
