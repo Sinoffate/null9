@@ -3,8 +3,9 @@
 
 - LiveKit's Rust kit, and the encryption for the connection from OBS, each with our small
   patch from patches/.
-- For Windows, NVIDIA's description of its driver's functions.
+- NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
+- For Linux, the headers of VA-API, which come with that library.
 
 Run it before the first build, and after a change here or in patches/.
 """
@@ -134,8 +135,16 @@ def main() -> None:
         (target / "nvEncodeAPI.h").write_bytes(download(NVENC_URL, NVENC_SHA256))
         return target
 
-    if platform.system() == "Windows":
-        replace("nvenc", NVENC_SHA256, fill_nvenc)
+    replace("nvenc", NVENC_SHA256, fill_nvenc)
+
+    def fill_va(folder: Path) -> Path:
+        # Only these, because the rest of that folder is an older system's.
+        system = KIT / "webrtc/include/build/linux/debian_bullseye_amd64-sysroot/usr/include"
+        shutil.copytree(system / "va", folder / "va/va")
+        return folder / "va"
+
+    if platform.system() == "Linux":
+        replace("va", webrtc_sha256, fill_va)
 
 
 if __name__ == "__main__":
