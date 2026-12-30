@@ -22,6 +22,7 @@ mod line;
 mod news;
 mod outbox;
 mod packages;
+mod sealed_file;
 mod store;
 mod trust;
 
@@ -43,6 +44,7 @@ pub use line::{Entry, EntryKind, Event};
 pub use news::{News, NewsKind};
 pub use outbox::{Next, Outgoing, Post, Wait, What};
 pub use packages::Packages;
+pub use sealed_file::{Opener, Sealer, sealed_size};
 pub use trust::Standing;
 
 use store::{Change, Store};

@@ -96,6 +96,15 @@ struct Row {
     taken_out: String,
 }
 
+/// What takes a place in the line, as it is encrypted and as it stands in the outbox.
+fn nothing() -> Result<(Map<String, Value>, String)> {
+    let Value::Object(body) = serde_json::to_value(Content::Nothing)? else {
+        return Err(Error::Internal);
+    };
+    let plan = serde_json::to_string(&body)?;
+    Ok((body, plan))
+}
+
 impl Change<'_> {
     /// The first thing that waits, of those that `which` allows.
     fn waiting(&self, id: Uuid, which: &str) -> Result<Option<Row>> {
@@ -219,17 +228,11 @@ impl Change<'_> {
             return Ok(());
         };
         // Others would think that the server held it back, so something empty takes its place.
-        let Value::Object(nothing) = serde_json::to_value(Content::Nothing)? else {
-            return Err(Error::Internal);
-        };
+        let (body, plan) = nothing()?;
         self.db.execute(
             "UPDATE outbox SET plan = ?2, content = ?3, quiet = 1, file_ids = '[]', refused = 0
              WHERE seq = ?1",
-            params![
-                seq,
-                serde_json::to_string(&nothing)?,
-                content::seal(&nothing, message, count, 0, true)?
-            ],
+            params![seq, plan, content::seal(&body, message, count, 0, true)?],
         )?;
         Ok(())
     }
@@ -626,6 +629,11 @@ impl Change<'_> {
             self.db.execute(
                 "UPDATE outbox SET count = NULL, content = NULL WHERE nonce = ?1",
                 [nonce],
+            )?;
+            // What only filled that place is of no use then.
+            self.db.execute(
+                "DELETE FROM outbox WHERE nonce = ?1 AND plan = ?2",
+                params![nonce, nothing()?.1],
             )?;
         }
         self.db.execute(

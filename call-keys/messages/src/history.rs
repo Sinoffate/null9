@@ -468,11 +468,13 @@ impl Change<'_> {
         let last_at = self
             .db
             .prepare_cached(
-                "SELECT max(sent_at) FROM message
+                "SELECT sent_at FROM message
                  WHERE conversation = ?1 AND number > ?2
-                    AND (kind = 'newer' OR (kind = 'text' AND content IS NOT NULL))",
+                    AND (kind = 'newer' OR (kind = 'text' AND content IS NOT NULL))
+                 ORDER BY number DESC LIMIT 1",
             )?
-            .query_row(params![id, since], |row| row.get(0))?;
+            .query_row(params![id, since], |row| row.get(0))
+            .optional()?;
         let unread = self
             .db
             .prepare_cached(

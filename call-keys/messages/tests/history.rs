@@ -426,6 +426,25 @@ fn what_waits_is_listed_and_can_be_dropped_or_tried_again() {
     let third = ann.messages.outgoing(id).unwrap()[0].id;
     ann.messages.discard(id, third).unwrap();
     assert!(ann.messages.outgoing(id).unwrap().is_empty());
+    ann.say(&mut server, id, "four");
+    tess.run(&mut server, id);
+    assert!(news(&tess, id).is_empty());
+}
+
+#[test]
+fn a_message_dropped_at_the_last_moment_does_not_look_held_back() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let dropped = ann.messages.write(id, &Content::text("secret"), NOW).unwrap();
+    ann.messages.next(id, NOW, false).unwrap();
+    // It never arrived, and has its place in the count already.
+    ann.messages.stale(id).unwrap();
+    ann.messages.discard(id, dropped).unwrap();
+    assert!(ann.messages.outgoing(id).unwrap().is_empty());
+    assert!(!file_holds(&ann, "secret"));
+    ann.say(&mut server, id, "next");
+    tess.run(&mut server, id);
+    assert_eq!(texts(&tess, id), ["next"]);
+    assert!(news(&tess, id).is_empty());
 }
 
 #[test]
