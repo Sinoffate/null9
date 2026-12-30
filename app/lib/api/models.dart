@@ -849,6 +849,7 @@ class Caller {
     this.watchGroups = const [],
     this.raisedHand,
     this.breakMinutes,
+    this.terminals = const [],
   });
 
   Caller.fromJson(Json json)
@@ -867,7 +868,10 @@ class Caller {
           id as String,
       ],
       raisedHand = json['raised_hand'] as int?,
-      breakMinutes = json['break_minutes'] as int?;
+      breakMinutes = json['break_minutes'] as int?,
+      terminals = [
+        for (final id in json['terminals'] as List? ?? const []) id as String,
+      ];
 
   /// By a moderator.
   final bool isMuted;
@@ -904,6 +908,8 @@ class Caller {
 
   /// For how many full minutes they have been on a break. Null without one.
   final int? breakMinutes;
+  /// The same for terminals, which only those in the call can watch.
+  final List<String> terminals;
 
   @override
   bool operator ==(Object other) =>
@@ -919,7 +925,8 @@ class Caller {
       other.isCameraStopped == isCameraStopped &&
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
-      listEquals(other.watchGroups, watchGroups);
+      listEquals(other.watchGroups, watchGroups) &&
+      listEquals(other.terminals, terminals);
 
   @override
   int get hashCode => Object.hash(
@@ -935,13 +942,14 @@ class Caller {
     Object.hashAll(watchGroups),
     raisedHand,
     breakMinutes,
+    Object.hashAll(terminals),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes)';
+      '$raisedHand, $breakMinutes, $terminals)';
 }
 
 @immutable

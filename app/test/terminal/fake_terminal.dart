@@ -1,0 +1,238 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/keys/api.dart';
+import 'package:null9/call/keys/terminals.dart';
+import 'package:null9/call/watch_agreement.dart';
+import 'package:null9/terminal/terminal_socket.dart';
+import 'package:null9/terminal/terminals.dart';
+
+/// The program of a terminal at the other end of the pipes.
+class FakeTerminalProgram implements Process {
+  FakeTerminalProgram() {
+    _input.stream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) => heard.add(jsonDecode(line) as Object),
+          onDone: () => isClosed = true,
+        );
+  }
+
+  final _input = StreamController<List<int>>();
+  final _output = StreamController<List<int>>(sync: true);
+  final _exit = Completer<int>();
+  final heard = <Object>[];
+
+  /// Whether the app closed the pipe.
+  bool isClosed = false;
+  bool wasKilled = false;
+
+  /// What it heard since the last time.
+  List<Object> takeHeard() {
+    final all = [...heard];
+    heard.clear();
+    return all;
+  }
+
+  void say(int kind, [List<int> body = const []]) => sayBytes([
+    kind,
+    ...Uint8List(4)
+      ..buffer.asByteData().setUint32(0, body.length, Endian.little),
+    ...body,
+  ]);
+
+  void sayBytes(List<int> bytes) {
+    if (!_output.isClosed) _output.add(bytes);
+  }
+
+  void end() {
+    if (_exit.isCompleted) return;
+    _exit.complete(0);
+    unawaited(_output.close());
+  }
+
+  @override
+  late final IOSink stdin = IOSink(_input);
+  @override
+  Stream<List<int>> get stdout => _output.stream;
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+  @override
+  Future<int> get exitCode => _exit.future;
+  @override
+  int get pid => 1;
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    if (signal != ProcessSignal.sigkill) {
+      throw StateError('It could ignore $signal.');
+    }
+    wasKilled = true;
+    end();
+    return true;
+  }
+}
+
+/// A picture as the program gives it, as far as the tests look at it: its number, whether it
+/// is whole, and a letter that stands for what is on the screen.
+Uint8List pictureBytes(int number, String text, {bool whole = false}) =>
+    Uint8List.fromList([
+      1,
+      ...Uint8List(4)..buffer.asByteData().setUint32(0, number, Endian.little),
+      whole ? 1 : 0,
+      ...utf8.encode(text),
+    ]);
+
+/// Stands in for the library's reader.
+TerminalPicture? readFake({required List<int> bytes}) {
+  if (bytes.length < 6) return null;
+  final number = ByteData.sublistView(Uint8List.fromList(bytes))
+      .getUint32(1, Endian.little);
+  return picture(number, utf8.decode(bytes.sublist(6)), whole: bytes[5] == 1);
+}
+
+TerminalRun run(String text) => TerminalRun(
+  text: text,
+  columns: text.length,
+  isWide: false,
+  isMarked: false,
+  color: 0xeaf3f0,
+  behind: 0x0c1113,
+  bold: false,
+  underlined: false,
+);
+
+/// A picture with [text] in its first row.
+TerminalPicture picture(
+  int number,
+  String text, {
+  bool whole = false,
+  int columns = 20,
+  int height = 5,
+  int firstLine = 0,
+  List<String> lines = const [],
+  int row = 0,
+}) => TerminalPicture(
+  number: number,
+  isWhole: whole,
+  left: TerminalLeft.nothing,
+  columns: columns,
+  height: height,
+  firstLine: firstLine,
+  lines: [
+    for (final line in lines) [run(line)],
+  ],
+  rows: [
+    TerminalRow(place: row, runs: [run(text)]),
+  ],
+);
+
+class FakeTerminalSocket implements TerminalSocket {
+  final incoming = StreamController<Uint8List>(sync: true);
+  final sent = <String>[];
+  bool isClosed = false;
+
+  /// Until then, there is no room for the next message.
+  Completer<void>? isFull;
+
+  @override
+  Stream<Uint8List> get messages => incoming.stream;
+  @override
+  Future<void> send(Uint8List message) async {
+    sent.add(utf8.decode(message));
+    await isFull?.future;
+  }
+
+  @override
+  void close() => isClosed = true;
+}
+
+/// The app around the terminals, without a server.
+class FakeTerminalHost implements TerminalHost {
+  @override
+  String? callChannelId = 'here';
+  final terminals = <String, List<String>>{};
+  final inCall = <String, String>{};
+  final sent = <Map<String, Object?>>[];
+  final sockets = <String, List<FakeTerminalSocket>>{};
+  bool isDown = false;
+
+  @override
+  Future<void> prepare() async {
+    if (isDown) throw StateError('no');
+  }
+
+  @override
+  Future<TerminalSocket?> connect(String groupId) async {
+    if (isDown) return null;
+    final socket = FakeTerminalSocket();
+    (sockets[groupId] ??= []).add(socket);
+    return socket;
+  }
+
+  @override
+  List<int>? get serverKey => callChannelId == null ? null : const [9];
+  @override
+  String? keyInCall(String identity) => inCall[identity];
+  @override
+  CallDevice newDevice() => _Device();
+  @override
+  void send(Map<String, Object?> message) => sent.add(message);
+  @override
+  Iterable<String> sharesOf(String channelId, String userId) =>
+      terminals[userId] ?? const [];
+  @override
+  WatchTrust trustOf(String userId, String deviceKey) => WatchTrust.notCompared;
+}
+
+class _Device extends Fake implements CallDevice {
+  @override
+  Uint8List keyPackage() => Uint8List(3);
+  @override
+  void dispose() {}
+}
+
+/// The group of those who watch our own terminal, as a test says it is.
+class FakeSharedWatch extends Fake implements SharedWatch {
+  @override
+  bool isStarted = true;
+  @override
+  bool maySend = true;
+  @override
+  FakeWatchGroup? group = FakeWatchGroup('g', 1);
+  @override
+  OwnShareEnd? end;
+  @override
+  String channelId = 'here';
+  bool isStopped = false;
+
+  /// Whether the group is about to change.
+  bool isLocked = false;
+
+  @override
+  Uint8List? sealPicture(Uint8List picture) => isLocked || !maySend
+      ? null
+      : Uint8List.fromList(
+          utf8.encode(
+            '${picture[5] == 1 ? 'whole' : 'part'} '
+            '${utf8.decode(picture.sublist(6))}',
+          ),
+        );
+  @override
+  Uint8List? sealPause() =>
+      isLocked || !maySend ? null : Uint8List.fromList(utf8.encode('pause'));
+  @override
+  void stop() => isStopped = true;
+}
+
+class FakeWatchGroup extends Fake implements WatchGroup {
+  FakeWatchGroup(this.groupId, this.epoch);
+
+  @override
+  final String groupId;
+  @override
+  int? epoch;
+}

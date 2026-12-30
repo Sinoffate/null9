@@ -37,6 +37,7 @@ import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
 import '../start/start_choice.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_socket.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -517,6 +518,8 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, api.token!),
+      connectTerminal: (groupId) =>
+          connectTerminal(address, api.token!, groupId),
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),

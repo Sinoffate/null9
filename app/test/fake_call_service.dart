@@ -18,14 +18,20 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/stream_speaker.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
+import 'package:null9/terminal/terminals.dart';
 
 import 'call_check/fake_check_room.dart';
 import 'fake_cameras.dart';
+import 'terminal/fake_terminal.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
 class FakeWatching implements Watching {
   @override
   final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
+
+  final terminalHost = FakeTerminalHost();
+  @override
+  late final Terminals terminals = Terminals(terminalHost, program: () => null);
 
   WatchServer? server;
 
