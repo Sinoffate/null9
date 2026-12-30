@@ -43,6 +43,9 @@ permission to reuse it beyond what GitHub's terms allow.
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
+| How guest passes look, for members and guests | [Screens for guests](docs/design/guest-screens.md) |
+| How a spare server and taking over look | [Screens for a spare server](docs/design/spare-server-screens.md) |
+| How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |
