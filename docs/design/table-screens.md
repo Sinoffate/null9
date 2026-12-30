@@ -22,6 +22,9 @@ too.
 
 On an older server, none of these are there.
 
+**On Android,** pages and sheets that open during a call end above the call panel, so that "Mute", "Deafen" and "Leave"
+stay in reach. Drawings without that panel show someone who is not in a call.
+
 ## Whiteboard
 
 For [#585](https://github.com/Sinoffate/null9/issues/585). `security-engineer` has not yet agreed that
@@ -207,6 +210,7 @@ For [#587](https://github.com/Sinoffate/null9/issues/587). The server part is in
 ![Rolling, turns for the game master, the own turn on another page, and tokens on Android](android-dice.png)
 
 - On Android the panel is a page with the tabs "Dice" and "Turns". It opens on the one that was used last.
+  For the game master, "Only I see it" stands above the dice, right over the button "Roll" and what is typed.
 
 | From | What |
 | --- | --- |
