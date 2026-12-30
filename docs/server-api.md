@@ -976,15 +976,17 @@ Each server has a quote book, for things that its members said.
 | `PUT /servers/{server}/quotes/about-me` | `allowed` | Membership |
 
 - **From a message.** `PUT` saves a message with 1 to 300 characters. The book only points to it,
-  so an edit changes the quote, and deleting the message removes it. Only people who can see
+  so an edit changes the quote. Deleting the message removes it, and so does an edit that makes it
+  longer than 300 characters. Only people who can see
   its channel see the quote. Repeating `PUT` gives the same quote. It arrives live as
   `message_updated`, for the change in `quote_id`.
 - **Typed.** `POST` takes what someone said out loud, up to 300 characters in up to 10 lines. `user_id`
-  must be a member, because nobody else could be asked. `said_at` can't be in the future, and is now if
-  it is left out. The caller's own words are in the book at once, for all members, and come back as `quote`.
+  must be a member, because nobody else could be asked. `said_at` can't be in the future or before 1900,
+  and is now if it is left out. The caller's own words are in the book at once, for all members, and come back as `quote`.
 - **Questions.** What someone else said waits for that person's yes. The answer then has a `question_id`
   instead of a `quote`. Only the person asked gets the question, in `questions`, with `id`, `body`, `said_at`,
   `asked_at`, `asked_by`, `username` and `asked_by_name`. A yes puts the quote into the book, with the same id.
+  `server_updated` announces a typed quote that came into the book or left it.
   - After a no, the server deletes the words. It never tells whoever asked: taking the question back
     with `DELETE` answers `204` in the same way as before.
   - A question ends after 30 days, when one of the two leaves the server, and when the person turns off being quoted.
@@ -1003,12 +1005,14 @@ Each server has a quote book, for things that its members said.
   or typed it, so that a slip can be undone first. For someone who was away, `quotes` in
   `GET /servers/{server}` has the number of `questions`, and as `new` how many quotes from their messages
   they have not seen. In the list those have `is_new`. `seen` clears both, for all their devices.
+  `any` there is `false` while the book has nothing that the person can see.
 - **Taking it out.** If the person quoted removes it, that message can't be saved again by anyone, and
   `PUT` answers `409`. If someone else does, it can. A typed quote can be typed again, because the
   server keeps nothing of it.
 - **Not wanting to be quoted.** With `allowed` set to `false`, others can't save quotes of this person in
   that server, and get `409`. Those that are there stay until someone removes them.
-  `quotes.others_may_quote_me` says how it is set.
+  `quotes.others_may_quote_me` says how it is set. For everyone else, `quotable` in the list of members
+  has it, and `member_updated` announces a change.
 - **Leaving the server** removes what others typed about the person, because they could no longer take it
   out. Quotes from their messages stay, like the messages, but nobody can save new ones.
 - A server holds 5,000 quotes. Another one answers `409`.

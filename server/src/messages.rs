@@ -408,11 +408,9 @@ pub async fn update(
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    if new.trim().is_empty() {
+    if !quotes::fits(&new) {
         quotes::forget_message(&mut tx, message_id).await?;
     }
-    // The title of a stream tells nobody.
-    let text = if message.is_stream { "" } else { &new };
     let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
@@ -460,6 +458,11 @@ pub async fn delete(
             .await?;
         pins::remove(&mut tx, message_id).await?;
         quotes::forget_message(&mut tx, message_id).await?;
+        // Nobody can save it any more.
+        sqlx::query("DELETE FROM refused_quotes WHERE message_id = $1")
+            .bind(message_id)
+            .execute(&mut *tx)
+            .await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if message.author_id != caller.user_id {

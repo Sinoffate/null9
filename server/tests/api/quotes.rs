@@ -151,6 +151,15 @@ async fn a_message_without_words_or_with_many_is_no_quote(db: PgPool) {
     let message = format!("/messages/{}", text(&messages[1]["id"]));
     ann.patch(&message, json!({ "body": "" })).await.ok(200);
     ann.delete(&path(&quote)).await.ok(404);
+
+    // Nor is one that grew too long since.
+    let message = ann.say(&channel, "Short").await;
+    let quote = save(&ann, &message).await;
+    let edit = format!("/messages/{}", text(&message["id"]));
+    let same = ann.patch(&edit, json!({ "body": "é".repeat(300) })).await.ok(200);
+    assert_eq!(same["quote_id"], quote["id"]);
+    let longer = ann.patch(&edit, json!({ "body": "é".repeat(301) })).await.ok(200);
+    assert_eq!(longer["quote_id"], Value::Null);
 }
 
 #[sqlx::test]
@@ -191,6 +200,9 @@ async fn what_someone_said_can_be_typed(db: PgPool) {
         ("body", json!("x".repeat(301))),
         ("body", json!("a\n".repeat(11))),
         ("said_at", json!("2999-01-01T00:00:00Z")),
+        // The server could store these two, but not read them out again.
+        ("said_at", json!("0000-01-01T00:00:00+01:00")),
+        ("said_at", json!("9999-12-31T23:59:59-01:00")),
     ] {
         let mut body = json!({ "user_id": bob.id, "body": "Hi" });
         body[field] = bad;
@@ -319,7 +331,7 @@ async fn the_person_quoted_is_told(db: PgPool) {
 
 #[sqlx::test]
 async fn the_person_quoted_can_take_it_out_for_good(db: PgPool) {
-    let server = TestServer::start(db).await;
+    let server = TestServer::start(db.clone()).await;
     let ann = server.admin("ann").await;
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
@@ -344,6 +356,19 @@ async fn the_person_quoted_can_take_it_out_for_good(db: PgPool) {
     let left = ann.get(&format!("/messages/{}", text(&message["id"]))).await.ok(200);
     assert_eq!((&left["quote_id"], &left["quotable"]), (&Value::Null, &json!(false)));
     save(&ann, &bob.say(&channel, "Fine").await).await;
+
+    // An edit does not bring it back, and nothing of it outlives the message.
+    let kept = async || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM refused_quotes")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let message = format!("/messages/{}", text(&message["id"]));
+    bob.patch(&message, json!({ "body": "I never miss!" })).await.ok(200);
+    assert_eq!(kept().await, 1);
+    bob.delete(&message).await.ok(204);
+    assert_eq!(kept().await, 0);
 }
 
 #[sqlx::test]
@@ -387,13 +412,26 @@ async fn people_choose_whether_others_may_quote_them(db: PgPool) {
     let bob = server.join(&ann, &id, "bob").await;
     let message = bob.say(&channel, "I never miss").await;
     let mine = async || bob.get(&format!("/servers/{id}")).await.ok(200)["quotes"].clone();
-    assert_eq!(mine().await, json!({ "new": 0, "questions": 0, "others_may_quote_me": true }));
+    assert_eq!(
+        mine().await,
+        json!({ "new": 0, "questions": 0, "any": false, "others_may_quote_me": true })
+    );
     let question = ask(&ann, &id, &bob, "Oops").await;
     wait_out_undo(&db).await;
-    let mut live = connect(&bob).await;
+    // So that no app offers what the server would refuse.
+    let quotable = async || {
+        let members = ann.get(&format!("/servers/{id}/members")).await.ok(200);
+        let members = members.as_array().unwrap();
+        members.iter().find(|one| one["id"] == bob.id).unwrap()["quotable"].clone()
+    };
+    assert_eq!(quotable().await, true);
+    let (mut live, mut anns) = (connect(&bob).await, connect(&ann).await);
     let switch = format!("/servers/{id}/quotes/about-me");
     bob.put(&switch, json!({ "allowed": false })).await.ok(204);
-    assert_eq!(live.next().await, json!({ "type": "quotes_changed", "server_id": id }));
+    live.next_of("quotes_changed").await;
+    let told = anns.next_of("event").await;
+    assert_eq!((&told["kind"], &told["user_id"]), (&json!("member_updated"), &json!(bob.id)));
+    assert_eq!(quotable().await, false);
     assert_eq!(mine().await["others_may_quote_me"], false);
 
     let quotes = format!("/servers/{id}/quotes");
@@ -574,6 +612,41 @@ async fn saving_takes_what_writing_there_takes(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn everyone_hears_when_the_book_changes(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let any = async |person: &Client| {
+        person.get(&format!("/servers/{id}")).await.ok(200)["quotes"]["any"].clone()
+    };
+    let mut live = connect(&bob).await;
+
+    let quote = type_in(&ann, &id, "Oops").await;
+    live.next_of("server_updated").await;
+    assert_eq!(any(&bob).await, true);
+    ann.delete(&path(&quote)).await.ok(204);
+    live.next_of("server_updated").await;
+    assert_eq!(any(&bob).await, false);
+
+    // A question tells nobody but the person asked, and a yes everyone.
+    let question = ask(&ann, &id, &bob, "Hi").await;
+    wait_out_undo(&db).await;
+    assert_eq!((any(&ann).await, any(&bob).await), (json!(false), json!(false)));
+    assert_eq!(answer(&bob, &question, true).await, 204);
+    live.next_of("server_updated").await;
+    live.next_of("quotes_changed").await;
+    bob.delete(&format!("/quotes/{question}")).await.ok(204);
+    live.next_of("server_updated").await;
+
+    // One from a channel that someone can't see is as if it were not there.
+    save(&ann, &ann.say(&channel, "Secret").await).await;
+    assert_eq!(any(&bob).await, true);
+    hide(&ann, &id, &channel).await;
+    assert_eq!((any(&ann).await, any(&bob).await), (json!(true), json!(false)));
+}
+
+#[sqlx::test]
 async fn someone_in_a_timeout_saves_nothing(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
@@ -647,6 +720,9 @@ async fn pages_and_a_random_one(db: PgPool) {
         (["2", "1"].map(str::to_owned).to_vec(), &json!(false))
     );
     ann.get(&format!("{quotes}?before={said_at}")).await.ok(400);
+    for day in ["9999-12-31T23:59:59-01:00", "0000-01-01T00:00:00%2B01:00"] {
+        ann.get(&format!("{quotes}?before={day}&before_id={last}")).await.ok(400);
+    }
 
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..60 {

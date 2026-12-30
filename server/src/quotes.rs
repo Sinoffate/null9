@@ -151,6 +151,8 @@ pub struct Summary {
     new: i64,
     /// How many typed ones wait for their yes.
     questions: i64,
+    /// Whether there is one that they can see.
+    any: bool,
     others_may_quote_me: bool,
 }
 
@@ -193,6 +195,7 @@ pub async fn list(
     if page.before.is_some() != page.before_id.is_some() {
         return invalid("Use before and before_id together.");
     }
+    page.before.map_or(Ok(()), require_usual)?;
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let limit = page_size(page.limit);
@@ -251,8 +254,14 @@ pub async fn summary(db: &mut PgConnection, access: &Access, channels: &[Uuid]) 
             .bind(access.user_id)
             .fetch_one(&mut *db)
             .await?;
+    let any = sqlx::query_scalar(concat!("SELECT EXISTS (", select_quotes!(""), ")"))
+        .bind(access.user_id)
+        .bind(access.server_id)
+        .bind(channels)
+        .fetch_one(&mut *db)
+        .await?;
     let others_may_quote_me = may_be_quoted(db, access.server_id, access.user_id).await?;
-    Ok(Summary { new, questions, others_may_quote_me: others_may_quote_me.unwrap_or(false) })
+    Ok(Summary { new, questions, any, others_may_quote_me: others_may_quote_me.unwrap_or(false) })
 }
 
 /// Saves a message as a quote. Doing it twice is the same as doing it once.
@@ -271,7 +280,7 @@ pub async fn save(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Js
     if !message.quotable {
         return Err(Error::Conflict("This message can't be saved as a quote."));
     }
-    if !(1..=text::QUOTE_CHARS).contains(&message.body.trim().chars().count()) {
+    if !fits(&message.body) {
         return Err(Error::Conflict("Only a message with 1 to 300 characters can be a quote."));
     }
     const LEFT: Error = Error::Conflict("Only someone who is still in this server can be quoted.");
@@ -316,6 +325,7 @@ pub async fn create(
     if typed.said_at.is_some_and(|at| at > now + time::Duration::MINUTE) {
         return invalid("Nobody can have said that yet.");
     }
+    typed.said_at.map_or(Ok(()), require_usual)?;
     let mut tx = app.db.begin().await?;
     let access = lock(&mut tx, server_id, caller.user_id).await?;
     access.require(Permissions::SEND_MESSAGES)?;
@@ -370,8 +380,10 @@ impl New {
         .bind(self.body)
         .bind(self.said_at)
         .bind(self.by)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
+        // Every member can see it.
+        events::emit(db, self.server_id, Event::ServerUpdated).await?;
         Ok(())
     }
 
@@ -471,7 +483,9 @@ pub async fn answer(
     let new: New = sqlx::query_as(concat!(
         "SELECT q.id, q.server_id, q.user_id, q.body, q.said_at, q.asked_by AS by
          FROM quote_questions q WHERE q.id = $3 AND ",
-        waiting!()
+        waiting!(),
+        // Taking it back does not wait for the server's lock.
+        " FOR UPDATE"
     ))
     .bind(server_id)
     .bind(caller.user_id)
@@ -568,9 +582,12 @@ pub async fn remove(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
             .execute(&mut *tx)
             .await?;
     }
-    if let (Some(channel), Some(message)) = (quote.channel_id, quote.message_id) {
-        events::emit(&mut tx, server_id, Event::MessageUpdated { channel, message }).await?;
-    }
+    let event = match (quote.channel_id, quote.message_id) {
+        (Some(channel), Some(message)) => Event::MessageUpdated { channel, message },
+        // Every member could see it.
+        _ => Event::ServerUpdated,
+    };
+    events::emit(&mut tx, server_id, event).await?;
     if is_moderating {
         Entry::new("quote_removed")
             .person(quote.user_id)
@@ -644,18 +661,36 @@ pub async fn set_about_me(
     let mut tx = app.db.begin().await?;
     // Locked, so that no question comes in between.
     lock(&mut tx, server_id, caller.user_id).await?;
-    sqlx::query("UPDATE members SET quotable = $3 WHERE server_id = $1 AND user_id = $2")
-        .bind(server_id)
-        .bind(caller.user_id)
-        .bind(body.allowed)
-        .execute(&mut *tx)
-        .await?;
+    let changed = sqlx::query(
+        "UPDATE members SET quotable = $3
+         WHERE server_id = $1 AND user_id = $2 AND quotable <> $3",
+    )
+    .bind(server_id)
+    .bind(caller.user_id)
+    .bind(body.allowed)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if !body.allowed {
         end_questions_to(&mut tx, server_id, caller.user_id).await?;
     }
     events::tell_person(&mut tx, caller.user_id, Personal::QuotesChanged { server_id }).await?;
+    // The list of members has it, so that no app offers what `require_quotable` refuses.
+    events::emit(&mut tx, server_id, Event::MemberUpdated(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Whether a message with this text can be a quote.
+pub fn fits(body: &str) -> bool {
+    (1..=text::QUOTE_CHARS).contains(&body.trim().chars().count())
+}
+
+/// Refuses times that the database keeps but `time` can't work with in every time zone.
+fn require_usual(at: OffsetDateTime) -> Result<()> {
+    if (1900..9999).contains(&at.year()) { Ok(()) } else { invalid("That day is not possible.") }
 }
 
 /// `None` for someone who is not a member.
