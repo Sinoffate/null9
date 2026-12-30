@@ -325,6 +325,12 @@ loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messag
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
   Windows or the speech service of a phone does with the text beyond that.
+- **The voice on Linux is built in.** It is Flite, C code from Carnegie Mellon University that
+  has not changed since 2022, and it runs inside the app's process. The text can come from other
+  people, and tests showed that Flite reads outside its memory on some numbers. So it only gets
+  plain letters, spaces and the signs `. , ! ? ; : ' -`, in pieces of at most 300 letters. Our
+  Rust code turns numbers and other signs into words first. With such text, memory checks found
+  nothing wrong. Flite's code for the network and sound cards is not in the app.
 - **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
   the sound. It lies in the app's private folder, without a name from the moment that the phone
   has it open, and is gone when the phone is done.
@@ -360,6 +366,16 @@ on, for streaming with another program, or turn it off.
 - **The sign-in screen** hides only passwords, because people have to see which server they
   type in.
 - It changes nothing for anyone else, and the server is not told.
+
+## How the host's machine does
+
+The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host
+before something runs full. Only accounts that can host see them, and they go nowhere else.
+
+- One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
+  it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
+  the server's parts.
+- The server reads only what any program on the machine can. It has no control over Docker.
 
 ## Which game someone plays
 

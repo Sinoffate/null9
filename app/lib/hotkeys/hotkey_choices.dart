@@ -36,6 +36,7 @@ enum HotkeyAction implements HotkeyUse {
   deafen('Deafen or undeafen', HotkeyReach.call),
   leave('Leave the call', HotkeyReach.call),
   share('Share a screen or stop sharing', HotkeyReach.call),
+  camera('Turn your camera on or off', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
   skipMessage('Skip the message that is read to me', HotkeyReach.call),

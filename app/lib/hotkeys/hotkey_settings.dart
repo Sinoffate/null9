@@ -21,6 +21,7 @@ class HotkeySettings extends StatefulWidget {
     this.whispers = const [],
     this.only,
     this.showsLater = false,
+    this.hasCameras = false,
   });
 
   final Hotkeys hotkeys;
@@ -37,6 +38,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// Whether to list the actions that come after 0.5.0.
   final bool showsLater;
+
+  /// Whether the person sees anything about cameras.
+  final bool hasCameras;
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -335,7 +339,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                   ),
                   for (final action in HotkeyAction.values)
                     if (action.reach == HotkeyReach.call &&
-                        (widget.showsLater || !action.isLater))
+                        (widget.showsLater || !action.isLater) &&
+                        (action != HotkeyAction.camera || widget.hasCameras))
                       _row(action),
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),
