@@ -1,5 +1,5 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,11 +24,18 @@ pub enum Status {
 /// Something that takes a piece of sound, from -1 to 1, and writes a cleaned one.
 pub trait Clean: Send + 'static {
     fn clean(&mut self, sound: &[f32], cleaned: &mut [f32]) -> Result<(), String>;
+
+    /// Hears a piece that nobody else will hear, so that it still knows the room later.
+    fn listen(&mut self, sound: &[f32]) -> Result<(), String>;
 }
 
 impl Clean for Model {
     fn clean(&mut self, sound: &[f32], cleaned: &mut [f32]) -> Result<(), String> {
         Model::clean(self, sound, cleaned).map_err(|e| e.to_string())
+    }
+
+    fn listen(&mut self, sound: &[f32]) -> Result<(), String> {
+        Model::listen(self, sound).map_err(|e| e.to_string())
     }
 }
 
@@ -47,6 +54,7 @@ pub struct Cleaner {
     work: Mutex<Work>,
     status: AtomicU8,
     slowest: AtomicU64,
+    rests: AtomicBool,
 }
 
 impl Cleaner {
@@ -55,6 +63,7 @@ impl Cleaner {
             work: Mutex::new(Work { model: None, average: Duration::ZERO, misfits: 0, turn: 0 }),
             status: AtomicU8::new(Status::Off as u8),
             slowest: AtomicU64::new(0),
+            rests: AtomicBool::new(false),
         }
     }
 
@@ -69,6 +78,7 @@ impl Cleaner {
         work.turn += 1;
         let turn = work.turn;
         self.slowest.store(0, SeqCst);
+        self.rests.store(false, SeqCst);
         self.set(Status::Starting);
         drop(work);
         thread::spawn(move || {
@@ -100,6 +110,12 @@ impl Cleaner {
         drop(model);
     }
 
+    /// While nobody hears the microphone, only silence comes out, which costs much less.
+    /// Counts from the next piece on, until the next start.
+    pub fn rest(&self, rests: bool) {
+        self.rests.store(rests, SeqCst);
+    }
+
     pub fn status(&self) -> Status {
         match self.status.load(SeqCst) {
             0 => Status::Off,
@@ -115,6 +131,15 @@ impl Cleaner {
     }
 
     pub fn process(&self, sound: &mut [f32]) {
+        let rests = self.rests.load(SeqCst) && self.status() != Status::Off;
+        self.work_on(sound, rests);
+        // Here, so that nothing that goes wrong above lets a sound through.
+        if rests {
+            sound.fill(0.0);
+        }
+    }
+
+    fn work_on(&self, sound: &mut [f32], rests: bool) {
         if self.status() != Status::Cleaning {
             return;
         }
@@ -137,13 +162,20 @@ impl Cleaner {
             *to = from / FULL_SCALE;
         }
         // A panic must not reach WebRTC, which is not written in Rust.
-        let result = catch_unwind(AssertUnwindSafe(|| model.clean(&scaled, &mut cleaned)));
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            if rests { model.listen(&scaled) } else { model.clean(&scaled, &mut cleaned) }
+        }));
         if !matches!(result, Ok(Ok(()))) || cleaned.iter().any(|sample| !sample.is_finite()) {
             self.set(Status::Failed);
             return;
         }
         for (to, from) in sound.iter_mut().zip(&cleaned) {
             *to = (from * FULL_SCALE).clamp(-FULL_SCALE, FULL_SCALE - 1.0);
+        }
+
+        if rests {
+            // It says nothing about how long a whole piece takes.
+            return;
         }
 
         let took = start.elapsed();
@@ -175,6 +207,10 @@ mod tests {
     impl Clean for Fake {
         fn clean(&mut self, sound: &[f32], cleaned: &mut [f32]) -> Result<(), String> {
             self.0(sound, cleaned)
+        }
+
+        fn listen(&mut self, sound: &[f32]) -> Result<(), String> {
+            self.0(sound, &mut [])
         }
     }
 
@@ -268,6 +304,104 @@ mod tests {
             assert_eq!(after(cleaner, 8000.0, PIECE), [8000.0; PIECE]);
             assert_eq!(cleaner.status(), Status::Failed);
         }
+    }
+
+    #[test]
+    fn rests_with_silence_and_wakes_with_the_next_piece() {
+        let cleaner = started(quieter);
+        assert_eq!(after(cleaner, 32000.0, PIECE), [16000.0; PIECE]);
+        cleaner.rest(true);
+        for _ in 0..3 {
+            assert_eq!(after(cleaner, 32000.0, PIECE), [0.0; PIECE]);
+        }
+        assert_eq!(cleaner.status(), Status::Cleaning);
+        cleaner.rest(false);
+        assert_eq!(after(cleaner, 8000.0, PIECE), [4000.0; PIECE]);
+    }
+
+    #[test]
+    fn always_starts_awake() {
+        let cleaner = started(quieter);
+        cleaner.rest(true);
+        cleaner.stop();
+        cleaner.start(|| Ok(Fake(quieter)));
+        wait(cleaner);
+        assert_eq!(after(cleaner, 8000.0, PIECE), [4000.0; PIECE]);
+    }
+
+    #[test]
+    fn nothing_passes_while_it_rests_whatever_goes_wrong() {
+        let broken: [Function; 3] = [
+            |_, _| Err("no".into()),
+            |_, _| panic!("no"),
+            |_, cleaned| {
+                cleaned.fill(f32::NAN);
+                Ok(())
+            },
+        ];
+        for (i, clean) in broken.into_iter().enumerate() {
+            let cleaner = started(clean);
+            cleaner.rest(true);
+            assert_eq!(after(cleaner, 8000.0, PIECE), [0.0; PIECE]);
+            // Nothing comes out of a resting model, so its numbers can't be nonsense.
+            if i < 2 {
+                assert_eq!(cleaner.status(), Status::Failed);
+            }
+            assert_eq!(after(cleaner, 8000.0, PIECE), [0.0; PIECE], "also after it failed");
+        }
+        let cleaner = started(quieter);
+        cleaner.rest(true);
+        for _ in 0..200 {
+            assert_eq!(after(cleaner, 8000.0, 160), [0.0; 160], "another sample rate");
+        }
+        let cleaner = started(quieter);
+        cleaner.rest(true);
+        let lock = cleaner.lock();
+        assert_eq!(after(cleaner, 8000.0, PIECE), [0.0; PIECE], "while something changes");
+        drop(lock);
+    }
+
+    #[test]
+    fn a_failure_while_it_rests_is_one_after_waking() {
+        let cleaner = started(|_, _| Err("no".into()));
+        cleaner.rest(true);
+        after(cleaner, 8000.0, PIECE);
+        cleaner.rest(false);
+        assert_eq!(cleaner.status(), Status::Failed);
+        assert_eq!(after(cleaner, 8000.0, PIECE), [8000.0; PIECE]);
+    }
+
+    #[test]
+    fn resting_does_nothing_while_it_is_off() {
+        let cleaner = Cleaner::new();
+        cleaner.rest(true);
+        assert_eq!(after(&cleaner, 8000.0, PIECE), [8000.0; PIECE]);
+    }
+
+    #[test]
+    fn resting_does_not_hide_that_it_is_too_slow() {
+        let cleaner = started(|sound, cleaned| {
+            // Only what comes out takes long.
+            if !cleaned.is_empty() {
+                thread::sleep(Duration::from_millis(12));
+                return quieter(sound, cleaned);
+            }
+            Ok(())
+        });
+        // Not yet too slow.
+        for _ in 0..60 {
+            after(cleaner, 8000.0, PIECE);
+        }
+        assert_eq!(cleaner.status(), Status::Cleaning);
+        cleaner.rest(true);
+        for _ in 0..1000 {
+            after(cleaner, 8000.0, PIECE);
+        }
+        cleaner.rest(false);
+        for _ in 0..60 {
+            after(cleaner, 8000.0, PIECE);
+        }
+        assert_eq!(cleaner.status(), Status::TooSlow);
     }
 
     #[test]
