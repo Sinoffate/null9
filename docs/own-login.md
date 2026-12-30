@@ -23,7 +23,7 @@ It uses OpenID Connect, the standard that these services share, with the library
   redirects, waits 10 seconds at most and reads 1 MB at most. The [security model](security-model.md#what-the-app-contacts) has to say so when it is built.
 - **A command tests it** before anyone depends on it, and the feature stays off until all of it worked. It says in plain words what the login service doesn't do. The host goes through this with a person made for the test:
   1. a sign-in and a renewal
-  2. a fresh sign-in, **twice in the same browser,** more than 30 seconds apart. Authentik passed the first and failed the second in the trial, with other settings than ours.
+  2. a fresh sign-in, **twice in the same browser,** more than 30 seconds apart. With `max_age=0`, Authentik passed the first and failed the second in the trial.
   3. **The host disables the test person,** and the command checks that the next renewal is refused. Nothing else shows a service that goes on renewing.
 - Null9 asks for the scopes `openid` and `offline_access`, and nothing more. Not the name, not the email address, not the groups. If the service sends them all the same, Null9 throws them away.
 
@@ -35,7 +35,7 @@ Everywhere: a client with a secret, the code flow with PKCE (S256), Null9's exac
 | --- | --- |
 | Authentik | A signing key, or it signs with the client secret, which Null9 refuses. The grant types `authorization_code` and `refresh_token`. The address for logout messages, with the method "Back-channel" |
 | Keycloak | The address for back-channel logout, with "session required" and "revoke offline sessions". `profile` and `email` taken off the client's default scopes |
-| Authelia | `access_token_signed_response_alg: RS256`, [or nobody is ever out](#authelia). A lifetime for `refresh_token` of more than a day, because the usual 90 minutes don't outlast a downtime. With people in a file, `watch: true` |
+| Authelia | `access_token_signed_response_alg: RS256`, [or a removal there changes nothing](#authelia). A lifetime for `refresh_token` of more than a day, because the usual 90 minutes don't outlast a downtime. With people in a file, `watch: true` |
 
 **The guide says two more things.** In Authentik, taking away access to the application isn't enough: the person has to be disabled or deleted there. And for someone who has to be out, remove them in Null9 too.
 
