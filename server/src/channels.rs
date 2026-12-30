@@ -16,6 +16,7 @@ use crate::{
     overrides::{self, Override, Place},
     permissions::Permissions,
     previews::{self, Trial},
+    slow_mode,
     sound::Sound,
     spacers::{self, Spacer},
     temporary::{self, Temporary},
@@ -64,6 +65,11 @@ pub struct Channel {
     emoji: Option<String>,
     /// The color of its icon in the list.
     color: Option<Color>,
+    /// How long everyone waits between two messages. 0 when slow mode is off.
+    slow_mode_seconds: i32,
+    /// How many seconds this person still has to wait before they can write here.
+    #[sqlx(skip)]
+    slow_mode_wait: i32,
     /// Whether it uses its group's overrides instead of having its own.
     follows_group: bool,
     /// The newest message this person has read.
@@ -129,6 +135,8 @@ pub struct Update {
     emoji: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     color: Option<Option<Color>>,
+    /// 0 turns slow mode off.
+    slow_mode_seconds: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -167,7 +175,7 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     let ids = access.visible_channels(&mut *db).await?;
     let mut channels: Vec<Channel> = sqlx::query_as(
         "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.emoji, c.color,
-             c.sound_mode, c.sound_kbps,
+             c.sound_mode, c.sound_kbps, c.slow_mode_seconds,
              c.follows_group,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
@@ -195,7 +203,9 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
+    let waits = slow_mode::waits(&mut *db, access, &ids).await?;
     for channel in &mut channels {
+        channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
         channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
@@ -368,6 +378,8 @@ pub async fn create(
         sound,
         emoji: None,
         color: None,
+        slow_mode_seconds: 0,
+        slow_mode_wait: 0,
         follows_group: in_group && !own,
         read_seq: 0,
         unread: 0,
@@ -391,6 +403,7 @@ pub async fn update(
     let emoji = body.emoji.map(|e| e.map(|e| one_emoji(&e)).transpose()).transpose()?;
     let topic = body.topic.map(|t| text::line("The topic", &t, 250)).transpose()?;
     let sound = body.sound.map(Sound::check).transpose()?;
+    let slow_mode = body.slow_mode_seconds.map(slow_mode::check).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     let (kind, old_sound) = kind_and_sound(&mut tx, channel_id).await?;
@@ -402,13 +415,14 @@ pub async fn update(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
-    let (old_emoji, old_color): (Option<String>, Option<Color>) =
-        sqlx::query_as("SELECT emoji, color FROM channels WHERE id = $1")
+    let (old_emoji, old_color, old_slow_mode): (Option<String>, Option<Color>, i32) =
+        sqlx::query_as("SELECT emoji, color, slow_mode_seconds FROM channels WHERE id = $1")
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
     let emoji = emoji.unwrap_or_else(|| old_emoji.clone());
     let color = body.color.unwrap_or(old_color);
+    let slow_mode = slow_mode.unwrap_or(old_slow_mode);
     let before = overrides::in_force(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
@@ -426,6 +440,9 @@ pub async fn update(
     if sound != old_sound {
         needed = needed | Permissions::CHANGE_CHANNEL_SOUND;
     }
+    if slow_mode != old_slow_mode {
+        needed = needed | Permissions::MANAGE_MESSAGES;
+    }
     if moved || body.after.is_some() {
         needed = needed | Permissions::ARRANGE_CHANNELS;
     }
@@ -436,7 +453,11 @@ pub async fn update(
             needed = needed | Permissions::MANAGE_CHANNELS;
         }
     }
-    require_changes(access.channel(channel_id), needed, Permissions::ANY_OF_CHANNELS)?;
+    let mut any = Permissions::ANY_OF_CHANNELS;
+    if body.slow_mode_seconds.is_some() {
+        any = any | Permissions::MANAGE_MESSAGES;
+    }
+    require_changes(access.channel(channel_id), needed, any)?;
     if sets_sound {
         require_voice(kind)?;
     }
@@ -482,7 +503,8 @@ pub async fn update(
              emoji = $7,
              color = $8,
              sound_mode = $9,
-             sound_kbps = $10
+             sound_kbps = $10,
+             slow_mode_seconds = $11
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -495,6 +517,7 @@ pub async fn update(
     .bind(color)
     .bind(sound.mode())
     .bind(sound.kbps())
+    .bind(slow_mode)
     .execute(&mut *tx)
     .await?;
     let mut reordered = false;
@@ -516,6 +539,7 @@ pub async fn update(
         .change("follows_group", followed, follow)
         .change("sound_mode", old_sound.mode(), sound.mode())
         .change("sound_kbps", old_sound.kbps(), sound.kbps())
+        .change("slow_mode_seconds", old_slow_mode, slow_mode)
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;

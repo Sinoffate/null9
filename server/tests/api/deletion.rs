@@ -56,6 +56,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("slow_mode_writes.user_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -85,7 +86,7 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps
+        emoji color sound_mode sound_kbps slow_mode_seconds
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -107,6 +108,7 @@ const OTHERS: &str = "
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
     sessions: id token_hash created_at last_used_at expires_at
+    slow_mode_writes: channel_id at
     spacers: id server_id group_id position kind style text align
     streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
@@ -241,9 +243,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
 
     // What was done to them, in a server that they are not in any more.
-    let (other, _) = ann.create_server().await;
+    let (other, slow) = ann.create_server().await;
     let code = ann.invite(&other).await;
     zan.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    let slow_mode = json!({ "slow_mode_seconds": 60 });
+    ann.patch(&format!("/channels/{slow}"), slow_mode).await.ok(204);
+    zan.say(&slow, "zanzibar").await;
     let voice = ann.voice_channel(&other).await;
     let mute = format!("/channels/{voice}/call/members/{}/mute", zan.id);
     ann.put(&mute, Value::Null).await.ok(204);

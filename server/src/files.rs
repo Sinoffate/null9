@@ -34,7 +34,7 @@ use crate::{
     error::{Error, Result, invalid},
     extract::{Json, Path},
     permissions::Permissions,
-    text,
+    slow_mode, text,
 };
 
 type State = axum::extract::State<App>;
@@ -139,8 +139,9 @@ pub async fn announce(
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
     // `messages::create` checks that it goes into the chat of a stream.
-    let holds_messages: bool = sqlx::query_scalar(
-        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
+    let (holds_messages, slow_mode_seconds): (bool, i32) = sqlx::query_as(
+        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1),
+             slow_mode_seconds
          FROM channels WHERE id = $1",
     )
     .bind(channel_id)
@@ -149,6 +150,8 @@ pub async fn announce(
     if !holds_messages {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
     }
+    // The message would be refused too, but only after the whole upload.
+    slow_mode::require(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     // One reservation at a time, or two could both take the last of the space.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
         .execute(&mut *tx)

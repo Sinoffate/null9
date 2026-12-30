@@ -29,6 +29,7 @@ mod recording;
 mod security_keys;
 mod setup;
 mod shares;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod streams;

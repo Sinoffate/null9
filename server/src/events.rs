@@ -237,6 +237,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM log WHERE created_at < now() - interval '90 days' LIMIT 5000))",
         "DELETE FROM timeouts WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
+        // The longest that slow mode can be.
+        "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
