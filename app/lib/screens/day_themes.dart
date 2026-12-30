@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../state/settings.dart';
@@ -93,20 +95,28 @@ class _DayThemesState extends State<DayThemes> {
     builder: (context, box) {
       final [day, night] = [for (final half in HalfOfDay.values) _place(half)];
       // Two beside each other need room for the names, which grow with the text.
-      return box.maxWidth < MediaQuery.textScalerOf(context).scale(400)
+      final least = MediaQuery.textScalerOf(context).scale(400);
+      return box.maxWidth < least
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 10,
               children: [day, night],
             )
-          : IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 10,
-                children: [
-                  Expanded(child: day),
-                  Expanded(child: night),
-                ],
+          : Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                // Ends where three cards of the list of themes end.
+                constraints: BoxConstraints(maxWidth: max(410, least)),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
+                    children: [
+                      Expanded(child: day),
+                      Expanded(child: night),
+                    ],
+                  ),
+                ),
               ),
             );
     },
