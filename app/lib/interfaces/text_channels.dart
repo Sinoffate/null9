@@ -51,65 +51,130 @@ List<Channel> firstChannels(List<Channel> all, int most, String? openId) {
   ];
 }
 
-/// The name of [channel], cut where there is no room, and its unread messages, never cut.
+/// The name of [channel], and its unread messages. Where there is no room, the name is cut
+/// before its end, because names such as raid-1 and raid-2 differ there.
 class ChannelName extends StatelessWidget {
   const ChannelName(this.channel, {super.key, this.style});
 
   final Channel channel;
   final TextStyle? style;
 
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: channel.name,
-    excludeFromSemantics: true,
-    child: Semantics(
-      label: spokenName(channel),
-      excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 5,
-        children: [
-          Flexible(
-            child: Text(
-              channel.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
-          ),
-          if (channel.unread > 0)
-            Text(
-              channel.unread > 99 ? '99+' : '${channel.unread}',
-              style: style,
-            ),
-        ],
+  static const _end = 3;
+
+  /// How wide it is in full.
+  static double widthOf(
+    BuildContext context,
+    Channel channel,
+    TextStyle? style,
+  ) {
+    final words = TextPainter(
+      text: TextSpan(
+        text: unreadName(channel),
+        style: DefaultTextStyle.of(context).style.merge(style),
       ),
-    ),
-  );
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = words.width;
+    words.dispose();
+    // The gap before the number is a little wider than a space.
+    return width + 3;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final letters = channel.name.characters;
+    final isLong = letters.length > _end * 2;
+    return Tooltip(
+      message: channel.name,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: spokenName(channel),
+        excludeSemantics: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            Flexible(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      isLong ? '${letters.skipLast(_end)}' : channel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    ),
+                  ),
+                  if (isLong)
+                    Text(
+                      '${letters.takeLast(_end)}',
+                      maxLines: 1,
+                      style: style,
+                    ),
+                ],
+              ),
+            ),
+            if (channel.unread > 0)
+              Text(
+                channel.unread > 99 ? '99+' : '${channel.unread}',
+                style: style,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-/// A button for each text channel, three in a row, and a menu with all of them if there
+/// A button for each text channel, three in a row or two where names need the room, and a menu with all of them if there
 /// are more than [most].
 class TextChannelKeys extends StatelessWidget {
   const TextChannelKeys({
     super.key,
     required this.host,
     required this.most,
+    required this.style,
+    required this.padding,
     required this.builder,
   });
 
   final InterfaceHost host;
   final int most;
+
+  /// Of the names in the buttons.
+  final TextStyle style;
+
+  /// What a button needs beside the name, on both sides together.
+  final double padding;
   final Widget Function(Channel channel, VoidCallback onTap) builder;
 
   @override
   Widget build(BuildContext context) {
     final all = textChannels(host.session);
-    final shown = firstChannels(all, most, host.textChannel?.id);
+    final wanted = firstChannels(all, most, host.textChannel?.id);
     return LayoutBuilder(
       builder: (context, box) {
-        const gap = 8.0, inRow = 3;
-        final width = (box.maxWidth - gap * (inRow - 1)) / inRow;
+        const gap = 8.0;
+        double widthWith(int inRow) =>
+            (box.maxWidth - gap * (inRow - 1)) / inRow;
+        final inRow =
+            wanted.any(
+              (channel) =>
+                  ChannelName.widthOf(context, channel, style) >
+                  widthWith(3) - padding,
+            )
+            ? 2
+            : 3;
+        // As many rows either way, because the messages need the height.
+        final shown = firstChannels(
+          all,
+          most * inRow ~/ 3,
+          host.textChannel?.id,
+        );
+        final width = widthWith(inRow);
         return Wrap(
           spacing: gap,
           runSpacing: gap,

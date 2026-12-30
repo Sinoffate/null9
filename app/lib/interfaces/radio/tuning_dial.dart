@@ -235,15 +235,14 @@ class _Station extends StatelessWidget {
         textAlign: TextAlign.center,
         style: RadioLook.title.copyWith(fontSize: 21, color: RadioLook.print),
       ),
+      Text(
+        station.people,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: RadioLook.label.copyWith(fontSize: 15, color: RadioLook.print),
+      ),
       if (station.isRecorded)
-        const RecordingMark(colour: RadioLook.print, fontSize: 14)
-      else
-        Text(
-          station.people,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: RadioLook.label.copyWith(fontSize: 15, color: RadioLook.print),
-        ),
+        const RecordingMark(colour: RadioLook.print, fontSize: 14),
     ],
   );
 }

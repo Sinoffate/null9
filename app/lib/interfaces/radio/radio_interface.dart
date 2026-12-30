@@ -111,7 +111,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
     // On a huge screen it stands in the middle of its shelf, no larger than it is useful.
     final width = min(box.maxWidth - 40, 1800.0);
     final height = min(box.maxHeight, 1040.0);
-    final tubes = (height * 0.22).clamp(120.0, 206.0);
+    final tubes = (height * 0.34 - 82).clamp(120.0, 250.0);
     final left = (box.maxWidth - width) / 2;
     final above = (box.maxHeight - height) * 0.7;
     final front = Rect.fromLTWH(
@@ -276,7 +276,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
             Expanded(
               child: Align(
                 child: Container(
-                  constraints: const BoxConstraints(maxHeight: 340),
+                  constraints: const BoxConstraints(maxHeight: 290),
                   padding: const EdgeInsets.all(16),
                   child: TuningDial(
                     stations: [for (final room in rooms) _stationOf(room)],
@@ -443,7 +443,13 @@ class _PersonTube extends StatelessWidget {
             ),
           ),
         ),
-        Positioned(top: 8, left: 4, child: CallerSigns(caller)),
+        // On the glass, so that nobody takes it for the sign of the tube beside it.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 36,
+          child: Center(child: CallerSigns(caller)),
+        ),
         if (isTalking)
           const Positioned(
             top: 6,
@@ -494,6 +500,7 @@ class _Key extends StatelessWidget {
         disabledBackgroundColor: colour,
         disabledForegroundColor: ink,
         padding: padding,
+        visualDensity: VisualDensity.standard,
         minimumSize: const Size(48, 40),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: const RoundedRectangleBorder(
@@ -601,20 +608,26 @@ class _Keys extends StatelessWidget {
                 : RadioLook.key,
             ink: control.onTap == null ? RadioLook.noJoinInk : RadioLook.keyInk,
             isDown: control.isOn,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 3,
-              children: [
-                Icon(control.icon, size: 22),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    control.text,
-                    semanticsLabel: control.label,
-                    style: RadioLook.label.copyWith(fontSize: 16),
+            child: LayoutBuilder(
+              builder: (context, box) => Flex(
+                direction: box.maxWidth < 100 ? Axis.vertical : Axis.horizontal,
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                spacing: box.maxWidth < 100 ? 3 : 8,
+                children: [
+                  Icon(control.icon, size: 22),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        control.text,
+                        semanticsLabel: control.label,
+                        style: RadioLook.label.copyWith(fontSize: 16),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -625,6 +638,8 @@ class _Keys extends StatelessWidget {
 /// The open text channel on a sheet of paper, and a key for each other one.
 class _Paper extends StatelessWidget {
   const _Paper({required this.host});
+
+  static final _nameStyle = RadioLook.label.copyWith(fontSize: 15);
 
   final InterfaceHost host;
 
@@ -649,7 +664,12 @@ class _Paper extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                   clipBehavior: Clip.antiAlias,
                   child: switch (host.textChannel) {
-                    final channel? => host.channelPart(channel),
+                    final channel? => LayoutBuilder(
+                      builder: (context, box) => host.channelPart(
+                        channel,
+                        hasTopic: box.maxWidth > 320 && box.maxHeight > 420,
+                      ),
+                    ),
                     null => const Center(
                       child: Text('There is no text channel here.'),
                     ),
@@ -660,6 +680,8 @@ class _Paper extends StatelessWidget {
             TextChannelKeys(
               host: host,
               most: 6,
+              style: _nameStyle,
+              padding: 16,
               builder: (channel, onTap) => _Key(
                 onTap: onTap,
                 isDown: channel.id == host.textChannel?.id,
@@ -668,10 +690,7 @@ class _Paper extends StatelessWidget {
                     : channel.unread > 0
                     ? RadioLook.keyDown
                     : RadioLook.keyRead,
-                child: ChannelName(
-                  channel,
-                  style: RadioLook.label.copyWith(fontSize: 15),
-                ),
+                child: ChannelName(channel, style: _nameStyle),
               ),
             ),
           ],
