@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
+import '../permissions/names.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -147,6 +148,7 @@ class ServerDetails extends ServerSummary {
     this.away,
     this.knowsAway = true,
     this.maxViewers,
+    this.hasPermissionParts = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -172,6 +174,7 @@ class ServerDetails extends ServerSummary {
       },
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
+      hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       super.fromJson();
 
   final String? ownerId;
@@ -231,7 +234,37 @@ class ServerDetails extends ServerSummary {
   /// too old for that.
   final int? maxViewers;
 
-  ServerDetails withChannels(List<Channel> channels) => ServerDetails(
+  /// Whether the server knows the parts of the broad permissions.
+  final bool hasPermissionParts;
+
+  ServerDetails withChannels(List<Channel> channels) =>
+      _with(permissions: permissions, groups: groups, channels: channels);
+
+  /// This with what the person may do in the words of a server that knows the parts of the
+  /// broad permissions, so that nothing else has to tell the two apart.
+  ServerDetails get inParts => hasPermissionParts
+      ? this
+      : _with(
+          permissions: withParts(permissions),
+          groups: [
+            for (final group in groups)
+              Group(
+                id: group.id,
+                name: group.name,
+                permissions: withParts(group.permissions),
+              ),
+          ],
+          channels: [
+            for (final channel in channels)
+              channel._with(permissions: withParts(channel.permissions)),
+          ],
+        );
+
+  ServerDetails _with({
+    required Set<String> permissions,
+    required List<Group> groups,
+    required List<Channel> channels,
+  }) => ServerDetails(
     id: id,
     name: name,
     seq: seq,
@@ -250,6 +283,7 @@ class ServerDetails extends ServerSummary {
     away: away,
     knowsAway: knowsAway,
     maxViewers: maxViewers,
+    hasPermissionParts: hasPermissionParts,
   );
 }
 
@@ -477,7 +511,15 @@ class Channel implements ListRow {
 
   bool may(String permission) => permissions.contains(permission);
 
-  Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) => Channel(
+  Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
+      _with(readSeq: readSeq, unread: unread, mentions: mentions);
+
+  Channel _with({
+    int? readSeq,
+    int? unread,
+    int? mentions,
+    Set<String>? permissions,
+  }) => Channel(
     id: id,
     name: name,
     kind: kind,
@@ -491,10 +533,10 @@ class Channel implements ListRow {
     isMutedHere: isMutedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
-    unread: unread,
-    mentions: mentions,
+    unread: unread ?? this.unread,
+    mentions: mentions ?? this.mentions,
     sound: sound,
-    permissions: permissions,
+    permissions: permissions ?? this.permissions,
   );
 }
 

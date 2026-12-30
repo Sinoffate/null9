@@ -41,6 +41,7 @@ void main() {
   const body = {
     'allow': ['speak'],
     'deny': ['connect'],
+    'knows_parts': true,
   };
 
   test('tries an override, then saves exactly what was shown', () async {
@@ -62,6 +63,32 @@ void main() {
     ]);
   });
 
+  test('tries a copy, then saves exactly what was shown', () async {
+    answer = effect;
+    const place = Place.group('g1');
+    const from = Place.channel('c2');
+    final result = await api.tryCopy('s1', place, from: from, withPeople: true);
+    answer = null;
+    await api.saveCopy(
+      's1',
+      place,
+      from: from,
+      withPeople: true,
+      check: result.check,
+    );
+    for (final (method, sentTo, sent, _) in requests) {
+      expect(
+        (method, sentTo),
+        ('POST', '/servers/s1/groups/g1/overrides/copy'),
+      );
+      expect(sent, {'channel_id': 'c2', 'people': true});
+    }
+    expect(requests.map((request) => request.$4), [
+      {'dry_run': 'true'},
+      {'expect': 'abc'},
+    ]);
+  });
+
   test('says what a role allowed before it was changed', () async {
     await api.updateRole(
       's1',
@@ -71,6 +98,7 @@ void main() {
     );
     expect(requests.single.$3, {
       'permissions': ['speak'],
+      'knows_parts': true,
       'expected_permissions': ['speak', 'connect'],
     });
   });

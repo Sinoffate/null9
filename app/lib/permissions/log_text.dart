@@ -183,13 +183,13 @@ Set<String> _names(Object? json) => {
       if (name is String) name,
 };
 
-String _words(Iterable<String> names, {required bool isHere}) => listed([
-  for (final name in names)
-    switch (allPermissions.where((p) => p.name == name).firstOrNull) {
-      null => name,
-      final known => (isHere ? known.here : known.onServer).toLowerCase(),
-    },
-]);
+String _words(Session session, Set<String> names, {required bool isHere}) =>
+    listed([
+      for (final words in session.wordsFor(names, isHere: isHere))
+        words.toLowerCase(),
+      for (final name in names)
+        if (!knownPermissions.contains(name)) name,
+    ]);
 
 String _spacer(Json details) => switch (details) {
   {'style': 'heading', 'text': final String text} => 'the heading $text',
@@ -225,10 +225,10 @@ String _roleChange(Session session, LogEntry entry) {
     final old = _names(from), now = _names(to);
     final added = now.difference(old), dropped = old.difference(now);
     if (added.isNotEmpty) {
-      parts.add('now allows: ${_words(added, isHere: false)}');
+      parts.add('now allows: ${_words(session, added, isHere: false)}');
     }
     if (dropped.isNotEmpty) {
-      parts.add('no longer allows: ${_words(dropped, isHere: false)}');
+      parts.add('no longer allows: ${_words(session, dropped, isHere: false)}');
     }
   }
   return 'changed the role $name${parts.isEmpty ? '' : ': '}'
@@ -260,9 +260,11 @@ String _overrideChange(
       .difference(allowed)
       .difference(denied);
   final parts = [
-    if (allowed.isNotEmpty) 'allowed: ${_words(allowed, isHere: true)}',
-    if (denied.isNotEmpty) 'denied: ${_words(denied, isHere: true)}',
-    if (cleared.isNotEmpty) 'no longer set: ${_words(cleared, isHere: true)}',
+    if (allowed.isNotEmpty)
+      'allowed: ${_words(session, allowed, isHere: true)}',
+    if (denied.isNotEmpty) 'denied: ${_words(session, denied, isHere: true)}',
+    if (cleared.isNotEmpty)
+      'no longer set: ${_words(session, cleared, isHere: true)}',
   ];
   return 'changed what $whom can do in $place'
       '${parts.isEmpty ? '' : '. ${_capital(parts.join('; '))}'}';

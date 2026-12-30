@@ -62,6 +62,22 @@ abstract interface class PermissionApi {
     required String check,
   });
 
+  /// The same two steps for taking over what another place says about roles, and about people
+  /// too if [withPeople] is set.
+  Future<Effect> tryCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+  });
+  Future<void> saveCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+    required String check,
+  });
+
   /// The same two steps for an edit to a channel.
   Future<Effect> tryChannel(String channelId, ChannelChange change);
   Future<void> saveChannel(

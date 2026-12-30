@@ -71,7 +71,9 @@ what will happen.
 
 ### Permissions with parts, in a channel
 
-New, [#458](https://github.com/Sinoffate/null9/issues/458).
+In the app since [#458](https://github.com/Sinoffate/null9/issues/458). What this says about
+never and always comes with [#460](https://github.com/Sinoffate/null9/issues/460), and about
+roles held in one channel with [#461](https://github.com/Sinoffate/null9/issues/461).
 
 ![One role in a voice channel, with the parts of sharing a screen open](desktop-channel-parts.png)
 
@@ -192,8 +194,9 @@ move with buttons, so ordering works by keyboard.
 
 ### The page of one role
 
-New, [#458](https://github.com/Sinoffate/null9/issues/458) for the parts, the search and
-copying.
+The parts, the search and copying are in the app since
+[#458](https://github.com/Sinoffate/null9/issues/458). What this says about never, always and
+"Set all to…" comes with [#460](https://github.com/Sinoffate/null9/issues/460).
 
 ![A role with some of its permissions opened](desktop-role-open.png)
 

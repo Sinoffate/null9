@@ -19,7 +19,8 @@ class PreviewPage extends StatelessWidget {
 
   Widget _channel(BuildContext context, Channel channel, Set<String> may) {
     final can = [
-      for (final permission in permissionsFor(channel.kind))
+      for (final permission
+          in session.permissionRows.forPlace(channel.kind).each)
         if (permission.name != 'view_channel' && may.contains(permission.name))
           permission.here,
     ];
@@ -62,11 +63,7 @@ class PreviewPage extends StatelessWidget {
           for (final channel in server.channels)
             if (!seen.containsKey(channel.id)) channel.name,
         ];
-        final everywhere = [
-          for (final permission in allPermissions)
-            if (preview.permissions.contains(permission.name))
-              permission.onServer,
-        ];
+        final everywhere = session.wordsFor(preview.permissions, isHere: false);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,

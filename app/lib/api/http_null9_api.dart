@@ -598,7 +598,10 @@ class HttpNull9Api implements Null9Api {
         'kind': kind.name,
         'group_id': ?groupId,
         if (overrides.isNotEmpty)
-          'overrides': [for (final entry in overrides) entry.toJson()],
+          'overrides': [
+            for (final entry in overrides)
+              {...entry.toJson(), 'knows_parts': true},
+          ],
         'sound': ?sound?.toJson(),
         // A server that can't do this refuses, so the channel is never too open.
         if (addsToGroup) 'follows_group': true,

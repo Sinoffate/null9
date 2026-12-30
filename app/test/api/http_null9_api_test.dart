@@ -828,6 +828,7 @@ void main() {
           'role_id': 'r1',
           'allow': <String>[],
           'deny': ['send_messages'],
+          'knows_parts': true,
         },
       ],
       'follows_group': true,
