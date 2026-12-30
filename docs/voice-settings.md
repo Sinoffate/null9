@@ -308,7 +308,8 @@ seconds each, on Linux on one core of a 2.6 GHz Intel Xeon virtual machine, on 2
 | Higher by 7 | 5 to 7 ms | 16 ms | 0.02 ms | 0.07 ms | 3.70 |
 | Higher by 12, an octave | 6 to 7 ms | 19 ms | 0.02 ms | 0.05 ms | 3.60 |
 | Lower by 4 | 5 to 7 ms | 14 ms | 0.04 ms | 0.17 ms | 3.48 |
-| Lower by 7 | 7 to 8 ms | 14 ms | 0.06 ms | 0.17 ms | 3.52 |
+| Lower by 7 | 7 to 8 ms | 14 ms | 0.06 ms | 0.20 ms | 3.52 |
+| Lower by 12 | 7 to 8 ms | 14 ms | 0.07 ms | 0.20 ms | 2.99 |
 | Radio | About 1 ms | | 0.02 ms | 0.06 ms | 3.56 |
 | Robot that keeps the melody | 0 ms | | 0.01 ms | 0.02 ms | 3.21 |
 | Robot at one pitch | 10 to 12 ms | | 0.14 ms | 0.22 ms | 3.49 |
@@ -326,7 +327,7 @@ seconds each, on Linux on one core of a 2.6 GHz Intel Xeon virtual machine, on 2
 - **A changed voice hides nobody.** It can be changed back, so the app must not promise that.
 - **How it was measured:** the delay heard compares how the loudness goes up and down before
   and after. The longest wait is what the effect holds back on purpose. The work is the
-  slower of two or three runs. The voice score is DNSMOS from 1 to 5, as in the
+  slowest of several runs. The voice score is DNSMOS from 1 to 5, as in the
   [noise comparison](../tests/noise/README.md). It was made for noise, not for effects.
 - **Not measured:** Windows, Android, words understood, and turning an effect on in the
   middle of a word.

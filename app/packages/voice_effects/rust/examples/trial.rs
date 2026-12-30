@@ -7,13 +7,14 @@ use std::{env, fs, path::Path};
 
 use null9_voice_effects::{Effect, PIECE, RATE, Voice};
 
-const EFFECTS: [(&str, Option<Effect>); 9] = [
+const EFFECTS: [(&str, Option<Effect>); 10] = [
     ("none", None),
     ("higher-4", Some(Effect::Pitch(4.0))),
     ("higher-7", Some(Effect::Pitch(7.0))),
     ("higher-12", Some(Effect::Pitch(12.0))),
     ("lower-4", Some(Effect::Pitch(-4.0))),
     ("lower-7", Some(Effect::Pitch(-7.0))),
+    ("lower-12", Some(Effect::Pitch(-12.0))),
     ("radio", Some(Effect::Radio)),
     ("robot-hum", Some(Effect::HumRobot)),
     ("robot-buzz", Some(Effect::BuzzRobot)),
