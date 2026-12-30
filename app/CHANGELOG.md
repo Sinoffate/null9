@@ -94,6 +94,8 @@ The first version of the app, for testing calls between a few people.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
   Windows and Linux: skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
+- Parts of the Grim Engine now break, and five small games mend them. The duck also does
+  repairs. Messages and the buttons of the call never break.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - On a computer, turn the whole app into an old role-playing game, under Look in the settings.
