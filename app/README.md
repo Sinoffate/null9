@@ -16,8 +16,12 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
-Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+`libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
+OpenSSL is built along with the call key library, which needs Perl. On Windows, install
+[Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
+repository in a folder with a short path there, because OpenSSL's own paths are long.
 
 ```sh
 flutter run
@@ -62,6 +66,9 @@ lifts, the call reconnects, or anything else takes its place.
 | Keyboard key | Works | Works | GNOME and KDE, with the limits below |
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
+
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
 
 What does not work, and what to do instead:
 
@@ -174,10 +181,17 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
+  settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
+  that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
+  `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
+  person did at once, and ends up with the order that the server gives. No screen opens it yet:
+  the server has no boards so far.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
@@ -198,10 +212,17 @@ first.
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
   check who someone is, use the plain `Avatar`, because anyone can copy a picture.
+- `lib/direct/` has the screens for private messages. They know nothing of keys, storing or
+  sending: `direct_messages.dart` is all that they ask for, and `test/direct/fake_direct.dart`
+  stands in for it. `AppModel` gets the real one as `makeDirect`. Without it, or with the
+  switch for 0.5.0 off, nothing about private messages shows.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/direct_connection/` connects to a device of someone else without the server in between, as in
+  [direct connections](../docs/direct-connections.md). Nothing uses it yet. Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -219,10 +240,16 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
+  of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
+  turns numbers and signs into words before Flite sees them.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
-- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+- `lib/notifications/` decides what to notify about. `notifier.dart` alone
+  decides whether one may show. A notification about a private message
+  never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
 - `lib/updates/` has the Updates page.
@@ -394,6 +421,9 @@ export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
 
+`direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
+tests of its own that cut the network, as below.
+
 `cameras_load.dart` is no test. It measures what 5 and 10 cameras of others cost the app, and
 prints a line for each. Two copies of it run at once, on screens of their own.
 It needs what `cameras_test.dart` needs, with a new Null9 server for each run.
@@ -439,7 +469,8 @@ The runners also hide the window in the tray (`tray` in `linux/runner` and `wind
 On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
 extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
 what they always did. Starting the app while it is hidden brings that window back, instead of a
-second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+second copy. While a camera is on, the menu of the icon says "Others see you" and has "Stop
+camera". `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

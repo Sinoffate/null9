@@ -1,7 +1,7 @@
 # Screens for tasks and newcomers
 
 **Status:** Proposals for [#604](https://github.com/Sinoffate/null9/issues/604), which come after release
-0.5.1. The project owner agreed to [what each feature does](https://github.com/Sinoffate/null9/pull/560) on
+0.5.1. The project owner agreed to [what each feature does](../plans/chat-and-hosting.md) on
 2026-12-30. The screens are our choices, and what they added is listed under
 [beyond the plan](#beyond-the-plan). The pages for the host are in [screens for the host](host-screens.md).
 
@@ -112,7 +112,7 @@ the arrow keys and removed with Delete. A screen reader says what was drawn and 
 
 ## Something broke
 
-For the [plan of the same name](https://github.com/Sinoffate/null9/pull/560). It has no issue yet.
+For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). It has no issue yet.
 
 ![Saying what is wrong, and who should know](desktop-broke-start.png)
 

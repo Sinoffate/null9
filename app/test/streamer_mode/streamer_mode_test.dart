@@ -82,6 +82,8 @@ void main() {
       ('Join voice.example.org#c0de now', 'Join (invite hidden) now'),
       ('https://voice.example.org/#c0de', '(invite hidden)'),
       ('https://other.example.net:8443#x-_Y1', '(invite hidden)'),
+      ('https://other.example.net/invite#c0de', '(invite hidden)'),
+      ('null9://other.example.net:8443/invite#c0de', '(invite hidden)'),
       ('VOICE.example.org#c0de', '(invite hidden)'),
       ('10.0.0.5:8080#abc', '(invite hidden)'),
       ('http://localhost:8080#abc', '(invite hidden)'),

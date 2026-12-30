@@ -153,6 +153,23 @@ Screen readers have the same actions on each channel and heading.
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
+### Muting notifications
+
+Everyone can mute text channels for themselves. Nobody else can see it.
+
+- **One channel:** "Mute notifications" in its menu, behind a right click or a long press, and
+  behind the bell at the top of the open channel.
+- **All text channels of a server at once:** "Mute all text channels" behind the same bell, in the
+  menu of the "Text" heading and of the empty part of the list, and in the settings under
+  Notifications.
+- **A muted channel notifies about nothing,** not even mentions. It still shows what is unread,
+  and a bell with a line through it at the end of its row. A count of mentions takes that place
+  while there is one.
+- **Unmuting brings back** what was chosen before, such as "All messages" for one channel. While
+  all are muted, each channel's menu offers "Unmute all text channels" in place of its own mute.
+- It follows the person to their other devices. An older server knows no mutes, and the app then
+  leaves these entries out.
+
 ### Channel settings
 
 ![The settings of a voice channel in one window](desktop-channel-settings.png)
@@ -774,6 +791,29 @@ Nostalgia looks like the green game launchers of the early 2000s. It uses the "R
 corners, which are square and give buttons a light and a dark edge, as if they stand out.
 Anyone can choose those corners for a theme of their own. The app does not use another
 product's name or logo for it.
+
+## Title bar
+
+![Twelve title bars: three themes in the normal view, and one for each interface](desktop-title-bars.png)
+
+On Windows and Linux, the app draws the title bar of its window itself: in the colours of the
+theme, or in the look of the chosen interface. It has the app's name at the left, and the usual
+buttons to minimize, maximize and close at the right, in their usual shapes.
+
+- It works as in any other window: drag it to move or snap the window, press it twice to
+  maximize, and right click it for the window's menu, if the desktop has one. The edges resize the window. "Minimize to
+  tray" and "Close to tray" count for its buttons too.
+- On Windows, the system still treats it as the title bar. So it does the moving and snapping,
+  and Windows 11 offers its layouts at the button to maximize. On Linux, the app hands the mouse
+  to the desktop when someone grabs the title bar or an edge.
+- "Use the system's title bar" in the settings, under Window, brings the other one back. That
+  choice stays on the device.
+- The edge bar has none. A stream in its own window keeps the title bar of the system.
+- Under Linux the window has a thin line around it, but no shadow. Some desktops, such as those
+  that tile all windows, may show their own title bar as well.
+
+An interface can draw on it with `trim` in its `AppInterface`. Only quiet things belong there,
+and nothing behind the name or the buttons that makes them hard to see.
 
 ## Other interfaces
 

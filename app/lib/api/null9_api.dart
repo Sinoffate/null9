@@ -1,7 +1,7 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import '../call/voice_sound.dart';
+import '../files/file_source.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
@@ -14,7 +14,7 @@ import 'models.dart';
 /// Everything the app asks of a Null9 server.
 ///
 /// Each call throws an [ApiException] when it does not work out.
-abstract interface class Null9Api {
+abstract interface class Null9Api implements FileSource {
   /// Sent with every request once it is set.
   abstract String? token;
 
@@ -174,6 +174,9 @@ abstract interface class Null9Api {
     String? roleId,
   });
 
+  /// Whether the server has the page that the link of an invite opens. Older ones don't.
+  Future<bool> hasInvitePage();
+
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
 
@@ -274,19 +277,6 @@ abstract interface class Null9Api {
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);
 
-  /// The content of a shared file. Fails when it is larger than [limit] bytes,
-  /// because all of it is held in memory.
-  Future<Uint8List> readFile(String fileId, {required int limit});
-
-  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
-  /// bytes have arrived.
-  Future<void> downloadFile(
-    String fileId,
-    File target, {
-    required int size,
-    void Function(int received)? onProgress,
-  });
-
   Future<CallGrant> joinCall(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
@@ -335,6 +325,8 @@ abstract interface class Null9Api {
 
   /// A [level] of null makes the channel follow its server.
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
+  Future<void> muteServer(String serverId, bool on);
+  Future<void> muteChannel(String channelId, bool on);
 
   void close();
 }

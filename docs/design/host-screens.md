@@ -1,7 +1,7 @@
 # Screens for the host
 
 **Status:** Proposals for [#604](https://github.com/Sinoffate/null9/issues/604), which come after release
-0.5.1. The project owner agreed to [what each feature does](https://github.com/Sinoffate/null9/pull/560) on
+0.5.1. The project owner agreed to [what each feature does](../plans/chat-and-hosting.md) on
 2026-12-30. The screens are our choices, and what they added is listed under
 [beyond the plan](#beyond-the-plan). Tasks, newcomers and moving in are in [screens of their
 own](tasks-and-newcomers-screens.md).

@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+aead-stream = { version = "0.6.0", features = ["alloc"] }
+aes-gcm = { version = "0.11.1", features = ["zeroize"] }
 base64ct = { version = "1.8", features = ["alloc"] }
 null9-call-keys = { path = ".." }
 openmls = "0.10.0"
