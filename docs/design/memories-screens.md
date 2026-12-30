@@ -23,15 +23,18 @@ too.
 
 | What | On a computer | On Android |
 | --- | --- | --- |
-| Photo wall, quote book and stats | "Memories" above the channels, below "Events", with one tab for each | The same |
-| Adding a picture or a quote | The menu of a message | Hold the message |
+| Photo wall, quote book and stats | "Memories", the last of the lines above the channels, with one tab for each | The same |
+| Adding a picture or a quote | The menu of a message, "Keep" | Hold the message, "Keep" |
 | Badges | A person's profile | The same |
-| Giving a badge | The menu of a person | The same |
+| Giving a badge | The menu of a person, "Roles and badges" | The same |
 | Making badges | The server's settings, "Badges" | The same |
-| One's own days to celebrate | The settings, "Your profile" | The same |
-| The channel for celebrations | The server's settings, "About this server" | The same |
+| One's own days to celebrate | The settings, "Profile" | The same |
+| Whether one is quoted, in recaps or in the stats | The settings, "Profile" | The same |
+| The channel for celebrations | The server's settings, "Server" | The same |
 
-"Memories" has no number beside it, because nothing there waits for anyone.
+These places come from the map of the whole app that `ux-engineer` keeps, so that no feature adds a button of its own
+to the main window. "Memories" has no number beside it, because nothing there waits for anyone. A tab that a
+server doesn't have is not there.
 
 ## Photo wall
 
@@ -39,7 +42,7 @@ For [#577](https://github.com/Sinoffate/null9/issues/577).
 
 ![Putting a picture on the wall from the menu of its message](desktop-wall-put.png)
 
-- **"Put on the wall"** stands below "Pin to this channel", for messages with a picture or a video
+- **"Put on the wall"** is in the group "Keep" of the menu, for messages with a picture or a video
   clip. It is there for everyone who may write in that channel, and not in a timeout.
 - **With several pictures in one message,** the menu of the message puts up all of them. In an
   opened picture, "Put on the wall" takes only that one.
@@ -75,7 +78,7 @@ For [#577](https://github.com/Sinoffate/null9/issues/577).
 - **Being told** happens once for each picture, in the app and as a notification. Nobody is told about their own
   press.
 - **If the person who posted it takes it off,** only they can put it back. The same goes for "It shows
-  me". For everyone else the entry in the menu is gone. If someone else took it off, anyone can
+  me". For everyone else the entry in "Keep" is gone. If someone else took it off, anyone can
   put it back.
 - **Deleting the message** or the account takes it off the wall. If it is open at that moment, it closes
   and the wall says "This picture is no longer on the wall".
@@ -98,7 +101,7 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
 
 ![Saving a message from its menu](desktop-quote-save.png)
 
-- **"Save as a quote"** stands below "Pin to this channel", for messages with 1 to 300 characters of text.
+- **"Save as a quote"** is in the group "Keep" of the menu, for messages with 1 to 300 characters of text.
   A longer message has no such line. It is there for everyone who may write in that channel, and not in a timeout.
 - **It takes the whole message,** word for word, and asks nothing first. A line says that it is in the book
   and that the person is told, with "Undo" for 10 seconds, as on the wall.
@@ -133,7 +136,7 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
   can't be saved again by anyone, and the line is gone from its menu. Others are not told.
 - **A typed quote** that was taken out can be typed again, because the server keeps nothing to compare it
   with. The person is told again, and can turn off "Others may quote me".
-- **"Others may quote me"** is one switch for each server, on the page of the profile in the settings. It is
+- **"Others may quote me"** is one switch for each server, on the page "Profile" in the settings. It is
   on at first.
 - **Whoever saved it,** and those who may manage messages, can remove a quote. That is not for good.
 - **If the person leaves the server,** quotes that others typed are removed, because the person could no
@@ -164,10 +167,12 @@ they are "badges", because Null9 doesn't watch what anyone achieves.
   everything else aside.
 - **Without a badge** that part of the profile is not there.
 
+![The menu of a person, with "Roles and badges" open](desktop-badges-menu.png)
+
 ![Choosing a badge and saying what for](desktop-badges-give.png)
 
-- **"Give a badge…"** is in the menu of a person, below "Write a private message", and only for people with the new
-  permission. One can be given to oneself.
+- **"Give a badge…"** is in the menu of a person, in the group "Roles and badges", and only for people with the new
+  permission. For others that group is called "Roles". One can be given to oneself.
 - **A badge** has an emoji, also one of the [server's own](social-screens.md), and a name of 1 to 30
   characters. **What for** belongs to each time it is given, takes 1 to 150 characters, and is needed.
 - **"New badge"** makes one in the same window and chooses it.
@@ -221,7 +226,7 @@ of the year, without asking for a birthday, keeps to the rules on
 
 ![A person's own days, in their settings](desktop-celebration-days.png)
 
-- **"Days to celebrate"** is part of "Your profile" in the settings. Up to 5 for each server.
+- **"Days to celebrate"** is part of the page "Profile" in the settings. Up to 5 for each server.
 - **Nobody else can add one,** and nobody sees the list. Others only read the message on the day.
 - **"Celebrate my years as a member"** is one switch for each server, off at first.
 
@@ -238,7 +243,7 @@ of the year, without asking for a birthday, keeps to the rules on
 - **"Take mine out"** removes the entry at once. If it was the only one, the message is gone. The day stays
   in the settings for next year.
 - **Whoever may manage messages** can delete the message, as any other.
-- **The channel** is off at first. It is picked on the page "About this server" of the server's settings.
+- **The channel** is off at first. It is picked on the page "Server" of the server's settings.
 - **Removing a day,** leaving the server or deleting the account takes it out of earlier messages too.
 
 ![A celebration, one's own days and adding one on Android](android-celebration.png)
@@ -257,8 +262,8 @@ of the year, without asking for a birthday, keeps to the rules on
 
 - **Someone who has not joined in** sees only this page, and none of the numbers. The page does not say who has
   joined, or how many.
-- **It names everything that is kept,** and that whoever runs the server could look at it. "Join in" is the only
-  way in, and nothing else in the app asks people to join.
+- **It names everything that is kept,** and that whoever runs the server could look at it. The switch "Count me in the
+  stats" in the settings opens the same page before it turns on. Nothing else in the app asks people to join.
 - **Later changes** to what is counted need a new yes. Until then, nothing new is counted for that person.
 
 ![The stats of a month](desktop-stats.png)
