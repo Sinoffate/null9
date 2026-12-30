@@ -331,7 +331,8 @@ if ./game-servers.sh on >/dev/null 2>&1 || ! grep -q '^# ask = ' game-servers.co
 fi
 printf '[ours]\nname = Ours\nask = quake this-machine:18565\n' > game-servers.conf
 if ./game-servers.sh on > "$work/games" 2>&1 || ! grep -q '^Line 3: ' "$work/games"; then
-    echo "FAIL: game-servers.sh did not say which line is wrong" >&2
+    echo "FAIL: game-servers.sh did not say which line is wrong:" >&2
+    cat "$work/games" >&2
     exit 1
 fi
 printf '[%s]\nname = %s\nask = minecraft this-machine:%s\n' ours Ours 18565 inside Inside 18566 > game-servers.conf

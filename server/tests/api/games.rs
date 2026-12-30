@@ -1,6 +1,7 @@
 use std::{
     fs::{self, File},
     path::PathBuf,
+    process::Command,
     time::{Duration, SystemTime},
 };
 
@@ -103,7 +104,7 @@ async fn only_someone_who_runs_the_installation_and_the_server_chooses(db: PgPoo
     let (id, _) = ann.create_server().await;
     let ben = server.join(&ann, &id, "ben").await;
     let eve = server.admin("eve").await;
-    Asker::start(&server);
+    let asker = Asker::start(&server);
     let choices = format!("/servers/{id}/game-servers/choices");
     let body = || json!({ "ids": ["island"] });
 
@@ -117,6 +118,22 @@ async fn only_someone_who_runs_the_installation_and_the_server_chooses(db: PgPoo
     ann.put(&format!("/servers/{id}/owner"), owner).await.ok(204);
     ben.get(&choices).await.ok(403);
     ben.put(&choices, body()).await.ok(403);
+    // Nor is running the installation and being a member.
+    ann.get(&choices).await.ok(403);
+    ann.put(&choices, body()).await.ok(403);
+
+    // More of them at once than the database has connections.
+    let owner = json!({ "user_id": ann.id });
+    ben.put(&format!("/servers/{id}/owner"), owner).await.ok(204);
+    let all = (0..40).map(|_| ann.get(&choices));
+    for answer in futures_util::future::join_all(all).await {
+        answer.ok(200);
+    }
+
+    // Opening a pipe that nobody writes to must not wait.
+    fs::remove_file(&asker.0).unwrap();
+    assert!(Command::new("mkfifo").arg(&asker.0).status().unwrap().success());
+    assert_eq!(shown(&ann, &id).await["on"], false);
 }
 
 #[sqlx::test]

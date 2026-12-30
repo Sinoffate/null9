@@ -2247,6 +2247,7 @@ dependencies = [
  "emojis",
  "futures-util",
  "jsonwebtoken",
+ "libc",
  "null9-call-keys",
  "openmls",
  "openmls_basic_credential",

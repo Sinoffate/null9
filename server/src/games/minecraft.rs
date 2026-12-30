@@ -29,7 +29,7 @@ struct Players {
 
 #[derive(Deserialize)]
 struct Player {
-    name: String,
+    name: Option<String>,
 }
 
 pub async fn ask(address: &str) -> Result<Answer> {
@@ -61,7 +61,7 @@ pub async fn ask(address: &str) -> Result<Answer> {
     stream.read_exact(&mut status).await?;
     let status: Status = serde_json::from_slice(&status)?;
     let Some(players) = status.players else { return Ok(Answer::default()) };
-    let names = players.sample.unwrap_or_default().into_iter().map(|player| player.name);
+    let names = players.sample.unwrap_or_default().into_iter().filter_map(|player| player.name);
     Ok(Answer {
         players: players.online.try_into().ok(),
         most_players: players.max.try_into().ok(),

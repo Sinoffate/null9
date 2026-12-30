@@ -93,6 +93,8 @@ To ask for a restart, the Null9 server leaves an empty file `games/request/<id>`
 - **`restart_game_servers`** is a new permission. Nobody but the owner and administrators has it
   at first, and no broader permission includes it.
 - Every restart is in the server's log, with who asked for it.
+- **Members see who restarted a game server last, and when,** so that they know whom to ask. They
+  see it for the game servers that they can see, and nobody sees earlier ones outside the log.
 - **It does not ask for the password again.** The worst that a stolen session with this permission can do is end
   games, once in 10 minutes, and the log shows it. The app says how many people are playing and asks
   before it sends the request.

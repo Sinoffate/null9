@@ -148,8 +148,8 @@ class _StatusWindowState extends State<StatusWindow> {
   }
 
   Future<void> _chooseEmoji() async {
-    final emoji = await chooseEmoji(context, title: 'Choose an emoji');
-    if (emoji != null && mounted) setState(() => _emoji = emoji);
+    final chosen = await chooseEmoji(context, title: 'Choose an emoji');
+    if (chosen != null && mounted) setState(() => _emoji = chosen.emoji);
   }
 
   Future<void> _save(PersonStatus status) async {
@@ -325,10 +325,7 @@ class _StatusWindowState extends State<StatusWindow> {
             children: [
               Semantics(
                 header: true,
-                child: const Text(
-                  'Your status',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                ),
+                child: Text('Your status', style: context.palette.heading(22)),
               ),
               const SizedBox(height: 16),
               content,

@@ -36,6 +36,10 @@ class WatchAllowance {
   /// How many of the pictures have to wait.
   int get paused => _paused;
 
+  /// Whether the voice did badly at the last look.
+  bool get isBad => _isBad;
+  bool _isBad = false;
+
   /// Takes in how the voice of the call does at the time [now]: how long it takes to the
   /// server and back, and how many packets have arrived and got lost so far. Call this
   /// every few seconds, also without a picture that could wait. [pictures] counts those.
@@ -47,6 +51,7 @@ class WatchAllowance {
     required int pictures,
   }) {
     final loss = _lossSince(received, lost);
+    _isBad = false;
     if (pictures == 0) {
       _paused = 0;
       _cameBack = false;
@@ -62,6 +67,7 @@ class WatchAllowance {
     final isBad =
         delay != null && delay > _usualDelay! + _slower ||
         loss != null && loss > _usualLoss! + _moreLost;
+    _isBad = isBad;
     _bad = isBad ? _bad + 1 : 0;
     if (_paused > pictures) _paused = pictures;
     final playing = pictures - _paused;

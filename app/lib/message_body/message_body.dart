@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api/models.dart';
+import '../emoji/emoji_picture.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'code_tokens.dart';
@@ -19,6 +22,7 @@ class MessageBody extends StatefulWidget {
     super.key,
     required this.text,
     required this.mentionName,
+    this.emoji,
     this.openLink = openInBrowser,
   });
 
@@ -27,6 +31,9 @@ class MessageBody extends StatefulWidget {
 
   /// The name to show for the person with this id.
   final String Function(String id) mentionName;
+
+  /// The emoji of the server that the text can hold, by name. Null where there are none.
+  final Map<String, ServerEmoji>? emoji;
 
   final OpenLink openLink;
 
@@ -38,8 +45,9 @@ Future<bool> openInBrowser(Uri address) =>
     launchUrl(address, mode: LaunchMode.externalApplication);
 
 class _MessageBodyState extends State<MessageBody> {
-  /// What is on screen, which can be less than the whole text.
+  /// What is on screen, which can be less than the whole text, and the emoji it was read with.
   String? _shown;
+  Set<String>? _names;
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
@@ -53,7 +61,7 @@ class _MessageBodyState extends State<MessageBody> {
   @override
   void didUpdateWidget(MessageBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _parse();
+    _parse();
   }
 
   @override
@@ -64,9 +72,11 @@ class _MessageBodyState extends State<MessageBody> {
 
   void _parse() {
     final text = StreamerScope.safeText(context, widget.text);
-    if (text == _shown) return;
+    final names = widget.emoji?.keys.toSet();
+    if (text == _shown && setEquals(names, _names)) return;
     _shown = text;
-    _blocks = parseMessage(text);
+    _names = names;
+    _blocks = parseMessage(text, emoji: {...?names});
   }
 
   @override
@@ -80,10 +90,15 @@ class _MessageBodyState extends State<MessageBody> {
     final body = _Blocks(
       _blocks,
       mentionName: widget.mentionName,
+      emoji: widget.emoji ?? const {},
       openLink: widget.openLink,
     );
+    final isLarge = widget.emoji != null && isOnlyEmoji(_blocks);
     return DefaultTextStyle.merge(
-      style: const TextStyle(fontSize: 16, height: 1.5),
+      style: TextStyle(
+        fontSize: isLarge ? 34 : 16,
+        height: isLarge ? 1.3 : 1.5,
+      ),
       child: SelectionContainer.maybeOf(context) == null
           ? body
           : SelectionContainer(delegate: _copying, child: body),
@@ -95,11 +110,13 @@ class _Blocks extends StatelessWidget {
   const _Blocks(
     this.blocks, {
     required this.mentionName,
+    required this.emoji,
     required this.openLink,
   });
 
   final List<MessageBlock> blocks;
   final String Function(String id) mentionName;
+  final Map<String, ServerEmoji> emoji;
   final OpenLink openLink;
 
   @override
@@ -113,6 +130,7 @@ class _Blocks extends StatelessWidget {
           ParagraphBlock(:final runs) => _Paragraph(
             runs,
             mentionName: mentionName,
+            emoji: emoji,
             openLink: openLink,
           ),
           CodeBlock() => _Code(block),
@@ -122,8 +140,12 @@ class _Blocks extends StatelessWidget {
     ],
   );
 
-  _Blocks _inner(List<MessageBlock> blocks) =>
-      _Blocks(blocks, mentionName: mentionName, openLink: openLink);
+  _Blocks _inner(List<MessageBlock> blocks) => _Blocks(
+    blocks,
+    mentionName: mentionName,
+    emoji: emoji,
+    openLink: openLink,
+  );
 
   Widget _quote(BuildContext context, List<MessageBlock> blocks) =>
       DecoratedBox(
@@ -211,11 +233,13 @@ class _Paragraph extends StatefulWidget {
   const _Paragraph(
     this.runs, {
     required this.mentionName,
+    required this.emoji,
     required this.openLink,
   });
 
   final List<TextRun> runs;
   final String Function(String id) mentionName;
+  final Map<String, ServerEmoji> emoji;
   final OpenLink openLink;
 
   @override
@@ -333,6 +357,19 @@ class _ParagraphState extends State<_Paragraph> {
     final focused = _focused == null ? null : _links.keys.elementAt(_focused!);
     final spans = <InlineSpan>[];
     for (final (index, run) in widget.runs.indexed) {
+      if (run.emoji) {
+        final name = run.text.substring(1, run.text.length - 1).toLowerCase();
+        if (widget.emoji[name] case final emoji?) {
+          final size = DefaultTextStyle.of(context).style.fontSize!;
+          spans.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: EmojiPicture(emoji, size: size * 1.35, typed: run.text),
+            ),
+          );
+          continue;
+        }
+      }
       final link = run.link;
       final focusColor = link != null && link == focused
           ? colors.link.withValues(alpha: 0.3)

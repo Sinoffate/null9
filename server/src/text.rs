@@ -28,6 +28,9 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     Ok(value.to_owned())
 }
 
+/// The most hidden characters in a row at the end of a picture that was cut: those of a flag.
+const PICTURE_CHARS: usize = 8;
+
 /// Words from a program that anyone may have written, such as a game server. Cuts them
 /// instead of refusing them. `None` if nothing is left to see.
 pub fn from_stranger(value: &str, max: usize) -> Option<String> {
@@ -45,7 +48,16 @@ pub fn from_stranger(value: &str, max: usize) -> Option<String> {
             break;
         }
     }
-    let plain: String = plain.trim().chars().take(max).collect();
+    let whole = plain.trim();
+    let mut plain: String = whole.chars().take(max).collect();
+    // The cut can go through a picture made of several characters.
+    if plain.len() < whole.len() {
+        for _ in 0..PICTURE_CHARS {
+            if hides_something(&plain) {
+                plain.pop();
+            }
+        }
+    }
     let plain = plain.trim_end();
     (!plain.is_empty() && !hides_something(plain)).then(|| plain.to_owned())
 }
@@ -227,6 +239,8 @@ mod tests {
             ("123456789 1", Some("123456789")),
             ("\u{3164}\u{200B}", None),
             ("a\u{200D}b", None),
+            ("12345678👩\u{200D}💻", Some("12345678👩")),
+            ("12345🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", Some("12345🏴")),
             ("", None),
         ] {
             assert_eq!(from_stranger(said, 10).as_deref(), shown, "{said:?}");

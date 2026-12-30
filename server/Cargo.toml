@@ -13,6 +13,7 @@ ed25519-dalek = "3.0.0"
 emojis = "0.9.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+libc = "0.2"
 null9-call-keys = { path = "../call-keys", version = "0.1.0" }
 openmls = "0.10.0"
 openmls_basic_credential = "0.7.0"

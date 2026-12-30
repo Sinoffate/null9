@@ -9,11 +9,19 @@ import '../api/null9_api.dart';
 import '../files/shared_picture.dart' show FirstFrame, NotAPicture;
 import 'picture_format.dart';
 
-/// Loads profile pictures from the server, a few at a time, and keeps those used last.
+/// Loads pictures from the server, a few at a time, and keeps those used last.
 class ProfilePictures {
-  ProfilePictures(this._api);
+  ProfilePictures(Null9Api api) : this._(api.readPicture, isProfilePicture);
 
-  final Null9Api _api;
+  /// The same for the emoji of servers.
+  ProfilePictures.emoji(Null9Api api) : this._(api.readEmoji, isEmojiPicture);
+
+  ProfilePictures._(this._readFrom, this._isSafe);
+
+  final Future<Uint8List> Function(String id) _readFrom;
+
+  /// Runs in another isolate.
+  final bool Function(Uint8List bytes) _isSafe;
 
   /// By picture, the one used last at the end.
   final Map<String, Future<Uint8List>> _known = {};
@@ -35,7 +43,7 @@ class ProfilePictures {
   Future<Uint8List> _load(String id) async {
     try {
       final bytes = await _read(id);
-      if (!await compute(isProfilePicture, bytes)) throw const NotAPicture();
+      if (!await compute(_isSafe, bytes)) throw const NotAPicture();
       _sizes[id] = bytes.length;
       _makeRoom();
       return bytes;
@@ -56,7 +64,7 @@ class ProfilePictures {
       _loading++;
       try {
         if (_isDisposed) throw const NotAPicture();
-        return await _api.readPicture(id);
+        return await _readFrom(id);
       } on ApiException catch (error) {
         final mayPass = switch (error.problem) {
           ApiProblem.offline || ApiProblem.tooFast => true,
@@ -89,7 +97,7 @@ class ProfilePictures {
   }
 }
 
-/// A profile picture, as it moves or held still at its first frame.
+/// A profile picture or an emoji, as it moves or held still at its first frame.
 @immutable
 class ProfileImage extends ImageProvider<ProfileImage> {
   const ProfileImage(
@@ -148,7 +156,7 @@ class ProfileImage extends ImageProvider<ProfileImage> {
       Object.hash(identityHashCode(_pictures), _id, isMoving, side);
 }
 
-/// Opens a picture that [isProfilePicture] has passed.
+/// Opens a picture that [isProfilePicture] or [isEmojiPicture] has passed.
 ///
 /// A still one becomes [side] pixels wide if it is larger, and takes less memory then.
 /// Flutter leaves moving ones as they are.

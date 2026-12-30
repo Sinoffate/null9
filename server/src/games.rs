@@ -18,7 +18,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
-use tokio::{fs::File, io::AsyncReadExt};
+use tokio::{fs::OpenOptions, io::AsyncReadExt};
 use uuid::Uuid;
 
 use self::list::Protocol;
@@ -128,8 +128,18 @@ impl Display for Shown {
 /// The host's list with the newest answers, and when they came. `None` where this is off.
 async fn all(app: &App) -> Option<(Vec<Shown>, OffsetDateTime)> {
     let file = app.config.games_dir.as_deref()?.join("players/game-servers.json");
-    let file = File::open(file).await.ok()?;
-    let written = file.metadata().await.ok()?.modified().ok()?;
+    // The program that writes it is not trusted: opening a pipe would wait for good.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(file)
+        .await
+        .ok()?;
+    let about = file.metadata().await.ok()?;
+    if !about.is_file() {
+        return None;
+    }
+    let written = about.modified().ok()?;
     let mut content = Vec::new();
     file.take(MOST_BYTES).read_to_end(&mut content).await.ok()?;
     let list: Vec<Shown> = serde_json::from_slice(&content).ok()?;
@@ -193,7 +203,7 @@ pub async fn choices(
     Path(server): Path<Uuid>,
 ) -> Result<Json<Choices>> {
     let mut db = app.db.acquire().await?;
-    let access = may_choose(&app, &mut db, caller, server).await?;
+    let access = may_choose(&mut db, caller, server).await?;
     let chosen = chosen(&mut db, access.server_id).await?;
     drop(db);
     let list = all(&app).await;
@@ -217,9 +227,10 @@ pub async fn choose(
     Path(server): Path<Uuid>,
     Json(body): Json<Chosen>,
 ) -> Result<StatusCode> {
+    let list = all(&app).await;
     let mut tx = app.db.begin().await?;
-    let access = may_choose(&app, &mut tx, caller, server).await?;
-    let Some((list, _)) = all(&app).await else {
+    let access = may_choose(&mut tx, caller, server).await?;
+    let Some((list, _)) = list else {
         return Err(Error::Conflict("Game servers are off on this server."));
     };
     if !body.ids.iter().all(|id| list.iter().any(|game| game.id == *id)) {
@@ -259,15 +270,10 @@ async fn chosen(db: &mut PgConnection, server: Uuid) -> Result<Vec<String>> {
 }
 
 /// The list belongs to whoever runs the installation, which can hold servers of other groups.
-async fn may_choose(
-    app: &App,
-    db: &mut PgConnection,
-    caller: Caller,
-    server: Uuid,
-) -> Result<Access> {
-    let access = Access::load(db, server, caller.user_id).await?;
+async fn may_choose(db: &mut PgConnection, caller: Caller, server: Uuid) -> Result<Access> {
+    let access = Access::load(&mut *db, server, caller.user_id).await?;
     access.require(Permissions::MANAGE_SERVER)?;
-    if !version::is_admin(app, caller).await? {
+    if !version::is_admin(db, caller).await? {
         return Err(Error::Forbidden(
             "Only the people who run this installation can choose its game servers.",
         ));

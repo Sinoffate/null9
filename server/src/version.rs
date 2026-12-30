@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use serde::Serialize;
+use sqlx::PgExecutor;
 
 use crate::{
     App,
@@ -55,13 +56,13 @@ pub async fn show(app: axum::extract::State<App>, caller: Caller) -> Result<Json
 }
 
 /// Whether the caller is one of the people who run the installation.
-pub async fn is_admin(app: &App, caller: Caller) -> Result<bool> {
+pub async fn is_admin(db: impl PgExecutor<'_>, caller: Caller) -> Result<bool> {
     let query = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1");
-    Ok(query.bind(caller.user_id).fetch_one(&app.db).await?)
+    Ok(query.bind(caller.user_id).fetch_one(db).await?)
 }
 
 pub async fn require_admin(app: &App, caller: Caller) -> Result<()> {
-    if !is_admin(app, caller).await? {
+    if !is_admin(&app.db, caller).await? {
         return Err(Error::Forbidden("Only the people who run this server can see its version."));
     }
     Ok(())

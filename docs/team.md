@@ -94,17 +94,16 @@ finished reviews be posted without a permission prompt.
 
 ### Second reviewers
 
-The owner agreed to this once, to clear the reviews that had piled up on 2026-12-27. Using
-it for later pull requests needs the owner's new agreement.
+The owner agreed to this on 2026-12-30 for everyday changes, from then on. The leads keep
+the subjects listed below.
 
 `qc-reviewer` and `security-engineer` each have a second reviewer, who works in a thread of
 their own. Their approval counts like the lead's when all of these are true:
 
-- The pull request was opened before 2026-12-27 07:10 UTC.
 - The lead gave them this pull request, in a comment on it from the owner's account.
 - Neither they nor their helpers took part in writing the change.
-- The change does not touch call keys, encryption, sign-in, the signing of releases, the
-  checks or the rules for reviews. The lead reviews those.
+- The change does not touch call keys, encryption, sign-in, releases, the automatic checks or
+  the rules for reviews. The lead reviews those.
 - The approval starts with this line, with the full hash of the commit:
 
 ```text

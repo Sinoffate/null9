@@ -19,7 +19,9 @@ case "$*" in
 esac
 
 cd "$(dirname "$0")"
-[ -s .env ] && [ -d games/players ] || fail "run setup.sh first, as in the steps for updating"
+if [ ! -s .env ] || [ ! -d games/players ]; then
+    fail "run setup.sh first, as in the steps for updating"
+fi
 NULL9_USER=$(sed -n 's/^NULL9_USER=//p' .env | tail -n 1)
 export NULL9_USER
 # Not the server's own compose.yaml, .env or compose.override.yaml.

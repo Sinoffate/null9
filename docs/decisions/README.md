@@ -24,5 +24,6 @@ decision, and what follows from it.
 | [0014](0014-certificates-at-sign-in.md) | Take certificates on smart cards as a second step, with a signed message of our own | Proposed |
 | [0015](0015-finer-permissions.md) | Add TeamSpeak's level of control with named settings | Accepted |
 | [0016](0016-direct-messages-with-mls.md) | Encrypt direct messages with MLS, one line for each conversation | Proposed |
+| [0017](0017-direct-connections.md) | Connect two people directly for calls, messages and files | Proposed |
 | [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
 | [0020](0020-restart-game-servers-from-the-app.md) | Restart the group's game servers from the app | Proposed |

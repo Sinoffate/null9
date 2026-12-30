@@ -19,8 +19,21 @@ class ProfileScope extends InheritedNotifier<Session> {
 
   final PictureMotion motion;
 
-  static ProfileScope? _of(BuildContext context) =>
+  static ProfileScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProfileScope>();
+
+  /// Whether a picture moves now. [isLarge] is for one that the person came to see.
+  bool moves(
+    BuildContext context, {
+    required bool isPointedAt,
+    bool isLarge = false,
+  }) =>
+      !MediaQuery.disableAnimationsOf(context) &&
+      switch (motion) {
+        PictureMotion.always => true,
+        PictureMotion.pointedAt => isLarge || isPointedAt,
+        PictureMotion.never => false,
+      };
 
   @override
   bool updateShouldNotify(ProfileScope oldWidget) =>
@@ -78,19 +91,17 @@ class _PersonPictureState extends State<PersonPicture> {
   @override
   Widget build(BuildContext context) {
     final PersonPicture(:id, :name, :size) = widget;
-    final scope = ProfileScope._of(context);
+    final scope = ProfileScope.of(context);
     final session = scope?.notifier;
     final picture = session?.pictureOf(id);
     final letter = Avatar(id: id, name: name, size: size);
     Widget result = letter;
     if (scope != null && session != null && picture != null) {
-      final isMoving =
-          !MediaQuery.disableAnimationsOf(context) &&
-          switch (scope.motion) {
-            PictureMotion.always => true,
-            PictureMotion.pointedAt => widget.isLarge || _isPointedAt,
-            PictureMotion.never => false,
-          };
+      final isMoving = scope.moves(
+        context,
+        isPointedAt: _isPointedAt,
+        isLarge: widget.isLarge,
+      );
       result = MouseRegion(
         onEnter: (_) => setState(() => _isPointedAt = true),
         onExit: (_) => setState(() => _isPointedAt = false),
