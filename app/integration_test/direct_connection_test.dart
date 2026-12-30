@@ -173,7 +173,9 @@ void main() {
         final theirs = await pair.theirs.future;
         await _becomes(pair.ours.state, DirectState.open);
         await _becomes(theirs.state, DirectState.open);
-        final arrived = theirs.received.take(100).toList();
+        // More than the media library's own queue of 16 MB.
+        const count = 320;
+        final arrived = theirs.received.take(count).toList();
 
         await network(isCut: true);
         var isCut = true;
@@ -181,20 +183,31 @@ void main() {
           if (isCut) await network(isCut: false);
         });
         final clock = Stopwatch()..start();
-        for (var i = 0; i < 100; i++) {
-          pair.ours.send(Uint8List.fromList([i])).ignore();
+        for (var i = 0; i < count; i++) {
+          pair.ours
+              .send(
+                Uint8List(DirectConnection.largest)
+                  ..fillRange(0, DirectConnection.largest, i % 256),
+              )
+              .ignore();
         }
         await _becomes(pair.ours.state, DirectState.connecting);
         debugPrint('The break was noticed after ${clock.elapsed}.');
+        expect(
+          await pair.ours.waiting(),
+          lessThanOrEqualTo(
+            DirectConnection.mostWaiting + DirectConnection.largest,
+          ),
+        );
         if (comesBack) {
           await network(isCut: false);
           isCut = false;
           await _becomes(pair.ours.state, DirectState.open);
-          final all = await arrived.timeout(const Duration(seconds: 10));
-          expect(
-            all.map((piece) => piece.single),
-            List.generate(100, (i) => i),
-          );
+          final all = await arrived.timeout(const Duration(seconds: 20));
+          for (final (i, piece) in all.indexed) {
+            expect(piece.length, DirectConnection.largest);
+            expect(piece.first, i % 256);
+          }
         } else {
           await _becomes(pair.ours.state, DirectState.ended);
           await _becomes(theirs.state, DirectState.ended);

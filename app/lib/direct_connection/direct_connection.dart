@@ -26,7 +26,9 @@ class DirectConnection {
   /// The most bytes in one piece. A sealed message has up to 44 KB.
   static const largest = 64 * 1024;
 
-  static const _mostWaiting = 1024 * 1024;
+  /// How much may wait in the media library before [send] adds more.
+  @visibleForTesting
+  static const mostWaiting = 1024 * 1024;
 
   /// The most addresses that we try in all, also after breaks.
   static const _mostTried = 5 * SetupMessage.mostAddresses;
@@ -257,7 +259,7 @@ class DirectConnection {
     final sent = _lastSent.then((_) async {
       await _opened.future;
       // The plain [bufferedAmount] is only kept up to date on Android.
-      while (!_isOver && await _channel.getBufferedAmount() > _mostWaiting) {
+      while (!_isOver && await waiting() > mostWaiting) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       if (_isOver) throw StateError('The connection has ended.');
@@ -266,6 +268,9 @@ class DirectConnection {
     _lastSent = sent.then((_) {}, onError: (_) {});
     return sent;
   }
+
+  @visibleForTesting
+  Future<int> waiting() => _channel.getBufferedAmount();
 
   void _say(SetupMessage message) {
     if (!_isOver) _tell(message.write());
