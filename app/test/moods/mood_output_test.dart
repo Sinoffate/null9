@@ -93,5 +93,14 @@ void main() {
     playback
       ..volume = 0.5
       ..stop();
-  }, skip: ready ? 'needs a computer with no sound system' : false);
+  }, skip: _hasSound() ? 'needs a computer with no sound system' : false);
+}
+
+bool _hasSound() {
+  try {
+    return Process.runSync('pactl', ['info']).exitCode == 0;
+  } on ProcessException {
+    // It is not installed. The sound system can still be.
+    return Platform.environment['XDG_CURRENT_DESKTOP'] != null;
+  }
 }
