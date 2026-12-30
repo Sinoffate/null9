@@ -271,8 +271,12 @@ Both are there from the first version, as [children's privacy](childrens-privacy
 - A pair needs a server that both are on. When there is none any more, the conversation is closed:
   both keep what they have, and nobody can write.
 
-**Blocking** uses one list for everything, the one that pokes get.
+**Blocking** uses one list for everything: direct messages, pokes and whispers.
 
+- Whispers have a list of their own already, and pokes come with one. When the one list is made, it gets
+  **everyone who is on either**, in the same database change, so nobody loses a block. Someone who was
+  blocked only for whispers is then blocked for all three, and the app says so once. That
+  errs on the safe side, and the person can take someone off.
 - Nobody is told that they were blocked. The answer is the same as for "Nobody new":
   "This person can't get messages from you."
 - In a pair, neither can write or call any more. Nothing new is stored or passed on.

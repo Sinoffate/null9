@@ -115,6 +115,10 @@ A conversation:
 - `last_message` is the last entry that counts as unread.
 - `reason` is `new`, `started_over` or `put_back`. It is a hint only. The app decides by who may
   add whom, and by the device key.
+- **`/me/blocks`** answers with `blocked`, a list of user ids, for every server and device of the person.
+  The addresses that whispers (`/me/whispers/blocked/{user}`) and pokes had before keep working for
+  older apps, and read and change this same list. Every change sends `blocks_changed`, and
+  `whispers_changed` as before.
 - **`devices`** is a list of `user_id`, `session_id` and `key_package`, with only approved devices. A
   person whom the caller may not write to answers `403` with `not_reachable`, whatever the reason:
   blocked, a setting, no key packages yet. Someone who shares no server with the caller answers `404`.
