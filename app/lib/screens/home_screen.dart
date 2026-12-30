@@ -177,6 +177,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
   late final StreamSubscription<ReadyMatch> _fromMatches;
+  late final StreamSubscription<String> _fromLostChannels;
   late final StreamSubscription<ReadyMatch> _fromMatchNotices;
 
   /// A match that the person could play while others saw their screen.
@@ -249,6 +250,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromChatNotices = widget.notifications.openedChats.listen(showChat);
     _fromEventNotices = widget.notifications.openedEvents.listen(_openNews);
     _fromMatches = _session.readyMatches.listen(_onMatch);
+    _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
     _fromMatchNotices = widget.notifications.openedMatches.listen(_openMatch);
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
@@ -346,6 +348,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (mounted && _shownMatch != null) setState(() => _shownMatch = null);
   }
 
+  /// It can be over by now.
+  Future<void> _showHeld(ReadyMatch match) async {
+    final now = await _session.stillReady(match);
+    if (now != null) _onMatch(now);
+  }
+
+  void _onLostChannel(String channelId) {
+    if (_heldMatch?.channelId == channelId) _heldMatch = null;
+    if (_shownMatch?.channelId == channelId) _hideMatch();
+  }
+
   /// Shows the tournament of a match.
   void _openMatch(ReadyMatch match) {
     _hideMatch();
@@ -400,7 +413,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     if (_heldMatch case final match? when !_pokes.isHeldBack) {
       _heldMatch = null;
-      _onMatch(match);
+      unawaited(_showHeld(match));
     }
   }
 
@@ -464,6 +477,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
     unawaited(_fromMatches.cancel());
+    unawaited(_fromLostChannels.cancel());
     unawaited(_fromMatchNotices.cancel());
     _matchGoes?.cancel();
     unawaited(_fromPokes.cancel());

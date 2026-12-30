@@ -229,6 +229,35 @@ void main() {
       expect(note, findsNothing);
     });
 
+    testDesktop('is not told after streamer mode if it is over by then', (
+      tester,
+    ) async {
+      await it.open(tester);
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      await tester.pumpAndSettle();
+      await ready(tester);
+      final now = it.api.tournaments.all['t1']!;
+      it.api.tournaments.put(
+        tournamentWith(
+          now.entrants,
+          results: {0: const MatchResult(winner: 0)},
+        ),
+      );
+      StreamerMode.setUse(it.settings, StreamerModeUse.never);
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+    });
+
+    testDesktop('goes with the channel', (tester) async {
+      await it.open(tester);
+      await ready(tester);
+      expect(note, findsOneWidget);
+      it.api.serverList = [];
+      it.live.push({'type': 'removed', 'server_id': 's1'});
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+    });
+
     testDesktop('is a notification for someone in another app', (tester) async {
       await it.open(tester);
       lookAway(tester);

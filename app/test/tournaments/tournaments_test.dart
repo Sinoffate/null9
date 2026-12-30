@@ -197,6 +197,8 @@ void main() {
       session.readyMatches.listen(
         (ready) => told.add('${ready.title}: ${ready.detail}'),
       );
+      final news = <ReadyMatch>[];
+      session.readyMatches.listen(news.add);
       Future<void> ready(String id, {String channel = 'netcode'}) async {
         for (var number = 0; number < 4; number++) {
           live.push({
@@ -220,6 +222,8 @@ void main() {
       await ready('t2');
       expect(told.length, 2);
       expect(told.last, endsWith(': Table football'));
+      // One that was held back is still there afterwards.
+      expect((await session.stillReady(news.last))?.id, 't2');
       triesLater = false;
       await ready('t1');
       expect(told.length, 2);

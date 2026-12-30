@@ -253,24 +253,33 @@ class Tournament extends TournamentAbout {
 
   /// What the screens count on, so that a strange answer is refused here.
   void _check() {
+    if (matches.isEmpty || entrants.length > mostEntrants) {
+      throw const FormatException('Not a tournament');
+    }
     bool isEntrant(int? at) => at == null || at >= 0 && at < entrants.length;
+    // The screens draw every round and place up to these.
+    final bracketRounds = (entrants.length - 1).bitLength;
+    bool hasPlace(int round, int place) =>
+        round >= 0 &&
+        place >= 0 &&
+        (isBracket
+            ? round < bracketRounds && place < 1 << (bracketRounds - round - 1)
+            : round < mostEntrants && place < mostEntrants);
     for (final (at, match) in matches.indexed) {
       final isFine =
           match.number == at &&
-          match.round >= 0 &&
-          match.place >= 0 &&
+          hasPlace(match.round, match.place) &&
           isEntrant(match.result?.winner) &&
           match.bothSides.every(
             (side) =>
                 isEntrant(side.entrant) &&
                 switch (side.winnerOf) {
                   final from? => from >= 0 && from < at,
-                  null => true,
+                  null => side.entrant != null,
                 },
           );
       if (!isFine) throw const FormatException('Not a tournament');
     }
-    if (matches.isEmpty) throw const FormatException('Not a tournament');
   }
 
   final List<Entrant> entrants;

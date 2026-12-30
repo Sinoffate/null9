@@ -1145,9 +1145,23 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> _onMatchReady(String channelId, String id, int number) async {
+    final news = await _newsOfMatch(channelId, id, number);
+    if (news != null && !_isDisposed) _readyMatches.add(news);
+  }
+
+  /// The same match as it is now. Null if it is over, or out of this person's sight.
+  Future<ReadyMatch?> stillReady(ReadyMatch match) =>
+      _newsOfMatch(match.channelId, match.id, match.number, again: true);
+
+  Future<ReadyMatch?> _newsOfMatch(
+    String channelId,
+    String id,
+    int number, {
+    bool again = false,
+  }) async {
     final serverId = _serverOf(channelId);
-    if (serverId == null || !triesLater) return;
-    final news = await tournaments.newsOf(
+    if (serverId == null || !triesLater) return null;
+    return tournaments.newsOf(
       serverId,
       id,
       number,
@@ -1156,8 +1170,8 @@ class Session extends ChangeNotifier {
         ownId: account.id,
         nameOf: (userId) => nameOf(userId, serverId: serverId),
       ),
+      again: again,
     );
-    if (news != null && !_isDisposed) _readyMatches.add(news);
   }
 
   String? _serverOfThread(String rootId) => _threads.entries

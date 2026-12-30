@@ -84,13 +84,14 @@ class Tournaments extends ChangeNotifier {
   final Set<String> _toldTables = {};
 
   /// What to tell about a match that the server says can be played now. Null if there is
-  /// nothing to tell, or no longer.
+  /// nothing to tell, or no longer. With [again] also for a table that was told already.
   Future<ReadyMatch?> newsOf(
     String serverId,
     String id,
     int number,
-    TournamentWords Function(Tournament of) wordsFor,
-  ) async {
+    TournamentWords Function(Tournament of) wordsFor, {
+    bool again = false,
+  }) async {
     final Tournament of;
     try {
       of = await _api.get(id);
@@ -106,7 +107,7 @@ class Tournaments extends ChangeNotifier {
         !of.plays(words.ownId, match)) {
       return null;
     }
-    if (!of.isBracket && !_toldTables.add(id)) return null;
+    if (!of.isBracket && !_toldTables.add(id) && !again) return null;
     return (
       serverId: serverId,
       channelId: of.channelId,

@@ -71,6 +71,27 @@ void main() {
       [_match(1)],
       [_match(0, winnerOf: 0)],
       [_match(0, winnerOf: 1), _match(1)],
+      // More rounds than three can need, and a place that a final doesn't have.
+      [
+        {..._match(0), 'round': 2},
+      ],
+      [
+        {..._match(0), 'round': 1000000000},
+      ],
+      [
+        _match(0),
+        {..._match(1, winnerOf: 0), 'place': 1},
+      ],
+      // Nobody could know who plays here.
+      [
+        {
+          ..._match(0),
+          'sides': [
+            {'entrant': 0, 'winner_of': null},
+            {'entrant': null, 'winner_of': null},
+          ],
+        },
+      ],
       [
         _match(0, result: {'winner': 3, 'scores': null}),
       ],
@@ -86,6 +107,27 @@ void main() {
     ]) {
       expect(() => Tournament.fromJson(_json(matches)), throwsFormatException);
     }
+  });
+
+  test('refuses more than the largest one, and rounds without end', () {
+    Tournament read(int entrants, {String kind = 'knockout', int round = 0}) =>
+        Tournament.fromJson({
+          ..._json([
+            {..._match(0), 'round': round},
+          ]),
+          'kind': kind,
+          'entrants': [
+            for (var at = 0; at < entrants; at++)
+              {'name': 'Guest $at', 'user_ids': <String>[]},
+          ],
+        });
+    expect(read(mostEntrants).entrants, hasLength(mostEntrants));
+    expect(() => read(mostEntrants + 1), throwsFormatException);
+    expect(read(4, kind: 'everyone', round: 2).rounds, 3);
+    expect(
+      () => read(4, kind: 'everyone', round: 1 << 40),
+      throwsFormatException,
+    );
   });
 
   test('leaves out kinds of a newer server in the list', () {
