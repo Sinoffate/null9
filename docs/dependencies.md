@@ -41,6 +41,8 @@ would warn us.
 | rusqlite | 0.41 | MIT | None found | Reads and writes that file. `openmls_sqlite_storage` already uses it |
 | SQLCipher | 4.19.0, from `sqlcipher-src` 419.0.6 | BSD 3-Clause style, and SQLite is in the public domain | None found | Seals that file. The package comes from one person, so see [below](#sqlcipher) |
 | OpenSSL | 4.1.1, from `openssl-src` | Apache 2.0 | None found | For SQLCipher only, built into the app |
+| aead-stream | 0.6.0 | MIT or Apache 2.0 | None found | Seals files for private messages piece by piece, in the STREAM construction. By the RustCrypto project |
+| aes-gcm | 0.11 | MIT or Apache 2.0 | None found | The cipher for those pieces. By the RustCrypto project. OpenMLS already uses it |
 | base64ct | 1.8 | MIT or Apache 2.0 | None found | Writes device keys inside a private message. By the RustCrypto project. OpenMLS already uses it |
 | serde_json | 1 | MIT or Apache 2.0 | None found | Reads and writes what is inside a private message |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
@@ -201,4 +203,4 @@ diff sqlite3.c ~/.cargo/registry/src/*/sqlcipher-src-*/sqlcipher/sqlcipher.c
 
 - The package also has libtomcrypt from 2018. Only builds for browsers use it. Ours use OpenSSL.
 - `cargo deny` leaves out what only runs while building, and counts these two packages as that. Their
-  licences were read by hand. The app has to show both notices once it holds the library.
+  licences were read by hand. `scripts/rust_notices.py` names both, so that the app shows their notices.

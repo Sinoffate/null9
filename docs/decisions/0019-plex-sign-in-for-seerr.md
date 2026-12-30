@@ -52,3 +52,10 @@ The token never goes to or through the Null9 server, also not to make the setup 
   administrator of Seerr.
 - **Only linking to Seerr's page** is safest for Null9 and gives the same token to the same Seerr.
   The owner asked for requests inside the app.
+
+## Correction, 2026-12-30
+
+The context and "What follows" say that a Plex token goes to servers that Plex lists for the
+account. That is too wide: the owner of a shared server could take over the account. A Plex server
+of someone else gets only the token that Plex lists for that server, and never the account's.
+[Watching videos together](../watch-together.md#plex) has the rule. Nothing else here changes.
