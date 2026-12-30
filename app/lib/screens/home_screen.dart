@@ -476,6 +476,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         unawaited(call.priority?.call());
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
+      case HotkeyAction.skipMessage:
+        widget.notifications.readAloud?.skip();
+      case HotkeyAction.readAloud:
+        widget.notifications.readAloud?.toggle();
       case HotkeyAction.soundboard:
         if (_isInFront && _session.callChannel != null) _toggleBoard();
       case HotkeyAction.nextChannel:

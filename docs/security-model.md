@@ -358,8 +358,7 @@ window closes. It is not saved, logged or sent anywhere.
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
-loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
-in the app uses it yet.
+loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messages in calls.
 
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
@@ -374,6 +373,18 @@ in the app uses it yet.
   the sound. It lies in the app's private folder, without a name from the moment that the phone
   has it open, and is gone when the phone is done.
 - **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
+
+`app/lib/read_aloud/` reads new messages to a person who turned that on, in the channels that they
+picked:
+
+- **Only they hear it.** The sound goes to their speaker, like the app's other sounds, and never to
+  a microphone track, share, stream or recording. `app/integration_test/read_aloud_test.dart`
+  checks that in a real call. With loudspeakers, their microphone can still pick it up, and the
+  settings say so.
+- **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
+  addresses.
+- **Private messages are never read.** They need a choice of their own first, and must stay silent
+  in [streamer mode](#streamer-mode).
 
 ## Streamer mode
 
