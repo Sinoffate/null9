@@ -76,7 +76,7 @@ final verifiedPage = SettingsPage(
 final updatesPage = SettingsPage(
   'Updates',
   Icons.system_update_outlined,
-  (_, _, _) => const UpdatesView(),
+  (settings, _, _) => UpdatesView(settings: settings),
 );
 
 final soundPage = SettingsPage(

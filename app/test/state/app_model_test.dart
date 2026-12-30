@@ -63,6 +63,16 @@ void main() {
     expect(store.saved!.address, address);
   });
 
+  test('the session follows the switch for what is coming', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    expect(app.session!.triesNext, isFalse);
+    settings.triesNext = true;
+    expect(app.session!.triesNext, isFalse);
+    settings.isTestVersion = true;
+    expect(app.session!.triesNext, isTrue);
+  });
+
   test('registers with an invite', () async {
     await app.start();
     await app.register(

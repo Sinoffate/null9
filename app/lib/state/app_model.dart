@@ -228,6 +228,7 @@ class AppModel extends ChangeNotifier {
       knownDevices: knownDevices,
       asksAboutLists: isNewSignIn,
       sharesTyping: () => settings.sharesTyping,
+      triesNext: () => settings.triesNext,
       games: games,
     );
     opened.start();
