@@ -74,7 +74,7 @@ adb connect <address of the TV>
 adb install null9-android.apk
 ```
 
-With the remote, the arrows move and the middle button presses. In a text field, "Back" closes
+With the remote, the arrows move a white frame, and the middle button presses what is in it. In a text field, "Back" closes
 the keyboard, and the middle button opens it again.
 
 ## Check your first download

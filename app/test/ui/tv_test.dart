@@ -5,6 +5,8 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/ui/tv.dart';
 import 'package:null9/updates/update_checks.dart';
 
@@ -57,6 +59,28 @@ Future<void> _open(WidgetTester tester, {bool isTv = true}) async {
 bool _isIn(WidgetTester tester, String label) =>
     tester.widget<EditableText>(field(label)).focusNode.hasPrimaryFocus;
 
+/// What draws the frame around the thing with the focus.
+final _frame = find
+    .descendant(
+      of: find.byType(RemoteKeys),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.foregroundPainter != null,
+      ),
+    )
+    .first;
+
+RRect _around(Rect place) =>
+    RRect.fromRectAndRadius(place.inflate(3), const Radius.circular(10));
+
+/// Paints the frame at [place], or anywhere.
+PaintPattern _paints([RRect? place]) => paints
+  ..something(
+    (method, arguments) =>
+        method == #drawRRect &&
+        (arguments[1] as Paint).strokeWidth == 3 &&
+        (place == null || arguments[0] == place),
+  );
+
 Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
   await tester.pumpAndSettle();
@@ -76,6 +100,8 @@ void main() {
     await _press(tester, down);
     // The letters of tests are so wide that this button stands below the first one.
     await _press(tester, down);
+    final button = find.widgetWithText(OutlinedButton, 'I have an invite');
+    expect(_frame, _paints(_around(tester.getRect(button))));
     await _press(tester, LogicalKeyboardKey.select);
     expect(find.text('Use an invite'), findsOneWidget);
   });
@@ -89,6 +115,12 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
+  testWidgets('a text field has no second frame', (tester) async {
+    await _open(tester);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_frame, isNot(_paints()));
+  });
+
   testWidgets('elsewhere, the arrows stay in a text field', (tester) async {
     await _open(tester, isTv: false);
     await tester.tap(field('Server address'));
@@ -100,6 +132,7 @@ void main() {
     var value = 0.5;
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         builder: (_, child) => RemoteKeys(child: child!),
         home: StatefulBuilder(
           builder: (_, setState) => Material(

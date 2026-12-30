@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/palette.dart';
+
 /// Whether this is a TV, or a box for one, with Android.
 Future<bool> isTv() async {
   if (defaultTargetPlatform != TargetPlatform.android) return false;
@@ -10,7 +12,8 @@ Future<bool> isTv() async {
 }
 
 /// Makes the app work with the arrows and the middle button of a remote. A keyboard also has
-/// Tab, so without this a remote can't leave a text field.
+/// Tab, so without this a remote can't leave a text field. A frame stands around what the
+/// middle button would press, because the light tint of a button can't be seen from a couch.
 class RemoteKeys extends StatelessWidget {
   const RemoteKeys({super.key, required this.child});
 
@@ -35,7 +38,10 @@ class RemoteKeys extends StatelessWidget {
         .copyWith(navigationMode: NavigationMode.directional),
     child: Shortcuts(
       shortcuts: _shortcuts,
-      child: Actions(actions: {_PressIntent: _PressAction()}, child: child),
+      child: Actions(
+        actions: {_PressIntent: _PressAction()},
+        child: _FocusFrame(child: child),
+      ),
     ),
   );
 }
@@ -57,4 +63,90 @@ class _PressAction extends Action<_PressIntent> {
       Actions.maybeInvoke(focused, const ActivateIntent());
     }
   }
+}
+
+class _FocusFrame extends StatefulWidget {
+  const _FocusFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FocusFrame> createState() => _FocusFrameState();
+}
+
+class _FocusFrameState extends State<_FocusFrame> {
+  final _place = ValueNotifier<Rect?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_look);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_look);
+    _place.dispose();
+    super.dispose();
+  }
+
+  /// Looks again after each frame, because things also move when a list scrolls. This asks for
+  /// no frames of its own.
+  void _follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    _look();
+    _follow();
+  });
+
+  void _look() {
+    final focus = primaryFocus;
+    final context = focus?.context;
+    // Pages and headings can hold the focus too, but there is nothing to press. A text field
+    // draws its own frame.
+    final canPress =
+        focus != null &&
+        context != null &&
+        context.mounted &&
+        focus is! FocusScopeNode &&
+        !focus.skipTraversal &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional &&
+        context.findAncestorStateOfType<EditableTextState>() == null;
+    final box = canPress ? context.findRenderObject() : null;
+    _place.value = box is RenderBox && box.attached && box.hasSize
+        ? focus!.rect
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    foregroundPainter: _FramePainter(_place, context.palette.text),
+    child: widget.child,
+  );
+}
+
+class _FramePainter extends CustomPainter {
+  _FramePainter(this.place, this.colour) : super(repaint: place);
+
+  final ValueListenable<Rect?> place;
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final place = this.place.value;
+    if (place == null) return;
+    // Whole on the screen, also around something at its edge.
+    final frame = place.inflate(3).intersect((Offset.zero & size).deflate(2));
+    if (frame.isEmpty) return;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(frame, const Radius.circular(10)),
+      Paint()
+        ..color = colour
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FramePainter old) => old.colour != colour;
 }

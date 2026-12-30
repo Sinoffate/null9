@@ -40,6 +40,18 @@ def texts():
     return out
 
 
+def keyboard():
+    return "mInputShown=true" in sh("dumpsys input_method")
+
+
+def close():
+    time.sleep(1)
+    if keyboard():
+        key("BACK", wait=2)
+    else:
+        print("no keyboard to close")
+
+
 def tap(what):
     sh("uiautomator dump /sdcard/ui.xml")
     for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
@@ -89,20 +101,27 @@ def main(code):
     sh(f"monkey -p {APP} -c android.intent.category.LEANBACK_LAUNCHER 1")
     time.sleep(15)
     seen = say("started")
-    check("sign-in shows", any("Join" in t for t in seen))
+    check("the question about updates shows", "Check for new versions?" in seen)
+    key("DPAD_DOWN", wait=2)
+    say("question")
+    key("DPAD_CENTER", wait=3)
+    seen = texts()
+    check("the remote answers it", all("Check for" not in t for t, _ in seen) and any("Join" in t for t, _ in seen))
     key("DPAD_DOWN", wait=3)
     say("address")
+    check("the keyboard opens", keyboard())
     sh("input text 'http://127.0.0.1:8080'")
-    key("BACK", wait=2)
+    close()
     say("address-typed")
-    key("DPAD_CENTER", wait=2)
-    say("keyboard-again")
-    check("the middle button opens the keyboard again", "mInputShown=true" in sh("dumpsys input_method"))
-    key("BACK", "DPAD_DOWN", wait=2)
+    key("DPAD_CENTER", wait=3)
+    check("the middle button opens the keyboard again", keyboard())
+    close()
+    key("DPAD_DOWN", wait=3)
     sh("input text ann")
-    key("BACK", "DPAD_DOWN", wait=2)
+    close()
+    key("DPAD_DOWN", wait=3)
     sh("input text 'long%senough%spassword'")
-    key("BACK", wait=2)
+    close()
     say("filled")
     key("DPAD_DOWN", wait=2)
     say("on-button")
@@ -114,7 +133,7 @@ def main(code):
         print(n, k, [t for t, f in texts() if f], flush=True)
     say("moved")
     # Onto the voice channel, wherever the focus is now.
-    for k in ["DPAD_LEFT"] * 4 + ["DPAD_UP"] * 10 + ["DPAD_DOWN"] * 14:
+    for k in ["DPAD_DOWN"] * 14 + ["DPAD_UP"] * 14:
         now = [t for t, f in texts() if f]
         if any("Lounge" in t for t in now):
             break

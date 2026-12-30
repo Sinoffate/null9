@@ -226,8 +226,8 @@ first.
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
 - `lib/updates/` has the Updates page.
-- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, on Android
-  devices that say they are a TV. Phones and tablets don't get any of it.
+- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, and draws a
+  frame around what has the focus. That is only for Android devices that say they are a TV.
 - `icon/` has the app icon.
 
 ## Theme files
