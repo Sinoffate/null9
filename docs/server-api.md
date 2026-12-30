@@ -868,8 +868,8 @@ one list. The most serious ones go past them, to whoever runs the machine.
 | `from_private_messages`? | With `user_id`: whether it is about their private messages |
 | `excerpt`? | The texts of the private messages by them that the person chose to show, up to 20 with 16,000 characters together |
 
-- The answer has `code`, `kind`, `channel_id`, `reason`, `created_at` and `state`. A code is four
-  letters and digits, drawn at random, so it says nothing about how many reports there are.
+- The answer has `code`, `kind`, `channel_id`, `reason`, `created_at`, `state`, and `is_new`, which is
+  false if the person already reported this. A code is four letters and digits, drawn at random, so it says nothing about how many reports there are.
 - `state` is `sent`, `taken` once a moderator works on it, or `done`. It never says what came of
   it. The list under `sent` has the last 100.
 - **The server copies** the text and files of a message at that moment. Editing or deleting it

@@ -114,6 +114,15 @@ pub struct Sent {
     state: String,
 }
 
+/// The answer to sending one.
+#[derive(Serialize)]
+pub struct Received {
+    #[serde(flatten)]
+    sent: Sent,
+    /// False if this person already reported the same thing.
+    is_new: bool,
+}
+
 /// Selects `Sent` for the person $1. If someone else reported the same thing before and it was
 /// already taken, saying so would give that away.
 macro_rules! select_sent {
@@ -135,7 +144,7 @@ pub async fn send(
     caller: Caller,
     Path(server_id): Path<Uuid>,
     Json(body): Json<Send>,
-) -> Result<(StatusCode, Json<Sent>)> {
+) -> Result<(StatusCode, Json<Received>)> {
     let words = text::lines("What you added", &body.words, WORDS_CHARS, WORDS_LINES)?;
     check_excerpt(&body)?;
     let must_explain = body.reason == Reason::Other
@@ -162,7 +171,10 @@ pub async fn send(
     let for_host = body.reason.is_for_host() || is_owner;
 
     let (id, is_new) = match find_same(&mut tx, &access, &target, for_host, &words).await? {
-        Same::Own(id) => return Ok((StatusCode::OK, Json(sent(&mut tx, caller, id).await?))),
+        Same::Own(id) => {
+            let sent = sent(&mut tx, caller, id).await?;
+            return Ok((StatusCode::OK, Json(Received { sent, is_new: false })));
+        }
         Same::Others(id) => (id, false),
         Same::None => (insert(&mut tx, &access, &target, for_host, &body.excerpt).await?, true),
     };
@@ -183,7 +195,7 @@ pub async fn send(
     if for_host && is_new {
         host::announce();
     }
-    Ok((StatusCode::CREATED, Json(sent)))
+    Ok((StatusCode::CREATED, Json(Received { sent, is_new: true })))
 }
 
 fn check_excerpt(body: &Send) -> Result<()> {

@@ -452,6 +452,7 @@ async fn several_reports_of_one_thing_are_one(db: PgPool) {
     assert_eq!((&sent["code"], &sent["state"]), (&json!(code), &json!("sent")));
     let again = s.bob.post(&s.path(""), body.clone()).await.ok(200);
     assert_eq!((&again["code"], &again["state"]), (&json!(code), &json!("taken")));
+    assert_eq!((&sent["is_new"], &again["is_new"]), (&json!(true), &json!(false)));
     let all = s.list(&s.mo).await;
     assert_eq!((all.len(), &all[0]["reasons"]), (1, &json!(["spam"])));
 
