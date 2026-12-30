@@ -40,6 +40,11 @@ pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    has_camera_on: bool,
+    /// By a moderator.
+    #[serde(skip_serializing_if = "is_false")]
+    camera_stopped: bool,
     /// By a moderator.
     muted: bool,
     /// By themselves, on every device that they are in the call with. Their apps say so.
@@ -82,6 +87,9 @@ pub struct Present {
     /// What people play, if they want others to know. Only of those who are online.
     #[serde(skip_serializing_if = "Activities::is_empty")]
     activities: Activities,
+    /// Those online who use none of their devices, if they want others to know.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    idle: BTreeSet<Uuid>,
 }
 
 impl Present {
@@ -92,6 +100,7 @@ impl Present {
             calls: visible(&self.calls, access),
             streams: visible(&self.streams, access),
             activities: self.activities.clone(),
+            idle: self.idle.clone(),
         }
     }
 
@@ -243,6 +252,7 @@ fn list(
                 ..InCall::default()
             });
             person.sharing_screen |= device.sharing_screen;
+            person.has_camera_on |= device.has_camera_on;
             person.self_muted &= closed.muted;
             person.deafened &= closed.deafened;
         }
@@ -271,15 +281,16 @@ fn list(
 
 async fn find(
     app: &App,
-    online: &[Uuid],
+    online: &HashMap<Uuid, usize>,
     calls: &Calls,
     streams: &Streams,
 ) -> Result<HashMap<Uuid, Present>> {
     let mut found = HashMap::<Uuid, Present>::new();
     let activities = app.activities.now();
+    let idle = app.idle.people(online);
     let members: Vec<(Uuid, Uuid)> =
         sqlx::query_as("SELECT server_id, user_id FROM members WHERE user_id = ANY($1)")
-            .bind(online)
+            .bind(online.keys().copied().collect::<Vec<_>>())
             .fetch_all(&app.db)
             .await?;
     for (server, user) in members {
@@ -288,6 +299,9 @@ async fn find(
         if let Some(activity) = activities.get(&user) {
             present.activities.insert(user, Arc::clone(activity));
         }
+        if idle.contains(&user) {
+            present.idle.insert(user);
+        }
     }
     if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =
@@ -295,9 +309,9 @@ async fn find(
                 .bind(calls.keys().chain(streams.keys()).copied().collect::<Vec<_>>())
                 .fetch_all(&app.db)
                 .await?;
-        let muted: HashSet<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT channel_id, user_id FROM call_limits
-             WHERE kind = 'muted' AND channel_id = ANY($1)",
+        let limits: HashSet<(String, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT kind, channel_id, user_id FROM call_limits
+             WHERE kind IN ('muted', 'camera_stopped') AND channel_id = ANY($1)",
         )
         .bind(channels.iter().map(|(_, channel)| *channel).collect::<Vec<_>>())
         .fetch_all(&app.db)
@@ -313,7 +327,9 @@ async fn find(
             }
             let Some(mut people) = calls.get(&channel).cloned() else { continue };
             for (user, in_call) in &mut people {
-                in_call.muted = muted.contains(&(channel, *user));
+                let has = |kind: &str| limits.contains(&(kind.to_owned(), channel, *user));
+                in_call.muted = has("muted");
+                in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
             }

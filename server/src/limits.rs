@@ -72,6 +72,8 @@ pub struct Limits {
     /// Apart from the others, so that nothing stands in the way of a serious one.
     host_reports: Bucket<Uuid>,
     activity: Bucket<Uuid>,
+    statuses: Bucket<Uuid>,
+    idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
@@ -110,6 +112,8 @@ impl Default for Limits {
             reports: Bucket::new(10.0, 1.0 / 300.0),
             host_reports: Bucket::new(10.0, 1.0 / 300.0),
             activity: Bucket::new(5.0, 0.25),
+            statuses: Bucket::new(10.0, 1.0 / 20.0),
+            idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
@@ -219,6 +223,16 @@ impl Limits {
     /// Every app that shares a server with this person hears of it.
     pub fn activity(&self, session: Uuid) -> Result<()> {
         self.activity.take(session)
+    }
+
+    /// Every app that shares a server with this person loads the members again.
+    pub fn status(&self, user: Uuid) -> Result<()> {
+        self.statuses.take(user)
+    }
+
+    /// For saying that nobody uses a device.
+    pub fn idle(&self, session: Uuid) -> Result<()> {
+        self.idle.take(session)
     }
 
     pub fn search(&self, user: Uuid) -> Result<()> {

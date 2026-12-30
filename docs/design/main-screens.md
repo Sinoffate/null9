@@ -610,6 +610,26 @@ not behind a menu.
 - **What went wrong** is said in words: no card, another card, a wrong PIN with how many tries
   are left, or a card that is locked.
 
+## Streamer mode
+
+**Asked for by the project owner, 2026-12-30:** a streamer mode while streaming.
+
+![Desktop window with the page about streamer mode](desktop-streamer-mode.png)
+
+- It turns on when the person starts to stream or share, and off when that ends. "Always" is
+  for streaming with another program, which Null9 does not notice. "Never" turns it off.
+- **A sign in the top bar,** a crossed-out eye, shows that it is on and opens the page.
+- What is hidden says so in its place, so that nobody looks for a fault. Buttons to copy still
+  work. Invites and codes have "Show anyway", and are hidden again for the next stream.
+- Notifications of messages are held back. The messages stay unread, and do not pop up later.
+- Pokes are held back too, also on the taskbar. The window about them opens once streamer mode
+  is off, and one that was open closes until then.
+- Hiding and holding back each have a switch. Both are on at first.
+- Other interfaces follow it too. Warnings always stay in sight.
+- [What it hides and what it can't](../security-model.md#streamer-mode) is in the security model.
+
+![Window with an invite that is hidden](desktop-streamer-invite.png)
+
 ## Look settings
 
 ![Settings with ready-made themes, colours, layout and a live preview](desktop-look-settings.png)
@@ -1022,6 +1042,33 @@ When warnings above it take the room in a small window, the name of the paper an
 go first. The signs of the call always show whole, so the people move down below them, and the
 buttons stay at the bottom. A list fades out where it goes on. The notices at the top of the
 window, in every view, have a button "More below" while there is more to read.
+
+### Power lines
+
+![A night street in a cartoon style with three people under a red wire, and old monitors on a desk](desktop-power-lines.png)
+
+- Voice channels are wires over a street, seen from a dark room with old screens. The wire of this
+  person's call is red. Only the tag of a wire joins a call, and it says first who records.
+  In a low window people stand beside the tags instead of below them.
+  When many warnings take the room, the server's name and the light switch go before any person
+  or sign.
+- Everyone else in the call is a made-up character. The look comes only from the account's id, so it
+  is always the same and says nothing about the person. Whoever talks has full color, a moving
+  mouth, a wave on the wire and the sign of sound waves. Everyone else is dim.
+- Mutes, recordings and warnings have the usual signs above the name, and a click opens the usual
+  menu. Whoever is quieter for this person stands further away. In a full call the places go as on
+  the old radio.
+- The reflection in the glass is this person. It has no mouth while they are muted. The usual panel
+  about the call says the same in words.
+- Text channels are small monitors. Noise and a number mean something new, and those come first.
+- The light switch changes between day and night in the street, on this device only.
+- On the way to another wire, a short line shows on black over the street for 1.7 seconds. It lets
+  clicks through. It stays away with less motion, and while anyone records or has a warning.
+- That line and the one beside the light switch are only for the mood. They are about places,
+  weather and time, never about the call, encryption or who is here. A new one needs a security
+  review (`app/lib/interfaces/power/power_words.dart`).
+- Mouths, eyelids, the wave and the fan move only while someone in the call talks, as the fish of
+  the dive.
 
 ## When something is missing or wrong
 

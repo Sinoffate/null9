@@ -28,6 +28,7 @@ pub mod auth;
 mod away;
 mod batches;
 mod calls;
+mod cameras;
 mod certificates;
 mod challenges;
 mod channels;
@@ -67,6 +68,7 @@ mod servers;
 pub mod setup;
 mod sound;
 mod spacers;
+mod statuses;
 mod streams;
 mod talking;
 mod temporary;
@@ -107,11 +109,13 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
+    cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
+    idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
     security_keys: security_keys::SecurityKeys,
@@ -137,9 +141,11 @@ impl App {
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
+            idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
+            cameras: cameras::Cameras::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
@@ -184,6 +190,7 @@ pub async fn serve(
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
+        tokio::spawn(statuses::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -213,6 +220,7 @@ fn router(app: App) -> Router {
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
         .route("/me", get(accounts::me).patch(profiles::update))
+        .route("/me/status", put(statuses::set))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))
@@ -319,6 +327,10 @@ fn router(app: App) -> Router {
         .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),
+        )
+        .route(
+            "/channels/{channel}/call/members/{user}/camera-stop",
+            put(voice::stop_camera).delete(voice::allow_camera),
         )
         .route(
             "/channels/{channel}/call/members/{user}/removal",

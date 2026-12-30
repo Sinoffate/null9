@@ -37,24 +37,23 @@ List<Widget> callActions(
         ),
         child: Text(isMuted ? 'End mute for everyone' : 'Mute for everyone'),
       ),
-    if (channel.may('move_members')) ...[
-      if (isInCall && others.isNotEmpty)
-        SubmenuButton(
-          leadingIcon: const Icon(Icons.drive_file_move_outline),
-          menuChildren: [
-            for (final other in others)
-              MenuItemButton(
-                onPressed: () => attempt(
-                  context,
-                  session,
-                  () =>
-                      api.moveToCall(channel.id, userId, toChannelId: other.id),
-                ),
-                child: Text(other.name),
+    if (channel.may('move_members') && isInCall && others.isNotEmpty)
+      SubmenuButton(
+        leadingIcon: const Icon(Icons.drive_file_move_outline),
+        menuChildren: [
+          for (final other in others)
+            MenuItemButton(
+              onPressed: () => attempt(
+                context,
+                session,
+                () => api.moveToCall(channel.id, userId, toChannelId: other.id),
               ),
-          ],
-          child: const Text('Move to a voice channel'),
-        ),
+              child: Text(other.name),
+            ),
+        ],
+        child: const Text('Move to a voice channel'),
+      ),
+    if (channel.may('take_out_members'))
       MenuItemButton(
         leadingIcon: const Icon(Icons.call_end_outlined),
         onPressed: () {
@@ -80,7 +79,6 @@ List<Widget> callActions(
           isInCall ? 'Take out of the call' : 'Take out of ${channel.name}',
         ),
       ),
-    ],
   ];
 }
 
@@ -94,12 +92,14 @@ class CallLimits extends StatelessWidget {
 
   /// Whether the viewer moderates calls in [channel].
   static bool isFor(Channel channel) =>
-      channel.may('mute_members') || channel.may('move_members');
+      channel.may('mute_members') ||
+      channel.may('move_members') ||
+      channel.may('take_out_members');
 
   @override
   Widget build(BuildContext context) {
     final mayMute = channel.may('mute_members');
-    final mayMove = channel.may('move_members');
+    final mayLetIn = channel.may('take_out_members');
     if (!isFor(channel)) return const SizedBox.shrink();
     final callers = session.callers(channel.id);
     final api = session.api.permissions;
@@ -133,7 +133,7 @@ class CallLimits extends StatelessWidget {
                 ].join('. '),
                 control:
                     !session.outranks(Subject.person(limit.userId)) ||
-                        !(limit.isTakenOut ? mayMove : mayMute)
+                        !(limit.isTakenOut ? mayLetIn : mayMute)
                     ? const SizedBox.shrink()
                     : OutlinedButton(
                         onPressed: () async {

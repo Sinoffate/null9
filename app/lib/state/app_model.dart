@@ -6,6 +6,7 @@ import '../activity/game_sharing.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -96,6 +97,13 @@ class AppModel extends ChangeNotifier {
 
   /// What this device keeps, some of it about people.
   final Settings settings;
+
+  /// What stays off the screen while this person streams.
+  late final streamerMode = StreamerMode(
+    settings,
+    voice.calls,
+    addressOf: () => session?.address.toString(),
+  );
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -222,6 +230,14 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       games: games,
+      idleness: switch (idleTime) {
+        final read? => (
+          changes: settings,
+          isShared: () => settings.triesNext && settings.sharesIdle,
+          read: read,
+        ),
+        null => null,
+      },
     );
     opened.start();
   }
@@ -321,6 +337,7 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     session?.dispose();
+    streamerMode.dispose();
     super.dispose();
   }
 }

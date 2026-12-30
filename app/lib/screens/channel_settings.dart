@@ -147,30 +147,34 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
         action: 'Save',
         onAction: change == null ? null : () => _save(change),
         children: [
-          LabelledField(
-            label: 'Channel name',
-            controller: _name,
-            onChanged: (_) => setState(() {}),
-          ),
-          LabelledField(
-            label: 'What it is for',
-            controller: _topic,
-            onChanged: (_) => setState(() {}),
-          ),
-          ChannelLookPicker(
-            kind: channel.kind,
-            name: name.isEmpty ? channel.name : name,
-            value: _look,
-            onChanged: (look) => setState(() => _look = look),
-          ),
-          if (channel.kind == ChannelKind.voice) ...[
+          if (channel.may('manage_channels')) ...[
+            LabelledField(
+              label: 'Channel name',
+              controller: _name,
+              onChanged: (_) => setState(() {}),
+            ),
+            LabelledField(
+              label: 'What it is for',
+              controller: _topic,
+              onChanged: (_) => setState(() {}),
+            ),
+            ChannelLookPicker(
+              kind: channel.kind,
+              name: name.isEmpty ? channel.name : name,
+              value: _look,
+              onChanged: (look) => setState(() => _look = look),
+            ),
+          ],
+          if (channel.kind == ChannelKind.voice &&
+              channel.may('change_channel_sound')) ...[
             SoundPicker(
               value: _sound,
               onChanged: (sound) => setState(() => _sound = sound),
             ),
             const Muted('People in the call switch at once.'),
           ],
-          if (session.server?.groups.isNotEmpty ?? false)
+          if (channel.may('arrange_channels') &&
+              (session.server?.groups.isNotEmpty ?? false))
             _elsewhere(
               'Group',
               channel.groupId == null

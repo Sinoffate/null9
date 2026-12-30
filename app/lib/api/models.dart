@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
+import '../permissions/names.dart';
+import '../status/person_status.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -25,6 +27,8 @@ class Account {
     this.picture,
     this.joinSound,
     this.hasJoinSounds = true,
+    this.status = const PersonStatus(),
+    this.hasStatuses = true,
   });
 
   Account.fromJson(Json json)
@@ -35,7 +39,9 @@ class Account {
       about = json['about'] as String?,
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
-      hasJoinSounds = json.containsKey('join_sound');
+      hasJoinSounds = json.containsKey('join_sound'),
+      status = _statusIn(json),
+      hasStatuses = json.containsKey('status');
 
   final String id;
   final String username;
@@ -56,7 +62,31 @@ class Account {
 
   /// False for a server that is too old for those.
   final bool hasJoinSounds;
+
+  final PersonStatus status;
+
+  /// False for a server that is too old for those.
+  final bool hasStatuses;
+
+  Account withStatus(PersonStatus status) => Account(
+    id: id,
+    username: username,
+    displayName: displayName,
+    isAdmin: isAdmin,
+    about: about,
+    picture: picture,
+    joinSound: joinSound,
+    hasJoinSounds: hasJoinSounds,
+    status: status,
+    hasStatuses: hasStatuses,
+  );
 }
+
+/// Null, or nothing from an older server, says that they set none.
+PersonStatus _statusIn(Json json) => switch (json['status']) {
+  final Json status => PersonStatus.fromJson(status),
+  _ => const PersonStatus(),
+};
 
 /// What someone shows about themselves to people who share a server with them.
 class Profile {
@@ -147,6 +177,7 @@ class ServerDetails extends ServerSummary {
     this.away,
     this.knowsAway = true,
     this.maxViewers,
+    this.hasPermissionParts = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -172,6 +203,7 @@ class ServerDetails extends ServerSummary {
       },
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
+      hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       super.fromJson();
 
   final String? ownerId;
@@ -231,7 +263,37 @@ class ServerDetails extends ServerSummary {
   /// too old for that.
   final int? maxViewers;
 
-  ServerDetails withChannels(List<Channel> channels) => ServerDetails(
+  /// Whether the server knows the parts of the broad permissions.
+  final bool hasPermissionParts;
+
+  ServerDetails withChannels(List<Channel> channels) =>
+      _with(permissions: permissions, groups: groups, channels: channels);
+
+  /// This with what the person may do in the words of a server that knows the parts of the
+  /// broad permissions, so that nothing else has to tell the two apart.
+  ServerDetails get inParts => hasPermissionParts
+      ? this
+      : _with(
+          permissions: withParts(permissions),
+          groups: [
+            for (final group in groups)
+              Group(
+                id: group.id,
+                name: group.name,
+                permissions: withParts(group.permissions),
+              ),
+          ],
+          channels: [
+            for (final channel in channels)
+              channel._with(permissions: withParts(channel.permissions)),
+          ],
+        );
+
+  ServerDetails _with({
+    required Set<String> permissions,
+    required List<Group> groups,
+    required List<Channel> channels,
+  }) => ServerDetails(
     id: id,
     name: name,
     seq: seq,
@@ -250,6 +312,7 @@ class ServerDetails extends ServerSummary {
     away: away,
     knowsAway: knowsAway,
     maxViewers: maxViewers,
+    hasPermissionParts: hasPermissionParts,
   );
 }
 
@@ -477,7 +540,15 @@ class Channel implements ListRow {
 
   bool may(String permission) => permissions.contains(permission);
 
-  Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) => Channel(
+  Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
+      _with(readSeq: readSeq, unread: unread, mentions: mentions);
+
+  Channel _with({
+    int? readSeq,
+    int? unread,
+    int? mentions,
+    Set<String>? permissions,
+  }) => Channel(
     id: id,
     name: name,
     kind: kind,
@@ -491,10 +562,10 @@ class Channel implements ListRow {
     isMutedHere: isMutedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
-    unread: unread,
-    mentions: mentions,
+    unread: unread ?? this.unread,
+    mentions: mentions ?? this.mentions,
     sound: sound,
-    permissions: permissions,
+    permissions: permissions ?? this.permissions,
   );
 }
 
@@ -590,6 +661,7 @@ class Member {
     this.picture,
     this.joinSound,
     this.isJoinSoundOff = false,
+    this.status = const PersonStatus(),
   });
 
   Member.fromJson(Json json)
@@ -599,6 +671,7 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      status = _statusIn(json),
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -617,6 +690,8 @@ class Member {
   /// Whether a moderator turned it off on this server. The server tells only the person and
   /// those who could change it.
   final bool isJoinSoundOff;
+
+  final PersonStatus status;
 }
 
 /// One kind of reaction to a message.

@@ -65,6 +65,7 @@ permissions! {
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
     POKE = 45, "poke";
+    USE_CAMERA = 47, "use_camera";
     HANDLE_REPORTS = 49, "handle_reports";
 }
 
@@ -113,6 +114,7 @@ impl Permissions {
             | Self::CONNECT.0
             | Self::SPEAK.0
             | Self::WHISPER.0
+            | Self::USE_CAMERA.0
             | Self::SHARE_SCREEN.0
             | Self::START_STREAMS.0
             | Self::SHARE_SOUND.0
@@ -152,6 +154,7 @@ impl Permissions {
             | Self::WHISPER.0
             | Self::PRIORITY_SPEAKER.0
             | Self::RECORD_CALLS.0
+            | Self::USE_CAMERA.0
             | Self::SHARE_SCREEN.0
             | Self::START_STREAMS.0
             | Self::SHARE_SOUND.0
@@ -300,8 +303,12 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 47);
-        let everyone = Permissions::RECORD_CALLS | Permissions::USE_JOIN_SOUND | Permissions::POKE;
+        assert_eq!(Permissions::ALL.each().count(), 48);
+        // Cameras and pokes are new, and were never part of anything.
+        let everyone = Permissions::RECORD_CALLS
+            | Permissions::USE_JOIN_SOUND
+            | Permissions::USE_CAMERA
+            | Permissions::POKE;
         // Nobody gets this one until someone decides that they may read reports.
         let nobody = Permissions::HANDLE_REPORTS;
         let new = Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && *p != nobody);
