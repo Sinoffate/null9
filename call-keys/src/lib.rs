@@ -8,6 +8,7 @@
 //! screen. [`direct`] has the rules for conversations, as in `docs/direct-messages.md`, also
 //! for both sides.
 
+pub mod codes;
 mod device;
 pub mod direct;
 mod group;
