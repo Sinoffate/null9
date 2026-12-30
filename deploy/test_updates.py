@@ -2,8 +2,8 @@
 
   python3 -I deploy/test_updates.py
 
-It needs Docker, git and the ports that test.sh needs, and refuses to run where a server is
-set up. It signs its own versions with throwaway keys and serves them on this machine.
+It needs Docker 28, git, openssl, sudo or root, and the ports that test.sh needs, and refuses to
+run where a server is set up. It signs its own versions with throwaway keys and serves them on this machine.
 """
 
 import functools
@@ -23,9 +23,10 @@ from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parent
 ROOT = DEPLOY.parent
-sys.path.insert(0, str(ROOT / "release"))
+sys.path[:0] = [str(ROOT / "release"), str(DEPLOY)]
 
 import sign  # noqa: E402
+import test_spare  # noqa: E402
 
 PROJECT = "null9-test"
 UPDATER = "null9-updater-test"
@@ -34,7 +35,7 @@ GOOD = "0.3.0-test.7"
 BAD = "0.3.0-test.8"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "update", "backups", ".env", "settings.env", "compose.override.yaml")
+LEFT = ("secrets", "files", "update", "backups", "spare", ".env", "settings.env", "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 
@@ -202,6 +203,15 @@ def clean_up(saved):
     (DEPLOY / "from-the-update").unlink(missing_ok=True)
 
 
+def clean_up_spare(work):
+    if (work / "spare/.env").exists():
+        test_spare.Machine(work / "spare", test_spare.SPARE).compose("down", "--volumes", ok=False)
+    test_spare.network_tool("link", "del", test_spare.INTERFACE, ok=False)
+    # Some of it belongs to root.
+    subprocess.run(["docker", "run", "--rm", "-v", f"{work}:/work", "--entrypoint", "rm", UPDATER, "-rf", "/work/spare"],
+                   capture_output=True, check=False)
+
+
 def main(work):
     versions = Versions(work / "web")
     changelog = ROOT / "app/CHANGELOG.md"
@@ -314,6 +324,20 @@ def main(work):
     refused("a version without a signature is refused", "not-trusted")
     check("the server ran all the while", server.ask("GET", "/servers")[0]["name"] == "Kept")
 
+    # From here on, the server has a spare, which follows through all of the updates.
+    folder = work / "spare"
+    shutil.copytree(DEPLOY, folder, ignore=shutil.ignore_patterns(*LEFT))
+    main_machine, spare = test_spare.Machine(DEPLOY, PROJECT), test_spare.Machine(folder, test_spare.SPARE)
+    spare("./setup.sh", "localhost", "203.0.113.5")
+    test_spare.make_private_network()
+    test_spare.join(main_machine, spare)
+    keeps_override()
+
+    def still_follows():
+        test_spare.wait_for("the spare still follows", lambda: spare("./spare.sh", "status", ok=False).returncode == 0)
+        names = spare.sql("SELECT string_agg(name, ' ') FROM servers")
+        check("and has what the main has", names == database("-d", "null9", "-c", "SELECT string_agg(name, ' ') FROM servers"), names)
+
     kept = (DEPLOY / "app-updates.sh").read_bytes()
     keys = (DEPLOY / "secrets/two-factor-key").read_text()
     versions.add(GOOD, good)
@@ -324,6 +348,7 @@ def main(work):
     check("nobody has to sign in again, and all is there", server.ask("GET", "/servers")[0]["name"] == "Kept")
     check("the server knows its version", server.ask("GET", "/version")["version"] == GOOD)
     keeps_override()
+    still_follows()
     said = (DEPLOY / "from-the-update").read_text()
     check("the new setup.sh reaches neither Docker nor the helper", said == "ran\n", said)
     check("the owner's settings, keys and helper stay", (DEPLOY / "app-updates.sh").read_bytes() == kept and
@@ -357,6 +382,7 @@ def main(work):
         devices = database("-c", "SELECT count(*) FROM direct_devices WHERE device_key = 'kept'")
         check("private messages are back too", devices == "1", devices)
         keeps_override()
+        still_follows()
 
     is_back("a version that does not start is undone", update(server), "did-not-start")
     helper = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
@@ -392,8 +418,8 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "clear-files.sh", "compose.yaml", "database-setup.sh", "livekit.yaml", "restore.sh",
-            "setup.sh")))
+            "Caddyfile", "clear-files.sh", "compose.yaml", "compose.spare-copy.yaml", "compose.spare-main.yaml",
+            "database-setup.sh", "livekit.yaml", "restore.sh", "setup.sh", "spare-parts.sh", "spare.sh")))
     }
     with tempfile.TemporaryDirectory() as temporary:
         SECRET = Path(temporary) / "secret"
@@ -408,5 +434,6 @@ if __name__ == "__main__":
                     subprocess.run(["docker", "logs", "--tail", "60", name], check=False)
             raise
         finally:
+            clean_up_spare(Path(temporary))
             clean_up(kept_files)
     print("All good.")

@@ -33,6 +33,8 @@ python3 -I scripts/test_review_comments.py
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
 python3 -I deploy/test_updates.py
+# The same, as root. It also needs openssl.
+python3 -I deploy/test_spare.py
 # After a change in tests/media/. Set up first, as its README says.
 (cd tests/media && .venv/bin/python -m unittest)
 # After a change in release/. Needs minisign, apksigner, keytool and the files from an

@@ -32,6 +32,7 @@ deploy/settings.env
 deploy/compose.override.*
 deploy/files/
 deploy/backups/
+deploy/spare/
 deploy/update/
 deploy/updater/test-keys/
 *.backup

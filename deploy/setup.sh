@@ -139,6 +139,8 @@ NULL9_VISITORS=private_ranges
 EOF
     echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
 fi
+# What spare.sh turned on, if anything.
+[ ! -s spare/settings ] || ./spare.sh settings >> .env
 
 # What people see before they make an account. The answers go into the owner's own
 # settings, which nothing else here changes.

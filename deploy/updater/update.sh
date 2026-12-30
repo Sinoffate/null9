@@ -148,7 +148,10 @@ fetch() {
     docker load -q -i "$work/new/image.tar" >&2 || return 1
     [ "$(label "null9-server:$version")" = "$version" ] || return 1
     problem=download
-    sed -n 's/^ *image: \([^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$work/new/deploy/compose.yaml" > "$work/images"
+    set -- "$work/new/deploy/compose.yaml"
+    # What a server with spares runs besides. See spare.sh.
+    [ ! -s "$dir/spare/settings" ] || set -- "$@" "$work/new/deploy/compose.spare-main.yaml"
+    sed -n 's/^ *image: \([^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$@" | sort -u > "$work/images"
     while read -r other; do
         docker image inspect "$other" > /dev/null 2>&1 || docker pull -q "$other" < /dev/null >&2 || return 1
     done < "$work/images"
@@ -204,6 +207,12 @@ start_database() {
     return 1
 }
 start_all_but_proxy() { start_database && start livekit server; }
+# The tunnel for spares, if there are any. The server is well without it.
+start_spare_parts() {
+    parts=$(compose config --services | grep '^spare-')
+    # shellcheck disable=SC2086 # One word for each.
+    [ -z "$parts" ] || start $parts || log "the parts for spares did not start"
+}
 stop_all_but_database() { compose stop caddy livekit server >&2; }
 
 # Remembers how far an update got, also when the machine stops. No file means that none is
@@ -262,6 +271,7 @@ install() {
 
 finish() {
     if start caddy; then
+        start_spare_parts
         clear_work
         docker image rm "null9-server:$version" > /dev/null 2>&1
         tell "done"
@@ -293,6 +303,7 @@ undo() {
     fi
     start_all_but_proxy && is_well || return 1
     phase undone && start caddy || return 1
+    start_spare_parts
     in_database psql -qU postgres -c "DROP DATABASE IF EXISTS null9_replaced" < /dev/null >&2
     return 0
 }

@@ -519,6 +519,131 @@ though call encryption is designed to keep the sound from them.
 To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
+### Keep a copy on a second machine
+
+A second machine, the **spare**, can follow your server all the time: accounts, messages, shared
+files and the keys that sign-ins need. If your server breaks, nothing but the last seconds is gone.
+**The spare can't take over yet.** That comes with
+[a later version](https://github.com/Sinoffate/null9/issues/745). Until then it only keeps the copy.
+
+**First, know what you hand over:**
+
+- **Whoever has the spare can read everything that your server can:** messages in channels, shared
+  files, password hashes and the keys of authenticator apps. They can't hear calls or read private
+  messages. So use a machine that only you, or someone you trust as much, controls. Encrypt its disk
+  if it stands in someone else's home. Tell your members that there is a copy.
+- **It is no backup.** A mistake is on the spare within seconds, and what people delete is gone there
+  within a minute. Keep [making backups](#back-up-and-restore).
+
+What you need:
+
+- A second Linux machine with the same kind of processor and at least as much disk space, with no
+  Null9 server on it.
+- Docker 28 or newer on both. `docker version` shows it. Unraid has it since 7.2.5.
+- A private network between the two, such as [Tailscale](https://tailscale.com/) or WireGuard, on the
+  machines themselves and not in containers. Two machines in the same home can use their local
+  addresses. `spare.sh` refuses public addresses.
+- If your server has a firewall, let the other machine reach its private address on TCP ports 7885 to
+  7887. Never forward these in the router.
+
+#### Add a spare
+
+Run everything as root, or with `sudo`. On Unraid, the folder is `/mnt/user/appdata/null9/deploy`.
+
+**1. Update your server,** with the [steps for updating](#update).
+
+**2. Get Null9 on the second machine,** in the same version, but don't start it. Give `setup.sh` the name
+of **your server**, and the public address of **the second machine**. If your server has `--proxy-port`, use
+it here too.
+
+On Ubuntu or Arch, [install Docker](#install-docker), then:
+
+```sh
+git clone https://github.com/Sinoffate/null9.git
+cd null9/deploy
+./setup.sh voice.example.org 203.0.113.9
+docker compose build server
+```
+
+On Unraid, with **Compose Manager Plus** installed:
+
+```sh
+mkdir -p /mnt/user/appdata/null9
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+docker build -t null9-server -f server/Dockerfile .
+cd deploy
+./setup.sh --proxy-port 8480 voice.example.org 203.0.113.9
+```
+
+Leave out the `docker compose up -d` that `setup.sh` speaks of, and ignore its setup code.
+
+**3. On your server,** go to its `deploy` folder and ask for a code. It finds Tailscale by itself. For any
+other private network, add the address that your server has in it, such as `./spare.sh add 10.8.0.1`:
+
+```sh
+./spare.sh add
+```
+
+The first time, the server is away for a few seconds. Leave the window open.
+
+**4. On the second machine,** in its `deploy` folder, run this and paste the code:
+
+```sh
+./spare.sh join
+```
+
+Both machines now show a fingerprint. **Compare them, and type `yes` on your server only if they are the
+same.** Then the second machine copies everything and says when it is done. The code works once, for 15
+minutes. Don't send it to anyone.
+
+**5. Look now and then** whether the copy is fresh, on either machine:
+
+```sh
+./spare.sh status
+```
+
+#### Look after a spare
+
+- **If the spare is away,** your server goes on without waiting for it. `status` says so, and so does
+  `docker compose logs spare-beat` after an hour and again after a day. The app doesn't yet.
+- **After 7 days, or 5 GB of changes,** your server stops keeping what the spare missed, so that its own
+  disk can't fill up. Then run `./spare.sh copy` on the spare, which copies everything again.
+- **Update the spare first,** then your server. On Unraid, do steps 2 to 4 of
+  [Update on Unraid](#update-on-unraid) on the spare, with the addresses from above. On other machines, run
+  `git pull`, `setup.sh` with those addresses, `docker compose build server` and then
+  `docker compose up -d --force-recreate`. None of that starts a server there. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
+  more after you update by hand to this version, so that it also restarts the tunnel.
+- **After a new main version of PostgreSQL,** run `./spare.sh copy` on the spare.
+- **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
+- **If the private address of your server changes,** remove the spare and add it again.
+
+#### Remove a spare
+
+On your server, with the number that `./spare.sh status` shows:
+
+```sh
+./spare.sh remove 2
+```
+
+It shuts the spare out and replaces the keys that it had. The server is away for a few seconds, and nobody has
+to sign in again.
+
+- **Save the new `secrets/two-factor-key`** as you did with the first one. Keep the old one with the backups you
+  made before, because they need it.
+- **Other spares need the new keys.** The command says what to run.
+- **The copy is still on the old machine.** Erase it there, in its `deploy` folder:
+
+  ```sh
+  docker compose down --volumes
+  cd ../.. && rm -r null9
+  ```
+
+  That deletes the files, but they can stay readable on the disk for a while. Before you sell the machine or
+  give it away, erase the whole disk.
+- **If someone else has the machine now,** ask everyone to change their password and to set up their authenticator
+  app again.
+
 ## What runs
 
 | Part | Why | Licence |
@@ -530,7 +655,9 @@ To replace the other keys, delete everything in `deploy/secrets/` but `two-facto
 
 LiveKit has to know the machine's real addresses, so the servers use the machine's
 own network. The database has no network at all: only the Null9 server can reach it,
-through a shared folder. The [update helper](#update-from-the-app) runs only if you turn it on.
+through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it also has an inner network with
+only a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
+licence, lets in only your spares, and the database lets them do nothing but copy. The [update helper](#update-from-the-app) runs only if you turn it on.
 LiveKit's admin API is reachable only from the machine
 itself. Logs leave out access tokens, but they do contain the network addresses of
 callers. Callers can see the server's private network address as well as its public
@@ -547,3 +674,6 @@ short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
 refuses to run while a Null9 server is set up in that folder or running on the machine.
 The test also needs Python 3, which a server does not.
+
+`deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with two servers on one machine.
+Run it as root: `python3 -I deploy/test_spare.py`.

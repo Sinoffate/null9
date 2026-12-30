@@ -97,7 +97,7 @@ impl Config {
             })
             .transpose()?;
         let about = About::read(setting)?;
-        let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
+        let two_factor_key = two_factor_key()?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
         Ok(Self {
@@ -126,15 +126,25 @@ pub fn database_url() -> Result<String> {
     setting("DATABASE_URL")?.ok_or_else(|| "Set DATABASE_URL or DATABASE_URL_FILE".into())
 }
 
+/// Protects the keys of authenticator apps in the database.
+pub fn two_factor_key() -> Result<Option<[u8; 32]>> {
+    key("NULL9_TWO_FACTOR_KEY")
+}
+
 fn key(name: &str) -> Result<Option<[u8; 32]>> {
     let Some(value) = setting(name)? else { return Ok(None) };
+    let key = read_key(&value);
+    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
+}
+
+/// A key as 64 hexadecimal digits.
+pub fn read_key(value: &str) -> Option<[u8; 32]> {
     let digits = value.as_bytes().chunks(2).map(|pair| {
         let pair = str::from_utf8(pair).ok().filter(|_| pair.iter().all(u8::is_ascii_hexdigit))?;
         u8::from_str_radix(pair, 16).ok()
     });
     let key = digits.collect::<Option<Vec<u8>>>().filter(|_| value.len() == 64);
-    let key = key.and_then(|key| key.try_into().ok());
-    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
+    key?.try_into().ok()
 }
 
 fn amount(name: &str, default: i64) -> Result<i64> {
