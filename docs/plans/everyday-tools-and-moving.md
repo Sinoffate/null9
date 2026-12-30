@@ -9,10 +9,10 @@ Eight features that the project owner picked on 30 December 2026. They follow th
 | | [Mark what was decided](#mark-what-was-decided) | Small | Nothing |
 | | [Find a time](#find-a-time) | Medium | [Events](https://github.com/Sinoffate/null9/issues/552) and [times for everyone](https://github.com/Sinoffate/null9/issues/606) |
 | **Work together** | [Forms for a channel](#forms-for-a-channel) | Medium | Nothing |
-| | [Take a channel with you](#take-a-channel-with-you) | Medium | A check by `security-engineer` |
+| | [Take a channel with you](#take-a-channel-with-you) | Medium | A trial of the pages in three browsers |
 | | [Find words inside pictures](#find-words-inside-pictures) | Large | A trial of two libraries |
 | **A safe home** | [Try an update first](#try-an-update-first) | Medium for step 1, large for step 2 | A security design for step 2 |
-| | [Move the server to another machine](#move-the-server-to-another-machine) | Medium | A security design |
+| | [Move the server to another machine](#move-the-server-to-another-machine) | Medium | A security design, and [taking over with a spare](https://github.com/Sinoffate/null9/issues/745) |
 
 We suggest this order: the first two and step 1 of "Try an update first" can start at once. The others follow as soon as what they need is there. In the app, all of it stays behind the switch for
 [what comes after 0.5.0](https://github.com/Sinoffate/null9/issues/603) until 0.5.0 is out.
@@ -79,10 +79,10 @@ We suggest this order: the first two and step 1 of "Try an update first" can sta
 - **What it does:** "Save a copy" in the settings of a channel makes a folder with pages for any browser: messages by month, threads, names, pictures, files, pins and decisions. A search over the pages is the browser's own.
 - **It is made on the person's device,** with what that person can read, and lands where they choose. The server makes no file.
 - **First it says** how many messages and how much space, and lets the person pick a time span and leave out large files. It can be stopped and goes on later.
-- **The pages are harmless:** no scripts, nothing from the internet, and all text is shown as text. Shared files get safe names, and one that a browser would run, such as a web page, is only offered to save.
-- **Who may:** a new permission, at first only for the owner and administrators. The channel then says "Ann saved a copy of this channel", and so does the log.
+- **The pages are harmless:** no scripts, nothing from the internet, and all text is shown as text. Pictures, sound and video show if the app knows their kind by their content. Every other shared file gets `.saved` added to its name, so that a double click runs nothing.
+- **Who may:** a new permission, at first only for the owner and administrators. The channel first says "Ann saved a copy of this channel", and so does the log. Only then does the app save.
 - **That is a promise of our app, not a lock.** Whoever can read a channel can also copy it by hand or with a changed app. The screen for the permission says so.
-- **What is deleted later stays in the copy.** The app says that before. The first page says who made it and when.
+- **What is deleted later stays in the copy.** The app says that before. [Spoilers](chat-and-hosting.md#spoilers) stay covered. The first page says who made it and when.
 - **Not the same as [a copy of a person's own data](https://github.com/Sinoffate/null9/issues/170),** which holds nothing by others.
 - **Left out:** private messages at first, reading a copy back in, and copies by schedule. [Backups](host-and-tools.md#backups-that-test-themselves) are for that.
 
@@ -92,9 +92,9 @@ We suggest this order: the first two and step 1 of "Try an update first" can sta
 
 - **What it does:** while someone adds a picture, their own device reads the words in it. Search then finds the picture, marked "Found in a picture".
 - **Exactly the picture that is sent is read,** after marking up. What someone covered up isn't in the text.
-- **The person can look:** "Words in this picture" shows them before sending, and takes them out with one press. A setting turns it off for good.
+- **The person sees them before sending,** under "Words in this picture", and takes them out with one press. That matters, because a password in a screenshot can now be found by a search. A setting turns it off for good.
 - **The words go with the picture.** In a channel the server gets them, as it gets the picture. In a private message they are inside the sealed message, and only the devices of these people search them.
-- **They are never shown as something that the person wrote.** Machines misread, and a changed app could send other words. A hidden [spoiler](chat-and-hosting.md#spoilers) stays hidden in the results.
+- **They are only for search and screen readers,** and never notify anyone, become a link or go to [the host's AI](host-and-tools.md#ask-your-own-ai). Machines misread, and a changed app could send other words, so a search always shows the picture itself. A hidden [spoiler](chat-and-hosting.md#spoilers) stays hidden in the results.
 - **A screen reader** can read them out as "Words in this picture".
 - **It must not slow down sending.** If reading takes longer than 3 seconds, the picture goes without.
 - **They go with the picture** when it is deleted.
@@ -120,17 +120,17 @@ We suggest this order: the first two and step 1 of "Try an update first" can sta
 - **What it does:** before an update from the app stops anything, the new version starts on a copy of the database, out of sight. If it doesn't, the update ends there, and nobody noticed anything.
 - **Why first:** today the server learns that only after it went away, and then goes back. Going back works, but everyone is thrown out for it.
 - **It says how long** the change of the database took on the copy, so the notice about the restart can say how long the server will be away.
-- **It uses what the [weekly test of backups](../self-hosting.md#back-up-every-night) already does:** a database of its own, without network, thrown away afterwards.
+- **It uses what the [weekly test of backups](../self-hosting.md#back-up-every-night) already does:** a database of its own, without network and without the server's real keys, thrown away afterwards.
 - **It needs room** for a second copy of the database. If there isn't enough, the app says so and asks whether to go on without the test.
 - **The [helper](../decisions/0012-server-updates-from-the-app.md) does it,** with the signed version only. So a host has to turn the helper on again once to get this. For updates by hand there is a command.
 
 ### Step 2: look around
 
 - **What it does:** "Try it first" keeps that copy running for two hours. The host opens it in the app, in a frame that says "This is a copy", and looks around in the channels and settings.
-- **Only people who host may enter.** The copy starts without anyone's sign-in, without private messages and without calls.
-- **It does nothing to the outside:** no notices to phones, no feeds, no AI, no links to other servers. Shared files can be read and not changed.
-- **"Switch over"** is an ordinary update of the real server. The copy is thrown away, and with it whatever was tried in it. Nothing is mixed.
-- **How the host reaches the copy safely is open,** so `security-engineer` designs that first. The new version would stand on the internet with real data.
+- **Nobody signs in to the copy.** The host confirms on the real server, with password and second step as for an update, and the app gets in with a code for one use. The copy shows only what that person may see on the real server.
+- **It can only be read,** and has no sign-ins, private messages or calls in it. It does nothing to the outside: no notices to phones, no feeds, no AI, no links to other servers.
+- **"Switch over"** is an ordinary update of the real server. The copy is thrown away.
+- **It needs a security design first,** because a new version would stand on the internet with real data.
 - **If step 1 turns out to be enough,** we would stop there and ask the owner.
 
 **Left out:** trying a version that isn't signed, and members trying it too.
@@ -139,18 +139,24 @@ We suggest this order: the first two and step 1 of "Try an update first" can sta
 
 **Done when:** a group's server stands on another machine within an hour, with the same address, and nobody had to sign in again.
 
-- **What it does:** one command on the old machine packs everything into one locked file. One command on the new one opens it. Then the address is pointed to the new machine.
+- **What it does:** one command on the new machine gets it ready, one on the old machine packs everything into one locked file, and one on the new machine opens it. Then the address is pointed to the new machine.
 - **What is in it:** the database, shared files, settings, and the keys that sign-ins and authenticator apps depend on. The keys of calls stay out, and calls end.
-- **The lock:** [age](https://github.com/FiloSottile/age), a format for locked files that others look after. The machine makes a long code and shows it once. Without the code the file is worthless, also to the host.
+- **The lock:** [age](https://github.com/FiloSottile/age), a format for locked files that others look after. There is no password to lose: the new machine makes a key, and the file is locked for that machine alone. Both show a short check to compare. The key is deleted once the move worked, so an old file opens nowhere. A file older than a day is refused.
 - **The old server stops before it packs,** and stays off. Otherwise people would write on both, and someone who was removed on one could still be in on the other. The command says how long it will take before it stops anything.
-- **Changed your mind?** One command turns the old server on again. The file must not be opened after that, and the command says so. What happens with an old file is part of the security design.
+- **It can't come back by accident,** such as after a power cut. It has a mark that the Null9 server checks itself, and the new one counts as a planned takeover, as with a [spare server](../spare-server.md). That is why this waits for it.
+- **Changed your mind?** One command turns the old server on again, as long as the new one was never opened.
 - **Only on the machines,** never in the app. Otherwise someone who takes over an administrator's account could carry everything away.
 - **The same address** means that apps find it by themselves. With a new address, people type it once, and [security keys](../security-model.md#security-keys) have to be added again, because they are bound to the name.
 - **Another kind of processor is fine,** and so is a newer version of Null9 on the new machine. An older one is refused.
-- **It checks before it trusts:** every file has a checksum, and the new server starts only when all is there. Until then the old one can go on.
+- **It checks before it trusts:** every file has a checksum, and the new server starts only when all is there. Until then the old one can be turned on again.
 - **The guide has the steps** for Ubuntu and Unraid, from the first command to erasing the old machine, and what to do with the file afterwards.
 - **Not the same as a [spare server](chat-and-hosting.md#a-spare-server).** That one follows all the time and needs both machines at once. Someone who has one doesn't need the file. The two share their list of what may be copied.
 - **Left out:** moving only one group out of a server with several.
+
+## What needs a security design
+
+`security-engineer` looked at this plan early. "Move the server" and step 2 of "Try an update first" each need a design of their own. For the other two that touch
+private data, saving a channel and words in pictures, the rules above are enough.
 
 ## Choices that the owner may want to change
 
