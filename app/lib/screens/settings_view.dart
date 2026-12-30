@@ -123,11 +123,12 @@ final settingsPages = [
   SettingsPage(
     'Notifications',
     Icons.notifications_outlined,
-    (_, session, notifications) => NotificationsPage(
+    (settings, session, notifications) => NotificationsPage(
       store: notifications.store,
       working: notifications.working,
       phone: notifications.phone,
       servers: {for (final server in session.servers) server.id: server.name},
+      findFollowed: settings.triesLater ? session.findPerson : null,
     ),
   ),
   SettingsPage(

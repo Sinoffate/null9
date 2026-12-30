@@ -261,7 +261,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
-      connectQuiet: (_, _) => FakeLive().connect(),
+      connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(

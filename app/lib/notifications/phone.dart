@@ -132,6 +132,8 @@ class AndroidPhone implements Phone, SystemNotices {
       'body': notice.body,
       'alerts': notice.alerts,
       'isPrivate': notice.isPrivate,
+      'hiddenTitle': notice.hiddenTitle,
+      'lockedBody': notice.lockedBody,
     });
     if (!isAllowed!) throw StateError('The person turned notifications off.');
   }

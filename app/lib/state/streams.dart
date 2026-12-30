@@ -133,18 +133,25 @@ class Streams extends ChangeNotifier {
   /// The one that this device's share in a call is.
   String? _sharedId;
 
+  /// Whether to tell followers of the next share in a call. It is chosen for each share, so
+  /// that nobody is told by habit.
+  bool tellsFollowersOfShare = false;
+
   bool isOnThisDevice(Message stream) =>
       _streaming.state.value.streamId == stream.id || _sharedId == stream.id;
 
   /// Says that this device shares in the call of [channelId] from now on, so that the share
   /// is on the streams page and has a chat. Null if the server does not take that.
   Future<CallStream?> beginInCall(String serverId, String channelId) async {
+    final tellFollowers = tellsFollowersOfShare;
+    tellsFollowersOfShare = false;
     final Message made;
     try {
       final started = await _api.startStream(
         channelId,
         title: '',
         nonce: PendingMessage.newNonce(),
+        tellFollowers: tellFollowers,
       );
       made = started.message;
     } on ApiException {
@@ -180,8 +187,15 @@ class Streams extends ChangeNotifier {
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
+    bool tellFollowers = false,
   }) async {
-    final server = _StreamServer(this, serverId, channelId, title);
+    final server = _StreamServer(
+      this,
+      serverId,
+      channelId,
+      title,
+      tellFollowers: tellFollowers,
+    );
     await _streaming.start(
       source,
       server: server,
@@ -239,11 +253,18 @@ class Streams extends ChangeNotifier {
 
 /// One stream of this device, on its way to the server.
 class _StreamServer implements StreamServer {
-  _StreamServer(this._streams, this._serverId, this.channelId, this._title);
+  _StreamServer(
+    this._streams,
+    this._serverId,
+    this.channelId,
+    this._title, {
+    required this._tellFollowers,
+  });
 
   final Streams _streams;
   final String _serverId;
   final String _title;
+  final bool _tellFollowers;
   final _nonce = PendingMessage.newNonce();
   Message? stream;
 
@@ -258,6 +279,7 @@ class _StreamServer implements StreamServer {
         channelId,
         title: _title,
         nonce: _nonce,
+        tellFollowers: _tellFollowers,
       );
     } on ApiException catch (error) {
       throw CallException(error.message);

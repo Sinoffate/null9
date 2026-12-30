@@ -22,7 +22,13 @@ import io.flutter.plugin.common.MethodChannel
  * names or text, and puts those back when it is unlocked.
  */
 class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
-    private class Shown(val title: String, val text: String, val isPrivate: Boolean)
+    private class Shown(
+        val title: String,
+        val text: String,
+        val isPrivate: Boolean,
+        val hiddenTitle: String?,
+        val lockedText: String,
+    )
 
     private val channel = MethodChannel(messenger, "null9/notices")
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -61,10 +67,13 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         when (call.method) {
             "show" -> {
                 val id = call.argument<Int>("id")!!
+                val text = call.argument<String>("body")!!
                 shown[id] = Shown(
                     call.argument("title")!!,
-                    call.argument("body")!!,
+                    text,
                     call.argument("isPrivate")!!,
+                    call.argument("hiddenTitle"),
+                    call.argument("lockedBody") ?: text,
                 )
                 post(id, alerts = call.argument("alerts")!!)
             }
@@ -100,16 +109,18 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
 
     private fun post(id: Int, alerts: Boolean) {
         val notice = shown[id]!!
-        val hidden = builder(alerts).setContentTitle(context.getString(R.string.new_message))
+        val hidden = builder(alerts)
+            .setContentTitle(notice.hiddenTitle ?: context.getString(R.string.new_message))
         // Android may not have said yet that the phone was locked. Only [onScreen] may change
         // [isLocked], because it then also hides the notifications from before.
         val locked = isLocked || keyguard.isKeyguardLocked
         val hides = hidesWhenLocked && notice.isPrivate
         if (locked && hides) return manager.notify(id, finish(hidden, id))
+        val text = if (locked) notice.lockedText else notice.text
         val builder = builder(alerts)
             .setContentTitle(notice.title)
-            .setContentText(notice.text)
-            .setStyle(Notification.BigTextStyle().bigText(notice.text))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
         if (hides) {
             builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden.build())
         } else {

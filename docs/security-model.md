@@ -342,7 +342,8 @@ in the app uses it yet.
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages and no pokes. A person can also keep this
+could misuse, and shows no notifications of messages, no pokes and not that
+[someone went live](server-api.md#following-someones-streams). A person can also keep this
 on, for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
@@ -354,6 +355,8 @@ on, for streaming with another program, or turn it off.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.
+- **People going live** can be turned on for streamer mode. It then says "Someone you follow is
+  live", never who, where or what. This also holds for someone who shows messages there.
 - **The sign-in screen** hides only passwords, because people have to see which server they
   type in.
 - It changes nothing for anyone else, and the server is not told.
@@ -446,8 +449,9 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message, without names or text. The person can
-  choose to show them.
+- A locked phone shows that there is a new message, or that someone they follow is live,
+  without names or text. The person can choose to show them. The title of a stream never
+  shows there.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 

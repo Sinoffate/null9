@@ -19,6 +19,13 @@ import '../fake_voice.dart';
 import 'fake_notices.dart';
 import 'fake_phone.dart';
 
+Json _stream(int seq, {String title = 'The last boss'}) => {
+  ..._notice(seq, body: title),
+  'channel_id': 'workshop',
+  'channel_name': 'Workshop',
+  'is_stream': true,
+};
+
 Json _notice(int seq, {String body = 'Dinner?', String? thread}) => {
   'message_id': 'message-$seq',
   'server_id': 's1',
@@ -43,6 +50,7 @@ void main() {
   late FakeSessionStore store;
   late Settings device;
   late AppModel app;
+  late bool asksForStreams;
 
   Future<void> go(AppLifecycleState state) async {
     binding.handleAppLifecycleStateChanged(state);
@@ -81,7 +89,10 @@ void main() {
       device: device,
       system: system,
       phone: phone,
-      connectQuiet: (_, _) => quiet.connect(),
+      connectQuiet: (_, _, {required withStreams}) {
+        asksForStreams = withStreams;
+        return quiet.connect();
+      },
     );
     addTearDown(() {
       notifications.dispose();
@@ -169,6 +180,38 @@ void main() {
     expect(system.visible.values.single.body, 'Sent a file');
     await show([]);
     expect(system.visible, isEmpty);
+  });
+
+  group('someone who went live', () {
+    test('is asked for only with the switch for later', () async {
+      await start();
+      await go(AppLifecycleState.paused);
+      expect(asksForStreams, isFalse);
+      await go(AppLifecycleState.resumed);
+      device
+        ..isTestVersion = true
+        ..triesLater = true;
+      await go(AppLifecycleState.paused);
+      expect(asksForStreams, isTrue);
+    });
+
+    test('has a notice for each stream, also in one channel', () async {
+      await start();
+      await go(AppLifecycleState.paused);
+      await show([_stream(1002, title: ''), _stream(1001)]);
+      expect(system.visible, hasLength(2));
+      final notice = system.visible.values.first;
+      expect(notice.title, 'Ben is live');
+      expect(notice.body, 'The last boss. In Workshop');
+      expect(notice.isPrivate, isTrue);
+      expect(notice.hiddenTitle, 'Someone you follow is live');
+      expect(notice.lockedBody, 'In Workshop');
+      expect(system.visible.values.last.body, 'In Workshop');
+      await show([_stream(1002, title: '')]);
+      expect(system.visible, hasLength(1));
+      await show([]);
+      expect(system.visible, isEmpty);
+    });
   });
 
   test('an older message comes back without a sound', () async {

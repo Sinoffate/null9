@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
-import '../api/server_address.dart';
+import '../live_alerts/live_card.dart';
+import '../live_alerts/live_follows.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -28,11 +30,10 @@ class AppNotifications {
     required Settings device,
     SystemNotices? system,
     this._phone,
-    Future<LiveSocket> Function(ServerAddress address, String token)
-        connectQuiet =
-        connectQuiet,
+    QuietConnect connectQuiet = connectQuiet,
     this._isInFront = _isAppInFront,
   }) : _store = ServerNotificationSettings(device) {
+    follows = LiveFollows(_store, device);
     if (system != null) {
       _notifier = Notifier(
         system: system,
@@ -43,7 +44,10 @@ class AppNotifications {
           arrival.message.body,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
-        isHeldBack: () => _app.streamerMode.holdsBack,
+        isHeldBack: (arrival) => arrival.isStream
+            ? _app.streamerMode.holdsLive
+            : _app.streamerMode.holdsBack,
+        namesNobody: () => _app.streamerMode.isOn,
       );
       unawaited(_notifier!.start());
       if (_phone case final phone?) {
@@ -102,6 +106,19 @@ class AppNotifications {
 
   NotificationSettingsStore get store => _store;
 
+  /// Whose streams the person hears about.
+  late final LiveFollows follows;
+
+  /// Who went live just now, for a card in Null9. The newest is last.
+  ValueListenable<List<LiveNews>> get liveNews => _liveNews;
+  final _liveNews = ValueNotifier(const <LiveNews>[]);
+  static const _mostCards = 3;
+
+  void closeLive(LiveNews news) => _liveNews.value = [
+    for (final other in _liveNews.value)
+      if (other != news) other,
+  ];
+
   /// Whether the system shows notifications. Null where the app has none yet.
   ValueListenable<bool>? get working => _notifier?.working;
 
@@ -123,6 +140,7 @@ class AppNotifications {
     _asksStillThere = false;
     _waiting.clear();
     _unopened = null;
+    _liveNews.value = const [];
     if (_session != null) unawaited(_notifier?.clearAll());
     _session = session;
     _store.use(session?.api);
@@ -133,6 +151,7 @@ class AppNotifications {
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
+      session.liveStarts.listen(_onLive),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.reads.listen((mark) => notifier.read(mark.id, mark.seq)),
@@ -149,9 +168,13 @@ class AppNotifications {
   }
 
   void _onStreamerMode() {
-    if (!_app.streamerMode.holdsBack) return;
+    if (!_app.streamerMode.isOn) return;
+    _liveNews.value = [
+      for (final news in _liveNews.value)
+        if (!news.isNamed && !_app.streamerMode.holdsLive) news,
+    ];
     unawaited(_notifier?.hold());
-    unawaited(_notifier?.clearPoke());
+    if (_app.streamerMode.holdsBack) unawaited(_notifier?.clearPoke());
   }
 
   /// Tells someone who is looking at another app that nobody hears them any more.
@@ -218,6 +241,32 @@ class AppNotifications {
     unawaited(_notifier?.poked(poke.name, poke.message));
   }
 
+  /// Says that someone went live, in Null9 while the person looks at it.
+  Future<void> _onLive(ArrivedMessage stream) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session) return;
+    if (!_isInFront()) {
+      if (phone?.isOn == false) return;
+      return _notifier?.arrived(stream);
+    }
+    final settings = _store.settings.value;
+    final level = settings.levelFor(
+      serverId: stream.serverId,
+      channelId: stream.channel.id,
+    );
+    if (settings.doNotDisturb ||
+        level == NotifyLevel.nothing ||
+        _app.streamerMode.holdsLive) {
+      return;
+    }
+    final all = [
+      ..._liveNews.value,
+      LiveNews(stream, isNamed: !_app.streamerMode.isOn),
+    ];
+    _liveNews.value = all.sublist(max(0, all.length - _mostCards));
+  }
+
   /// The person closed the window about their pokes.
   void pokesSeen() => unawaited(_notifier?.clearPoke());
 
@@ -243,6 +292,8 @@ class AppNotifications {
       unawaited(subscription.cancel());
     }
     phone?.dispose();
+    follows.dispose();
+    _liveNews.dispose();
     _store.use(null);
     unawaited(_opened.close());
   }

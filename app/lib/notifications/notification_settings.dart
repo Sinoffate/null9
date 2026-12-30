@@ -20,6 +20,7 @@ class NotificationSettings {
     this.servers = const {},
     this.channels = const {},
     this.mutes,
+    this.streamFollows,
   });
 
   /// Reads the server's answer. It does not know [hideText].
@@ -35,7 +36,10 @@ class NotificationSettings {
           channels: channels.cast<String>().toSet(),
         ),
         _ => null,
-      };
+      },
+      streamFollows = (json['stream_follows'] as List<Object?>?)
+          ?.cast<String>()
+          .toSet();
 
   /// Leaves out a level that only a newer app knows.
   static Map<String, NotifyLevel> _levels(Json json) => {
@@ -61,6 +65,10 @@ class NotificationSettings {
   /// mutes.
   final ({Set<String> servers, Set<String> channels})? mutes;
 
+  /// Ids of the people whose streams the person wants to hear about. Null on a server that
+  /// can't tell of them.
+  final Set<String>? streamFollows;
+
   /// Whether every channel of a server is muted at once.
   bool isServerMuted(String serverId) =>
       mutes?.servers.contains(serverId) ?? false;
@@ -81,25 +89,36 @@ class NotificationSettings {
     bool? doNotDisturb,
     bool? hideText,
     bool? acceptsPokes,
+    Map<String, NotifyLevel>? servers,
+    Map<String, NotifyLevel>? channels,
+    ({Set<String> servers, Set<String> channels})? mutes,
+    Set<String>? streamFollows,
   }) => NotificationSettings(
     doNotDisturb: doNotDisturb ?? this.doNotDisturb,
     hideText: hideText ?? this.hideText,
     acceptsPokes: acceptsPokes ?? this.acceptsPokes,
-    servers: servers,
-    channels: channels,
-    mutes: mutes,
+    servers: servers ?? this.servers,
+    channels: channels ?? this.channels,
+    mutes: mutes ?? this.mutes,
+    streamFollows: streamFollows ?? this.streamFollows,
   );
 
-  NotificationSettings withServerMuted(String serverId, bool on) => _withMutes((
-    servers: _toggled(mutes?.servers, serverId, on),
-    channels: mutes?.channels ?? const {},
-  ));
+  NotificationSettings withServerMuted(String serverId, bool on) => copyWith(
+    mutes: (
+      servers: _toggled(mutes?.servers, serverId, on),
+      channels: mutes?.channels ?? const {},
+    ),
+  );
 
-  NotificationSettings withChannelMuted(String channelId, bool on) =>
-      _withMutes((
-        servers: mutes?.servers ?? const {},
-        channels: _toggled(mutes?.channels, channelId, on),
-      ));
+  NotificationSettings withChannelMuted(String channelId, bool on) => copyWith(
+    mutes: (
+      servers: mutes?.servers ?? const {},
+      channels: _toggled(mutes?.channels, channelId, on),
+    ),
+  );
+
+  NotificationSettings withStreamFollow(String userId, bool on) =>
+      copyWith(streamFollows: _toggled(streamFollows, userId, on));
 
   static Set<String> _toggled(Set<String>? old, String id, bool on) => {
     for (final other in old ?? const <String>{})
@@ -107,40 +126,17 @@ class NotificationSettings {
     if (on) id,
   };
 
-  NotificationSettings _withMutes(
-    ({Set<String> servers, Set<String> channels}) mutes,
-  ) => NotificationSettings(
-    doNotDisturb: doNotDisturb,
-    hideText: hideText,
-    acceptsPokes: acceptsPokes,
-    servers: servers,
-    channels: channels,
-    mutes: mutes,
-  );
-
   NotificationSettings withServer(String serverId, NotifyLevel level) =>
-      NotificationSettings(
-        doNotDisturb: doNotDisturb,
-        hideText: hideText,
-        acceptsPokes: acceptsPokes,
-        servers: {...servers, serverId: level},
-        channels: channels,
-        mutes: mutes,
-      );
+      copyWith(servers: {...servers, serverId: level});
 
   /// A [level] of null makes the channel follow its server again.
   NotificationSettings withChannel(String channelId, NotifyLevel? level) =>
-      NotificationSettings(
-        doNotDisturb: doNotDisturb,
-        hideText: hideText,
-        acceptsPokes: acceptsPokes,
-        servers: servers,
+      copyWith(
         channels: {
           for (final entry in channels.entries)
             if (entry.key != channelId) entry.key: entry.value,
           channelId: ?level,
         },
-        mutes: mutes,
       );
 }
 
@@ -167,4 +163,7 @@ abstract interface class NotificationSettingsStore {
   Future<void> muteServer(String serverId, bool on);
 
   Future<void> muteChannel(String channelId, bool on);
+
+  /// Whether to be told when [userId] starts to stream.
+  Future<void> followStreams(String userId, bool on);
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../live_alerts/follow_list.dart';
 import 'level_picker.dart';
 import 'notification_settings.dart';
 import 'phone_notifications.dart';
@@ -15,6 +16,7 @@ class NotificationsPage extends StatelessWidget {
     required this.working,
     required this.servers,
     this.phone,
+    this.findFollowed,
   });
 
   final NotificationSettingsStore store;
@@ -25,6 +27,9 @@ class NotificationsPage extends StatelessWidget {
 
   /// Null on a computer.
   final PhoneNotifications? phone;
+
+  /// Says who someone is that the person follows. Null where nobody can be followed.
+  final FollowedPerson? Function(String userId)? findFollowed;
 
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
@@ -108,6 +113,8 @@ class NotificationsPage extends StatelessWidget {
                     saveSetting(context, () => store.muteServer(id, on)),
               ),
           ],
+          if (findFollowed case final find? when settings.streamFollows != null)
+            FollowList(store: store, find: find),
         ],
       );
     },

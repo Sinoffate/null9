@@ -6,6 +6,8 @@ class Notice {
     required this.body,
     this.alerts = true,
     this.isPrivate = true,
+    this.hiddenTitle,
+    this.lockedBody,
   });
 
   /// Showing another notice with the same id replaces the first.
@@ -20,6 +22,13 @@ class Notice {
   /// Whether a locked phone hides the words, unless the person chose otherwise. False only
   /// for words that name nobody and no channel.
   final bool isPrivate;
+
+  /// All that a locked phone shows while it hides the words. It names nobody and no
+  /// channel. Null for "New message".
+  final String? hiddenTitle;
+
+  /// Takes the place of [body] on a locked phone that shows the words. Null for [body].
+  final String? lockedBody;
 }
 
 /// The system's own notifications. The only thing the app knows about them.

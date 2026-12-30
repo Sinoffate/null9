@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../live_alerts/live_follows.dart';
 import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
@@ -63,6 +64,7 @@ List<Widget> personActions(
             ),
           ),
         ),
+      ...onlyForYou(context, session, userId),
     ],
     [
       if (call != null && isBelow)

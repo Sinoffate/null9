@@ -43,6 +43,29 @@ ArrivedMessage _message({
   isFollowedThread: followed,
 );
 
+ArrivedMessage _stream({int seq = 10}) => ArrivedMessage(
+  serverId: 'home',
+  serverName: 'Home',
+  channel: const Channel(
+    id: 'general',
+    name: 'general',
+    kind: ChannelKind.voice,
+  ),
+  message: Message(
+    id: 'message-$seq',
+    channelId: 'general',
+    seq: seq,
+    createdAt: _now,
+    authorId: 'ana',
+    authorName: 'Ana',
+    body: 'The last boss',
+    nonce: '$seq',
+    isStream: true,
+  ),
+  isMention: false,
+  isFollowedThread: false,
+);
+
 void main() {
   late FakeNotices system;
   late ValueNotifier<NotificationSettings> settings;
@@ -50,6 +73,8 @@ void main() {
   String? onScreen;
   late Notifier notifier;
   late bool isHeldBack;
+  late bool holdsStreams;
+  late bool namesNobody;
 
   setUp(() async {
     system = FakeNotices();
@@ -57,6 +82,8 @@ void main() {
     opened = [];
     onScreen = null;
     isHeldBack = false;
+    holdsStreams = false;
+    namesNobody = false;
     notifier = Notifier(
       system: system,
       settings: settings,
@@ -65,7 +92,8 @@ void main() {
       textOf: (arrival) => arrival.message.body,
       open: opened.add,
       now: () => _now,
-      isHeldBack: () => isHeldBack,
+      isHeldBack: (arrival) => arrival.isStream ? holdsStreams : isHeldBack,
+      namesNobody: () => namesNobody,
     );
     await notifier.start();
   });
@@ -101,6 +129,51 @@ void main() {
       );
       await notifier.askedToWatch();
       expect(system.visible, hasLength(2));
+    });
+  });
+
+  group('someone who went live', () {
+    test('goes once the channel is read up to there', () async {
+      await notifier.arrived(_stream(seq: 10));
+      await notifier.arrived(_stream(seq: 12));
+      expect(system.visible, hasLength(2));
+      await notifier.read('general', 10);
+      expect(system.visible, hasLength(1));
+      await notifier.read('general', 12);
+      expect(system.visible, isEmpty);
+    });
+
+    test('has no title of the stream if text is hidden', () async {
+      settings.value = settings.value.copyWith(hideText: true);
+      await notifier.arrived(_stream());
+      expect(system.visible.values.single.body, 'In general');
+    });
+
+    test('is told unless the channel is muted or set to nothing', () async {
+      expect(await shows(_stream(seq: 10)), isTrue);
+      settings.value = settings.value.withChannel(
+        'general',
+        NotifyLevel.nothing,
+      );
+      expect(await shows(_stream(seq: 11)), isFalse);
+    });
+
+    test('has no name while others can see the screen', () async {
+      await notifier.arrived(_stream(seq: 10));
+      namesNobody = true;
+      await notifier.hold();
+      expect(system.visible, isEmpty);
+      isHeldBack = true;
+      await notifier.replace([
+        _stream(seq: 11),
+        _message(seq: 9, mention: true),
+      ], const {});
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Someone you follow is live');
+      expect(notice.body, 'Open Null9 to see who.');
+      holdsStreams = true;
+      await notifier.replace([_stream(seq: 12)], const {});
+      expect(system.visible, isEmpty);
     });
   });
 

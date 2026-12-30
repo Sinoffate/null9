@@ -18,8 +18,10 @@ import '../interfaces/app_interface.dart';
 import '../interfaces/interface_frame.dart';
 import '../interfaces/interface_host.dart';
 import '../interfaces/scene_theme.dart';
+import '../live_alerts/live_card.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
+import '../notifications/notice_text.dart';
 import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
@@ -193,6 +195,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       unawaited(_openMessage(message));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
+    widget.notifications.liveNews.addListener(_onLiveNews);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
@@ -268,6 +271,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         TextDirection.ltr,
       ),
     );
+  }
+
+  /// Says it to a screen reader, as the cards themselves take no focus.
+  void _onLiveNews() {
+    final news = widget.notifications.liveNews.value.lastOrNull;
+    if (news == _toldOfLive) return;
+    _toldOfLive = news;
+    if (news == null) return;
+    final LiveNews(:stream, :isNamed) = news;
+    _say(isNamed ? '${liveTitle(stream)}. ${liveText(stream)}' : someoneIsLive);
+  }
+
+  LiveNews? _toldOfLive;
+
+  void _watchLive(LiveNews news) {
+    widget.notifications.closeLive(news);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    final stream = news.stream.message;
+    // It may have ended since, and the person may only read its chat.
+    final running = _session.streams.find(stream.id) ?? stream;
+    if (running.streamEndedAt == null &&
+        _session.mayWatchIn(news.stream.channel)) {
+      _watchStream(running);
+    }
+    _openStream(running);
   }
 
   void _onPoke(LivePoke poke) {
@@ -347,6 +375,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromPokes.cancel());
+    widget.notifications.liveNews.removeListener(_onLiveNews);
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
     _away?.dispose();
@@ -723,7 +752,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       if (await _session.streamOf(message) case final stream?) {
         if (!mounted) return;
-        await _session.openAt(message);
+        await _session.openAt(message.isStream ? stream : message);
         if (mounted) _openStream(stream);
         return;
       }
@@ -1792,87 +1821,95 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final palette = context.palette;
     _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      body: ListenableBuilder(
-        listenable: Listenable.merge([_session, widget.settings]),
-        builder: (context, _) => ServerNavigation(
-          open: _openServer,
-          child: VoiceMessageScope(
-            isOn: widget.settings.triesNext,
-            voice: _session.voice,
-            player: _voicePlayer,
-            child: SoundboardScope(
-              board: _board,
-              hotkeys: _hotkeys,
-              child: WhisperScope(
-                whispers: _whispers,
-                child: CallPlaces(
-                  session: _session,
-                  priority: _priority,
-                  recordings: _recordings,
+      body: LiveCards(
+        news: widget.notifications.liveNews,
+        onWatch: _watchLive,
+        onClose: (news, {required isSeen}) {
+          widget.notifications.closeLive(news);
+          if (isSeen) _session.sawStream(news.stream.message);
+        },
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_session, widget.settings]),
+          builder: (context, _) => ServerNavigation(
+            open: _openServer,
+            child: VoiceMessageScope(
+              isOn: widget.settings.triesNext,
+              voice: _session.voice,
+              player: _voicePlayer,
+              child: SoundboardScope(
+                board: _board,
+                hotkeys: _hotkeys,
+                child: WhisperScope(
                   whispers: _whispers,
-                  settings: widget.settings,
-                  sheet: _sheet,
-                  openCall: _openCall,
-                  openVerified: _openVerified,
-                  watch: _watch,
-                  openWatched: _openWatched,
-                  openStream: (id) {
-                    if (_session.streams.find(id) case final stream?) {
-                      _openStream(stream);
-                    }
-                  },
-                  child: LeftBehindQuestion(
+                  child: CallPlaces(
                     session: _session,
-                    child: LayoutBuilder(
-                      key: _inside,
-                      builder: (context, box) {
-                        _session.hasRoomForThread = box.maxWidth >= 1040;
-                        final isNarrow = box.maxWidth < phoneWidth;
-                        if (usesPhoneInterfaces) {
-                          final chosen = chosenInterface(widget.settings);
-                          if (chosen != null && chosen != _broken) {
-                            final isInSettings =
-                                _pane == _Pane.settings ||
-                                _pane == _Pane.server;
-                            // On a tablet the settings stay as they are, also while someone
-                            // tries one interface after the other in them.
-                            return isInSettings && !isNarrow
-                                ? _desktop(palette, box.maxWidth)
-                                : _phone(palette, chosen);
+                    priority: _priority,
+                    recordings: _recordings,
+                    whispers: _whispers,
+                    settings: widget.settings,
+                    sheet: _sheet,
+                    openCall: _openCall,
+                    openVerified: _openVerified,
+                    watch: _watch,
+                    openWatched: _openWatched,
+                    openStream: (id) {
+                      if (_session.streams.find(id) case final stream?) {
+                        _openStream(stream);
+                      }
+                    },
+                    child: LeftBehindQuestion(
+                      session: _session,
+                      child: LayoutBuilder(
+                        key: _inside,
+                        builder: (context, box) {
+                          _session.hasRoomForThread = box.maxWidth >= 1040;
+                          final isNarrow = box.maxWidth < phoneWidth;
+                          if (usesPhoneInterfaces) {
+                            final chosen = chosenInterface(widget.settings);
+                            if (chosen != null && chosen != _broken) {
+                              final isInSettings =
+                                  _pane == _Pane.settings ||
+                                  _pane == _Pane.server;
+                              // On a tablet the settings stay as they are, also while someone
+                              // tries one interface after the other in them.
+                              return isInSettings && !isNarrow
+                                  ? _desktop(palette, box.maxWidth)
+                                  : _phone(palette, chosen);
+                            }
                           }
-                        }
-                        final (shown, chosen) = _interfaceFor(box.biggest);
-                        if (shown != null) {
-                          _isEdgeBack = shown.isEdgeBar;
-                          return _interface(palette, shown, box.biggest);
-                        }
-                        if (_isEdgeBack && box.maxWidth < 300) {
-                          return _EdgeGoesBack(
-                            onLate: () => setState(() => _isEdgeBack = false),
+                          final (shown, chosen) = _interfaceFor(box.biggest);
+                          if (shown != null) {
+                            _isEdgeBack = shown.isEdgeBar;
+                            return _interface(palette, shown, box.biggest);
+                          }
+                          if (_isEdgeBack && box.maxWidth < 300) {
+                            return _EdgeGoesBack(
+                              onLate: () => setState(() => _isEdgeBack = false),
+                            );
+                          }
+                          _isEdgeBack = false;
+                          if (isNarrow) return _phone(palette);
+                          final normal = _desktop(palette, box.maxWidth);
+                          // While a server loads or can't be reached, it says so itself.
+                          if (chosen == null ||
+                              chosen != _broken &&
+                                  (_session.server == null ||
+                                      _session.problem != null)) {
+                            return normal;
+                          }
+                          return Column(
+                            children: [
+                              NormalForNow(
+                                interface: chosen,
+                                problem: chosen == _broken ? _whyBroken : null,
+                                fits: _fits(chosen, box.biggest),
+                                onBack: _backToInterface,
+                              ),
+                              Expanded(child: normal),
+                            ],
                           );
-                        }
-                        _isEdgeBack = false;
-                        if (isNarrow) return _phone(palette);
-                        final normal = _desktop(palette, box.maxWidth);
-                        // While a server loads or can't be reached, it says so itself.
-                        if (chosen == null ||
-                            chosen != _broken &&
-                                (_session.server == null ||
-                                    _session.problem != null)) {
-                          return normal;
-                        }
-                        return Column(
-                          children: [
-                            NormalForNow(
-                              interface: chosen,
-                              problem: chosen == _broken ? _whyBroken : null,
-                              fits: _fits(chosen, box.biggest),
-                              onBack: _backToInterface,
-                            ),
-                            Expanded(child: normal),
-                          ],
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
                 ),

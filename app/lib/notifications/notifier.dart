@@ -7,9 +7,11 @@ import 'notice_text.dart';
 import 'notification_settings.dart';
 import 'system_notices.dart';
 
-/// The thread or channel. Each has one notification at a time, and is read as a whole.
+/// The thread, channel or stream. Each has one notification at a time, and is read as a
+/// whole.
 extension on ArrivedMessage {
-  String get conversationId => message.threadRootId ?? message.channelId;
+  String get conversationId =>
+      isStream ? message.id : message.threadRootId ?? message.channelId;
 }
 
 class _Shown {
@@ -27,7 +29,8 @@ class Notifier {
     required this._isOnScreen,
     required this._open,
     required this._textOf,
-    this._isHeldBack = _never,
+    this._isHeldBack = _holdsNothing,
+    this._namesNobody = _never,
     this._now = DateTime.now,
   });
 
@@ -43,11 +46,15 @@ class Notifier {
   /// The message as plain text, with names in place of user ids.
   final String Function(ArrivedMessage arrival) _textOf;
 
-  /// Whether messages may not show now, because others can see the screen.
-  final bool Function() _isHeldBack;
+  /// Whether something may not show now, because others can see the screen.
+  final bool Function(ArrivedMessage arrival) _isHeldBack;
+
+  /// Whether what says that someone went live leaves out who, for the same reason.
+  final bool Function() _namesNobody;
   final DateTime Function() _now;
 
   static bool _never() => false;
+  static bool _holdsNothing(ArrivedMessage arrival) => false;
 
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
@@ -68,7 +75,7 @@ class Notifier {
   Future<void> arrived(ArrivedMessage arrival) {
     // The server repeats messages that came in on the other connection of a phone.
     if (!_wanted(arrival) || !_isNews(arrival)) return Future.value();
-    if (_isHeldBack()) return _skip(arrival);
+    if (_isHeldBack(arrival)) return _skip(arrival);
     return _show(arrival);
   }
 
@@ -79,17 +86,16 @@ class Notifier {
   /// read marks are not looked at. [known] has the newest event that the app saw in each
   /// server: it decided about messages up to there by itself.
   Future<void> replace(List<ArrivedMessage> wanted, Map<String, int> known) {
-    if (_isHeldBack()) {
-      wanted.forEach(_skip);
-      return hold();
-    }
-    final conversations = {
-      for (final arrival in wanted) arrival.conversationId,
-    };
+    wanted.where(_isHeldBack).forEach(_skip);
+    final shown = [
+      for (final arrival in wanted)
+        if (!_isHeldBack(arrival)) arrival,
+    ];
+    final conversations = {for (final arrival in shown) arrival.conversationId};
     return Future.wait([
       _clearWhere((old) => !conversations.contains(old.conversationId)),
       // The newest is first, and should also be the last to appear.
-      for (final arrival in wanted.reversed)
+      for (final arrival in shown.reversed)
         if (_isChange(arrival, known[arrival.serverId] ?? 0)) _show(arrival),
     ]);
   }
@@ -108,8 +114,10 @@ class Notifier {
     return Future.value();
   }
 
-  /// Takes every message off the screen. The other notices name nobody, and stay.
-  Future<void> hold() => _clearWhere((_) => true);
+  /// Takes off the screen what others may not see. The other notices name nobody, and stay.
+  Future<void> hold() => _clearWhere(
+    (arrival) => _isHeldBack(arrival) || (arrival.isStream && _namesNobody()),
+  );
 
   Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
@@ -117,26 +125,49 @@ class Notifier {
     if (isNews) _alerted[conversation] = arrival.message.seq;
     final id = _ids.putIfAbsent(conversation, () => _ids.length + 1);
     _shown[conversation] = _Shown(id, arrival);
-    final notice = Notice(
-      id: id,
-      title: noticeTitle(arrival),
-      body: switch (arrival.message.body) {
-        _ when _settings.value.hideText => 'Sent a message',
-        '' => 'Sent a file',
-        _ => noticeText(_textOf(arrival)),
-      },
-      alerts: isNews,
-    );
+    final notice = arrival.isStream
+        ? _liveNotice(id, arrival, alerts: isNews)
+        : Notice(
+            id: id,
+            title: noticeTitle(arrival),
+            body: switch (arrival.message.body) {
+              _ when _settings.value.hideText => 'Sent a message',
+              '' => 'Sent a file',
+              _ => noticeText(_textOf(arrival)),
+            },
+            alerts: isNews,
+          );
     return _inOrder(() => _system.show(notice));
   }
 
-  /// The person read a channel or thread up to [seq], on this device or another.
+  Notice _liveNotice(int id, ArrivedMessage stream, {required bool alerts}) =>
+      _namesNobody()
+      ? Notice(
+          id: id,
+          title: someoneIsLive,
+          body: 'Open Null9 to see who.',
+          alerts: alerts,
+          isPrivate: false,
+        )
+      : Notice(
+          id: id,
+          title: liveTitle(stream),
+          body: _settings.value.hideText ? livePlace(stream) : liveText(stream),
+          alerts: alerts,
+          hiddenTitle: someoneIsLive,
+          lockedBody: livePlace(stream),
+        );
+
+  /// The person read a channel or thread up to [seq], on this device or another. Whoever
+  /// read a channel knows of the streams in it.
   Future<void> read(String conversationId, int seq) {
     if (seq > (_read[conversationId] ?? 0)) _read[conversationId] = seq;
-    final shown = _shown[conversationId];
-    if (shown == null || shown.arrival.message.seq > seq) return Future.value();
-    _shown.remove(conversationId);
-    return _inOrder(() => _system.clear(shown.id));
+    return _clearWhere(
+      (arrival) =>
+          arrival.message.seq <= seq &&
+          (arrival.conversationId == conversationId ||
+              (arrival.isStream && arrival.channel.id == conversationId)),
+    );
   }
 
   Future<void> deleted(String messageId) =>
@@ -255,6 +286,7 @@ class Notifier {
       serverId: arrival.serverId,
       channelId: arrival.channel.id,
     );
+    if (arrival.isStream) return level != NotifyLevel.nothing;
     final personal = arrival.isMention || arrival.isFollowedThread;
     return switch (level) {
       NotifyLevel.nothing => false,

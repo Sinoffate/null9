@@ -10,6 +10,13 @@ import '../state/settings.dart';
 import 'phone.dart';
 import 'quiet_connection.dart';
 
+/// Opens the connection that only carries notifications.
+typedef QuietConnect = Future<LiveSocket> Function(
+  ServerAddress address,
+  String token, {
+  required bool withStreams,
+});
+
 /// Notifications while the app is closed, on a phone. They are off until the person turns
 /// them on, because the phone then shows that the app keeps running.
 ///
@@ -35,8 +42,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
 
   final Phone _phone;
   final Settings _device;
-  final Future<LiveSocket> Function(ServerAddress address, String token)
-  _connect;
+  final QuietConnect _connect;
 
   /// [known] holds, for each server, the last event that the app saw on screen.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
@@ -122,7 +128,11 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     if (isQuiet) {
       final known = session.pause();
       _quiet = QuietConnection(
-        connect: () => _connect(session.address, session.api.token!),
+        connect: () => _connect(
+          session.address,
+          session.api.token!,
+          withStreams: _device.triesLater,
+        ),
         phone: _phone,
         onNotices: (notices) => _onNotices(notices, known),
         onSignedOut: () => session.api.onSignedOut?.call(),
