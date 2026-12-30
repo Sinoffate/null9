@@ -1,0 +1,44 @@
+name: Terminal trial
+
+on:
+  push:
+    branches: ["claude/project-thread-tc4sn0"]
+    paths: ["tests/terminal/**", ".github/workflows/terminal-trial.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: tests/terminal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - run: cmd //c ver
+      - name: Start and end a shell
+        if: always()
+        timeout-minutes: 3
+        run: ./target/release/terminal-trial shell
+      - name: Harmful programs
+        if: always()
+        timeout-minutes: 4
+        run: ./target/release/terminal-trial harmful
+      - name: Slow program
+        if: always()
+        timeout-minutes: 2
+        run: ./target/release/terminal-trial share 30 now self mark 30
+      - name: Fast program
+        if: always()
+        timeout-minutes: 2
+        run: ./target/release/terminal-trial share 30 now self flood 30
