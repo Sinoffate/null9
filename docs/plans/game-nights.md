@@ -34,7 +34,8 @@ released first. The owner can change the order.
 - An older app shows a new kind of card as a plain message, in the same way as a poll.
 - What the server newly keeps about a person is deleted with their account, and goes into the
   table in [children's privacy](../childrens-privacy.md).
-- Pages about people show nobody who did not agree. Anyone can take out what is about them.
+- What others say about a person or give to them shows only after that person agreed. Anyone can
+  take out what is about them.
 - [Streamer mode](../security-model.md#streamer-mode) hides the addresses of game servers.
 - `ux-engineer` draws the screens of a release before its app part is built, for desktop and
   Android.
@@ -137,13 +138,16 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
   "running" or "stopped" if the [server room](#server-room) is on, because Docker knows that.
 - **"Join"** opens Steam at that server, for games that support
   [Steam's link](https://developer.valvesoftware.com/wiki/Steam_browser_protocol). The link needs a
-  numeric address, not a name. We found no documented link for Minecraft Java, so there the button
+  numeric address, not a name. If the host wrote a name, the app looks it up on the person's own
+  device and checks the result. We found no documented link for Minecraft Java, so there the button
   copies the address.
 - **The Null9 server asks no game server itself.** If people could enter addresses in the app, a
   stolen admin account could use the Null9 server to search the host's home network. So the host
   lists the game servers in a file on the machine. A small separate program asks only those, and
   writes the answers to a folder that the Null9 server reads. It holds no secret and no control over
   Docker.
+- **The host can mark a player count as wrong,** such as the 0 that Valheim reports with crossplay.
+  Otherwise people would think that nobody is playing, and restart it.
 - **Names of players stay hidden** unless the host turns them on, because some of them may not use
   Null9. Nothing is stored.
 - **Left out:** public server lists, and history.
@@ -153,7 +157,8 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
 - **What it does:** "Restart" next to a game server in that panel. The app first says who is
   playing, and asks.
 - **Who may:** a new permission that only the owner of the server has at first. Every restart is in
-  the server's log, with the name of who did it.
+  the server's log, with the name of who did it. Every member who sees the game server also sees who
+  restarted it last.
 - **Needs a decision record and a close look from `security-engineer`,** because whoever controls
   Docker controls the machine. The proposal follows
   [decision 0012](../decisions/0012-server-updates-from-the-app.md):
@@ -176,8 +181,9 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
   want one, and "Watch together".
 - **Each person's own app asks Plex,** with the sign-in from
   [watching together](https://github.com/Sinoffate/null9/pull/530). So the Null9 server never
-  contacts Plex or holds a sign-in, and nobody sees titles from a library they can't open.
-- **It posts nothing by itself.** Anyone can press "Tell the channel" to post a title.
+  contacts Plex or holds a sign-in, and the shelf shows nobody titles from a library they can't open.
+- **It posts nothing by itself.** Anyone can press "Tell the channel" to post a title. The app says first
+  that everyone in the channel can read it, also people who can't open that library.
 - **Why not a post from the server:** Plex can report new titles to an address by
   [webhooks](https://support.plex.tv/articles/115002267687-webhooks/). They belong to a whole
   account and also report what people play. The page describes no signature to check. The other way
@@ -201,15 +207,22 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
 - **What it does:** "Put on the wall" on a picture in a channel. The wall shows them by month, and
   one from this day a year ago.
 - **Who sees a picture:** only people who can see the channel it comes from.
-- **The person who posted it** is told, and can take it off. Deleting the message does so too.
+- **The person who posted it** is told, and can take it off. Then only they can put it back.
+  Deleting the message takes it off too.
+- **"It shows me. Take it off"** is there for everyone who can see a picture, because the app can't know
+  who is in it.
 - **Video clips** show as a file to download at first, because the app does not play video files.
 - **Left out:** albums, editing, and finding faces.
 
 ### Quote book
 
 - **What it does:** "Save as a quote" on a message, or typing what someone said, with who and when.
-  There is a page of quotes, and a button for a random one.
-- **The person quoted** is told, and can take it out for good.
+  There is a page of quotes of up to 300
+  characters, and a button for a random one.
+- **From a message,** the quote shows at once. The person is told, and can take it out for good. A
+  switch, "Others may quote me", stops all of them.
+- **Typed by someone else,** it waits until the person quoted says yes, because it can be false or
+  mean. It goes away when they leave the server.
 - A quote from a message follows who can see its channel. A typed one is for all members.
 - **Never from the sound of a call.** People type it.
 
@@ -217,7 +230,8 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
 
 - **What it does:** badges that the group makes up, with a name, an emoji and a reason. They show on
   a person's profile in that server.
-- **Who may** make and give them: a new permission. A person can hide or refuse a badge.
+- **Who may** make and give them: a new permission. A badge shows only after
+  the person said yes, and they can hide it later.
 - **Left out:** badges that Null9 gives by watching what people do.
 
 ### Celebrations
@@ -237,7 +251,11 @@ Group stats get their issue once `security-engineer` has agreed to what is kept.
 - **What the server keeps:** a total for each game and month, a total for each person and month, and the ten longest
   calls with the names of those who joined in. No list of who was with whom, and no times of day.
 - **Games** count only if the person also [shows which game they play](../security-model.md#which-game-someone-plays).
-- **Leaving the stats** deletes that person's totals and takes their name off the calls.
+- **How long:** the totals of a month, and a call in the list, are deleted after a year. A person's own go at once when they
+  leave the stats, and so does their name on the calls. The totals of games stay until then, because
+  they hold no names. The app says so before someone joins in.
+- **Who sees what:** each person sees their own hours. The hours of the group show only when at least three
+  people joined in, because with two each could work out the other's.
 - **This changes a promise.** Today the server never stores which game someone plays. So
   `security-engineer` has to agree, and the security model has to say so.
 
