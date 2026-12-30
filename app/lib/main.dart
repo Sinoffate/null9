@@ -17,6 +17,7 @@ import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
+import 'game_settings/game_switcher.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
@@ -116,6 +117,14 @@ Future<void> main() async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
+  final hotkeys = keys == null
+      ? null
+      : Hotkeys(
+          voice: voice,
+          watchers: keys,
+          save: (choices) => saveHotkeys(settings, choices),
+          choices: loadHotkeys(settings),
+        );
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -139,14 +148,7 @@ Future<void> main() async {
         ? KeySystem.current.idleTime
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
-    hotkeys: keys == null
-        ? null
-        : Hotkeys(
-            voice: voice,
-            watchers: keys,
-            save: (choices) => saveHotkeys(settings, choices),
-            choices: loadHotkeys(settings),
-          ),
+    hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
@@ -155,6 +157,14 @@ Future<void> main() async {
       store: SystemSecret.plex(settings),
       openPage: openInBrowser,
     ),
+    gameSwitcher: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : GameSwitcher(
+            settings,
+            voice: voice,
+            hotkeys: hotkeys,
+            switchesKeys: KeySystem.current != KeySystem.wayland,
+          ),
   );
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(

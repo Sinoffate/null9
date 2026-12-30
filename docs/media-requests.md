@@ -88,8 +88,12 @@ holds the conditions.
   their devices at Plex, Seerr can lose Plex until they sign in on Seerr's own page again. The app
   says this beside that link.
 
-Watching together sends the token only to Plex and to servers that Plex lists for the account.
+Watching together sends this token only to Plex. A Plex server gets one that is only for it.
 Seerr is the one exception, and only after this question.
+
+If Plex gives no such token for someone else's server, or the account's own, the app leaves that
+server out. Its owner could otherwise take over the account. The person's own server may get the
+account's token, because its owner has that already.
 
 ## Rules for the connection
 

@@ -30,6 +30,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
+| How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
@@ -39,9 +40,11 @@ permission to reuse it beyond what GitHub's terms allow.
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
+| How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
+| How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |

@@ -63,6 +63,9 @@ lifts, the call reconnects, or anything else takes its place.
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
 
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
+
 What does not work, and what to do instead:
 
 - **Windows, with a game running as administrator:** Windows hides keys from other apps, so
@@ -178,6 +181,9 @@ first.
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
+  person did at once, and ends up with the order that the server gives. No screen opens it yet:
+  the server has no boards so far.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
@@ -202,6 +208,9 @@ first.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/direct_connection/` connects to a device of someone else without the server in between, as in
+  [direct connections](../docs/direct-connections.md). Nothing uses it yet. Starting one shows our internet
+  address, so whoever does that has to check first that the person allows it.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -393,6 +402,9 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
+tests of its own that cut the network, as below.
 
 `cameras_load.dart` is no test. It measures what 5 and 10 cameras of others cost the app, and
 prints a line for each. Two copies of it run at once, on screens of their own.

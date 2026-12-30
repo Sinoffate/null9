@@ -41,8 +41,12 @@ class VoiceGate {
   var _change = 0;
 
   /// Uses [settings] from now on. Returns what came of watching the talk key, or
-  /// null when no key is needed or none was chosen.
-  Future<StartResult?> apply(VoiceSettings settings) async {
+  /// null when no key is needed or none was chosen. With [afterRelease], a talk key that is
+  /// down already does not count until it is pressed again.
+  Future<StartResult?> apply(
+    VoiceSettings settings, {
+    bool afterRelease = false,
+  }) async {
     final stopped = stop();
     final change = _change;
     await stopped;
@@ -68,7 +72,7 @@ class VoiceGate {
           _isKeyHeld = held;
           _follow();
         });
-        return watcher.start(key);
+        return watcher.start(key, afterRelease: afterRelease);
     }
   }
 
@@ -106,6 +110,9 @@ class VoiceGate {
 
   /// Whether it holds the microphone open now.
   bool get isOpen => _isOpen;
+
+  /// Whether the person holds a key or button to talk, or just let go of it.
+  bool get isHeldOpen => _isPushToTalk && _isOpen;
 
   void _open() {
     _tail?.cancel();
