@@ -195,9 +195,21 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
                 madeHelper,
                 context,
                 object : CapturerObserver by pictures {
+                    private var lastTime = 0L
+
                     override fun onFrameCaptured(picture: VideoFrame) {
                         lastPicture = SystemClock.elapsedRealtime()
-                        pictures.onFrameCaptured(picture)
+                        // One that is sent again has its old time, and WebRTC would drop it
+                        // as too early. Android's own times are from the same clock.
+                        val isAgain = picture.timestampNs == lastTime
+                        lastTime = picture.timestampNs
+                        pictures.onFrameCaptured(
+                            if (isAgain) {
+                                VideoFrame(picture.buffer, picture.rotation, System.nanoTime())
+                            } else {
+                                picture
+                            },
+                        )
                     }
                 },
             )
