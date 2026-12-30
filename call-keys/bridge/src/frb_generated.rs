@@ -6390,7 +6390,8 @@ impl SseDecode for crate::messages::DeviceStanding {
             4 => crate::messages::DeviceStanding::Unvouched,
             5 => crate::messages::DeviceStanding::OnlyCodes,
             6 => crate::messages::DeviceStanding::Own,
-            7 => crate::messages::DeviceStanding::OwnUnknown,
+            7 => crate::messages::DeviceStanding::Returned,
+            8 => crate::messages::DeviceStanding::OwnUnknown,
             _ => unreachable!("Invalid variant for DeviceStanding: {}", inner),
         };
     }
@@ -7609,7 +7610,8 @@ impl flutter_rust_bridge::IntoDart for crate::messages::DeviceStanding {
             Self::Unvouched => 4.into_dart(),
             Self::OnlyCodes => 5.into_dart(),
             Self::Own => 6.into_dart(),
-            Self::OwnUnknown => 7.into_dart(),
+            Self::Returned => 7.into_dart(),
+            Self::OwnUnknown => 8.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -8432,7 +8434,8 @@ impl SseEncode for crate::messages::DeviceStanding {
                 crate::messages::DeviceStanding::Unvouched => 4,
                 crate::messages::DeviceStanding::OnlyCodes => 5,
                 crate::messages::DeviceStanding::Own => 6,
-                crate::messages::DeviceStanding::OwnUnknown => 7,
+                crate::messages::DeviceStanding::Returned => 7,
+                crate::messages::DeviceStanding::OwnUnknown => 8,
                 _ => {
                     unimplemented!("");
                 }

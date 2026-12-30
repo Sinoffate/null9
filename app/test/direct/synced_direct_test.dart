@@ -386,6 +386,96 @@ void main() {
     await until(() => there.others.length == 2, 'Tess sees Bo again');
   });
 
+  group('when the server lost a group that Bo was taken out of', () {
+    late DirectApp a, t, b;
+    late DirectChat chat, there;
+    late Line line;
+
+    setUp(() async {
+      a = signIn(ann);
+      t = signIn(tess);
+      b = signIn(bo);
+      await a.ready();
+      await t.ready();
+      await b.ready();
+      chat = a.direct.newGroup({tess.id, bo.id});
+      await chat.open();
+      chat.send('Hi');
+      await until(() => t.direct.chats.isNotEmpty, 'Tess has it');
+      there = t.direct.chats.single;
+      await there.open();
+      await there.accept();
+      await until(() => b.direct.chats.isNotEmpty, 'Bo has it');
+      line = server.lines.values.firstWhere((one) => one.kind == 'group');
+      await chat.takeOut(bo.id);
+      await there.shows(['Hi']);
+      await until(
+        () => there.others.length == 1 && b.cleared.contains(line.id),
+        'everyone knows',
+      );
+    });
+
+    /// Only Bo's app is there when the server is back.
+    void restore() {
+      a.goOffline();
+      t.goOffline();
+      server
+        ..reasons[b.device.sessionId] = 'started_over'
+        ..restore(line, [ann.id, tess.id, bo.id]);
+    }
+
+    test('his app makes no new one, also after a restart', () async {
+      // Otherwise its history would say that he is out.
+      await b.direct.chats.single.leave(keepsMessages: false);
+      expect(b.direct.chats, isEmpty);
+      restore();
+      final again = await b.restart();
+      await again.ready();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(line.members, isEmpty);
+      a.goOnline();
+      t.goOnline();
+      chat.send('Without Bo');
+      await there.shows(['Hi', 'Without Bo']);
+      expect(line.members, isNot(contains(b.device.sessionId)));
+      await chat.add({bo.id});
+      await until(
+        () => line.members.contains(b.device.sessionId),
+        'he can still be added',
+      );
+    });
+
+    test('nothing goes to him if his app makes one after all', () async {
+      // As a changed app would.
+      await b.direct.store.forget(conversation: line.id);
+      await b.direct.store.setNote(name: 'gone:${line.id}');
+      restore();
+      await until(() => line.members.isNotEmpty, 'his app makes the group');
+      a.goOnline();
+      t.goOnline();
+      for (final one in [chat, there]) {
+        await until(() => one.hold is HoldReturned, 'it is held back');
+        expect((one.hold! as HoldReturned).people.single.id, bo.id);
+        expect(
+          one.devices.firstWhere((one) => one.userId == bo.id).trust,
+          DirectTrust.returned,
+        );
+      }
+      chat.send('Not for Bo');
+      there.send('This neither');
+      await until(() => chat.outgoing.length == 1, 'it waits');
+      expect(line.entries.where((one) => one['kind'] == 'message'), isEmpty);
+
+      await there.letStay(there.hold! as HoldReturned);
+      await until(() => there.hold == null, 'Tess decided');
+      await chat.shows(['Hi', 'This neither']);
+      expect(chat.hold, isA<HoldReturned>());
+      await chat.takeOut(bo.id);
+      await there.shows(['Hi', 'This neither', 'Not for Bo']);
+      expect(line.members, isNot(contains(b.device.sessionId)));
+    });
+  });
+
   test('three messages wait until the other one accepts', () async {
     final a = signIn(ann), t = signIn(tess);
     await a.ready();

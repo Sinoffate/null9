@@ -196,6 +196,7 @@ class LineSync {
       return false;
     }
     _askedBack = null;
+    await _store.setNote(name: goneNote(id));
     _host.changed(this);
     return true;
   }
@@ -437,6 +438,11 @@ class LineSync {
   /// possible now.
   Future<bool> _startAgain() => _host.alone(() async {
     final here = server!;
+    // This person left it or was taken out, and only a restored server lists them again.
+    if (here.kind == ConversationKind.group &&
+        await _store.note(name: goneNote(id)) != null) {
+      return false;
+    }
     final offered = await _api.packages(id);
     final isKnown = await _store.number(conversation: id) != null;
     final StartedGroup group;
@@ -501,6 +507,10 @@ class LineSync {
 
 /// Where the file says what a group is for that the server hasn't answered for yet.
 String startingNote(String nonce) => 'starting:$nonce';
+
+/// Where the file says that this person was no longer in a conversation. Kept when the rest of
+/// it is deleted.
+String goneNote(String id) => 'gone:$id';
 
 /// Whether the server got the request and said no, so that nothing came of it.
 bool isRefusal(ApiException error) => switch (error.problem) {

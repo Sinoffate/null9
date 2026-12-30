@@ -70,6 +70,7 @@ String trustText(DirectTrust trust) => switch (trust) {
   DirectTrust.confirmed => 'confirmed by their other device',
   DirectTrust.notCompared => 'code not compared',
   DirectTrust.nobody => 'not confirmed',
+  DirectTrust.returned => 'had left, and is here again',
 };
 
 String messagesText(int count) =>

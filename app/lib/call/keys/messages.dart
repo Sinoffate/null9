@@ -351,6 +351,10 @@ enum DeviceStanding {
   onlyCodes,
   own,
 
+  /// This person left or was taken out, and is there again. Nothing is sent until the
+  /// person takes them out or lets them stay. Also for a verified device.
+  returned,
+
   /// Under the person's own name, and not approved. Nothing is sent.
   ownUnknown,
 }

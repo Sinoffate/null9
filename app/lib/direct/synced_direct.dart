@@ -638,6 +638,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (server == null || server.kind == ConversationKind.own) return;
     if (!_isHere(line)) return;
     if (line.isGone) {
+      if (server.kind == ConversationKind.group) {
+        await store.setNote(name: goneNote(line.id), text: 'yes');
+      }
       _cleared.add(line.id);
       final stored = await store.conversation(conversation: line.id);
       if (stored == null || _forgets.remove(line.id)) return _drop(line);

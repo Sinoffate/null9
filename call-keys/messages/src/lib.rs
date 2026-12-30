@@ -423,7 +423,8 @@ impl Messages {
         self.change(|change| change.approve(own, other, now))
     }
 
-    /// The person chose to send even though nobody vouched for this device.
+    /// The person chose to send even though nobody vouched for this device, or lets someone
+    /// stay who had left. See [`Standing::Returned`].
     pub fn send_anyway(&mut self, conversation: Uuid, other: Identity, key: &[u8]) -> Result<()> {
         self.change(|change| {
             let (_, group) = change.open(conversation)?;

@@ -371,6 +371,12 @@ class FakeChat extends ChangeNotifier implements DirectChat {
   }
 
   @override
+  Future<void> letStay(HoldReturned hold) async {
+    await did('let stay ${hold.people.map((one) => one.id).join(',')}');
+    change(() => this.hold = null);
+  }
+
+  @override
   Future<void> removeUnknown(DirectDevice device) =>
       did('remove ${device.deviceKey}');
 }

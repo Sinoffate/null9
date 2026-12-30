@@ -438,7 +438,8 @@ back in who has left since. After restoring:
 - Everyone signs in again anyway. Their apps still have the device keys and the history.
 - Own groups and conversations get new groups. Devices that knew each other need no code.
 - Messages that were waiting for someone are lost for that person. Whoever left a group after the
-  backup is in the server's list again, but no app adds them, because it goes by its last group.
+  backup is in the server's list again, but no app adds them, because it goes by its last group. If they make the
+  new group themselves, [the others' apps hold back everything](#in-the-code) until someone decides.
 
 ## Calls in a conversation
 
@@ -580,6 +581,11 @@ What the library decides where this page leaves it open:
 - **Someone who left stays out.** A server that was restored from a backup may list them again and offer their devices. A new
   group leaves them out, the app doesn't list them, and it adds them only if the person does so. Someone whose last device
   only the server took out has not left, so the app lets their next device in as usual.
+- **Nor can they bring themselves back.** An app that was taken out of a group never makes a new one for it. It keeps the id of
+  the group for that, also when the person deletes the rest. Another app of theirs could do it all the same. So a device that comes
+  into a new group looks for people who had left before. If it finds one, it holds back everything, even if their device is
+  verified, until its person takes them out or lets them stay. It doesn't take them out by itself, because after a gap it can't know
+  whether a member added them again. Until then, another new group leaves them out too.
 - **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
   look as if the server held something back.
 - **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error

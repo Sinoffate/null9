@@ -173,8 +173,12 @@ impl Change<'_> {
     }
 
     /// Whether this person left or was taken out, and nobody has added them since. Someone
-    /// whose devices only the server took out has not left.
+    /// whose devices only the server took out has not left. Someone who is back has, until the
+    /// person decides.
     pub fn has_left(&self, id: Uuid, user: Uuid) -> Result<bool> {
+        if self.is_back(id, user)? {
+            return Ok(true);
+        }
         if self.was_here(id, user)? {
             return Ok(false);
         }

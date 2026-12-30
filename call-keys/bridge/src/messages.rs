@@ -629,6 +629,9 @@ pub enum DeviceStanding {
     /// The same, and only comparing codes helps.
     OnlyCodes,
     Own,
+    /// This person left or was taken out, and is there again. Nothing is sent until the
+    /// person takes them out or lets them stay. Also for a verified device.
+    Returned,
     /// Under the person's own name, and not approved. Nothing is sent.
     OwnUnknown,
 }
@@ -987,6 +990,7 @@ impl MessageStore {
                     Standing::Unvouched { only_codes: false } => DeviceStanding::Unvouched,
                     Standing::Unvouched { only_codes: true } => DeviceStanding::OnlyCodes,
                     Standing::Own => DeviceStanding::Own,
+                    Standing::Returned => DeviceStanding::Returned,
                     Standing::OwnUnknown => DeviceStanding::OwnUnknown,
                 },
             })

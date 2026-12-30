@@ -740,6 +740,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         DeviceStanding.verified || DeviceStanding.own => DirectTrust.verified,
         DeviceStanding.confirmed => DirectTrust.confirmed,
         DeviceStanding.notCompared => DirectTrust.notCompared,
+        DeviceStanding.returned => DirectTrust.returned,
         DeviceStanding.allowed ||
         DeviceStanding.unvouched ||
         DeviceStanding.onlyCodes ||
@@ -766,6 +767,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   static bool _isUnknown(ConversationMember member) =>
       switch (member.standing) {
         DeviceStanding.ownUnknown ||
+        DeviceStanding.returned ||
         DeviceStanding.unvouched ||
         DeviceStanding.onlyCodes => true,
         _ => false,
@@ -788,6 +790,15 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       if (one.standing == DeviceStanding.ownUnknown) {
         return HoldOwnDevice(_deviceOf(one));
       }
+    }
+    // Before their devices, which matter only if they stay.
+    final returned = {
+      for (final one in _members)
+        if (one.standing == DeviceStanding.returned)
+          one.identity.split(':').first,
+    };
+    if (returned.isNotEmpty) {
+      return HoldReturned([for (final id in returned) _direct.personOf(id)]);
     }
     final unknown = _members.where(_isUnknown).toList();
     if (unknown.isNotEmpty) {
@@ -842,6 +853,29 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     final line = _there;
     for (final device in hold.devices) {
       final member = _memberOf(device);
+      if (member == null) continue;
+      await _direct.store.sendAnyway(
+        conversation: line.id,
+        other: member.identity,
+        deviceKey: member.deviceKey,
+      );
+    }
+    await refresh();
+    _direct.run(line.sync);
+  });
+
+  @override
+  Future<void> letStay(HoldReturned hold) => _direct.act(() async {
+    final line = _there;
+    for (final person in hold.people) {
+      // It counts for all of their devices.
+      final member = _members
+          .where(
+            (one) =>
+                one.identity.startsWith('${person.id}:') &&
+                one.standing == DeviceStanding.returned,
+          )
+          .firstOrNull;
       if (member == null) continue;
       await _direct.store.sendAnyway(
         conversation: line.id,

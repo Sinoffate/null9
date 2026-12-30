@@ -90,6 +90,36 @@ void main() {
     });
   });
 
+  group('someone who is back in a group', () {
+    testDesktop('can be taken out by whoever runs it, or stay', (tester) async {
+      final (it, _) = await openChat(
+        tester,
+        isGroup: true,
+        others: [mako, tess],
+        hold: const HoldReturned([tess]),
+        before: (chat) => chat.runBy = 'ann',
+      );
+      expect(find.text('Tess is in this group again'), findsOneWidget);
+      expect(composer('Raid leads'), findsNothing);
+      await tapOn(tester, find.text('Take Tess out'));
+      await tapOn(tester, find.text('Let them stay'));
+      expect(it.direct!.log, ['take out tess', 'let stay tess']);
+      expect(composer('Raid leads'), findsOneWidget);
+    });
+
+    testDesktop('can only be let in by the others', (tester) async {
+      await openChat(
+        tester,
+        isGroup: true,
+        others: [mako, tess],
+        hold: const HoldReturned([tess]),
+        before: (chat) => chat.runBy = 'mako',
+      );
+      expect(find.text('Take Tess out'), findsNothing);
+      expect(find.textContaining('Mako can take them out.'), findsOneWidget);
+    });
+  });
+
   testDesktop('a code that changes has to be compared again', (tester) async {
     final (it, chat) = await openChat(
       tester,

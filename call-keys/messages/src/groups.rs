@@ -173,7 +173,8 @@ impl Change<'_> {
         }
         let mut still_here = Vec::with_capacity(offered.len());
         for one in offered {
-            if self.was_here(id, one.identity.user)? {
+            let user = one.identity.user;
+            if self.was_here(id, user)? && !self.is_back(id, user)? {
                 still_here.push(one.clone());
             }
         }
@@ -350,6 +351,10 @@ impl Change<'_> {
             "UPDATE conversation SET owes_keys = ?2, owes_devices = ?3 WHERE id = ?1",
             params![id, last_resort, !matches!(kind, Kind::Own(_))],
         )?;
+        if kind == Kind::Group {
+            // It may have been made by the very person who was taken out.
+            self.note_returned(id, &group)?;
+        }
         self.note_members(id, &group)?;
         Ok(maker)
     }
