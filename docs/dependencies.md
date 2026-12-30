@@ -194,4 +194,4 @@ diff sqlite3.c ~/.cargo/registry/src/*/sqlcipher-src-*/sqlcipher/sqlcipher.c
 
 - The package also has libtomcrypt from 2018. Only builds for browsers use it. Ours use OpenSSL.
 - `cargo deny` leaves out what only runs while building, and counts these two packages as that. Their
-  licences were read by hand. The app has to show both notices once it holds the library.
+  licences were read by hand. `scripts/rust_notices.py` names both, so that the app shows their notices.

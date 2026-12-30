@@ -108,7 +108,11 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<void> forgetOldPackages({required PlatformInt64 now});
 
-  Future<void> join({
+  /// Whether the person approved this device of theirs before, with the same key.
+  Future<bool> isKnown({required OfferedDevice device});
+
+  /// Answers which device made the welcome.
+  Future<String> join({
     required String conversation,
     required ConversationKind kind,
     String? other,
@@ -254,9 +258,10 @@ abstract class MessageStore implements RustOpaqueInterface {
     required PlatformInt64 now,
   });
 
-  /// Puts a text into the outbox, and answers its id.
-  Future<String> writeText({
+  /// Puts a text into the outbox. `message` is its id, a new UUID.
+  Future<void> writeText({
     required String conversation,
+    required String message,
     required WrittenText text,
     required PlatformInt64 now,
   });

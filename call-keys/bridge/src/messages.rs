@@ -721,6 +721,7 @@ impl MessageStore {
         Ok(self.library()?.try_again(id(&conversation)?)?)
     }
 
+    /// Answers which device made the welcome.
     pub fn join(
         &mut self,
         conversation: String,
@@ -729,7 +730,7 @@ impl MessageStore {
         server_key: Vec<u8>,
         welcome: ReceivedWelcome,
         now: i64,
-    ) -> Answer<()> {
+    ) -> Answer<String> {
         let kind = self::kind(self.me, kind, other.as_deref())?;
         let joining = library::Joining {
             call: Call { group_id: id(&welcome.group_id)?, server_key: server(server_key)? },
@@ -738,7 +739,7 @@ impl MessageStore {
             message: welcome.welcome,
             number: number(welcome.number)?,
         };
-        Ok(self.library()?.join(id(&conversation)?, kind, &joining, now)?)
+        Ok(self.library()?.join(id(&conversation)?, kind, &joining, now)?.to_string())
     }
 
     pub fn receive(
@@ -779,18 +780,21 @@ impl MessageStore {
         Ok(self.library()?.refused(id(&conversation)?, id(&nonce)?)?)
     }
 
-    fn write(&mut self, conversation: &str, content: &Content, now: i64) -> Answer<String> {
-        Ok(self.library()?.write(id(conversation)?, content, now)?.to_string())
+    fn write(&mut self, conversation: &str, content: &Content, now: i64) -> Answer<()> {
+        Ok(self.library()?.write(id(conversation)?, content, now).map(drop)?)
     }
 
-    /// Puts a text into the outbox, and answers its id.
+    /// Puts a text into the outbox. `message` is its id, a new UUID.
     pub fn write_text(
         &mut self,
         conversation: String,
+        message: String,
         text: WrittenText,
         now: i64,
-    ) -> Answer<String> {
-        self.write(&conversation, &Content::Text(text.read()?), now)
+    ) -> Answer<()> {
+        let (conversation, message) = (id(&conversation)?, id(&message)?);
+        let content = Content::Text(text.read()?);
+        Ok(self.library()?.write_as(conversation, message, &content, now)?)
     }
 
     pub fn write_edit(
@@ -800,11 +804,11 @@ impl MessageStore {
         body: String,
         now: i64,
     ) -> Answer<()> {
-        self.write(&conversation, &Content::Edit { of: id(&message)?, body }, now).map(drop)
+        self.write(&conversation, &Content::Edit { of: id(&message)?, body }, now)
     }
 
     pub fn write_delete(&mut self, conversation: String, message: String, now: i64) -> Answer<()> {
-        self.write(&conversation, &Content::Delete { of: id(&message)? }, now).map(drop)
+        self.write(&conversation, &Content::Delete { of: id(&message)? }, now)
     }
 
     pub fn write_reaction(
@@ -815,11 +819,11 @@ impl MessageStore {
         on: bool,
         now: i64,
     ) -> Answer<()> {
-        self.write(&conversation, &Content::React { of: id(&message)?, emoji, on }, now).map(drop)
+        self.write(&conversation, &Content::React { of: id(&message)?, emoji, on }, now)
     }
 
     pub fn write_name(&mut self, conversation: String, name: String, now: i64) -> Answer<()> {
-        self.write(&conversation, &Content::Name { name }, now).map(drop)
+        self.write(&conversation, &Content::Name { name }, now)
     }
 
     pub fn outgoing(&self, conversation: String) -> Answer<Vec<WaitingMessage>> {
@@ -911,6 +915,12 @@ impl MessageStore {
 
     pub fn set_note(&mut self, name: String, text: Option<String>) -> Answer<()> {
         Ok(self.library()?.set_note(&name, text.as_deref())?)
+    }
+
+    /// Whether the person approved this device of theirs before, with the same key.
+    pub fn is_known(&self, device: OfferedDevice) -> Answer<bool> {
+        let all = offered(vec![device])?;
+        Ok(self.library()?.is_known(all.first().ok_or(MessageError::Refused)?)?)
     }
 
     pub fn add(&mut self, conversation: String, devices: Vec<OfferedDevice>) -> Answer<()> {

@@ -67,13 +67,23 @@ WITHOUT_A_LICENCE = {
     "openmls_basic_credential": "openmls",
     "openmls_memory_storage": "openmls",
     "openmls_rust_crypto": "openmls",
+    "openmls_sqlite_storage": "openmls",
     "openmls_traits": "openmls",
     "pbjson": "pbjson",
     "pbjson-types": "pbjson",
+    "refinery": "refinery",
+    "refinery-core": "refinery",
     "str0m-proto": "str0m",
     "str0m-rust-crypto": "str0m",
     "tract-extra": "tract",
     "tract-transformers": "tract",
+}
+
+# Crates that only help to build, but bring C code that ends up in the app. Cargo doesn't count
+# them as part of it.
+BUILT_IN = {
+    "openssl-src": ("OpenSSL", ["openssl/LICENSE.txt"]),
+    "sqlcipher-src": ("SQLCipher", ["sqlcipher/LICENSE-sqlcipher"]),
 }
 
 STANDARD_LIBRARY = "Rust standard library"
@@ -191,6 +201,20 @@ def collect():
                 source_wanted.add((package["name"], package["version"]))
     if unused:
         sys.exit(f"No longer needed in {Path(__file__).name}: {', '.join(sorted(unused))}")
+
+    metadata = json.loads(
+        run("cargo", "metadata", "--locked", "--format-version", "1",
+            folder=ROOT / "call-keys/bridge")
+    )
+    for crate, (name, files) in BUILT_IN.items():
+        for package in metadata["packages"]:
+            if package["name"] == crate:
+                for path in files:
+                    folder = Path(package["manifest_path"]).parent
+                    add(name, (folder / path).read_text(encoding="utf-8"))
+                break
+        else:
+            sys.exit(f"No longer needed in {Path(__file__).name}: {crate}")
 
     # The licence asks us to say where the source code is.
     for name, version in source_wanted:

@@ -220,6 +220,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  OfferedDevice dco_decode_box_autoadd_offered_device(dynamic raw);
+
+  @protected
   ReceivedWelcome dco_decode_box_autoadd_received_welcome(dynamic raw);
 
   @protected
@@ -586,6 +589,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  OfferedDevice sse_decode_box_autoadd_offered_device(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ReceivedWelcome sse_decode_box_autoadd_received_welcome(
@@ -1011,6 +1019,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_offered_device(
+    OfferedDevice self,
     SseSerializer serializer,
   );
 

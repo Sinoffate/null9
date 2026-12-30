@@ -277,8 +277,9 @@ impl Change<'_> {
         self.tell_entering(before.as_ref(), id, kind, missed, now)
     }
 
-    /// Joins with a welcome, and checks that it leads where the server says.
-    pub fn join(&self, id: Uuid, kind: Kind, joining: &Joining, now: i64) -> Result<()> {
+    /// Joins with a welcome, and checks that it leads where the server says. Returns who made
+    /// the welcome, which the signature proves.
+    pub fn join(&self, id: Uuid, kind: Kind, joining: &Joining, now: i64) -> Result<Identity> {
         let before = self.find(id)?;
         if let Some(before) = &before {
             if before.state == State::NotPrivate {
@@ -307,6 +308,8 @@ impl Change<'_> {
             .ok_or(Rule::Invalid)?;
         let staged = builder.build().map_err(|_| Rule::Invalid)?;
         joining.call.check_group(staged.group_context())?;
+        let maker = staged.welcome_sender().map_err(|_| Rule::Invalid)?.credential().clone();
+        let maker = Identity::from_credential(&maker)?;
         check_members(staged.members(), std::iter::empty())?;
         let group = staged.into_group(&self.provider).map_err(|_| Rule::Invalid)?;
         let tag = group.confirmation_tag().tls_serialize_detached().map_err(|_| Error::Internal)?;
@@ -340,7 +343,14 @@ impl Change<'_> {
             "UPDATE conversation SET owes_keys = ?2, owes_devices = ?3 WHERE id = ?1",
             params![id, last_resort, !matches!(kind, Kind::Own(_))],
         )?;
-        self.note_members(id, &group)
+        self.note_members(id, &group)?;
+        Ok(maker)
+    }
+
+    /// Whether a device that wants to come in is one that the person approved before.
+    pub fn is_known(&self, offered: &Offered) -> Result<bool> {
+        let package = self.check_offer(Kind::Own(self.me.identity.user), offered)?;
+        self.is_own(package.leaf_node().signature_key().as_slice())
     }
 
     /// Makes a commit of every open proposal, and of these that are written out. It takes

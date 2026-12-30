@@ -168,14 +168,15 @@ impl Messages {
         self.change(|change| change.try_again(conversation))
     }
 
-    /// Joins with a welcome. After an error the server has to put this device back.
+    /// Joins with a welcome, and returns whose device made it. After an error the server has
+    /// to put this device back.
     pub fn join(
         &mut self,
         conversation: Uuid,
         kind: Kind,
         joining: &Joining,
         now: i64,
-    ) -> Result<()> {
+    ) -> Result<Identity> {
         self.caught_up.remove(&conversation);
         self.change(|change| change.join(conversation, kind, joining, now))
     }
@@ -252,6 +253,25 @@ impl Messages {
             return Err(Rule::NotAllowed.into());
         }
         self.change(|change| change.write(conversation, content, now))
+    }
+
+    /// The same with an id that the app chose, because it showed the message before it could
+    /// be written, such as while its files were on their way.
+    pub fn write_as(
+        &mut self,
+        conversation: Uuid,
+        id: Uuid,
+        content: &Content,
+        now: i64,
+    ) -> Result<()> {
+        if content.is_about_devices() {
+            return Err(Rule::NotAllowed.into());
+        }
+        self.change(|change| {
+            let made = change.write(conversation, content, now)?;
+            change.db.execute("UPDATE outbox SET id = ?2 WHERE id = ?1", [made, id])?;
+            Ok(())
+        })
     }
 
     /// The texts that wait in the outbox, oldest first.
@@ -333,6 +353,12 @@ impl Messages {
 
     pub fn set_note(&mut self, name: &str, text: Option<&str>) -> Result<()> {
         self.change(|change| change.set_note(name, text))
+    }
+
+    /// Whether this is one of the person's own devices, with a key that they approved before
+    /// and never revoked. It may come back without comparing codes.
+    pub fn is_known(&self, offered: &Offered) -> Result<bool> {
+        self.store.look(|change| change.is_known(offered))
     }
 
     /// Adds devices, with the key packages that the server just gave out for them.

@@ -384,3 +384,19 @@ fn nobody_can_block_a_message_by_using_its_id() {
     assert_eq!(ann.heard(), ["not mine"]);
     assert_eq!(ann.say(&mut server, id, "more"), Next::Nothing);
 }
+
+#[test]
+fn a_message_keeps_the_id_that_the_app_chose() {
+    let mut server = Server::new();
+    let mut ann = person(&mut server, ANN, 1).1.remove(0);
+    let mut tess = person(&mut server, TESS, 1).1.remove(0);
+    let id = talk(&mut server, PAIR, &mut ann, &[&tess]);
+    let message = uuid::Uuid::new_v4();
+    ann.messages.write_as(id, message, &Content::text("chosen"), NOW).unwrap();
+    assert_eq!(ann.messages.outgoing(id).unwrap()[0].id, message);
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert!(app.messages.message(id, message).unwrap().is_some());
+    }
+}

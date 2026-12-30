@@ -417,7 +417,7 @@ fn a_welcome_leads_only_where_the_server_says() {
     let with_bo = tess.messages.join(id, Kind::Pair(TESS, BO), &right(), NOW);
     assert_eq!(with_bo, Err(Error::Rule(Rule::NotAllowed)));
     // None of that used up the key package.
-    assert_eq!(tess.messages.join(id, PAIR, &right(), NOW), Ok(()));
+    assert!(tess.messages.join(id, PAIR, &right(), NOW).is_ok());
 }
 
 #[test]
@@ -510,4 +510,37 @@ fn a_revoked_device_may_have_approved_others() {
     assert_eq!(seen(&phone, own, &thief), Standing::Own);
     let revoked = phone.messages.revoke(own, &lost.device_key, NOW, false);
     assert_eq!(revoked, Ok(vec![thief.device_key.clone()]));
+}
+
+#[test]
+fn a_device_that_was_approved_before_is_known_again() {
+    let mut server = Server::new();
+    let (own, mut apps) = person(&mut server, ANN, 2);
+    let old = server.offer(apps[1].identity);
+    assert!(apps[0].messages.is_known(&old).unwrap());
+    // One that nobody approved.
+    let mut new = App::new(ANN);
+    server.stock(&mut new);
+    let offered = server.offer(new.identity);
+    assert!(!apps[0].messages.is_known(&offered).unwrap());
+    // And one that was lost.
+    let key = apps[1].messages.device_key();
+    apps[0].messages.revoke(own, &key, NOW, false).unwrap();
+    assert!(!apps[0].messages.is_known(&old).unwrap());
+}
+
+#[test]
+fn a_new_device_learns_who_let_it_in() {
+    let mut server = Server::new();
+    let (own, mut apps) = person(&mut server, ANN, 2);
+    let mut new = App::new(ANN);
+    server.stock(&mut new);
+    apps[1].add(&mut server, own, &[new.identity]).unwrap();
+    apps[1].run(&mut server, own);
+    let line = &server.lines[&own];
+    let (message, tag, epoch, number) = line.welcomes[&new.identity].clone();
+    let call = Call { group_id: line.group_id, server_key: server.key() };
+    let joining = Joining { call, epoch, confirmation_tag: tag, message, number };
+    let by = new.messages.join(own, line.kind, &joining, NOW).unwrap();
+    assert_eq!(by, apps[1].identity);
 }
