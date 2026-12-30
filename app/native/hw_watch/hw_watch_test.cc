@@ -29,6 +29,7 @@
 
 #include "card.h"
 #include "encoder.h"
+#include "failure.h"
 #include "parts.h"
 #include "program.h"
 #include "shared.h"
@@ -480,22 +481,27 @@ void CheckSwitch(const Test& test) {
 }
 
 // Damage as somebody could do on purpose. It may give a wrong picture or end the stream, but
-// the app always gets an answer.
+// there is always an answer.
+//
+// This happens without the walls, because each refused frame ends its program. Starting it
+// again a hundred times in a row could look suspicious to Windows' virus protection.
 void CheckDamage(const Test& test) {
   std::mt19937 random(9);
-  int counts[4] = {};
-  int programs = 0;
+  int pictures = 0;
+  int waited = 0;
+  int refused = 0;
+  int failed = 0;
   milliseconds longest{};
-  std::unique_ptr<Stream> stream;
+  const auto shared = std::make_unique<hw_watch::Shared>();
+  std::unique_ptr<hw_watch::Viewer> viewer;
+  // One that is refused at the very beginning of a stream.
+  std::vector<uint8_t> bad;
   Step("decoding damaged frames");
   const auto until = Clock::now() + std::chrono::seconds(10);
   for (int round = 0; round < 40 && Clock::now() < until; ++round) {
     for (size_t i = 0; i < std::min<size_t>(test.frames.size(), 12); ++i) {
-      if (!stream) {
-        stream = MustStart();
-        if (!stream) return;
-        ++programs;
-      }
+      const bool is_new = !viewer;
+      if (is_new) viewer = hw_watch::OpenViewer(mode);
       std::vector<uint8_t> data = test.frames[i].data;
       if (i > 0 || round % 4 == 0) {
         for (int times = 1 + static_cast<int>(random() % 8); times > 0; --times) {
@@ -504,24 +510,42 @@ void CheckDamage(const Test& test) {
           data[random() % range] ^= 1u << random() % 8;
         }
       }
-      View view;
+      shared->frame_size = static_cast<uint32_t>(data.size());
+      std::memcpy(shared->frame, data.data(), data.size());
       const auto start = Clock::now();
-      const Answer answer = stream->Decode(data.data(), data.size(), &view);
-      longest = std::max(longest, std::chrono::duration_cast<milliseconds>(Clock::now() - start));
-      ++counts[static_cast<int>(answer)];
-      if (answer == Answer::kUnfit || answer == Answer::kFailed) {
-        const uint32_t program = stream->program();
-        Expect(HasEnded(program), "the program has to end with its stream");
-        stream.reset();
+      try {
+        viewer->Respond(shared.get());
+        switch (static_cast<hw_watch::Reply>(shared->reply)) {
+          case hw_watch::Reply::kDone:
+            ++pictures;
+            break;
+          case hw_watch::Reply::kNeedsKeyFrame:
+            ++waited;
+            break;
+          default:
+            ++refused;
+            viewer.reset();
+            if (is_new && bad.empty()) bad = std::move(data);
+        }
+      } catch (const hw_watch::Failure&) {
+        ++failed;
+        viewer.reset();
       }
+      longest = std::max(longest, std::chrono::duration_cast<milliseconds>(Clock::now() - start));
     }
   }
   std::printf("  damaged frames: %d gave a picture, %d waited for a key frame, %d were refused, "
-              "%d failed. %d programs, at most %lld ms for an answer\n",
-              counts[0], counts[1], counts[2], counts[3], programs,
-              static_cast<long long>(longest.count()));
-  Expect(counts[2] > 0, "some of the damage has to be refused");
-  Expect(longest < milliseconds(3500), "every answer has to come in time");
+              "%d failed. At most %lld ms for an answer\n",
+              pictures, waited, refused, failed, static_cast<long long>(longest.count()));
+  Expect(longest < milliseconds(3000), "every answer has to come in time");
+  if (!Expect(!bad.empty(), "some of the damage has to be refused")) return;
+  if (const auto stream = MustStart()) {
+    const uint32_t program = stream->program();
+    View view;
+    Expect(stream->Decode(bad.data(), bad.size(), &view) == Answer::kUnfit,
+           "the program has to refuse the same");
+    Expect(HasEnded(program), "the program has to end with its stream");
+  }
 }
 
 void CheckWalls() {
@@ -811,6 +835,20 @@ void CheckLoad(const Maker& maker) {
   }
 }
 
+// As the app does: it asks for every encoder, and then opens one.
+void CheckAgain(const std::vector<Maker>& makers) {
+  std::vector<const Maker*> there;
+  for (const Maker& maker : makers) {
+    std::printf("  %s\n", maker.name.c_str());
+    if (IsThere(maker, kFull)) there.push_back(&maker);
+  }
+  for (const Maker* maker : there) {
+    if (IsThere(*maker, kFull)) continue;
+    ++problems;
+    std::printf("  WRONG: %s opened only once\n", maker->name.c_str());
+  }
+}
+
 struct Part {
   std::string name;
   std::function<void()> run;
@@ -818,21 +856,23 @@ struct Part {
 
 // The same in every copy of the test. `makers` has to outlive it.
 std::vector<Part> ListParts(const std::vector<Maker>& makers) {
-  std::vector<Part> parts = {{"The walls around the program", CheckWalls},
-                             {"Programs that break", CheckBadPrograms},
-                             {"A crash of the app", CheckCrashOfTheApp}};
-  for (const Maker& maker : makers) {
-    parts.push_back({"H.264: " + maker.name, [&maker] { CheckH264(maker); }});
-  }
+  std::vector<Part> parts;
   for (const Maker& maker : makers) {
     if (!maker.adapter) continue;
     parts.push_back({"H.265: " + maker.name, [&maker] { CheckH265(maker); }});
   }
+  for (const Maker& maker : makers) {
+    parts.push_back({"H.264: " + maker.name, [&maker] { CheckH264(maker); }});
+  }
+  parts.push_back({"What it takes to watch",
+                   [&makers] { CheckLoad(FirstThatWorks(makers)); }});
+  parts.push_back({"Every encoder twice", [&makers] { CheckAgain(makers); }});
   parts.push_back({"The switch", [&makers] {
                      CheckSwitch(Encode(FirstThatWorks(makers), kFull, 2));
                    }});
-  parts.push_back({"What it takes to watch",
-                   [&makers] { CheckLoad(FirstThatWorks(makers)); }});
+  parts.push_back({"The walls around the program", CheckWalls});
+  parts.push_back({"Programs that break", CheckBadPrograms});
+  parts.push_back({"A crash of the app", CheckCrashOfTheApp});
   return parts;
 }
 

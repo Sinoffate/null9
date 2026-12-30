@@ -1,11 +1,12 @@
 # Only for Windows. On its own, it builds the test.
 cmake_minimum_required(VERSION 3.24)
-project(hw_watch LANGUAGES CXX)
+project(hw_watch LANGUAGES CXX RC)
 
 function(set_up target)
   target_compile_features(${target} PUBLIC cxx_std_17)
   target_compile_definitions(${target} PRIVATE NOMINMAX UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
-  target_compile_options(${target} PRIVATE /W4 /WX /EHsc /guard:cf)
+  target_compile_options(${target} PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX /EHsc /guard:cf>)
 endfunction()
 
 # The app's side. It has no decoder in it.
@@ -21,7 +22,7 @@ target_link_libraries(hw_watch_program PRIVATE
   d3d11.lib dxgi.lib dxguid.lib mfplat.lib mfuuid.lib ole32.lib strmiids.lib wmcodecdspuuid.lib)
 set_up(hw_watch_program)
 
-add_executable(null9-decode WIN32 main.cc)
+add_executable(null9-decode WIN32 main.cc null9_decode.rc)
 target_link_libraries(null9-decode PRIVATE hw_watch_program)
 target_link_options(null9-decode PRIVATE /guard:cf /CETCOMPAT)
 set_up(null9-decode)

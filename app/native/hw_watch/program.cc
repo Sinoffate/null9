@@ -8,7 +8,6 @@
 #include <cstring>
 #include <cwchar>
 #include <exception>
-#include <functional>
 #include <memory>
 #include <utility>
 
@@ -43,28 +42,31 @@ void Copy(const Planes& planes, const Shape& shape, uint8_t* to) {
   copy(planes.uv, shape.top / 2, (shape.height + 1) / 2);
 }
 
-// One stream, in one format.
-class Viewer {
- public:
-  virtual ~Viewer() = default;
-
-  // `take` also gets the shape of the picture. It is only called for kGive.
-  using Take = std::function<void(const Planes& planes, const Shape& shape)>;
-  virtual Verdict Pass(const uint8_t* data, size_t size, const Take& take) = 0;
-};
-
 template <typename Filter, typename SafeFrame, typename Decoder>
 class ViewerOf : public Viewer {
  public:
   explicit ViewerOf(std::unique_ptr<Decoder> decoder) : decoder_(std::move(decoder)) {}
 
-  Verdict Pass(const uint8_t* data, size_t size, const Take& take) override {
+  void Respond(Shared* shared) override {
+    const uint32_t size = shared->frame_size;
     SafeFrame frame;
-    const Verdict verdict = filter_.Pass(data, size, &frame);
-    if (verdict == Verdict::kGive) {
-      decoder_->Decode(frame, [&](const Planes& planes) { take(planes, frame.shape); });
+    const Verdict verdict =
+        size > kLargestFrame ? Verdict::kUnfit : filter_.Pass(shared->frame, size, &frame);
+    switch (verdict) {
+      case Verdict::kNeedsKeyFrame:
+        shared->reply = static_cast<uint32_t>(Reply::kNeedsKeyFrame);
+        return;
+      case Verdict::kUnfit:
+        shared->reply = static_cast<uint32_t>(Reply::kUnfit);
+        return;
+      case Verdict::kGive:
+        break;
     }
-    return verdict;
+    decoder_->Decode(
+        frame, [&](const Planes& planes) { Copy(planes, frame.shape, shared->picture); });
+    shared->width = frame.shape.width;
+    shared->height = frame.shape.height;
+    shared->reply = static_cast<uint32_t>(Reply::kDone);
   }
 
  private:
@@ -72,7 +74,8 @@ class ViewerOf : public Viewer {
   const std::unique_ptr<Decoder> decoder_;
 };
 
-// nullptr if it doesn't know the mode.
+}  // namespace
+
 std::unique_ptr<Viewer> OpenViewer(const std::wstring& mode) {
   using H264 = ViewerOf<Filter, SafeFrame, Decoder>;
   using H265 = ViewerOf<h265::Filter, h265::SafeFrame, h265::Decoder>;
@@ -83,33 +86,6 @@ std::unique_ptr<Viewer> OpenViewer(const std::wstring& mode) {
 #endif
   return nullptr;
 }
-
-void Answer(Shared* shared, Viewer* viewer) {
-  const uint32_t size = shared->frame_size;
-  Shape shown;
-  const Verdict verdict =
-      size > kLargestFrame
-          ? Verdict::kUnfit
-          : viewer->Pass(shared->frame, size, [&](const Planes& planes, const Shape& shape) {
-              Copy(planes, shape, shared->picture);
-              shown = shape;
-            });
-  switch (verdict) {
-    case Verdict::kNeedsKeyFrame:
-      shared->reply = static_cast<uint32_t>(Reply::kNeedsKeyFrame);
-      return;
-    case Verdict::kUnfit:
-      shared->reply = static_cast<uint32_t>(Reply::kUnfit);
-      return;
-    case Verdict::kGive:
-      break;
-  }
-  shared->width = shown.width;
-  shared->height = shown.height;
-  shared->reply = static_cast<uint32_t>(Reply::kDone);
-}
-
-}  // namespace
 
 bool Enter(int count, wchar_t** arguments, Inside* inside, std::wstring* mode) {
   if (count != 5) return false;
@@ -132,7 +108,7 @@ void Serve(const Inside& inside, const std::wstring& mode) {
     for (;;) {
       if (!SetEvent(inside.wake_app)) return;
       if (WaitForSingleObject(inside.wake_program, INFINITE) != WAIT_OBJECT_0) return;
-      Answer(shared, viewer.get());
+      viewer->Respond(shared);
     }
   } catch (const Failure& failure) {
     Fail(shared, failure);
