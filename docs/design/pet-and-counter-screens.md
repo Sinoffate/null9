@@ -94,6 +94,106 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
 | | Which counter a stream shows, and at which corner. It ends with the stream |
 | The app | The hotkeys, the text file, and what a viewer hid |
 
+## The channel pet
+
+For [#584](https://github.com/Sinoffate/null9/issues/584).
+
+![A pet looks up in a call, in the free corner beside the people](desktop-pet.png)
+
+- **It stands on the voice channel's page,** in the free corner at the bottom right, with its name below. It
+  has a place of its own and never lies over anything.
+- **It gives way to everything else.** Beside a shared screen, a watched stream, cameras, a wheel, or
+  if there are fewer than 180 by 200 pixels free, it is not there. It is never in the call panel, in full screen, in
+  a stream's own window or in the overlay.
+- **It makes no sound** and never sends a notification.
+
+![An empty channel, opened without joining, where the pet sleeps](desktop-pet-empty.png)
+
+- **In an empty channel** it sleeps. Someone sees that with "Open without joining", because a click on a
+  voice channel joins it.
+
+### Kinds and growing
+
+![Pebble, Moth and Newt in five sizes](desktop-pet-kinds.png)
+
+| Kind | In the app | What grows |
+| --- | --- | --- |
+| `pebble` | Pebble | Moss, a sprout, flowers, and at last a small tree and a mushroom |
+| `moth` | Moth | The wings, their pattern, and more feathers on the feelers |
+| `newt` | Newt | The gills, a fin along the tail, a crest, and golden tips |
+
+| Stage | From this many game nights |
+| --- | --- |
+| 1 | 0 |
+| 2 | 3 |
+| 3 | 10 |
+| 4 | 25 |
+| 5 | 50 |
+
+- **It never shrinks,** and nothing happens if nobody comes for a year.
+- **The app never says how many are missing** until it grows. That would be a reason to open the app
+  for the number.
+- **A kind that the app doesn't know,** from a newer server, is drawn as Pebble. The card then has only
+  the name and the number.
+
+### What it does
+
+![Awake, looking up and asleep, for each kind](desktop-pet-poses.png)
+
+| When | What it does |
+| --- | --- |
+| People are in the channel | Is awake. It blinks every 4 to 8 seconds, and breathes: 2% taller and back in 4 seconds |
+| Someone arrives | Looks up for 2 seconds. Several people at once are one look |
+| It is pressed | Looks up, only on that person's screen, and its card opens |
+| Someone leaves | Nothing |
+| The last person leaves | Falls asleep. Asleep, it only breathes, once in 6 seconds |
+| A game night is counted | Looks up, and says so beside it for 10 seconds |
+
+- **It never looks hungry, ill or sad,** and there is no drawing in which it does. Nobody is missed, and nobody
+  is told that they were away.
+- **It doesn't follow who talks,** so it can't be taken for a sign that someone is heard.
+- **Standing still:** people who want less motion see the same three drawings without blinking,
+  breathing or fading between them. This is by the setting of the system or of Null9.
+- **At rest while Null9 is not in front,** or its page is not in sight. No timer runs then. The app
+  already does this for [other interfaces](main-screens.md#other-interfaces), in
+  `app/lib/interfaces/scene_motion.dart`.
+- **The drawings** are in [`pets/`](pets/), one for each kind, stage and pose, such as
+  [`pebble-4-up.svg`](pets/pebble-4-up.svg). They have only plain shapes, so the app can draw them
+  itself and needs no new package. The ground is at the same height in all of them. We drew them for
+  Null9.
+
+### Adding one, and its card
+
+![Adding a pet to a voice channel](desktop-pet-add.png)
+
+- **"Add a pet"** is in the settings of the voice channel, for someone who may change that channel. There
+  is none at first, and one for each channel.
+- **The name** has 1 to 30 characters. "Add it" waits for one.
+- **Temporary channels** and the away channel don't have one. If a call is split into teams, the pet
+  stays in the channel that was split.
+
+![The card for different people, a new pet, a counted game night, taking it away, and hiding](desktop-pet-states.png)
+
+- **The card** has the name, the kind and the number of game nights. "Rename" and "Take it away" are there
+  only for someone who may change the channel. The kind can't be changed.
+- **"Hide pets for me"** hides them in all channels of all servers, on all of the person's devices. "Show
+  pets" is in the settings, on the page "Look". Nobody else is told.
+- **Not loaded, or no connection:** there is no pet, and no message about it. It is not important
+  enough for one.
+- **A screen reader** finds a button "Gravel, a pet, awake". Nothing is read out by itself.
+
+![In a call, in an empty channel, adding one, and its card on Android](android-pet.png)
+
+- **On Android** it stands above the buttons if there is room below the people, and goes away with more
+  people. The people never get less room because of it.
+
+| From | What |
+| --- | --- |
+| The server | The name, the kind and the number of game nights, for people who can see the channel, live |
+| | Whether this person may change the channel |
+| The app | The stage, from that number. Awake or asleep, from who is in the call |
+| | Whether pets are hidden, as a [setting shared by a person's devices](https://github.com/Sinoffate/null9/pull/556) |
+
 ## Beyond the plan
 
 These points came up while drawing.
@@ -103,3 +203,7 @@ These points came up while drawing.
 2. **"Undo" is kept in memory only,** because the plan allows no history.
 3. **Changing a name or typing in a number** takes `manage_messages`, like removing. Everyone else counts one
    by one.
+4. **The app doesn't say when the pet grows next.** The number alone is fine, but a countdown would
+   push people to come back.
+5. **Temporary channels and the away channel have no pet.** The first are gone after a call, and in the
+   second nobody plays.
