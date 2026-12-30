@@ -22,6 +22,7 @@ import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
 import '../voice_input/voice_input.dart';
+import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
 import 'closed.dart';
 import 'code_checks.dart';
@@ -249,6 +250,13 @@ class Session extends ChangeNotifier {
   /// The channel on screen.
   Channel? get channel => _channel(server, _channelIds[_serverId]);
   Timeline? get timeline => _timelines[channel?.id];
+
+  /// Whether a voice message waits in a channel to be sent.
+  bool hasVoiceDraft(String channelId) =>
+      switch (_timelines[channelId]?.voiceDraft.value) {
+        final draft? => draft.phase != DraftPhase.failed,
+        null => false,
+      };
 
   /// The channel with [id] on the server on screen, or null.
   Channel? channelHere(String? id) => _channel(server, id);
@@ -784,7 +792,8 @@ class Session extends ChangeNotifier {
       for (final MapEntry(:key, :value) in _closedThreads.entries)
         if (!_inWindows.contains(key) &&
             value.pending.isEmpty &&
-            value.draft.trim().isEmpty)
+            value.draft.trim().isEmpty &&
+            value.voiceDraft.value == null)
           key,
     ];
     _disposeLater([for (final id in done) _closedThreads.remove(id)!]);

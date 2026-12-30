@@ -3,6 +3,7 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
@@ -206,6 +207,13 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     source: TrackSource.screenShareAudio,
   );
 
+  /// The same for a voice message. It goes into no connection that sends anything.
+  static Future<GatedMicrophone> openForMessage(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+    String? deviceId,
+  }) => _open(isAllowed, builtInNoiseRemoval, deviceId: deviceId);
+
   static Future<GatedMicrophone> _open(
     bool Function() isAllowed,
     bool builtInNoiseRemoval, {
@@ -297,19 +305,24 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   Future<void> Function() listenToLevel(void Function(double level) onLevel) {
     // Sound arrives in pieces of 10 ms.
     double? previous;
-    return addAudioRenderer(
-      options: const AudioRendererOptions(sampleRate: 48000),
-      onFrame: (piece) {
-        final level = loudness(piece.data);
-        if (previous case final other?) {
-          onLevel(max(level, other));
-          previous = null;
-        } else {
-          previous = level;
-        }
-      },
-    );
+    return listen((sound) {
+      final level = loudness(sound);
+      if (previous case final other?) {
+        onLevel(max(level, other));
+        previous = null;
+      } else {
+        previous = level;
+      }
+    });
   }
+
+  /// Hands over what the microphone picks up, also while closed or muted: one channel of
+  /// little-endian 16-bit samples, 48000 a second. Ends as [listenToLevel] does.
+  Future<void> Function() listen(void Function(Uint8List sound) onSound) =>
+      addAudioRenderer(
+        options: const AudioRendererOptions(sampleRate: 48000),
+        onFrame: (piece) => onSound(piece.data),
+      );
 
   @override
   final bool Function() isAllowed;

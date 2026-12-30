@@ -63,6 +63,33 @@ bool playOnPulseAudio(
   String name,
   bool Function() isStopped,
 ) {
+  final piece = rate ~/ 20;
+  var at = 0;
+  return streamToPulseAudio(
+    () {
+      if (at >= samples.length) return null;
+      final start = at;
+      at = min(at + piece, samples.length);
+      return Int16List.sublistView(samples, start, at);
+    },
+    piece,
+    rate,
+    speaker,
+    name,
+    isStopped,
+  );
+}
+
+/// The same for sound that comes in pieces of up to [longest] samples, until [next] gives
+/// none. The system has at most 0.2 seconds of it ahead of time.
+bool streamToPulseAudio(
+  Int16List? Function() next,
+  int longest,
+  int rate,
+  String? speaker,
+  String name,
+  bool Function() isStopped,
+) {
   final sink = speaker == null ? null : _findSink(speaker);
   final simple = DynamicLibrary.open('libpulse-simple.so.0');
   final open = simple
@@ -132,19 +159,22 @@ bool playOnPulseAudio(
       nullptr,
     );
     if (stream == nullptr) throw StateError('no sound');
-    final data = arena<Int16>(samples.length);
-    data.asTypedList(samples.length).setAll(0, samples);
-    // Waits while the system has enough.
-    final piece = rate ~/ 20;
-    var isFine = true;
-    for (var i = 0; i < samples.length && isFine && !isStopped(); i += piece) {
-      final length = min(piece, samples.length - i);
-      isFine = write(stream, (data + i).cast(), length * 2, nullptr) >= 0;
+    final data = arena<Int16>(longest);
+    try {
+      var isFine = true;
+      while (isFine && !isStopped()) {
+        final piece = next();
+        if (piece == null) break;
+        data.asTypedList(piece.length).setAll(0, piece);
+        // Waits while the system has enough.
+        isFine = write(stream, data.cast(), piece.length * 2, nullptr) >= 0;
+      }
+      final isWhole = isFine && !isStopped();
+      final ended = (isWhole ? drain : flush)(stream, nullptr);
+      return isWhole && ended >= 0;
+    } finally {
+      free(stream);
     }
-    final isWhole = isFine && !isStopped();
-    final ended = (isWhole ? drain : flush)(stream, nullptr);
-    free(stream);
-    return isWhole && ended >= 0;
   });
 }
 
