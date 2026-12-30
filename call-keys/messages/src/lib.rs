@@ -207,6 +207,9 @@ impl Messages {
     }
 
     /// Says that the line ends at `last`. Nothing is sent before that is reached.
+    /// The place of a message whose contents are still on their way does not count, if only
+    /// messages come after it: an app may name the entry before it, so that nobody can hold
+    /// up a removal with places.
     pub fn caught_up(&mut self, conversation: Uuid, last: u64) -> Result<()> {
         if self.number(conversation)?.is_none_or(|number| number < last) {
             self.caught_up.remove(&conversation);
@@ -243,6 +246,12 @@ impl Messages {
             self.caught_up.remove(&conversation);
         }
         Ok(())
+    }
+
+    /// The sealed bytes of a message of this device that the server gave a place, for as long
+    /// as its entry was not read here.
+    pub fn sealed(&self, conversation: Uuid, nonce: Uuid) -> Result<Option<Vec<u8>>> {
+        self.store.look(|change| change.sealed(conversation, nonce))
     }
 
     /// The server answered `stale`. Read the line, and ask [`Messages::next`] again.

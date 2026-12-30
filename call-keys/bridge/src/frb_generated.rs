@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 204680518;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -575805935;
 
 // Section: executor
 
@@ -4488,6 +4488,61 @@ fn wire__crate__messages__MessageStore_seal_backup_index_impl(
         },
     )
 }
+fn wire__crate__messages__MessageStore_sealed_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "MessageStore_sealed",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MessageStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_conversation = <String>::sse_decode(&mut deserializer);
+            let api_nonce = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::messages::MessageError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::messages::MessageStore::sealed(
+                        &*api_that_guard,
+                        api_conversation,
+                        api_nonce,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__messages__MessageStore_search_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7253,6 +7308,7 @@ impl SseDecode for crate::messages::LineKind {
             1 => crate::messages::LineKind::Commit,
             2 => crate::messages::LineKind::Message,
             3 => crate::messages::LineKind::Erased,
+            4 => crate::messages::LineKind::Ended,
             _ => unreachable!("Invalid variant for LineKind: {}", inner),
         };
     }
@@ -8077,68 +8133,69 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__messages__MessageStore_search_impl(port, ptr, rust_vec_len, data_len),
-        90 => {
+        89 => wire__crate__messages__MessageStore_sealed_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__messages__MessageStore_search_impl(port, ptr, rust_vec_len, data_len),
+        91 => {
             wire__crate__messages__MessageStore_send_anyway_impl(port, ptr, rust_vec_len, data_len)
         }
-        91 => {
+        92 => {
             wire__crate__messages__MessageStore_send_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        92 => wire__crate__messages__MessageStore_set_note_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__messages__MessageStore_set_read_impl(port, ptr, rust_vec_len, data_len),
-        94 => {
+        93 => wire__crate__messages__MessageStore_set_note_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__messages__MessageStore_set_read_impl(port, ptr, rust_vec_len, data_len),
+        95 => {
             wire__crate__messages__MessageStore_set_verified_impl(port, ptr, rust_vec_len, data_len)
         }
-        95 => wire__crate__messages__MessageStore_stale_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__messages__MessageStore_start_impl(port, ptr, rust_vec_len, data_len),
-        97 => {
+        96 => wire__crate__messages__MessageStore_stale_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__messages__MessageStore_start_impl(port, ptr, rust_vec_len, data_len),
+        98 => {
             wire__crate__messages__MessageStore_start_again_impl(port, ptr, rust_vec_len, data_len)
         }
-        98 => wire__crate__messages__MessageStore_started_impl(port, ptr, rust_vec_len, data_len),
-        99 => {
+        99 => wire__crate__messages__MessageStore_started_impl(port, ptr, rust_vec_len, data_len),
+        100 => {
             wire__crate__messages__MessageStore_take_backup_impl(port, ptr, rust_vec_len, data_len)
         }
-        100 => {
+        101 => {
             wire__crate__messages__MessageStore_take_copy_impl(port, ptr, rust_vec_len, data_len)
         }
-        101 => wire__crate__messages__MessageStore_take_out_impl(port, ptr, rust_vec_len, data_len),
-        102 => {
+        102 => wire__crate__messages__MessageStore_take_out_impl(port, ptr, rust_vec_len, data_len),
+        103 => {
             wire__crate__messages__MessageStore_try_again_impl(port, ptr, rust_vec_len, data_len)
         }
-        103 => wire__crate__messages__MessageStore_turn_off_backup_impl(
+        104 => wire__crate__messages__MessageStore_turn_off_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        104 => wire__crate__messages__MessageStore_turn_on_backup_impl(
+        105 => wire__crate__messages__MessageStore_turn_on_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        105 => {
+        106 => {
             wire__crate__messages__MessageStore_unanswered_impl(port, ptr, rust_vec_len, data_len)
         }
-        106 => {
+        107 => {
             wire__crate__messages__MessageStore_write_delete_impl(port, ptr, rust_vec_len, data_len)
         }
-        107 => {
+        108 => {
             wire__crate__messages__MessageStore_write_edit_impl(port, ptr, rust_vec_len, data_len)
         }
-        108 => {
+        109 => {
             wire__crate__messages__MessageStore_write_name_impl(port, ptr, rust_vec_len, data_len)
         }
-        109 => wire__crate__messages__MessageStore_write_reaction_impl(
+        110 => wire__crate__messages__MessageStore_write_reaction_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        110 => {
+        111 => {
             wire__crate__messages__MessageStore_write_text_impl(port, ptr, rust_vec_len, data_len)
         }
-        131 => wire__crate__updates__is_release_signed_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__updates__is_release_signed_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8194,34 +8251,34 @@ fn pde_ffi_dispatcher_sync_impl(
         43 => wire__crate__whispers__ListenerGroup_sound_key_impl(ptr, rust_vec_len, data_len),
         44 => wire__crate__whispers__ListenerGroup_stop_impl(ptr, rust_vec_len, data_len),
         45 => wire__crate__whispers__ListenerGroup_voice_key_impl(ptr, rust_vec_len, data_len),
-        111 => wire__crate__whispers__SpeakerGroup_code_impl(ptr, rust_vec_len, data_len),
-        112 => wire__crate__whispers__SpeakerGroup_commit_impl(ptr, rust_vec_len, data_len),
-        113 => {
+        112 => wire__crate__whispers__SpeakerGroup_code_impl(ptr, rust_vec_len, data_len),
+        113 => wire__crate__whispers__SpeakerGroup_commit_impl(ptr, rust_vec_len, data_len),
+        114 => {
             wire__crate__whispers__SpeakerGroup_confirmation_tag_impl(ptr, rust_vec_len, data_len)
         }
-        114 => wire__crate__whispers__SpeakerGroup_create_impl(ptr, rust_vec_len, data_len),
-        115 => {
+        115 => wire__crate__whispers__SpeakerGroup_create_impl(ptr, rust_vec_len, data_len),
+        116 => {
             wire__crate__whispers__SpeakerGroup_create_for_share_impl(ptr, rust_vec_len, data_len)
         }
-        116 => wire__crate__whispers__SpeakerGroup_epoch_impl(ptr, rust_vec_len, data_len),
-        117 => wire__crate__whispers__SpeakerGroup_is_removing_impl(ptr, rust_vec_len, data_len),
-        118 => wire__crate__whispers__SpeakerGroup_let_in_impl(ptr, rust_vec_len, data_len),
-        119 => wire__crate__whispers__SpeakerGroup_media_key_impl(ptr, rust_vec_len, data_len),
-        120 => wire__crate__whispers__SpeakerGroup_members_impl(ptr, rust_vec_len, data_len),
-        121 => wire__crate__whispers__SpeakerGroup_offer_impl(ptr, rust_vec_len, data_len),
-        122 => wire__crate__whispers__SpeakerGroup_person_code_impl(ptr, rust_vec_len, data_len),
-        123 => wire__crate__whispers__SpeakerGroup_receive_commit_impl(ptr, rust_vec_len, data_len),
-        124 => wire__crate__whispers__SpeakerGroup_set_proposals_impl(ptr, rust_vec_len, data_len),
-        125 => wire__crate__whispers__SpeakerGroup_sound_key_impl(ptr, rust_vec_len, data_len),
-        126 => wire__crate__whispers__SpeakerGroup_stop_impl(ptr, rust_vec_len, data_len),
-        127 => {
+        117 => wire__crate__whispers__SpeakerGroup_epoch_impl(ptr, rust_vec_len, data_len),
+        118 => wire__crate__whispers__SpeakerGroup_is_removing_impl(ptr, rust_vec_len, data_len),
+        119 => wire__crate__whispers__SpeakerGroup_let_in_impl(ptr, rust_vec_len, data_len),
+        120 => wire__crate__whispers__SpeakerGroup_media_key_impl(ptr, rust_vec_len, data_len),
+        121 => wire__crate__whispers__SpeakerGroup_members_impl(ptr, rust_vec_len, data_len),
+        122 => wire__crate__whispers__SpeakerGroup_offer_impl(ptr, rust_vec_len, data_len),
+        123 => wire__crate__whispers__SpeakerGroup_person_code_impl(ptr, rust_vec_len, data_len),
+        124 => wire__crate__whispers__SpeakerGroup_receive_commit_impl(ptr, rust_vec_len, data_len),
+        125 => wire__crate__whispers__SpeakerGroup_set_proposals_impl(ptr, rust_vec_len, data_len),
+        126 => wire__crate__whispers__SpeakerGroup_sound_key_impl(ptr, rust_vec_len, data_len),
+        127 => wire__crate__whispers__SpeakerGroup_stop_impl(ptr, rust_vec_len, data_len),
+        128 => {
             wire__crate__whispers__SpeakerGroup_take_group_info_impl(ptr, rust_vec_len, data_len)
         }
-        128 => wire__crate__whispers__SpeakerGroup_voice_key_impl(ptr, rust_vec_len, data_len),
-        129 => wire__crate__whispers__SpeakerGroup_withdraw_impl(ptr, rust_vec_len, data_len),
-        130 => wire__crate__messages__can_be_backup_code_impl(ptr, rust_vec_len, data_len),
-        132 => wire__crate__names__name_shapes_impl(ptr, rust_vec_len, data_len),
-        133 => wire__crate__messages__sealed_file_size_impl(ptr, rust_vec_len, data_len),
+        129 => wire__crate__whispers__SpeakerGroup_voice_key_impl(ptr, rust_vec_len, data_len),
+        130 => wire__crate__whispers__SpeakerGroup_withdraw_impl(ptr, rust_vec_len, data_len),
+        131 => wire__crate__messages__can_be_backup_code_impl(ptr, rust_vec_len, data_len),
+        133 => wire__crate__names__name_shapes_impl(ptr, rust_vec_len, data_len),
+        134 => wire__crate__messages__sealed_file_size_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8662,6 +8719,7 @@ impl flutter_rust_bridge::IntoDart for crate::messages::LineKind {
             Self::Commit => 1.into_dart(),
             Self::Message => 2.into_dart(),
             Self::Erased => 3.into_dart(),
+            Self::Ended => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -9556,6 +9614,7 @@ impl SseEncode for crate::messages::LineKind {
                 crate::messages::LineKind::Commit => 1,
                 crate::messages::LineKind::Message => 2,
                 crate::messages::LineKind::Erased => 3,
+                crate::messages::LineKind::Ended => 4,
                 _ => {
                     unimplemented!("");
                 }
