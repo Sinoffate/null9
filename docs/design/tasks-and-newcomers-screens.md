@@ -77,7 +77,7 @@ focus goes to the next task.
 
 ## Screenshots
 
-For [#613](https://github.com/Sinoffate/null9/issues/613). The first two pictures are from the app as it was built.
+For [#613](https://github.com/Sinoffate/null9/issues/613).
 
 ![Choosing a part of the screens](desktop-screenshot-pick.png)
 
@@ -89,7 +89,7 @@ For [#613](https://github.com/Sinoffate/null9/issues/613). The first two picture
 
 - **Tools:** arrow, box, pen, text and cover, with a few colors, undo and redo. Each has a name and a key in its tooltip.
 - **"Cover"** paints one solid color. It never blurs, because a blur can be undone. What was covered is gone from the file that is sent.
-- **"To #netcode on Gibson"** always says where the picture goes. It starts with the channel that was open. Nothing is
+- **"To #netcode on nullHybrid"** always says where the picture goes. It starts with the channel that was open. Nothing is
   sent before "Send".
 
 ![All black, not allowed, throwing away, not sent, and the settings](desktop-screenshot-states.png)
@@ -130,14 +130,18 @@ For the [plan of the same name](https://github.com/Sinoffate/null9/pull/560). It
 
 ![The write-up, made from the timeline](desktop-broke-over.png)
 
-- **"It works again…"** opens the write-up, and ends nothing yet. "Post it" or "Save as a file" does.
+- **"It works again…"** is there for whoever is in charge, and for people with the permission of this feature. It opens the write-up, and ends nothing yet. "Post it" or "Save as a file" does.
 - **"What happened"** is empty at first. Null9 writes nothing by itself.
 - **"Change"** opens the entries, to correct one or leave it out.
 - **What is left to do** becomes tasks in the channel that the write-up goes to. Only people who can see that channel can be given one.
+  When it is only saved as a file, they stand in the file and nowhere else.
 - **Posting it where more people can read** says so first: "12 people who can't see this channel will read it".
 
 ![Something broke in all its states](desktop-broke-states.png)
 
+- **On a locked phone and in streamer mode** the note says only "Something broke on nullHybrid", as for
+  [private messages](social-screens.md). In streamer mode nothing pops up. The same goes for the note about a new task, "You have a new task".
+- **"Open again"** is for the same people as "It works again…". It makes a new voice channel, and the timeline goes on.
 - **Afterwards** the text channel goes back among the others, and is closed for writing. The voice channel goes
   when the last person leaves.
 
@@ -152,6 +156,7 @@ full, from a message of Orrin, 3 of 5". New entries are not announced, because t
 | | Making both channels at once, or neither, with the role that may see them |
 | | The timeline: entries with time, writer and message, and who is in charge. The words of a deleted message go |
 | | Closing: the text channel for writing at once, the voice channel when it is empty |
+| | Opening it again, with a new voice channel |
 | The app | The write-up and the file, made on the device |
 
 ## Welcome page
@@ -162,7 +167,8 @@ For [#615](https://github.com/Sinoffate/null9/issues/615).
 
 - **It comes once,** after joining. "Skip" is always there, except for rules that the server makes people accept.
 - **Each answer gives a role,** and a role opens channels. The list at the left changes only after "Done", so that nothing jumps.
-- **"Good places to start"** has up to 5 channels that the server chose. One that the person will not be able to see is left out.
+- **"Good places to start"** has up to 10 channels, in the order that the settings give. One that the
+  person can't see yet is not named. After "Done" they stand in place of the questions, with those that an answer has opened.
 - **The menu of the server** has the page again, to change them later. It shows the
   roles that the person has, because the server keeps no answers.
 
@@ -171,6 +177,7 @@ For [#615](https://github.com/Sinoffate/null9/issues/615).
 - **One page "Welcome"** in the settings has both. "Show how it looks" opens them as a newcomer sees them.
 - **Who may:** a permission of its own. Without it, the page is not in the settings.
 - **At most 5 questions,** with up to 10 answers each. An answer may give no role.
+- **Hidden channels** on the page, which the person who edits it can't see, stay when they save. The page doesn't show that they exist.
 
 ![The welcome page and the message of the day in all their states](desktop-welcome-states.png)
 
@@ -184,10 +191,10 @@ For [#615](https://github.com/Sinoffate/null9/issues/615).
 ![The message of the day, on selecting the server](desktop-message-of-the-day.png)
 
 - **It stands above the messages** of the channel that opens first, until "Got it". It takes no focus and covers nothing.
-- **Once for each message.** After "Got it" on one device, it is gone on all of them. The menu of the server keeps it.
+- **Once for each message.** After "Got it" on one device, it is gone on all of them. The menu of the server keeps it until it ends.
 - **In a call** it waits until the call is over. The menu says "New".
-- **Changing a word** doesn't show it again. "Show it to everyone again" is a tick box beside "Save".
-- **It ends** on a day that the writer sets, or when it is switched off.
+- **Changing the heading or the text** shows it to everyone again. Changing only its last day doesn't.
+- **It ends** on a day that the writer sets, or when it is switched off. It is then gone from the server's menu too.
 
 **Keyboard and screen reader:** each question is a group with its name. The answers are toggles, and the arrow keys move between them. The message of the day is a region
 that a screen reader reads once, after the name of the channel.
@@ -208,7 +215,7 @@ For [#616](https://github.com/Sinoffate/null9/issues/616). The page that the lin
 
 - **"Invite people"** makes an invite for one person and one day, and shows it at once as a code and as a link.
 - **The code is made on the device.** No other service ever sees it.
-- **"Show a code"** is on each invite in the list. It is missing for one that gives a role which the person can't give.
+- **"Show a code"** is on each invite in the list, in place of "Copy". Its window has "Copy link". It is missing for one that gives a role which the person can't give.
 
 ![The code in a light theme](desktop-invite-light.png)
 
@@ -216,10 +223,11 @@ For [#616](https://github.com/Sinoffate/null9/issues/616). The page that the lin
 
 ![The invite with a picture code in all its states](desktop-invite-states.png)
 
-- **Used or ended:** the code goes away while the window is open.
+- **Used or ended:** the code goes away while the window is open. The window doesn't say who used it, because the server
+  doesn't tell.
 - **In streamer mode** the code and the link are hidden, as [all invites](main-screens.md#streamer-mode) are.
 - **Opening a link** asks before anything is sent, and shows only the address, because nothing else is known yet. It never claims whose server it is.
-- **A link with anything unexpected** in it is refused, and nobody is contacted.
+- **A link with anything unexpected** in it does nothing at all, as [#616](https://github.com/Sinoffate/null9/issues/616) asks. Nobody is contacted.
 
 ![Opening an invite on Android](android-invite-open.png)
 
@@ -249,7 +257,8 @@ For [#614](https://github.com/Sinoffate/null9/issues/614). The server's half is 
 
 ![The roles that come over](desktop-move-in-roles.png)
 
-- **Nobody gets full rights.** A role that had them says that it comes over without.
+- **Nobody gets full rights,** and the preview doesn't ask who should. A role that had them says that it comes over without. The
+  owner can give them afterwards, and someone who isn't the owner reads that instead.
 - **"What it may do"** shows each permission before and after.
 
 ![What is left out](desktop-move-in-left-out.png)
@@ -258,6 +267,7 @@ For [#614](https://github.com/Sinoffate/null9/issues/614). The server's half is 
 
 ![Moving in, in all its states](desktop-move-in-states.png)
 
+- **During a call** these pages leave mute, deafen, leave and "Encrypted" in view, as the map asks for every page.
 - **All or nothing.** After a broken connection the app looks first whether it had worked, so that nothing is made twice.
 - **At the end** it offers an invite with a role, for posting in the old place. Nothing is posted there by itself.
 
@@ -288,4 +298,7 @@ line gets `/tasks`, `/task`, `/welcome`, `/motd` and `/invite`.
 6. **Posting a write-up** says when more people will read it than could see the channel.
 7. **The message of the day** waits until a call is over.
 8. **Opening an invite** asks before the app contacts a server.
-9. **Moving in ends with an invite** that gives a role.
+9. **An invite shows only the address** of its server before that.
+10. **A used code goes away** while its window is open.
+11. **Moving in ends with an invite** that gives a role.
+12. **Moving in doesn't ask who gets full rights,** though the plan says so. Not asking is safer, and the owner can give them in a moment.
