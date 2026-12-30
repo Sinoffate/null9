@@ -227,6 +227,7 @@ void main() {
     expect(voice.settings.mode, VoiceMode.pushToTalk);
     expect(voice.settings.talkKey, isNull);
     expect(voice.notice, contains('Mute or unmute'));
+    expect(voice.notice, contains('no key'));
     games.dispose();
   });
 

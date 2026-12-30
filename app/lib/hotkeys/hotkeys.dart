@@ -74,7 +74,7 @@ class Hotkeys extends ChangeNotifier {
     _set(choices);
     for (final use in choices.uses) {
       if (choices[use] != old[use]) {
-        voice.giveUpNormalKey(choices[use]!.trigger);
+        voice.giveUpKey(choices[use]!.trigger);
       }
     }
     if (mapEquals(old.duringCall, choices.duringCall) &&

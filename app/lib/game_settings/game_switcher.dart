@@ -189,7 +189,7 @@ class GameSwitcher extends ChangeNotifier {
       notice: taken.isEmpty
           ? null
           : 'The talk key for this game is the hotkey for "${taken.first.title}" '
-                'already, so your normal talk key stays.',
+                'already, so ${voice.normalKey == null ? 'push to talk has no key' : 'your normal talk key stays'}.',
     );
     notifyListeners();
   }

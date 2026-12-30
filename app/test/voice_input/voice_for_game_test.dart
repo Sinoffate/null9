@@ -108,12 +108,53 @@ void main() {
     });
   });
 
-  test('outside a call nobody is muted', () {
+  test('after a switch outside a call, the next one starts muted', () {
     run(byKey, joins: false, (time) {
       use(time, gameByVoice);
       expect(input.settings.mode, VoiceMode.voiceActivation);
-      expect((calls.state.value.isMuted, input.notice), (false, null));
+      expect(input.notice, isNull);
       expect(watcher.starts, 0);
+      void joinAgain() {
+        input.join(access);
+        time.flushMicrotasks();
+      }
+
+      joinAgain();
+      talk();
+      expect(calls.state.value.isMuted, isTrue);
+      expect(input.notice, contains('muted'));
+      // Until the person unmutes themselves.
+      calls.leave();
+      time.flushMicrotasks();
+      joinAgain();
+      expect(calls.state.value.isMuted, isTrue);
+      calls.setMuted(false);
+      calls.leave();
+      time.flushMicrotasks();
+      joinAgain();
+      expect(calls.state.value.isMuted, isFalse);
+    });
+  });
+
+  test('a game that came and went outside a call mutes nobody', () {
+    run(byKey, joins: false, (time) {
+      use(time, gameByVoice);
+      use(time, null);
+      input.join(access);
+      time.flushMicrotasks();
+      expect((calls.state.value.isMuted, input.notice), (false, null));
+    });
+  });
+
+  test('choosing to talk by voice needs no muting in the next call', () {
+    run(byKey, joins: false, (time) {
+      use(time, gameByVoice);
+      input
+        ..change(input.settings.withMode(VoiceMode.pushToTalk))
+        ..change(input.settings.withMode(VoiceMode.voiceActivation))
+        ..join(access);
+      time.flushMicrotasks();
+      expect(calls.state.value.isMuted, isFalse);
     });
   });
 
@@ -240,9 +281,9 @@ void main() {
   test('a hotkey can take the talk key that the game hides', () {
     run(byKey, (time) {
       use(time, gameByKey);
-      input.giveUpNormalKey(HoldKey.b);
+      input.giveUpKey(HoldKey.b);
       expect(saved, isEmpty);
-      input.giveUpNormalKey(HoldKey.f9);
+      input.giveUpKey(HoldKey.f9);
       expect(saved.last.talkKey, isNull);
       expect(input.settings.talkKey, HoldKey.v);
       expect(input.notice, contains('no key'));
@@ -250,4 +291,19 @@ void main() {
       expect(input.settings.talkKey, isNull);
     });
   });
+
+  test(
+    'a hotkey that takes the talk key of the game leaves the normal one',
+    () {
+      run(byKey, (time) {
+        use(time, gameByKey);
+        input.giveUpKey(HoldKey.v);
+        time.flushMicrotasks();
+        expect(input.settings.talkKey, HoldKey.f9);
+        expect((watcher.watching, watcher.afterRelease), (HoldKey.f9, true));
+        expect(input.settings.mode, VoiceMode.pushToTalk);
+        expect(saved, isEmpty);
+      });
+    },
+  );
 }

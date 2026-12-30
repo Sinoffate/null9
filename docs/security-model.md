@@ -284,7 +284,8 @@ nobody can turn it on.
 - It tells neither the server nor anyone else. These settings stay on the device. The volumes of
   people in them are erased with the account.
 - **A switch never opens the microphone.** If the person had to hold a key before and their voice
-  would open it now, the app mutes them first and says so. If muting fails, it does not switch. A
+  would open it now, the app mutes them first and says so. If muting fails, it does not switch.
+  After a switch outside a call, the next call starts muted, until the person unmutes themselves. A
   talk key that is down already counts only from the next press.
 - The switch waits while the person holds a key to talk or whisper, is deafened, or joins a call.
 - A talk key that is also a hotkey is left out, so that one press never does two things.
