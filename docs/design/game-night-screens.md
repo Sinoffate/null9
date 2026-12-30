@@ -40,7 +40,8 @@ nor "Plan an event".
   "For the evening". Later releases add the groups "Play" and "Together". The full list is in the map of
   where things go, in [#675](https://github.com/Sinoffate/null9/pull/675). A group without entries is
   not shown.
-- **On Android** "Activities" is a sheet from the bottom, with the same groups.
+- **On Android** "Activities" is a sheet with the same groups. It ends above the call bar, so that mute, deafen
+  and leave stay in reach. So does the sheet of the [timer](#timer).
 - **While a ready check or a wheel is going on,** the entries for both are disabled, with "Mako's
   ready check is still open" as the reason. The server allows one of them at a time in a channel.
   Teams and the timer are separate and stay available.
@@ -273,7 +274,7 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
   numbers have equal width, so that nothing jumps. Counters, music and raised hands join it in the same
   row in later releases, as the map in [#675](https://github.com/Sinoffate/null9/pull/675) says.
 - **A press on the sign** opens who started it, when all of it ends, the switch for the sound, and "Stop
-  the timer" for those who may. On Android this is a sheet from the bottom.
+  the timer" for those who may. On Android this is a sheet above the call bar.
 - **Beside a shared screen** the row stands above the screen, and never on it.
 - **On every other page** the call panel has it as a line.
 - **People outside the call** don't see it.
