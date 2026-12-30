@@ -753,6 +753,23 @@ read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts
 - The fish move only while someone in the call talks, the window is in front and the system
   does not ask for less motion.
 
+### Campfire
+
+![People in cloaks around a fire at night, lanterns on a branch, and an open letter](desktop-campfire.png)
+
+- The people in the call sit around the fire, up to three on each side and the rest behind them
+  where there is room. "and 19 more" opens the usual page of the call. Whoever records or has a
+  warning always has a place. This person is the one who looks, so they have no figure.
+- The fire leans to whoever talks. With several it stands straight, so that it says nothing
+  wrong. Whoever talks also has a sign of sound waves and an open mouth.
+- A click on someone opens the usual menu. Whoever is quieter for this person sits further back.
+- Other voice channels are fires far away. Only "Walk over" joins one, with who records above it.
+  The menu with all fires opens their usual page and joins nothing.
+- Text channels are lanterns on the branch. Those with something new are lit and come first.
+- The usual panel about the call and the four buttons stand below the scene.
+- The fire flickers only while someone in the call talks, as the fish of the dive. Out of a call
+  it is embers.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

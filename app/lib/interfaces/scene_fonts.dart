@@ -9,7 +9,8 @@ import 'package:flutter/widgets.dart';
 enum SceneFont {
   limelight('Limelight', 'Limelight'),
   josefinSans('Josefin Sans', 'JosefinSans'),
-  baloo2('Baloo 2', 'Baloo2');
+  baloo2('Baloo 2', 'Baloo2'),
+  grandstander('Grandstander', 'Grandstander');
 
   const SceneFont(this.family, this._file);
 
