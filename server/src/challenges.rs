@@ -28,6 +28,8 @@ pub enum Purpose {
     Add(Uuid),
     /// An update of the server, from this session.
     Update(Uuid),
+    /// Starting over with private messages, from this session.
+    StartOver(Uuid),
 }
 
 struct Waiting<T> {
