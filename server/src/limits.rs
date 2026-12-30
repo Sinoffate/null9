@@ -239,9 +239,9 @@ impl Limits {
         self.typing.take(session)
     }
 
-    /// For something that changes a whiteboard for everyone.
-    pub fn board_change(&self, user: Uuid) -> Result<()> {
-        self.board_changes.take(user)
+    /// For something that changes a whiteboard for everyone. A large change takes more of these.
+    pub fn board_changes(&self, user: Uuid, count: usize) -> Result<()> {
+        self.board_changes.take_many(user, count as f64)
     }
 
     /// For what someone is drawing at this moment. Every message costs something, however

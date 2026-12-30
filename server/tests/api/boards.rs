@@ -628,6 +628,99 @@ async fn someone_who_draws_too_much_waits_alone(db: PgPool) {
     assert_eq!(anns.make(&add(&[dot(&new_id())])).await["type"], "added");
 }
 
+/// Fills a board with strokes that this person drew and took away already. Returns their ids.
+async fn take_away(db: &PgPool, who: &Client, board: &str, shapes: i32, points: i32) -> Vec<Uuid> {
+    sqlx::query("UPDATE boards SET last_position = 10000").execute(db).await.unwrap();
+    sqlx::query_scalar(
+        "INSERT INTO board_shapes
+             (board_id, id, position, author_id, size, shape, removed_at, removed_by)
+         SELECT $1, gen_random_uuid(), n, $2, $3,
+             jsonb_build_object('kind', 'stroke', 'color', 'red', 'width', 'thin',
+                 'points', to_jsonb(array_fill(16000, ARRAY[$3 * 2]))), n, $2
+         FROM generate_series(1, $4) n RETURNING id",
+    )
+    .bind(board.parse::<Uuid>().unwrap())
+    .bind(who.id.parse::<Uuid>().unwrap())
+    .bind(points)
+    .bind(shapes)
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn a_large_undo_comes_in_parts(db: PgPool) {
+    let scene = Scene::start(db.clone()).await;
+    let board = open(&scene.ann, &scene.voice).await;
+    let ids = take_away(&db, &scene.ann, &board, 12, 1_000).await;
+    let mut anns = Viewer::new(&scene.ann, &board).await;
+    let mut bobs = Viewer::new(&scene.bob, &board).await;
+    let back = json!({ "type": "restore", "id": new_id(), "shape_ids": ids });
+    anns.say(&back).await;
+    for viewer in [&mut anns, &mut bobs] {
+        for count in [4, 4, 4] {
+            let part = viewer.next_of("restored").await;
+            assert_eq!(part["id"], back["id"]);
+            assert_eq!(part["shapes"].as_array().unwrap().len(), count);
+        }
+    }
+    let wanted: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+    assert_eq!(anns.ids(), wanted);
+    assert_eq!(bobs.shown(), anns.shown());
+    assert_eq!(Viewer::new(&scene.bob, &board).await.shown(), anns.shown());
+    // Nothing is left to bring back, and the app still gets its answer.
+    let again = json!({ "type": "restore", "id": new_id(), "shape_ids": ids });
+    assert_eq!(anns.make(&again).await["shapes"], json!([]));
+}
+
+#[sqlx::test]
+async fn a_full_board_does_not_come_back_again_and_again(db: PgPool) {
+    let scene = Scene::start(db.clone()).await;
+    let board = open(&scene.ann, &scene.voice).await;
+    // Many small shapes are as much to send as a few long ones.
+    for (person, shapes, points) in [(&scene.ann, 100, 1_000), (&scene.bob, 3_000, 1)] {
+        sqlx::query("DELETE FROM board_shapes").execute(&db).await.unwrap();
+        let ids = take_away(&db, person, &board, shapes, points).await;
+        let mut viewer = Viewer::new(person, &board).await;
+        let step = |kind: &str| json!({ "type": kind, "id": new_id(), "shape_ids": ids });
+        let mut times = 0;
+        loop {
+            // The rest of its parts comes before the next answer.
+            let answer = viewer.make(&step("restore")).await;
+            if answer["type"] == "refused" {
+                assert_eq!(answer["reason"], "too_much");
+                break;
+            }
+            times += 1;
+            assert!(times < 4, "{shapes} shapes came back {times} times");
+            let answer = viewer.make(&step("remove")).await;
+            if answer["type"] == "refused" {
+                assert_eq!(answer["reason"], "too_much");
+                break;
+            }
+        }
+        assert!(times > 0);
+    }
+}
+
+#[sqlx::test]
+async fn what_was_taken_away_takes_no_more_space_than_a_full_board(db: PgPool) {
+    let scene = Scene::start(db.clone()).await;
+    let board = open(&scene.ann, &scene.voice).await;
+    take_away(&db, &scene.ann, &board, 150, 1_000).await;
+    let mut anns = Viewer::new(&scene.ann, &board).await;
+    let id = new_id();
+    anns.make(&add(&[dot(&id)])).await;
+    anns.make(&on("remove", &[&id])).await;
+    let (count, size): (i64, i64) =
+        sqlx::query_as("SELECT count(*), sum(size)::bigint FROM board_shapes")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!((count, size), (100, 99_001));
+    assert_eq!(anns.make(&on("restore", &[&id])).await["type"], "restored");
+}
+
 #[sqlx::test]
 async fn a_channel_has_one_open_board_and_keeps_others(db: PgPool) {
     let scene = Scene::start(db.clone()).await;

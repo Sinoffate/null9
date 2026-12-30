@@ -493,28 +493,19 @@ pub async fn attach(
 }
 
 const LARGEST_BACKGROUND: i64 = 10_000_000;
+const NOT_FOR_A_BOARD: &str = "That file is not ready, or was already used.";
 
-/// Puts a picture that someone uploaded under a whiteboard. After that it counts as sent.
-pub async fn put_under_board(
-    app: &App,
-    db: &mut PgConnection,
-    id: Uuid,
-    channel_id: Uuid,
-    uploader_id: Uuid,
-    board_id: Uuid,
-) -> Result<()> {
+/// Refuses anything but a picture of the right size that this person has uploaded.
+pub async fn require_board_picture(app: &App, id: Uuid, uploader_id: Uuid) -> Result<()> {
     let size: Option<i64> = sqlx::query_scalar(
-        "UPDATE files SET board_id = $4 WHERE id = $1 AND channel_id = $2 AND uploader_id = $3
-             AND uploaded AND message_id IS NULL AND board_id IS NULL RETURNING size",
+        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND uploaded",
     )
     .bind(id)
-    .bind(channel_id)
     .bind(uploader_id)
-    .bind(board_id)
-    .fetch_optional(db)
+    .fetch_optional(&app.db)
     .await?;
     let Some(size) = size else {
-        return invalid("That file is not ready, or was already used.");
+        return invalid(NOT_FOR_A_BOARD);
     };
     text::at_most("The size of the picture in bytes", size, LARGEST_BACKGROUND)?;
     let mut start = Vec::new();
@@ -522,6 +513,31 @@ pub async fn put_under_board(
     file.take(12).read_to_end(&mut start).await.map_err(disk_error)?;
     if !is_picture(&start) {
         return invalid("The picture has to be a PNG, JPEG or WebP file.");
+    }
+    Ok(())
+}
+
+/// Puts a picture from [`require_board_picture`] under a whiteboard. After that it counts as
+/// sent.
+pub async fn put_under_board(
+    db: &mut PgConnection,
+    id: Uuid,
+    channel_id: Uuid,
+    uploader_id: Uuid,
+    board_id: Uuid,
+) -> Result<()> {
+    let put = sqlx::query(
+        "UPDATE files SET board_id = $4 WHERE id = $1 AND channel_id = $2 AND uploader_id = $3
+             AND uploaded AND message_id IS NULL AND board_id IS NULL",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(uploader_id)
+    .bind(board_id)
+    .execute(db)
+    .await?;
+    if put.rows_affected() == 0 {
+        return invalid(NOT_FOR_A_BOARD);
     }
     Ok(())
 }
