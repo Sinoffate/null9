@@ -24,6 +24,7 @@ pub mod accounts;
 mod activity;
 pub mod auth;
 mod away;
+mod badges;
 mod batches;
 mod calls;
 mod cameras;
@@ -251,6 +252,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
@@ -271,6 +273,14 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
         )
+        .route("/servers/{server}/members/{user}/badges", get(badges::of_member))
+        .route(
+            "/servers/{server}/members/{user}/badges/{badge}",
+            put(badges::give).delete(badges::take),
+        )
+        .route("/servers/{server}/badges", get(badges::list).post(badges::create))
+        .route("/servers/{server}/badges/{badge}", patch(badges::update).delete(badges::delete))
+        .route("/servers/{server}/badges/{badge}/people", get(badges::holders))
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))

@@ -3,6 +3,7 @@
 mod accounts;
 mod activity;
 mod away;
+mod badges;
 mod cameras;
 mod certificates;
 mod common;
