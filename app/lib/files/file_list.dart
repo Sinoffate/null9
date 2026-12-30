@@ -2,14 +2,20 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:voice_messages/voice_messages.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../screens/parts.dart' show Problem;
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/theme_attachment.dart';
 import '../theme_sharing/theme_card.dart';
 import '../theme_sharing/theme_loader.dart';
+import '../voice_messages/voice_controls.dart';
+import '../voice_messages/voice_file.dart';
+import '../voice_messages/voice_player.dart';
+import '../voice_messages/voice_message_scope.dart';
 import 'file_saver.dart';
 import 'file_source.dart';
 import 'file_settings.dart';
@@ -41,17 +47,22 @@ bool mayBePicture(SharedFile file) =>
       'webp',
     }.contains(file.name.split('.').last.toLowerCase());
 
-/// The files that came with a message. Pictures and themes show as they are.
+/// The files that came with a message. Pictures, themes and voice messages show as what
+/// they are.
 class FileList extends StatelessWidget {
   const FileList({
     super.key,
     required this.api,
     required this.files,
+    this.author,
     this.saver = const SystemFileSaver(),
   });
 
   final FileSource api;
   final List<SharedFile> files;
+
+  /// The name of whoever shared them, for a screen reader.
+  final String? author;
 
   final FileSaver saver;
 
@@ -65,6 +76,19 @@ class FileList extends StatelessWidget {
           _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
+        else if ((claimedLength(file), VoiceMessageScope.of(context)) case (
+          final length?,
+          final voice?,
+        ))
+          _Voice(
+            key: ValueKey(file.id),
+            api: api,
+            file: file,
+            saver: saver,
+            claimed: length,
+            author: author,
+            player: voice.player,
+          )
         else
           _FileRow(file, save: _SaveButton(api, file, saver)),
     ],
@@ -313,6 +337,101 @@ class _Theme extends StatelessWidget {
       builder: (theme, wait) => theme != null
           ? ThemeCard(theme: theme, note: 'Theme', actions: [save])
           : _FileRow(file, save: save, note: wait.note, action: wait.action),
+    );
+  }
+}
+
+/// Loads only when the person plays it.
+class _Voice extends StatefulWidget {
+  const _Voice({
+    super.key,
+    required this.api,
+    required this.file,
+    required this.saver,
+    required this.claimed,
+    required this.author,
+    required this.player,
+  });
+
+  final Null9Api api;
+  final SharedFile file;
+  final FileSaver saver;
+  final Duration claimed;
+  final String? author;
+  final VoicePlayer player;
+
+  @override
+  State<_Voice> createState() => _VoiceState();
+}
+
+class _VoiceState extends State<_Voice> {
+  String? _problem;
+  bool _isOther = false;
+
+  /// Keeps it for as long as it is on screen.
+  late VoiceMessage? _message = loadedVoice(widget.api, widget.file.id);
+
+  Future<VoiceMessage?> _load() async {
+    setState(() => _problem = null);
+    try {
+      final message = await loadVoice(widget.api, widget.file.id);
+      if (!mounted) return null;
+      setState(() {
+        _message = message;
+        _isOther = message == null;
+      });
+      return message;
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _problem = error.message);
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = widget.file;
+    final palette = context.palette;
+    if (_isOther) {
+      return _FileRow(
+        file,
+        save: _SaveButton(widget.api, file, widget.saver),
+        note: 'This voice message can\'t be played.',
+      );
+    }
+    final length = lengthInWords(_message?.length ?? widget.claimed);
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: switch (widget.author) {
+        final author? => 'Voice message from $author, $length',
+        null => 'Voice message, $length',
+      },
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 400),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: palette.panel,
+          borderRadius: palette.corners,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            VoiceControls(
+              player: widget.player,
+              id: file.id,
+              message: _message,
+              claimed: widget.claimed,
+              load: _load,
+            ),
+            if (_problem case final problem?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Problem('It was not loaded. $problem'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

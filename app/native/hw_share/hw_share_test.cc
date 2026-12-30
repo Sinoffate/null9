@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "encoder.h"
+#include "parts.h"
 #include "small_picture.h"
 #include "to_nv12.h"
 #include "video_part.h"
@@ -32,6 +33,7 @@ namespace {
 using hw_share::Check;
 using hw_share::Encoder;
 using hw_share::Failure;
+using hw_share::Format;
 using hw_share::Frame;
 using hw_share::VideoPart;
 using hw_share::Wanted;
@@ -186,18 +188,43 @@ class Scene {
   ComPtr<ID3D11ShaderResourceView> view_;
 };
 
+// Windows' own decoder, or nullptr if this computer has none. The one for H.265 comes from
+// Microsoft's store.
+ComPtr<IMFTransform> FindDecoder(Format format) {
+  ComPtr<IMFTransform> transform;
+  if (format == Format::kH264) {
+    Check(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER,
+                           IID_PPV_ARGS(&transform)),
+          "decoder");
+    return transform;
+  }
+  MFT_REGISTER_TYPE_INFO from = {MFMediaType_Video, MFVideoFormat_HEVC};
+  IMFActivate** found = nullptr;
+  UINT32 count = 0;
+  Check(MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER,
+                  MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER, &from, nullptr, &found,
+                  &count),
+        "MFTEnumEx");
+  for (UINT32 i = 0; i < count; ++i) {
+    if (!transform) found[i]->ActivateObject(IID_PPV_ARGS(&transform));
+    found[i]->Release();
+  }
+  CoTaskMemFree(found);
+  return transform;
+}
+
 // Opens frames again with Windows' own decoder, on the processor.
 class Decoder {
  public:
-  Decoder(int width, int height) : width_(width), height_(height) {
-    Check(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER,
-                           IID_PPV_ARGS(&transform_)),
-          "decoder");
+  Decoder(ComPtr<IMFTransform> transform, const Wanted& wanted)
+      : width_(wanted.width), height_(wanted.height), transform_(std::move(transform)) {
     ComPtr<IMFMediaType> type;
     Check(MFCreateMediaType(&type), "MFCreateMediaType");
     Check(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "major type");
-    Check(type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264), "subtype");
-    Check(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, width, height), "size");
+    Check(type->SetGUID(MF_MT_SUBTYPE, wanted.format == Format::kH265 ? MFVideoFormat_HEVC
+                                                                      : MFVideoFormat_H264),
+          "subtype");
+    Check(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, width_, height_), "size");
     Check(transform_->SetInputType(0, type.Get(), 0), "decoder's input");
     ChooseOutput();
   }
@@ -288,7 +315,7 @@ class Decoder {
   const int width_;
   const int height_;
   int stride_ = 0;
-  ComPtr<IMFTransform> transform_;
+  const ComPtr<IMFTransform> transform_;
 };
 
 // A part of the picture, from 0 to 1.
@@ -358,13 +385,13 @@ void TakeRest(Encoder* encoder, size_t sent, std::vector<Frame>* frames) {
 }
 
 // Whether the pictures arrive, whole and in order, with key frames only when asked for.
-void CheckPictures(ID3D11Device* device, const Open& open) {
+void CheckPictures(ID3D11Device* device, const Open& open, Format format = Format::kH264) {
   // Few bits for this picture, so that a better preset shows.
-  constexpr Wanted kWanted = {1920, 1080, 60, 8000};
+  const Wanted wanted = {1920, 1080, 60, 8000, format};
   constexpr int kCount = 90;
   constexpr int kAskAt = 45;
-  Scene scene(device, kWanted.width, kWanted.height);
-  const auto encoder = MustOpen(open, device, kWanted);
+  Scene scene(device, wanted.width, wanted.height);
+  const auto encoder = MustOpen(open, device, wanted);
   std::printf("  %ls\n", encoder->name().c_str());
 
   std::map<int64_t, std::vector<uint8_t>> drawn;
@@ -379,14 +406,13 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
     }
     if (!target) throw Failure{E_FAIL, "the encoder stopped taking pictures"};
     scene.Draw(i, target);
-    const int64_t time = 1'000'000LL * i / kWanted.frame_rate;
+    const int64_t time = 1'000'000LL * i / wanted.frame_rate;
     if (i % 15 == 14) drawn[time] = scene.Read(target);
     encoder->Send(time, i == kAskAt);
   }
   TakeRest(encoder.get(), kCount, &frames);
 
   Expect(frames.size() == kCount, "one frame has to come out for each picture");
-  Decoder decoder(kWanted.width, kWanted.height);
   std::string keys;
   int64_t last = -1;
   bool is_in_order = true;
@@ -394,13 +420,20 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
     is_in_order &= frame.time_us > last;
     last = frame.time_us;
     if (frame.is_key) {
-      keys += " " + std::to_string((frame.time_us * kWanted.frame_rate + 500'000) / 1'000'000);
+      keys += " " + std::to_string((frame.time_us * wanted.frame_rate + 500'000) / 1'000'000);
     }
-    decoder.Put(frame);
   }
-  decoder.Finish();
   Expect(is_in_order, "frames have to come out in order");
   Expect(keys == " 0 " + std::to_string(kAskAt), "key frames have to come when asked for only");
+  if (format == Format::kH265) hw_share::PrintParts(frames, format);
+  auto transform = FindDecoder(format);
+  if (!transform) {
+    std::printf("  Windows has no decoder for this here, so nobody looked at the pictures.\n");
+    return;
+  }
+  Decoder decoder(std::move(transform), wanted);
+  for (const Frame& frame : frames) decoder.Put(frame);
+  decoder.Finish();
   double text = 0;
   double landscape = 0;
   // Just after the start, when everything is new.
@@ -410,7 +443,7 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
     const auto& decoded = decoder.pictures[time];
     Expect(decoded.size() == picture.size(), "every frame has to give a picture");
     const auto likeness = [&](const Area& area) {
-      return Likeness(picture, decoded, kWanted.width, kWanted.height, area) /
+      return Likeness(picture, decoded, wanted.width, wanted.height, area) /
              static_cast<double>(drawn.size());
     };
     const double part = likeness(kText);
@@ -430,7 +463,7 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
   std::printf("  text %.2f dB (at first %.2f), landscape %.2f, %.0f kbps, largest frame %zu KB, "
               "mark %08x\n",
               text, first_text, landscape,
-              static_cast<double>(bytes) * 8 * kWanted.frame_rate / kCount / 1000,
+              static_cast<double>(bytes) * 8 * wanted.frame_rate / kCount / 1000,
               largest / 1000, mark);
   Expect(text > 22 && landscape > 22, "the decoded picture has to look like the drawn one");
 }
@@ -593,9 +626,12 @@ constexpr Wanted kSizes[] = {
     {1920, 1080, 60, 12000}, {3840, 2160, 60, 40000}};
 
 // Whether this encoder works at all on this card.
-bool IsThere(IDXGIAdapter1* adapter, const char* what, const Open& open) {
+bool IsThere(IDXGIAdapter1* adapter, const char* what, const Open& open,
+             Format format = Format::kH264) {
   Failure failure = {};
-  const auto encoder = open(MakeDevice(adapter).Get(), kSizes[0], &failure);
+  Wanted wanted = kSizes[0];
+  wanted.format = format;
+  const auto encoder = open(MakeDevice(adapter).Get(), wanted, &failure);
   if (encoder) return true;
   std::printf("  %s: not here (\"%s\", 0x%08lX)\n", what,
               failure.where ? failure.where : "none found",
@@ -603,12 +639,14 @@ bool IsThere(IDXGIAdapter1* adapter, const char* what, const Open& open) {
   return false;
 }
 
-void TestCard(IDXGIAdapter1* adapter, const char* what, const Open& open, bool is_measured) {
+void TestCard(IDXGIAdapter1* adapter, const char* what, const Open& open, bool is_measured,
+              Format format = Format::kH264) {
   std::printf(" %s\n", what);
   Try("the check of the pictures",
-      [&] { CheckPictures(MakeDevice(adapter).Get(), open); });
+      [&] { CheckPictures(MakeDevice(adapter).Get(), open, format); });
   if (!is_measured) return;
-  for (const Wanted& wanted : kSizes) {
+  for (Wanted wanted : kSizes) {
+    wanted.format = format;
     Try("the measurement", [&] { Measure(MakeDevice(adapter).Get(), open, wanted, true); });
   }
 }
@@ -638,9 +676,21 @@ int Run() {
                    preset == hw_share::kBestPreset);
         }
       }
+      if (IsThere(adapter.Get(), "NVENC with H.265", Nvenc(hw_share::kBestPreset),
+                  Format::kH265)) {
+        for (const int preset : {hw_share::kFastestPreset, hw_share::kBestPreset}) {
+          TestCard(adapter.Get(), "NVIDIA's own way, H.265", Nvenc(preset),
+                   preset == hw_share::kBestPreset, Format::kH265);
+        }
+      }
       if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
         ++working;
         TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, true);
+      }
+      if (IsThere(adapter.Get(), "Windows' way to the card with H.265",
+                  hw_share::OpenMediaFoundation, Format::kH265)) {
+        TestCard(adapter.Get(), "Windows' way to the card, H.265", hw_share::OpenMediaFoundation,
+                 true, Format::kH265);
       }
     });
   }

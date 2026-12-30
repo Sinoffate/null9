@@ -29,6 +29,8 @@ import '../fake_settings_store.dart';
 import '../notifications/fake_notices.dart';
 import '../recording/fake_recording_files.dart';
 import '../notifications/fake_phone.dart';
+import '../voice_input/fake_recorder.dart';
+import '../voice_messages/fake_output.dart';
 import 'fake_permission_api.dart';
 
 const desktop = Size(1440, 900);
@@ -161,7 +163,15 @@ class OpenApp {
   /// Null as on a phone, where a button on the screen opens the microphone. Set before the
   /// app opens.
   HoldWatcher? watcher;
-  late final VoiceInput voice = voiceFor(calls, watcher: watcher);
+  final recorder = FakeRecorder();
+  late final VoiceInput voice = voiceFor(
+    calls,
+    watcher: watcher,
+    recorder: recorder,
+  );
+
+  /// Plays voice messages.
+  final voiceOutput = FakeOutput();
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
@@ -223,6 +233,7 @@ class OpenApp {
           api.account,
         ),
       voice: voice,
+      voiceOutput: voiceOutput,
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,

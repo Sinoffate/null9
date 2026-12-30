@@ -17,6 +17,7 @@ import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
+import '../voice_messages/voice_output.dart';
 import '../whispers/saved_whisper.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
@@ -40,6 +41,7 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
     this.playRecordingSound,
     this.idleTime,
@@ -77,6 +79,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
+
+  /// What plays voice messages. Null for this system's own.
+  final VoiceOutput? voiceOutput;
 
   /// Where this person's recordings go.
   final RecordingFiles recordingFiles;

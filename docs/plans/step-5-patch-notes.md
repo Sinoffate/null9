@@ -10,6 +10,10 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   don't want to be disturbed.
 - If you like, Null9 shows you as away after 10 minutes in which you use none of your devices. This
   is off until you turn it on in the settings, under Status.
+- Send a voice message in a text channel. Press the microphone in the message box and talk, for up
+  to 10 minutes. You can listen to it before you send it, or throw it away. Whoever runs the
+  server can listen to voice messages in channels, and calls stay private.
+- Play voice messages from others, jump to any place in them, and play them 1.5 or 2 times as fast.
 - Private messages with one person or a group of up to 10. Start one from someone's profile,
   their menu, or the plus beside "Direct messages".
 - You choose who may write to you, under "Direct messages" in the settings. At first, messages
