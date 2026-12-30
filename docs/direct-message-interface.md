@@ -57,15 +57,21 @@ it is built yet.
   by itself on someone's first device. While the person has an approved device, it answers `409`,
   unless `start_over` is `true`. That needs `password` and the second step.
   The server then makes a new own conversation, and the other devices become `new`. They stay in their
-  conversations.
+  conversations, where they can still read, write and leave, and make the commits that writing needs. They can't start
+  conversations, fetch key packages, or commit in an own group. A smart card signs this with purpose 5, next to
+  [the others](server-api.md#two-factor-sign-in).
+- **Another device key** in the key packages of the same sign-in makes the device `new`. The server deletes the packages
+  with the old key, and proposes to remove the old member everywhere.
+- **An approved device without a valid key package** stays approved. It is only not handed out, and waits again in
+  its person's conversations once it has sent new ones.
 - **Approving:** the approved device adds the waiting one to the own group with a commit. Both
   screens show the code. Once the person has confirmed it there, that device sends `device_approved` in the own conversation
   for every approved device, itself and the new one included,
   and then `approve`. Only now does the server give out key packages of that device, and list it as
   waiting in the person's conversations.
 - **A device that was approved before** and comes back with the same device key is added and approved
-  without a code.
-- "Not mine" is `DELETE /me/sessions/{session}`.
+  without a code, unless its key was [revoked](direct-messages.md#a-lost-device).
+- "Not mine" is `DELETE /me/sessions/{session}`, and `device_revoked` for a key that the own group had approved.
 
 **The code** has twelve groups of five digits, made as the
 [person code](decisions/0008-saved-device-key-and-person-code.md), with the label
@@ -82,7 +88,7 @@ it is built yet.
 | `POST /conversations/{id}/key-packages` | `user_ids`? | `devices`: all that wait here, and those of new people |
 | `POST /conversations/{id}/group` | `group` | `204`. Only while `needs_group` is `true` |
 | `POST /conversations/{id}/accept`, `/decline` | | `204` |
-| `POST /conversations/{id}/leave` | `nonce`, `group_id`, `epoch`, `proposal` | `number`, `sent_at`. The device's own removal. The person is no longer in the conversation |
+| `POST /conversations/{id}/leave` | `nonce`, `group_id`?, `epoch`?, `proposal`? | `number`, `sent_at`. The device's own removal. The person is no longer in the conversation |
 | `PUT /conversations/{id}/read` | `number` | `204` |
 | `PUT /conversations/{id}/notifications` | `level`: `all` or `nothing` | `204` |
 | `GET /me/blocks`, `PUT` or `DELETE /me/blocks/{user}` | | The one list of blocked people |
@@ -114,11 +120,13 @@ A conversation:
 - `people` has everyone, also the person themselves. The server doesn't tell who hasn't accepted yet.
 - `run_by` made the group, and is `null` in the other kinds.
 - `last_message` is the last entry that counts as unread.
-- `reason` is `new`, `started_over` or `put_back`. It is a hint only. The app decides by who may
+- `reason` is `put_back` if the device asked for it, otherwise `started_over` if no approved device of its person is in the
+  group, otherwise `new`. It is a hint only. The app decides by who may
   add whom, and by the device key.
 - **`/me/blocks`** answers with `blocked`, a list of user ids, for every server and device of the person.
   It is the list in `whisper_blocks`. The old address, `/me/whispers/blocked/{user}`, keeps working for older
-  apps on that same list. Every change sends `blocks_changed`, and `whispers_changed` as before.
+  apps on that same list. Every change sends `blocks_changed`, and `whispers_changed` as before. `PUT` answers `204`
+  for an id that isn't in use too, at both addresses, and stores nothing.
 - **`devices`** is a list of `user_id`, `session_id` and `key_package`, with only approved devices. A
   person whom the caller may not write to answers `403` with `not_reachable`, whatever the reason:
   blocked, a setting, no key packages yet, no server in common, a deleted account, or an id that never
@@ -126,6 +134,15 @@ A conversation:
 - **Handing out** a single-use key package deletes it in the same transaction.
 - **`decline`** ends a request for good. In a pair, the server goes on taking what the other one sends, up to
   the usual 3 messages, and throws it away. In a group, use `leave`, which everyone sees.
+- **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
+  conversation, only an approved device may make the new group. An app that was never in the
+  group before has no list to compare, so it treats every device as one that it never saw.
+- **`leave` without `group_id`, `epoch` and `proposal`** is only for when the group is lost, or no device of this
+  person is in it, not counting those that the server already proposed to remove. Otherwise the answer is `409` with `stale`.
+- **In a closed pair** the server takes `leave`, and makes its own proposals, but takes no commits. They come before the
+  next message if the pair opens again.
+- **Before someone accepts,** the limit of 3 messages holds in pairs only. In a group others may have accepted, so
+  writing goes on. Whoever hasn't accepted gets one notice, for the request, and no calls. The app covers the text and files.
 
 **`group`** starts a group, and adds everyone at once:
 
@@ -169,7 +186,10 @@ An entry:
   where it joined. A gap means that the app must ask again. Only a new
   group may start with a higher number. Someone put back or added later starts
   behind their welcome.
-- `kind` is `proposal`, `commit` or `message`. `from` is `null` for a proposal by the server. For everything
+- **`erased`** is what is left of a waiting message when its author's account is deleted: `data`, `nonce` and `from` are `null`, and
+  `file_ids` is empty. Commits and proposals are never erased, because nobody could go on without them. The app says
+  "The server erased a message here", because it has only the server's word for the reason.
+- `kind` is `proposal`, `commit`, `message` or `erased`. `from` is `null` for a proposal by the server. For everything
   else it is only the server's word. The app goes by what is in the MLS message.
 - **`epoch`** is the one that the entry was made in, and must be the one that the line is in now. Otherwise the
   answer is `409` with `stale`. A message is also `stale` while a proposal is open.
@@ -237,7 +257,8 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `nothing` | Nothing. For taking a place in the line | yes |
 | `device_approved` | `user_id`, `session_id`, `device_key`. Only in the own conversation, from an approved device | yes |
 | `my_devices` | `device_keys`: a list. The author says that these devices in the conversation are its person's. Only keys that the own group approved, and only of members with the author's own user id | yes |
-| `history` | `file`. Only in the own conversation | yes |
+| `device_revoked` | `device_keys`: a list of the author's person's devices that nobody should trust any more. In the own conversation and in every other one | yes |
+| `history` | `session_id`: the device it is for, `file`. Only in the own conversation | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
 a higher `v`. Something about a message that the app doesn't have is kept for when it arrives.
@@ -256,8 +277,8 @@ As for [channels](server-api.md#files), with these differences:
 
 - A file belongs to the conversation once an entry names it in `file_ids`. Only people in it can load it.
 - `name` is left out everywhere. The server gives the download a name made from its id.
-- A file named by an entry in the own conversation is deleted once each device has that entry and
-  has loaded it, or after 7 days.
+- A file named by an entry in the own conversation is deleted by the app of the device it is for, once it has stored what is in it.
+  Otherwise the server deletes it after 7 days. The server doesn't note who loaded it.
 
 **The sealed form,** version 1: the byte `0x01`, then the pieces. Each piece has 65,536 bytes of the file, and the
 last one has 0 to 65,536. Each is sealed with AES-256-GCM and grows by a tag of 16 bytes. The nonce has
@@ -313,7 +334,7 @@ Besides the usual ones:
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 403 | `not_approved` | This device isn't approved yet |
-| 403 | `not_reachable` | You can't write to this person now. Never says why. Also in a pair that is `closed` |
+| 403 | `not_reachable` | You can't write to this person now. Never says why. Also for messages and commits in a pair that is `closed` |
 | 409 | `stale` | The line has moved on, or a removal has to come first |
 | 409 | `needs_group` | The conversation needs a new group before anything else |
 | 403 | `not_accepted` | Three messages are waiting already. The same after `decline` |

@@ -112,7 +112,7 @@ Whoever is taken out keeps what they already received, and can read nothing new.
 - **The group is lost**, because the server was restored from a backup or more than half of the
   devices ask to be put back from the same entry: the server says that the conversation needs a new group, and the
   first app that is there makes one. It takes only people who were in its last group and are
-  still in the server's list. Devices whose key everyone knows cause no sign.
+  still in the server's list. Devices whose key everyone knows cause no sign. The same happens when no working device is left in the group.
 
 ## Your own devices
 
@@ -145,7 +145,7 @@ Until step 4, the own group is used for nothing else, because an unknown device 
   write with sees: "Tess is on a new device that none of their devices vouched for." Your other
   devices, if there are any, get a loud notice, and can end the new sign-in.
 - **A device is put back** after a fault, with the device key that everyone knew. Nobody sees
-  anything. With another key, it counts as starting over.
+  anything. With another key, or a revoked one, it counts as starting over.
 
 Who can see that: each app checks who made the commit. The server can't claim that a device was
 vouched for.
@@ -186,7 +186,7 @@ someone else that is added later is in one of three states. The app never turns 
 - The list of who can read is in every conversation, and comes from the group. People compare
   person codes there as in a call, with the label `null9 direct person code v1`.
 - A device that comes back with the key that it had before, such as after 30 days without use, is
-  let in without a code and without a sign.
+  let in without a code and without a sign, unless [its key was revoked](#a-lost-device).
 
 ### A lost device
 
@@ -195,14 +195,26 @@ it at once. From the next message on, the lost
 device can't read anything. What was on it stays on it, sealed with a key in its key store. The app
 says so, and that a screen lock is what protects it.
 
+**Its key is then revoked,** because whoever has the device may have the key too:
+
+- The device that ended the sign-in says so in the own group and in every conversation. It does the same for "Not mine", if
+  the key was approved before. The list of devices also offers it for one whose sign-in has ended already, and the
+  app points there after a change of password.
+- Everyone's app forgets that it knew or verified that key, for calls too. If it comes back, it counts as "Nobody vouched
+  for it", also when it was put back or in a new group. In the own group it needs the code again, like a new device.
+- The word of any device of that person is enough for this, even one that nobody vouched for. It can only make apps more careful.
+- Only a fresh look makes the key good again: comparing person codes, or one of the person's other devices that adds
+  or vouches for it after its person compared the code there.
+- A sign-in that ran out, or that the server ended, revokes nothing.
+
 ### History on a new device
 
 A device can read only what was sent after it was added. The keys for older messages are gone, and that
 is on purpose.
 
 - **Copying from your other device.** After step 4, the phone asks "Copy your messages to Laptop?" It packs
-  the history into a sealed file, and sends the key through the own group. The server deletes the
-  file once it was fetched, or after 7 days. Only messages go along, never keys of groups.
+  the history into a sealed file, and sends the key through the own group. The new device deletes the
+  file from the server once it has everything, and the server does so after 7 days at the latest. Only messages go along, never keys of groups.
 - The server never fills in history, and couldn't.
 - **Without another device, older messages are gone.** The app says this when someone turns up with
   their first device, and before signing out of the last one.
@@ -309,7 +321,7 @@ Both are there from the first version, as [children's privacy](childrens-privacy
 
 | Choice | Meaning |
 | --- | --- |
-| **People I accept** (at the start) | Others on a server with you can send a request. You see who it is and which servers you share. The text stays covered until you accept or choose to show it. Until you accept, they can send 3 messages, no files, and can't call you |
+| **People I accept** (at the start) | Others on a server with you can send a request. You see who it is and which servers you share. The text stays covered until you accept or choose to show it. Until you accept, they can send 3 messages, no files, and can't call you. In a group, others may have accepted, so messages and files go on, but you get no notice of them and they stay covered |
 | Everyone who shares a server with me | Their messages arrive at once |
 | Nobody new | Only people you already write with |
 
@@ -330,6 +342,8 @@ Both are there from the first version, as [children's privacy](childrens-privacy
   bytes and after the same work, before it stores or passes on anything.
 - **What this can't hide:** "Nobody new" lets people go on who write with each other already. So someone who was
   refused after that can guess a block. The app doesn't promise that nobody will notice.
+- **Nor this:** someone's own list of blocked people no longer has an account that is gone. That tells whether the account
+  exists, but never that it blocked them.
 - In a pair, neither can write or call any more. Nothing new is stored or passed on.
 - In a group that both are in, the app folds away what the blocked person writes. They
   can still read the group, so the app says that and offers to leave. A blocked person can't add
@@ -472,4 +486,6 @@ rest for the app.
 12. A server that holds back a message, sends one twice, or changes the order: the app says so or refuses it.
 13. The app's file and its memory dump settings: no text or key is readable in any file outside the key store.
 14. An app of 0.4 stays connected while its owner gets direct messages on another device. It shows nothing wrong.
-15. In a call, a changed server lets in a device that isn't in the conversation. No app gives it keys.
+15. A device whose key was revoked comes back with the same key, by being put back, in a new group and in the own group. Each
+    time it counts as nobody's until codes were compared.
+16. In a call, a changed server lets in a device that isn't in the conversation. No app gives it keys.
