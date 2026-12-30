@@ -34,15 +34,18 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 - **The code is made on the device,** as for [other invites](https://github.com/Sinoffate/null9/pull/720). The link says less than the pass: it holds the address and
   the code, and no name.
+- **The link is shown only now,** and the window says so. The server keeps no more than a hash of the code, so nobody can show it again later. Whoever lost it ends
+  the pass and makes another.
 
 ![The open passes, below the invites](desktop-guest-passes.png)
 
-- **Everyone sees their own passes** here. Administrators see all of them, and can end them.
-- **"Show a code"** is only on one's own, and only while there are uses left.
+- **Everyone sees their own passes** here. Whoever may manage invites sees all of them, and can end them.
+- **There is no "Show a code"** on a pass, unlike on an invite, because the link is gone once its window is closed.
 
 ![A pass that was used, hidden, ended or not made, and older apps in the call](desktop-guest-make-states.png)
 
 - **An older app in the call** is named to whoever makes a pass, because the mark is missing there.
+- **Guests turned off** by the host is said when someone makes a pass, as the server says it only then.
 
 ## Joining
 
@@ -72,6 +75,7 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 ![The mark in the list, with long names, on a tile and in the overlay, and taking a guest out](desktop-guest-mark.png)
 
 - **The mark** is a frame with a ticket and "Guest of Ann", blue as things that ask nobody for anything. It stands outside the name, and comes before every other sign.
+- **A guest sees "Guest of Ann" on another guest** only while Ann is in the call. Otherwise the mark says "Guest".
 - **It never gives way.** Names are cut off first, the guest's and the member's. "Guest" always stays. In the channel list it has a line of its own, so that it doesn't
   take room from the other signs.
 - **Everywhere a name of the call is shown,** the mark is there too: the list of viewers, a tile, the overlay, streamer mode, notifications and the other interfaces.
@@ -119,7 +123,7 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 | | Before joining: what the [design](../guests.md#joining) lists, whether guests may speak, and separate answers for no member there, no room and a name in use |
 | | For guests: the end of the pass, that no member is left, and that they can't speak just now, without the reason |
 | | For members: whose guest it is and until when, wherever people of a call are listed |
-| | Which apps in the call are from before guests |
+| | When a pass is made: which people in the call have an app from before guests, and whether guests are turned off |
 | The app | The clock for 5 minutes, one minute and the end, from the time that the server gave |
 | | Deleting the key at the end, or at the next start |
 
@@ -130,7 +134,7 @@ guest always gets the normal view, because the other interfaces are built around
 
 ## Beyond the design
 
-1. **Administrators see and end all open passes.** The design names only what ends a pass by itself.
+1. **Whoever may manage invites sees and ends all open passes.** The design names only what ends a pass by itself.
 2. **"In 4 hours"** is the first choice for the end.
 3. **The last minute** counts down, after the note at 5 minutes.
 4. **Going back** after a crash is offered while the pass runs. Closing Null9 counts as leaving.
