@@ -81,7 +81,7 @@ jobs:
           mkdir -p /tmp/pictures
           timeout 20 adb logcat -d > /tmp/pictures/logcat.txt || true
           cp /tmp/livekit.log /tmp/emulator.log /tmp/pictures/ || true
-          grep -n "AndroidRuntime\|MediaProjection\|ForegroundService" /tmp/pictures/logcat.txt | tail -60 || true
+          grep -n "AndroidRuntime\|MediaProjection\|ForegroundService" /tmp/pictures/logcat.txt | grep -v "SystemServer\|Timing" | tail -60 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

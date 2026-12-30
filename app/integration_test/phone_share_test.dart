@@ -69,7 +69,11 @@ void main() {
     b = LiveKitCallService();
     for (final (person, token) in [(a, _tokens[0]), (b, _tokens[1])]) {
       await person.join(
-        CallAccess.parse(server: _server, token: token, testKey: 'test key'),
+        CallAccess.parse(
+          server: _server,
+          token: token,
+          testKey: 'phone-share-test-key',
+        ),
       );
     }
     await _until(
