@@ -6,6 +6,7 @@ import '../theme/palette.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
 import 'edge_bar_interface.dart';
+import 'front_page/front_page_interface.dart';
 import 'game/game_interface.dart';
 import 'grim/grim_engine.dart';
 import 'interface_host.dart';
@@ -96,6 +97,7 @@ final interfaces = <AppInterface>[
   diveInterface,
   gameInterface,
   grimEngine,
+  frontPageInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,

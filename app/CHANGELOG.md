@@ -97,6 +97,8 @@ The first version of the app, for testing calls between a few people.
 - On a computer, turn the whole app into an old role-playing game, under Look in the settings.
   The people in your call are your party, and unread messages are a monster that you beat by
   reading. "Normal view" at the top brings you back.
+- Or read your server as a newspaper, in the same place. The newest message is the headline,
+  and other channels are the stories beside it. It comes as a light and a dark edition.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
