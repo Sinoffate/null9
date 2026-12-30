@@ -118,6 +118,8 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
   [#692](https://github.com/Sinoffate/null9/issues/692))
 - Cameras in calls ([#473](https://github.com/Sinoffate/null9/issues/473)), and sharing a
   screen from Android ([#474](https://github.com/Sinoffate/null9/issues/474))
+- [Watching videos](watch-together.md) from YouTube and Plex together, in step
+  ([#529](https://github.com/Sinoffate/null9/issues/529)). The release does not wait for it
 - A status people write themselves ([#475](https://github.com/Sinoffate/null9/issues/475))
 - Pinned messages ([#476](https://github.com/Sinoffate/null9/issues/476)), voice messages
   ([#479](https://github.com/Sinoffate/null9/issues/479)), custom emoji

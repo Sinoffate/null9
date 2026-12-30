@@ -103,10 +103,11 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->window_channel, window_call_cb, g_object_ref(window),
       g_object_unref);
-  window_frame_start(window, view);
+  tray_use_channel(window, self->window_channel);
   links_start(window,
               fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   stream_windows_start(window, view);
+  window_frame_start(window, view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

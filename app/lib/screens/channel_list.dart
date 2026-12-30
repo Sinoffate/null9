@@ -90,11 +90,13 @@ class ChannelList extends StatefulWidget {
     required this.onShown,
     required this.onThreads,
     required this.onStreams,
+    this.onRequests,
     required this.onSettings,
     this.onBeside,
     this.onPeople,
     this.isInThreads = false,
     this.isInStreams = false,
+    this.isInRequests = false,
     this.showSelection = true,
   });
 
@@ -121,6 +123,9 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the page to ask for films and series. Null where the server has none.
+  final VoidCallback? onRequests;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
@@ -131,6 +136,7 @@ class ChannelList extends StatefulWidget {
   final VoidCallback? onPeople;
   final bool isInThreads;
   final bool isInStreams;
+  final bool isInRequests;
   final bool showSelection;
 
   @override
@@ -562,6 +568,7 @@ class _ChannelListState extends State<ChannelList> {
         widget.showSelection &&
         !widget.isInThreads &&
         !widget.isInStreams &&
+        !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
         widget.onBeside != null && channel.id != session.channel?.id;
@@ -861,6 +868,16 @@ class _ChannelListState extends State<ChannelList> {
                     style: TextStyle(fontSize: 13, color: palette.listMuted),
                   ),
             onTap: widget.onStreams,
+          ),
+        if (widget.onRequests case final onRequests?)
+          ListButton(
+            icon: Icons.movie_outlined,
+            text: 'Requests on Plex',
+            label: 'Requests on Plex, for films and series',
+            isBold: widget.isInRequests,
+            isSelected: widget.isInRequests,
+            colour: widget.isInRequests ? palette.listText : palette.listMuted,
+            onTap: onRequests,
           ),
         ListButton(
           icon: Icons.forum_outlined,
@@ -1368,6 +1385,7 @@ class _CallerRow extends StatelessWidget {
         if (sound != null) 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
+        if (caller.hasCameraOn && session.showsCameras) 'camera on',
         if (caller.isSharing) 'sharing a screen',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
@@ -1491,6 +1509,12 @@ class _CallerRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                if (caller.hasCameraOn && session.showsCameras)
+                  ClosedSign(
+                    Icons.videocam_outlined,
+                    'Camera on',
+                    colour: palette.listMuted,
+                  ),
                 if (badConnection case final words?)
                   Tooltip(
                     message: 'Bad connection: $words',

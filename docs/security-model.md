@@ -246,8 +246,8 @@ picture code holds the same link.
 
 ## What the app contacts
 
-The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions. It asks when someone presses "Check for updates", and at most
+The app talks to the servers a person joins. The one other place that it contacts for everyone is
+GitHub, for the list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
@@ -262,6 +262,11 @@ so that strangers can't look for old ones.
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
+places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
+gets their Plex token, but only after they agreed to its exact address, and then their searches and
+requests. Opening the page alone contacts neither.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -321,6 +326,12 @@ in the app uses it yet.
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
   Windows or the speech service of a phone does with the text beyond that.
+- **The voice on Linux is built in.** It is Flite, C code from Carnegie Mellon University that
+  has not changed since 2022, and it runs inside the app's process. The text can come from other
+  people, and tests showed that Flite reads outside its memory on some numbers. So it only gets
+  plain letters, spaces and the signs `. , ! ? ; : ' -`, in pieces of at most 300 letters. Our
+  Rust code turns numbers and other signs into words first. With such text, memory checks found
+  nothing wrong. Flite's code for the network and sound cards is not in the app.
 - **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
   the sound. It lies in the app's private folder, without a name from the moment that the phone
   has it open, and is gone when the phone is done.
@@ -332,7 +343,7 @@ While a device shares or streams a screen through Null9, the app there hides wha
 could misuse, and shows no notifications of messages and no pokes. A person can also keep this
 on, for streaming with another program, or turn it off.
 
-- **Hidden:** the server's address and the host's contact, the person's own username in their
+- **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
@@ -344,6 +355,16 @@ on, for streaming with another program, or turn it off.
 - **The sign-in screen** hides only passwords, because people have to see which server they
   type in.
 - It changes nothing for anyone else, and the server is not told.
+
+## How the host's machine does
+
+The server keeps [numbers about its machine](server-api.md#health-of-the-machine) for 7 days, to warn the host
+before something runs full. Only accounts that can host see them, and they go nowhere else.
+
+- One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
+  it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
+  the server's parts.
+- The server reads only what any program on the machine can. It has no control over Docker.
 
 ## Which game someone plays
 
