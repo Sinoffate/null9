@@ -545,7 +545,7 @@ itself:
 - **"Details"** is the list of who can read the conversation, with every device. Below it stands
   what the server knows, in one sentence, with "More" for the whole list.
 
-![Questions about own devices, signing out of the last one, and a closed conversation](desktop-direct-own-devices.png)
+![Questions about own devices, signing out of the last one, and a message that may be missing](desktop-direct-own-devices.png)
 
 - **Adding an own device** starts on one that is already in use, with "Is this new device yours?".
   After "It is mine", both show the same code. Both have to answer "It is the same", and the button
@@ -573,9 +573,11 @@ itself:
   the server or the connection may have held it back.
 - "Messages from 18:40 to 19:10 can't be read on this device" stands for a time in which the device
   had a fault. There is nothing to press.
-- "This conversation is closed" takes the place of the message box, with the reason if it is no
-  secret: no server in common any more, or the other person deleted their account. What was
-  written stays.
+- When a conversation ends, because there is no server in common any more or an account is gone, the
+  [one refusal](#who-may-write) takes the place of the message box. It gives no reason, because a
+  missing reason would point to a block. What was written stays.
+- When the server takes a device out, the line reads "The server ended the sign-in of a device of
+  Tess's", never "Tess left". `security-engineer` still has to confirm this.
 
 ### A group
 
@@ -610,14 +612,16 @@ itself:
   covered until "Show it" or "Accept", so that nobody can force words on someone. Showing it
   accepts nothing. Links stay closed, and files can't be sent yet.
 - "Accept", "Delete" and "Block" are the only buttons. The other person learns nothing, and their
-  message looks the same as any that was sent. They can send three until one is accepted.
+  message looks the same as any that was sent. They can send three until
+  one is accepted. A fourth says "Priya has three messages from you already", also when the request
+  was deleted.
 - **Being added to a group** by someone new is a request too.
 - **Blocking** says what it does before it happens. There is one list, for messages, calls and
   pokes. It can be undone in the conversation and in the settings.
-- **One refusal** for all cases: "You can't write to Priya now". It is the same for someone who is
-  blocked, for "Nobody new", and for an account that is gone. It comes equally fast. Someone who
-  wrote with this person before may still guess the reason, so the app never promises that
-  nobody will notice.
+- **One refusal** for all cases: "You can't write to Priya now". It is the same for someone who
+  is blocked, for "Nobody new", without a server in common, and for an account that is gone. It
+  comes equally fast. Someone who wrote with this person before may still guess the reason, so
+  the app never promises that nobody will notice.
 - **No sign of arrival or reading** shows for any message, because its absence would tell of a
   block. For the same reason, nobody sees who is typing before a request is accepted.
 - **In a group** that both are in, messages of someone blocked are folded to "A message from
