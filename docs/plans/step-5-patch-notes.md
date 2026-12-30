@@ -57,3 +57,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Keep a list of friends, above your private messages. Ask someone who shares a server with you, in
   their menu, their profile, or with "Add a friend". The list shows who is online and what they
   play, and friends can write to each other without asking first.
+- Private messages between two people can go straight between your devices, without the server. Null9
+  asks you first, because the other person can then see your internet address. You can change it
+  under "Direct messages" in the settings. If someone is away, the server keeps the message, sealed,
+  until they are back.
