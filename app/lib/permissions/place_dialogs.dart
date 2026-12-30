@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../screens/channel_settings.dart';
+import '../screens/menu_parts.dart';
 import '../screens/temporary_channel.dart';
 import '../state/session.dart';
-import '../theme/palette.dart';
 import 'confirm_change.dart';
 import 'models.dart';
 import 'navigation.dart';
@@ -129,41 +129,39 @@ class PlaceMenu extends StatelessWidget {
     return MenuAnchor(
       menuChildren: [
         if (channel == null)
-          MenuItemButton(
+          MenuRow(
+            icon: Icons.edit_outlined,
+            text: 'Rename',
             onPressed: () => _rename(context),
-            child: const Text('Rename'),
           )
         else if (channel.temporary != null)
-          for (final (text, change) in temporaryChanges(
-            context,
-            session,
-            channel,
-          ))
-            MenuItemButton(onPressed: change, child: Text(text))
+          for (final change in temporaryChanges(context, session, channel))
+            MenuRow.of(change)
         else
-          MenuItemButton(
+          MenuRow(
+            icon: Icons.settings_outlined,
+            text: 'Channel settings',
             onPressed: () => showChannelSettings(
               context,
               session,
               channel,
               open: ServerNavigation.of(context),
             ),
-            child: const Text('Channel settings'),
           ),
         if (channel != null &&
             channel.temporary == null &&
             session.server!.groups.isNotEmpty)
-          MenuItemButton(
+          MenuRow(
+            icon: Icons.drive_file_move_outline,
+            text: 'Move to a group',
             onPressed: () => moveToGroup(context, session, channel),
-            child: const Text('Move to a group'),
           ),
-        const Divider(),
-        MenuItemButton(
-          style: MenuItemButton.styleFrom(
-            foregroundColor: context.palette.danger,
-          ),
+        const MenuLine(),
+        MenuRow(
+          icon: Icons.delete_outline,
+          text: 'Delete',
+          isHarmful: true,
           onPressed: () => _delete(context),
-          child: const Text('Delete'),
         ),
       ],
       builder: (context, menu, _) => IconButton(

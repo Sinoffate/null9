@@ -7,6 +7,7 @@ import '../permissions/parts.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'menu_parts.dart';
 import 'parts.dart';
 
 /// What a heading in the list can say, in characters, as the server counts them.
@@ -58,7 +59,7 @@ class SpacerRow extends StatelessWidget {
   final ChannelSpacer spacer;
 
   /// What a screen reader offers here.
-  final List<(String, VoidCallback)> actions;
+  final List<MenuAction> actions;
   final FocusNode? focusNode;
 
   @override
@@ -109,8 +110,8 @@ class SpacerRow extends StatelessWidget {
       },
       excludeSemantics: true,
       customSemanticsActions: {
-        for (final (text, action) in actions)
-          CustomSemanticsAction(label: text): action,
+        for (final action in actions)
+          CustomSemanticsAction(label: action.spoken): action.onPressed,
       },
       child: row,
     );

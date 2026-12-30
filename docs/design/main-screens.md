@@ -147,6 +147,9 @@ Screen readers have the same actions on each channel and heading.
   have the same rules, nothing is asked.
 - **After a move** a message says the new place and offers "Undo" for 10 seconds. It is
   missing when a channel gave up its own permissions, because they cannot be brought back.
+- **Each menu** has the name of what it is about at the top, an icon for every entry and a
+  line between groups of entries. The entries leave the name out. Screen readers, which offer
+  them without the menu, still say it, as in "Rename netcode".
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
@@ -156,7 +159,7 @@ Screen readers have the same actions on each channel and heading.
 
 Whoever manages a channel changes everything about it in one window: its name, what it is
 for, its [look](#the-look-of-a-channel), its group and, for a voice channel, its sound. It
-opens with "Settings for" in the channel's menu, with the button at the top of the open
+opens with "Settings" in the channel's menu, with the button at the top of the open
 channel, and from "Channel permissions" in the server's settings.
 
 - **Save** saves the name, topic, look and sound together, and is off until something

@@ -47,6 +47,7 @@ import 'call_places.dart';
 import 'channel_list.dart';
 import 'channel_settings.dart';
 import 'join_call.dart';
+import 'menu_parts.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'people_sidebar.dart';
@@ -1519,15 +1520,20 @@ class _TopBar extends StatelessWidget {
             MenuAnchor(
               menuChildren: [
                 Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   child: Text(
                     '${session.account.displayName}\n'
                     '${session.account.username} on ${session.address}',
                   ),
                 ),
-                MenuItemButton(
+                const MenuLine(),
+                MenuRow(
+                  icon: Icons.logout,
+                  text: 'Sign out',
                   onPressed: app.signOut,
-                  child: const Text('Sign out'),
                 ),
               ],
               builder: (context, menu, _) => IconButton(

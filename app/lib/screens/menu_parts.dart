@@ -1,0 +1,124 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/palette.dart';
+
+/// Something to do from a menu.
+class MenuAction {
+  const MenuAction(this.icon, this.text, this.onPressed, {String? spoken})
+    : spoken = spoken ?? text;
+
+  final IconData icon;
+
+  /// As the menu shows it, below the name of what it is about.
+  final String text;
+
+  /// The same where no menu says what it is about, as screen readers offer it.
+  final String spoken;
+  final VoidCallback onPressed;
+}
+
+/// One line of a menu.
+class MenuRow extends StatelessWidget {
+  const MenuRow({
+    super.key,
+    required this.icon,
+    required this.text,
+    required this.onPressed,
+    this.isHarmful = false,
+    this.overflowAxis = Axis.horizontal,
+  });
+
+  MenuRow.of(
+    MenuAction action, {
+    super.key,
+    VoidCallback? onPressed,
+    this.isHarmful = false,
+    this.overflowAxis = Axis.horizontal,
+  }) : icon = action.icon,
+       text = action.text,
+       onPressed = onPressed ?? action.onPressed;
+
+  final IconData icon;
+  final String text;
+  final VoidCallback? onPressed;
+
+  /// Shown in the colour of warnings.
+  final bool isHarmful;
+
+  /// As in [MenuItemButton], for a row outside a [MenuAnchor].
+  final Axis overflowAxis;
+
+  @override
+  Widget build(BuildContext context) {
+    final danger = context.palette.danger;
+    return MenuItemButton(
+      style: isHarmful
+          ? MenuItemButton.styleFrom(
+              foregroundColor: danger,
+              iconColor: danger,
+              overlayColor: danger,
+            )
+          : null,
+      overflowAxis: overflowAxis,
+      leadingIcon: Icon(icon),
+      onPressed: onPressed,
+      child: Text(text),
+    );
+  }
+}
+
+/// Says at the top of a menu who or what it is about.
+class MenuHeading extends StatelessWidget {
+  const MenuHeading(this.text, {super.key, this.leading});
+
+  final String text;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        ?leading,
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: context.palette.text,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The line between two groups of a menu.
+class MenuLine extends StatelessWidget {
+  const MenuLine({super.key});
+
+  static const height = 11.0;
+
+  @override
+  Widget build(BuildContext context) => const Divider(height: height);
+}
+
+/// [groups] with a line between each two of them. Leaves out the empty ones.
+List<Widget> menuGroups(List<List<Widget>> groups) {
+  final filled = groups.where((group) => group.isNotEmpty);
+  return [
+    for (final (index, group) in filled.indexed) ...[
+      if (index > 0) const MenuLine(),
+      ...group,
+    ],
+  ];
+}

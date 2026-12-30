@@ -239,7 +239,7 @@ void main() {
   testDesktop('a spacer can be added below a channel', (tester) async {
     await app.open(tester);
     app.api.log.clear();
-    await choose(tester, _row('one'), 'Add a spacer below one');
+    await choose(tester, _row('one'), 'Add a spacer below');
     expect(find.text('Everyone on the server sees it.'), findsOne);
     await tapOn(tester, button('Add'));
     expect(find.text('Type what the heading says.'), findsOne);

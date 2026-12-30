@@ -7,6 +7,8 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/person_menu.dart';
 import 'package:null9/screens/message_tile.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 import 'open_app.dart';
 
@@ -241,6 +243,7 @@ void main() {
     await it.open(tester);
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         home: Scaffold(
           body: PersonMenu(
             session: it.session,

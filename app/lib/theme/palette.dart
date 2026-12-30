@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'look.dart';
@@ -213,6 +214,7 @@ class Palette extends ThemeExtension<Palette> {
       letterSpacing: 0,
     );
     const even = TextStyle(letterSpacing: 0);
+    final isTouch = defaultTargetPlatform == TargetPlatform.android;
     return ThemeData(
       colorScheme: scheme,
       fontFamily: textFont,
@@ -226,11 +228,45 @@ class Palette extends ThemeExtension<Palette> {
       scaffoldBackgroundColor: main,
       dividerColor: line,
       dialogTheme: DialogThemeData(backgroundColor: panel, shape: shape),
-      popupMenuTheme: PopupMenuThemeData(color: panel, shape: shape),
+      popupMenuTheme: PopupMenuThemeData(
+        color: panel,
+        surfaceTintColor: Colors.transparent,
+        elevation: _menuElevation,
+        shape: isRaised ? shape : shape.copyWith(side: BorderSide(color: line)),
+        menuPadding: _menuPadding,
+      ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(panel),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(_menuElevation),
           shape: WidgetStatePropertyAll(shape),
+          side: isRaised
+              ? null
+              : WidgetStatePropertyAll(BorderSide(color: line)),
+          padding: const WidgetStatePropertyAll(_menuPadding),
+          visualDensity: VisualDensity.standard,
+        ),
+        submenuIcon: WidgetStatePropertyAll(
+          Icon(Icons.chevron_right, size: 18, color: muted),
+        ),
+      ),
+      menuButtonTheme: MenuButtonThemeData(
+        style: MenuItemButton.styleFrom(
+          foregroundColor: text,
+          iconColor: muted,
+          iconSize: isTouch ? 20 : 18,
+          textStyle: const TextStyle(
+            fontFamily: textFont,
+            fontSize: 15,
+            fontWeight: FontWeight.normal,
+            letterSpacing: 0,
+          ),
+          minimumSize: Size(200, isTouch ? 48 : 34),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          // Inside the corners of the menu.
+          shape: RoundedRectangleBorder(borderRadius: corners * 0.6),
+          visualDensity: VisualDensity.standard,
         ),
       ),
       inputDecorationTheme: InputDecorationThemeData(
@@ -263,6 +299,9 @@ class Palette extends ThemeExtension<Palette> {
       extensions: [this],
     );
   }
+
+  static const _menuElevation = 8.0;
+  static const _menuPadding = EdgeInsets.all(6);
 
   static const textFont = 'Atkinson Hyperlegible Next';
   static const codeFont = 'Atkinson Hyperlegible Mono';
