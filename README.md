@@ -26,6 +26,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How children's privacy is handled, and what hosts must do | [Children's privacy](docs/childrens-privacy.md) |
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
+| Whether voices can come from different sides | [Positional voice](docs/positional-voice.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |

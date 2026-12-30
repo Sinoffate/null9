@@ -1,6 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="trial.places">
-  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
-  <uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-  <uses-permission android:name="android.permission.RECORD_AUDIO"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-  <application android:label="Trial" android:extractNativeLibs="true"><activity android:name=".Trial" android:exported="true"/></application>
-</manifest>
