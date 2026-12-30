@@ -31,6 +31,7 @@ mod quality;
 mod reactions;
 mod recording;
 mod security_keys;
+mod seerr;
 mod setup;
 mod shares;
 mod sound;

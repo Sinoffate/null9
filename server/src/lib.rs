@@ -64,6 +64,7 @@ mod reactions;
 mod role_limits;
 mod roles;
 mod security_keys;
+mod seerr;
 mod servers;
 pub mod setup;
 mod sound;
