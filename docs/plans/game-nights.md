@@ -15,8 +15,11 @@ an owner and a "done when" line for each, when its turn comes. The owner can cha
 | **0.5.5 Sound** | [Voice effects](#voice-effects), [positional voice](#positional-voice), [sound rooms](#sound-rooms), [shared music](#shared-music) | They change what people hear in a call, and need trials on real computers |
 
 - **Fixes in between** take the next free number, so these numbers can move up.
-- **"Ask for players" can start before 0.5.0 is out,** behind its
-  [switch](step-5-social.md#keeping-it-out-of-040). It waits for nothing. 0.5.0 does not wait for it.
+- **"Ask for players" can start before 0.5.0 is out,** once
+  [polls](https://github.com/Sinoffate/null9/issues/477) are merged. It builds on their card and
+  changes the same chat code. 0.5.0 does not wait for it.
+- **Work that starts before 0.5.0 is out** stays behind a switch of its own, or waits. The
+  [switch for 0.5.0](step-5-social.md#keeping-it-out-of-040) goes away once 0.4.0 is tagged.
 - **Events with reminders** move here from step 7 of the [roadmap](../roadmap.md), because the
   game night vote ends in one.
 - **Trials for 0.5.5 can run early,** next to other work, because they decide what is possible.
@@ -25,7 +28,7 @@ an owner and a "done when" line for each, when its turn comes. The owner can cha
 
 - Everything stays on the group's own server. No new company is contacted, except where a feature
   below says so.
-- An older app shows something readable instead of a card it does not know, as with polls.
+- An older app shows a new kind of card as a plain message, in the same way as a poll.
 - What the server newly keeps about a person is deleted with their account, and goes into the
   table in [children's privacy](../childrens-privacy.md).
 - Pages about people show nobody who did not agree. Anyone can take out what is about them.
