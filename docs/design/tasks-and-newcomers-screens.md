@@ -248,19 +248,23 @@ For [#614](https://github.com/Sinoffate/null9/issues/614). The server's half is 
 ![Where to move in from](desktop-move-in.png)
 
 - **Discord** needs the link of a template, which Discord makes. Null9 asks for no Discord account.
-- **TeamSpeak** needs its address and a key. The key never goes to a Null9 server, and is forgotten after the preview.
+- **TeamSpeak** needs its address and a key with `scope=manage`, because one that only reads can't see the groups. The page shows the command
+  that makes it. The key never goes to a Null9 server, and is forgotten after the preview.
 
-![The preview, side by side](desktop-move-in-preview.png)
+![The preview](desktop-move-in-preview.png)
 
 - **Nothing is made** before "Move in", and the page says so.
+- **A window** on a computer, and a page on a phone.
 - **Each row can be unticked.** Without its group, a channel stands alone.
-- **What changes** has its reason on the same line.
+- **Each channel** has its name as it will be here. The lines below say what changed, and who gets in, such as "Only for Raiders".
 
 ![The roles that come over](desktop-move-in-roles.png)
 
 - **Nobody gets full rights,** and the preview doesn't ask who should. A role that had them says that it comes over without. The
   owner can give them afterwards, and someone who isn't the owner reads that instead.
 - **"What it may do"** shows each permission before and after.
+- **"Everyone"** is the last row. A new server always gets it. On a server that exists it is not ticked at first: everyone then keeps
+  what they may do here, and what moves in stays closed where they could do less there.
 
 ![What is left out](desktop-move-in-left-out.png)
 
@@ -269,12 +273,14 @@ For [#614](https://github.com/Sinoffate/null9/issues/614). The server's half is 
 ![Moving in, in all its states](desktop-move-in-states.png)
 
 - **During a call** these pages leave mute, deafen, leave and "Encrypted" in view, as the map asks for every page.
-- **All or nothing.** After a broken connection the app looks first whether it had worked, so that nothing is made twice.
+- **All or nothing.** After a broken connection the answer may be lost, and not the request. So the app says to look before
+  trying again, so that nothing is made twice.
+- **Reading TeamSpeak** takes a while, because it must be asked slowly. A bar shows how far it is.
 - **At the end** it offers an invite with a role, for posting in the old place. Nothing is posted there by itself.
 
 ![Moving in on Android](android-move-in.png)
 
-**Keyboard and screen reader:** the preview is a table. A screen reader says "Stage becomes a voice channel, ticked, 7 of 9". Space
+**Keyboard and screen reader:** the preview is a list. A screen reader says "Stage, voice channel, was a stage, ticked, 7 of 9". Space
 unticks, and the numbers at the bottom are announced once, after the last change.
 
 | From | What |
@@ -302,4 +308,5 @@ line gets `/tasks`, `/task`, `/welcome`, `/motd` and `/invite`.
 9. **An invite shows only the address** of its server before that.
 10. **A used code goes away** while its window is open.
 11. **Moving in ends with an invite** that gives a role.
-12. **Moving in doesn't ask who gets full rights,** though the plan says so. Not asking is safer, and the owner can give them in a moment.
+12. **The preview is one list,** not two side by side as in the plan. Most names stay the same, and the lines below a name say what doesn't.
+13. **Moving in doesn't ask who gets full rights,** though the plan says so. Not asking is safer, and the owner can give them in a moment.
