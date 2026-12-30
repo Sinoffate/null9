@@ -6,6 +6,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../status/person_status.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -58,6 +59,9 @@ abstract interface class Null9Api {
   Future<Account> setPicture(Uint8List picture);
   Future<Account> removePicture();
   Future<Profile> profile(String userId);
+
+  /// Replaces all of the person's status.
+  Future<Account> setStatus(PersonStatus status);
 
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);

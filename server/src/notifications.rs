@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Personal},
     extract::{Json, Path},
+    statuses::{self, Availability},
 };
 
 type State = axum::extract::State<App>;
@@ -102,6 +103,14 @@ pub async fn set_do_not_disturb(
         .bind(body.on)
         .execute(&mut *tx)
         .await?;
+    // Checked while the account is locked, so that no status can come in between.
+    let status = statuses::availability(&mut tx, caller.user_id).await?;
+    if !body.on && status == Availability::DoNotDisturb {
+        // That locks the person's servers, which have to come before the account.
+        tx.rollback().await?;
+        statuses::end_do_not_disturb(&app, caller.user_id).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     tell(&mut tx, caller).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

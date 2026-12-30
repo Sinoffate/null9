@@ -132,6 +132,7 @@ sealed class LiveUpdate {
             in (json['activities'] as Json? ?? const {}).entries)
           userId: GameActivity.fromJson(activity as Json),
       },
+      idle: {for (final id in json['idle'] as List? ?? const []) id as String},
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -179,6 +180,7 @@ class LivePresence extends LiveUpdate {
     required this.calls,
     this.streams = const {},
     this.activities = const {},
+    this.idle = const {},
   });
 
   final String serverId;
@@ -190,6 +192,9 @@ class LivePresence extends LiveUpdate {
 
   /// Which game people play, of those who want others to know.
   final Map<String, GameActivity> activities;
+
+  /// Those who use none of their devices, and want others to know.
+  final Set<String> idle;
 }
 
 /// Who is talking in each call of a server, by channel.

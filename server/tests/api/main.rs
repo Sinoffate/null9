@@ -30,6 +30,7 @@ mod setup;
 mod shares;
 mod sound;
 mod spacers;
+mod statuses;
 mod streams;
 mod talking;
 mod temporary;

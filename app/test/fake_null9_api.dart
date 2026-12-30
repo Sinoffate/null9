@@ -10,6 +10,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/theme_file.dart';
+import 'package:null9/status/person_status.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
@@ -514,6 +515,7 @@ class FakeNull9Api implements Null9Api {
     String? about,
     String? picture,
     String? Function()? joinSound,
+    PersonStatus? status,
   }) => account = Account(
     id: account.id,
     username: account.username,
@@ -523,7 +525,19 @@ class FakeNull9Api implements Null9Api {
     picture: picture,
     joinSound: joinSound == null ? account.joinSound : joinSound(),
     hasJoinSounds: account.hasJoinSounds,
+    status: status ?? account.status,
+    hasStatuses: account.hasStatuses,
   );
+
+  /// Every status that was sent, in order.
+  final List<PersonStatus> statuses = [];
+
+  @override
+  Future<Account> setStatus(PersonStatus status) async {
+    _check('set status');
+    statuses.add(status);
+    return _changeMe(picture: account.picture, status: status);
+  }
 
   @override
   Future<Account> updateMe({String? displayName, String? about}) async {
