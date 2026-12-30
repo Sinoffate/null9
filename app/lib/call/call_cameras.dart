@@ -8,6 +8,7 @@ import 'package:livekit_client/livekit_client.dart';
 
 import 'call_encryption.dart';
 import 'call_service.dart';
+import 'camera_access.dart';
 import 'cameras.dart';
 import 'gated_tracks.dart';
 import 'overdue.dart';
@@ -296,10 +297,18 @@ class CallCameras extends ChangeNotifier
           ),
         ),
       );
-    } catch (_) {
-      throw const CallException(
-        'Could not use the camera. Another app may be using it.',
-      );
+    } catch (error) {
+      final problem = isCameraBlocked(error)
+          ? CameraProblem.blocked
+          : (await devices()).isEmpty
+          ? CameraProblem.missing
+          : CameraProblem.noPicture;
+      throw CameraException(switch (problem) {
+        CameraProblem.blocked => 'Null9 may not use the camera.',
+        CameraProblem.missing => 'No camera found.',
+        CameraProblem.noPicture =>
+          'Could not use the camera. Another app may be using it.',
+      }, problem);
     }
     final own = _OwnCamera(track, device, wanted, onClosed: _previews.remove);
     _previews.add(own);
@@ -307,7 +316,10 @@ class CallCameras extends ChangeNotifier
       await own.start();
     } catch (_) {
       await own.close();
-      throw const CallException('Could not show the camera.');
+      throw const CameraException(
+        'Could not show the camera.',
+        CameraProblem.noPicture,
+      );
     }
     return own;
   }

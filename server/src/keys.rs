@@ -728,6 +728,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     app.keys.follow_call(channel_id);
     app.priority.keep_only(channel_id, |device| app.keys.is_in_call(device, channel_id));
     app.tables.follow(channel_id, &app.keys.people_in(channel_id), Instant::now());
+    app.signs.keep_only(channel_id, &app.keys.people_in(channel_id));
     app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
