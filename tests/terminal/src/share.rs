@@ -102,9 +102,11 @@ pub fn run(args: &[String]) {
     let (mut before, mut last_sent, mut last_whole): (Option<Screen>, Instant, Instant) = (None, start - tick, start);
     let mut waiting: VecDeque<rows::Row> = VecDeque::new();
     let (mut number, mut plain, mut filled, mut sealed, mut largest, mut missing) = (0u32, 0, 0, 0, 0, 0usize);
+    let (mut gaps, mut sent_at) = (vec![], Instant::now());
     let (mut work, mut lock) = (Duration::ZERO, vec![]);
     let limit: f64 = std::env::var("KB").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(30.0) * 1024.0;
     let mut tokens = limit * 4.0;
+    let mut filled_up = Instant::now();
     let mut second = vec![0usize; seconds as usize + 1];
     while start.elapsed() < Duration::from_secs(seconds) {
         // "now" sends a change at once if nothing went out for 100 ms, "tick" on a fixed beat.
@@ -125,12 +127,14 @@ pub fn run(args: &[String]) {
         while waiting.len() > HISTORY { waiting.pop_front(); }
         let whole = last_whole.elapsed() > Duration::from_secs(5);
         let changed = before.as_ref().is_none_or(|b| b.rows != now.rows || b.cursor != now.cursor);
-        tokens = (tokens + limit * 0.1f64.min(last_sent.elapsed().as_secs_f64().max(if at_once { 0.005 } else { 0.1 }))).min(limit * 4.0);
+        tokens = (tokens + limit * filled_up.elapsed().as_secs_f64()).min(limit * 4.0);
+        filled_up = Instant::now();
         if !changed || tokens < 0.0 { work += t.elapsed(); continue }
         number += 1;
         let base = rows::message(number, &now, if whole { None } else { before.as_ref() }, &[]).len();
         // Lines that left fill what is free up to 16 KB, the newest first.
-        let mut room = 16384usize.saturating_sub(base);
+        // Less when much was sent already, so that the screen itself stays fresh.
+        let mut room = if tokens > limit * 2.0 { 16384usize } else if base <= 1024 { 1024 } else { 4096 }.saturating_sub(base);
         let mut from = waiting.len();
         while from > 0 && waiting[from - 1].len() + 4 <= room { from -= 1; room -= waiting[from].len() + 4 }
         let gone: Vec<_> = waiting.drain(..).skip(from).collect();
@@ -144,14 +148,16 @@ pub fn run(args: &[String]) {
         tokens -= s.len() as f64;
         second[start.elapsed().as_secs() as usize] += s.len();
         up.send(Message::binary(s)).unwrap();
-        last_sent = Instant::now();
+        gaps.push(sent_at.elapsed().as_micros() as u64);
+        sent_at = Instant::now();
+        last_sent = sent_at;
         if whole { last_whole = last_sent }
         before = Some(now);
         work += t.elapsed();
     }
-    let _ = shell.to.send(Msg::Shutdown);
     #[cfg(target_os = "linux")]
     cpu(seconds);
+    let _ = shell.to.send(Msg::Shutdown);
     let _ = up.close(None);
     let _ = up.flush();
     drop(up);
@@ -159,6 +165,7 @@ pub fn run(args: &[String]) {
     let s = seconds as f64;
     println!("{number} messages, {:.1} a second; rows {:.1} KB/s, filled {:.1} KB/s, sealed {:.1} KB/s, to {viewers} viewers {:.1} KB/s", number as f64 / s, plain as f64 / s / 1024., filled as f64 / s / 1024., sealed as f64 / s / 1024., (sealed * viewers) as f64 / s / 1024.);
     println!("largest message {largest}, busiest second {} KB, own work {:.2}% of one core, looks with more than {HISTORY} lines gone: {missing}", second.iter().max().unwrap() >> 10, work.as_secs_f64() / s * 100.);
+    percent("between two messages, ms", &mut gaps);
     percent("wait for the library's lock, ms", &mut lock);
     percent("printed until read by a viewer, ms", &mut ages.lock().unwrap());
 }
