@@ -10,6 +10,8 @@ import '../files/file_picker.dart';
 import '../files/image_check.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/interface_picker.dart';
+import '../interfaces/page_look.dart';
+import '../interfaces/scene_theme.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
@@ -194,10 +196,7 @@ class _LookPageState extends State<LookPage> {
     header: true,
     child: Padding(
       padding: const EdgeInsets.only(top: 28, bottom: 12),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-      ),
+      child: Text(text, style: context.palette.heading(18)),
     ),
   );
 
@@ -224,6 +223,8 @@ class _LookPageState extends State<LookPage> {
   Widget _colours() {
     final look = _look;
     final palette = context.palette;
+    // The app itself can have the colours of an interface.
+    final own = ownPalette(_settings);
     Widget row(String label, Color colour, Look Function(Color) change) =>
         _ColourRow(
           label: label,
@@ -253,7 +254,7 @@ class _LookPageState extends State<LookPage> {
             (c) => _look.copyWith(sceneColour: c),
           ),
         const SizedBox(height: 4),
-        if (palette.text != look.text)
+        if (own.text != look.text)
           const Note(
             text:
                 'The text is hard to read on this background, so the app uses '
@@ -261,7 +262,7 @@ class _LookPageState extends State<LookPage> {
           )
         else
           Text(
-            palette.warning == look.accent
+            own.warning == look.accent
                 ? 'Every color is easy to read on this background.'
                 : 'The text is easy to read. Warnings use a clearer shade of '
                       'the color for talking.',
@@ -473,6 +474,16 @@ class _LookPageState extends State<LookPage> {
       _heading('Interface'),
       InterfacePicker(settings: _settings),
       _heading('Theme'),
+      if (chosenInterface(_settings) case final chosen?
+          when chosen.hasOwnColours)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Note(
+            text:
+                '${chosen.name} has colors of its own. You see your theme in the '
+                'normal view.',
+          ),
+        ),
     ],
     if (widget.session case final session?) _serverThemes(session),
     _themes(),
@@ -506,11 +517,15 @@ class _LookPageState extends State<LookPage> {
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
         final inset = context.palette.page();
+        final preview = SceneTheme(
+          palette: ownPalette(_settings),
+          child: const LookPreview(),
+        );
         if (box.maxWidth < 860) {
           return ListView(
             padding: inset,
             children: [
-              const SizedBox(height: 260, child: LookPreview()),
+              SizedBox(height: 260, child: preview),
               const SizedBox(height: 20),
               ..._editor(),
             ],
@@ -523,10 +538,10 @@ class _LookPageState extends State<LookPage> {
               width: 470,
               child: ListView(padding: inset, children: _editor()),
             ),
-            const Expanded(
+            Expanded(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(0, 4, 28, 28),
-                child: LookPreview(),
+                padding: const EdgeInsets.fromLTRB(0, 4, 28, 28),
+                child: preview,
               ),
             ),
           ],

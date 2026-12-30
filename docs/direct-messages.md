@@ -10,6 +10,9 @@ The project owner decided on 2026-12-26 that a direct message is private: only t
 can read it, not whoever runs the server. That covers text, files, voice messages, reactions, the
 name of a group, and calls.
 
+On 2026-12-30 the owner added that calls, messages and files between two people go directly from device to device
+where possible. [Direct connections](direct-connections.md) describes that. Where the two pages disagree, that one wins.
+
 ## The idea
 
 - A **conversation** is between two people (a **pair**) or up to 10 people (a **group**).
@@ -285,9 +288,9 @@ conversation starts, in one sentence, and in full one press away. The guide for 
 
 - **Messages:** until each device in the conversation has stored them, and for 30 days at most.
   That is also when an unused sign-in ends, so such a device has to come back as a new one anyway.
-- **Files:** until whoever sent them deletes them, or their account. So a file can still be opened
-  after months, as in a channel. The server holds it sealed, and the key is only in the history of the
-  people in the conversation.
+- **Files:** until each device in the conversation has stored them, and for 30 days at most, or until whoever sent them
+  deletes them. Apps keep files on the device, as in [direct connections](direct-connections.md#messages-between-two-people).
+  The server holds a file sealed, and the key is only in the history of the people in the conversation.
 - **The locked backup:** until its owner turns it off or deletes the account.
 - **The list of people** in a conversation: until all of them have left or deleted their account.
 - Nothing of this is in any log: no text, no keys, no ids of conversations, and not who wrote to whom.
