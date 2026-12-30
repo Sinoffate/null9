@@ -66,20 +66,27 @@ For [#577](https://github.com/Sinoffate/null9/issues/577).
 
 - **The opened picture** says who posted it, where and when, and who put it on the wall. The arrow keys
   go to the next one, and Escape closes it.
+- **It never covers the call.** On a computer it fills the place of the channel, so mute, deafen and leave stay in
+  view beside it. On a phone they stay below it. Today the app covers them with an opened picture, which needs an
+  issue of its own.
 - **"Show message"** goes to it in its channel.
 - **"Take off the wall"** is there for the person who posted it, the one who put it up, and those who may manage
   messages. It works at once, with "Undo".
 - **Everyone else** has "It shows me. Take it off", as in a
   [recap](https://github.com/Sinoffate/null9/pull/664). The person who posted it reads that it
   was taken off, and not by whom.
+- **"It shows me" works 20 times a day** for each person, so that nobody can empty the wall. After that the app says
+  "You can do this again tomorrow. Someone who may manage messages can help today."
 
 ![Being told, the menu, right after, taken off for good, empty, without the permission, not loaded, and for others](desktop-wall-states.png)
 
 - **Being told** happens once for each picture, in the app and as a notification. Nobody is told about their own
   press.
-- **If the person who posted it takes it off,** only they can put it back. The same goes for "It shows
-  me". For everyone else the entry in "Keep" is gone. If someone else took it off, anyone can
-  put it back.
+- **If the person who posted it takes it off,** only they can put it back. For everyone else the entry in
+  "Keep" is gone.
+- **After "It shows me",** nobody can put it back, not even the person who posted it or those who may manage
+  messages. Only whoever pressed it has "Undo", for 10 seconds.
+- **If someone else took it off** with "Take off the wall", anyone can put it back.
 - **Deleting the message** or the account takes it off the wall. If it is open at that moment, it closes
   and the wall says "This picture is no longer on the wall".
 - **An empty wall** is the same for someone who can't see any of its channels.
@@ -199,7 +206,9 @@ they are "badges", because Null9 doesn't watch what anyone achieves.
 - **The person is asked first.** Until they press "Show it", the badge is on no profile. Without an
   answer it waits, on the person's own profile, for as long as they like.
 - **"No, thanks", "Hide it" and no answer** look the same to others: "Not shown". The person who gave
-  it isn't told either.
+  it isn't told either. A badge from someone whom the person has blocked counts as refused, and the person never
+  hears of it.
+- **If an emoji of the server is removed,** a badge that uses it shows its name between colons.
 - **A hidden badge** stays on the person's own profile with a crossed-out eye, and "Show it" brings it
   back. "Give it back" removes it for good.
 - **Name and emoji** can be changed only while nobody has been given the badge. Otherwise someone who agreed to one
@@ -280,7 +289,8 @@ of the year, without asking for a birthday, keeps to the rules on
 - **"Everyone added up"** is the sum of the hours of all who joined in. It shows from three people on. With
   two, each could work out the hours of the other.
 - **One's own hours** are seen only by that person. There is no list of who was there most.
-- **"Most played"** shows up to 5 games. The bars all have one color, and each has its number.
+- **"Most played"** shows up to 5 games. The bars all have one color, and each has its number. It also shows only
+  from three people on, for the same reason.
 - **"Longest calls"** shows up to 10, with the month and the pictures of those who joined in. A press on
   the pictures opens the names.
 - **The arrows** go through the months, back to the first one counted, and at most a year. The longest calls
@@ -288,7 +298,7 @@ of the year, without asking for a birthday, keeps to the rules on
 - **After a year,** the totals of a month are deleted, and so is a call in the list.
 - **The next month** starts at midnight by the server's clock.
 
-![Nobody else yet, a month without calls, games not counted, the menu, leaving, and not loaded](desktop-stats-states.png)
+![Nobody else yet, only two people, a month without calls, games not counted, the menu, leaving, and not loaded](desktop-stats-states.png)
 
 - **"Leave and delete"** works at once. The person sees the page from before joining again, and a new start
   counts from zero. A long call in which fewer than two names are left goes off the list. The totals of games
@@ -312,8 +322,9 @@ random one.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` agreed to 1 to 9 on 2026-12-30, and the plan now says the same.
-Point 10 is newer. `security-engineer` has not agreed to any of them yet.
+These points came up while drawing. `planner` agreed to them on 2026-12-30, apart from what
+`qc-reviewer` found later: nobody can put a picture back after "It shows me", its limit of 20 a day, and the same limit
+of three people for the hours of games. `security-engineer` has not agreed to any of them yet.
 
 1. **A picture that its poster took off** can only be put back by them. Without this, someone else
    could put it up again at once.
@@ -326,7 +337,7 @@ Point 10 is newer. `security-engineer` has not agreed to any of them yet.
 6. **A badge shows only after the person agreed.** The plan says that a person can hide or refuse it, but
    not that it waits for them. Its own rule says that pages show nobody who did not agree.
 7. **A badge that was given** keeps its name and emoji, and nobody gets the same one twice.
-8. **The group's hours show from three people on,** and nobody sees the hours of another person.
+8. **The hours of the group and of the games show from three people on,** and nobody sees the hours of another person.
 9. **The hours of games stay** when someone leaves the stats, because the server keeps them without names
    and can't tell whose they were. The app says so before. They go after a year, like the rest.
 10. **A question about a typed quote** ends after 30 days, and nobody can ask the same person more than
