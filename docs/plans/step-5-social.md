@@ -29,7 +29,9 @@ game someone plays are built already.
 | [#483](https://github.com/Sinoffate/null9/issues/483) Direct messages in the app: screens and notifications | `software-engineer` | [#472](https://github.com/Sinoffate/null9/issues/472), [#482](https://github.com/Sinoffate/null9/issues/482) to finish | `app/lib/` |
 | [#494](https://github.com/Sinoffate/null9/issues/494) Copying private messages to a new device | `network-engineer` | [#482](https://github.com/Sinoffate/null9/issues/482) | The same as [#482](https://github.com/Sinoffate/null9/issues/482) |
 | [#496](https://github.com/Sinoffate/null9/issues/496) A locked backup of private messages | `software-engineer`, `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#482](https://github.com/Sinoffate/null9/issues/482) | `server/`, `app/` |
-| [#484](https://github.com/Sinoffate/null9/issues/484) Calls from a direct message | `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#483](https://github.com/Sinoffate/null9/issues/483); [#473](https://github.com/Sinoffate/null9/issues/473) for pictures | `server/`, `app/lib/call/` |
+| [#691](https://github.com/Sinoffate/null9/issues/691) [Direct connections](../direct-connections.md) in the Null9 server | `software-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481) | `server/` |
+| [#692](https://github.com/Sinoffate/null9/issues/692) Private messages and files directly between two devices | `network-engineer` | Nothing for the connection itself; [#482](https://github.com/Sinoffate/null9/issues/482), [#483](https://github.com/Sinoffate/null9/issues/483) and [#691](https://github.com/Sinoffate/null9/issues/691) for messages | `app/lib/` |
+| [#484](https://github.com/Sinoffate/null9/issues/484) Calls from a direct message, directly between two people | `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#483](https://github.com/Sinoffate/null9/issues/483), [#691](https://github.com/Sinoffate/null9/issues/691), the connection from [#692](https://github.com/Sinoffate/null9/issues/692); [#473](https://github.com/Sinoffate/null9/issues/473) for pictures | `server/`, `app/lib/call/` |
 | [#511](https://github.com/Sinoffate/null9/issues/511) A friends list | `software-engineer` | [#475](https://github.com/Sinoffate/null9/issues/475) and [#483](https://github.com/Sinoffate/null9/issues/483) for the screens | `server/src/friends.rs`, `app/lib/friends/` |
 | [#539](https://github.com/Sinoffate/null9/issues/539) [Finding a game to play together](../games-in-common.md) | `software-engineer` | Its design. The release does not wait for it | `server/`, `app/lib/activity/` |
 | [#542](https://github.com/Sinoffate/null9/issues/542) [Asking for films and series](../media-requests.md) | `software-engineer` | Its design. Shares the Plex sign-in with [#529](https://github.com/Sinoffate/null9/issues/529) | `server/src/servers.rs`, `app/lib/` |
@@ -44,10 +46,13 @@ designed yet, the server and the parts without screens come first.
 **Direct messages** merge only after their design ([#493](https://github.com/Sinoffate/null9/pull/493)): [#481](https://github.com/Sinoffate/null9/issues/481) and [#482](https://github.com/Sinoffate/null9/issues/482) side by side, then [#483](https://github.com/Sinoffate/null9/issues/483), then [#484](https://github.com/Sinoffate/null9/issues/484).
 [#494](https://github.com/Sinoffate/null9/issues/494) and [#496](https://github.com/Sinoffate/null9/issues/496) follow [#482](https://github.com/Sinoffate/null9/issues/482), and nothing waits for them.
 
+**Direct connections** between two people come on top: [#691](https://github.com/Sinoffate/null9/issues/691) after [#481](https://github.com/Sinoffate/null9/issues/481). [#692](https://github.com/Sinoffate/null9/issues/692) starts with the connection between two
+devices, which needs nothing else. Messages go through the server until it is done. [#484](https://github.com/Sinoffate/null9/issues/484) uses the same connection.
+
 Three places need care:
 
-- **`app/lib/call/`** is changed by cameras and by sharing from Android. They merge one at a
-  time.
+- **`app/lib/call/`** is changed by cameras, by sharing from Android and by [#484](https://github.com/Sinoffate/null9/issues/484). They merge one at a
+  time, in that order.
 - **The chat and `server/src/messages.rs`** are changed by [#476](https://github.com/Sinoffate/null9/issues/476) to [#480](https://github.com/Sinoffate/null9/issues/480). The same holds there.
 - **Permissions and database changes** are numbered. `qc-reviewer` gives out each number, so ask
   before adding one. A number that is never used leaves a gap, which does no harm.
