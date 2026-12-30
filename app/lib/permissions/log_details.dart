@@ -49,6 +49,7 @@ const _labels = {
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',
+  'slow_mode_seconds': 'Slow mode',
   'style': 'Style',
   'text': 'Text',
   'align': 'Alignment',
@@ -194,6 +195,8 @@ String _value(
       final time => _exactly(context, time.toLocal()),
     },
     final String id when name == 'temporary_role_id' => session.roleName(id),
+    0 when name == 'slow_mode_seconds' => 'Off',
+    final int seconds when name == 'slow_mode_seconds' => secondsText(seconds),
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),

@@ -445,6 +445,9 @@ enum ApiProblem {
   notFound,
   tooFast,
 
+  /// The channel has slow mode, and this person wrote there a moment ago.
+  slowMode,
+
   /// It clashes with how things are now.
   conflict,
 
@@ -490,6 +493,7 @@ class ApiException implements Exception {
     this.roleId,
     this.userId,
     this.secondStep,
+    this.waitSeconds,
   });
 
   static const notNull9 = ApiException(
@@ -511,6 +515,9 @@ class ApiException implements Exception {
 
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
+
+  /// How long to wait, with [ApiProblem.slowMode].
+  final int? waitSeconds;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

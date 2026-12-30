@@ -158,6 +158,16 @@ void main() {
           'room to 192 kbps',
       entry(
         'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 0, 30),
+      ): 'set slow mode in netcode to 30 seconds',
+      entry(
+        'channel_updated',
+        channel: 'netcode',
+        details: change('slow_mode_seconds', 30, 0),
+      ): 'turned slow mode off in netcode',
+      entry(
+        'channel_updated',
         channel: 'room',
         details: {
           ...change('emoji', null, '🎮'),

@@ -613,6 +613,8 @@ class Channel implements ListRow {
     this.unreadEvents = 0,
     this.mentions = 0,
     this.sound = const VoiceSound(),
+    this.slowModeSeconds,
+    this.slowModeWait = 0,
     this.permissions = const {},
   }) : unreadMessages = unread;
 
@@ -645,6 +647,8 @@ class Channel implements ListRow {
         final Json sound => VoiceSound.fromJson(sound),
         _ => const VoiceSound(),
       },
+      slowModeSeconds = json['slow_mode_seconds'] as int?,
+      slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -687,6 +691,13 @@ class Channel implements ListRow {
 
   /// Only voice channels use it.
   final VoiceSound sound;
+
+  /// How long each person waits between two messages, and 0 for not at all. Null if the
+  /// server is too old for it.
+  final int? slowModeSeconds;
+
+  /// How many seconds this person still had to wait when the server said this.
+  final int slowModeWait;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -721,6 +732,8 @@ class Channel implements ListRow {
     unreadEvents: unreadEvents ?? this.unreadEvents,
     mentions: mentions ?? this.mentions,
     sound: sound,
+    slowModeSeconds: slowModeSeconds,
+    slowModeWait: slowModeWait,
     permissions: permissions ?? this.permissions,
   );
 }

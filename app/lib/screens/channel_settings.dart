@@ -11,6 +11,7 @@ import '../permissions/ranks.dart';
 import '../state/session.dart';
 import 'channel_look.dart';
 import 'parts.dart';
+import 'slow_mode.dart';
 import 'sound_picker.dart';
 
 /// Everything about [channel] that can change after it was made, for someone who manages it.
@@ -52,6 +53,9 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
   );
   late var _sound = widget.channel.sound;
 
+  /// Null while it is no time that the server takes.
+  late int? _slowMode = widget.channel.slowModeSeconds ?? 0;
+
   @override
   void dispose() {
     _name.dispose();
@@ -70,7 +74,15 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final hasEmoji = _look.emoji != old.emoji;
     final hasColour = _look.color != old.color;
     final hasSound = _sound != old.sound;
-    if (![hasName, hasTopic, hasEmoji, hasColour, hasSound].contains(true)) {
+    final hasSlowMode = _slowMode != (old.slowModeSeconds ?? 0);
+    if (![
+      hasName,
+      hasTopic,
+      hasEmoji,
+      hasColour,
+      hasSound,
+      hasSlowMode,
+    ].contains(true)) {
       return null;
     }
     return ChannelChange(
@@ -79,6 +91,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       emoji: hasEmoji ? (text: _look.emoji) : null,
       color: hasColour ? (value: _look.color) : null,
       sound: hasSound ? _sound : null,
+      slowModeSeconds: hasSlowMode ? _slowMode : null,
     );
   }
 
@@ -86,6 +99,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     if (change.name?.isEmpty ?? false) {
       throw const FormatException('Type a name first.');
     }
+    if (_slowMode == null) throw const FormatException(SlowModePicker.problem);
     await widget.session.api.permissions.saveChannel(widget.channel.id, change);
     await widget.session.reload();
   }
@@ -165,6 +179,12 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               onChanged: (look) => setState(() => _look = look),
             ),
           ],
+          if (session.hasSlowMode(channel))
+            SlowModePicker(
+              seconds: widget.channel.slowModeSeconds ?? 0,
+              mayChange: session.maySlow(channel),
+              onChanged: (seconds) => setState(() => _slowMode = seconds),
+            ),
           if (channel.kind == ChannelKind.voice &&
               channel.may('change_channel_sound')) ...[
             SoundPicker(

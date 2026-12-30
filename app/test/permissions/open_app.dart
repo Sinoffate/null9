@@ -101,6 +101,8 @@ ServerDetails serverWith({
   bool knowsSeerr = true,
   bool knowsPlaceRoles = false,
   String? temporaryRoleId,
+  int? slowMode,
+  int slowWait = 0,
 }) => ServerDetails(
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
@@ -130,6 +132,8 @@ ServerDetails serverWith({
       id: 'netcode',
       name: 'netcode',
       kind: ChannelKind.text,
+      slowModeSeconds: slowMode,
+      slowModeWait: slowWait,
       permissions: held,
     ),
     if (hasVoice)

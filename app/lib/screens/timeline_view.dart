@@ -18,6 +18,7 @@ import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../state/slow_wait.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
@@ -38,6 +39,7 @@ import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
 import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
+import 'slow_mode.dart';
 import 'typing_sign.dart';
 
 /// Lets an interface change how the messages below it look, without the field to write in.
@@ -239,6 +241,7 @@ class _TimelineViewState extends State<TimelineView>
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _timeline.takeSlowed().forEach(_writeAgain);
       if (isMoved && _scroll.hasClients) {
         // Leaves room to see a little of what came after.
         final low = _scroll.position.minScrollExtent;
@@ -297,6 +300,12 @@ class _TimelineViewState extends State<TimelineView>
 
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
+    _writeAgain(message);
+    _writing.requestFocus();
+  }
+
+  /// Puts [message] back to where it was written, before what was written since.
+  void _writeAgain(PendingMessage message) {
     final text = readMentions(message.body, _session.usernameOf);
     _text.text = [
       if (text.isNotEmpty) text,
@@ -304,7 +313,6 @@ class _TimelineViewState extends State<TimelineView>
     ].join('\n');
     final files = _timeline.draftFiles;
     files.value = [...message.files, ...files.value];
-    _writing.requestFocus();
   }
 
   Future<void> _attempt(Future<void> Function() action) async {
@@ -644,6 +652,29 @@ class _TimelineViewState extends State<TimelineView>
     );
   }
 
+  /// Puts how long slow mode still lasts above [box].
+  Widget _withWait(Widget box) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ListenableBuilder(
+        listenable: Listenable.merge([
+          _text,
+          _timeline.draftFiles,
+          _timeline.voiceDraft,
+        ]),
+        builder: (_, _) => SlowLine(
+          wait: _timeline.wait,
+          hasDraft:
+              _text.text.trim().isNotEmpty ||
+              _timeline.draftFiles.value.isNotEmpty ||
+              _timeline.voiceDraft.value != null,
+        ),
+      ),
+      box,
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final held = _heldAt;
@@ -682,33 +713,36 @@ class _TimelineViewState extends State<TimelineView>
                 ? TourTarget(
                     // On a phone, the list of channels has it.
                     stop: _isThread ? null : TourStop.write,
-                    child: VoiceBar.of(
-                      _timeline,
-                      onSent: _toNewest,
-                      orElse: Composer(
-                        session: _session,
-                        channelId: widget.channel.id,
-                        controller: _text,
-                        focusNode: _writing,
-                        hint: _timeline.root?.isStream ?? false
-                            ? 'Message the stream chat'
-                            : _isThread
-                            ? 'Reply'
-                            : 'Message ${widget.channel.name}',
-                        files: _timeline.draftFiles,
-                        voiceDraft: _timeline.voiceDraft,
-                        maxFileBytes: widget.channel.may('attach_files')
-                            ? _session.server?.maxFileBytes
-                            : null,
-                        onMakePoll: _session.hasPolls
-                            ? () => unawaited(_makePoll())
-                            : null,
-                        onSend: _send,
-                        // Otherwise it would take the keyboard from the command line.
-                        takesFocus: _isThread || !context.palette.hasLines,
-                        onTyped: (text) => _session.typing.typed(
-                          _timeline,
-                          isEmpty: text.trim().isEmpty,
+                    child: _withWait(
+                      VoiceBar.of(
+                        _timeline,
+                        onSent: _toNewest,
+                        orElse: Composer(
+                          session: _session,
+                          channelId: widget.channel.id,
+                          controller: _text,
+                          focusNode: _writing,
+                          hint: _timeline.root?.isStream ?? false
+                              ? 'Message the stream chat'
+                              : _isThread
+                              ? 'Reply'
+                              : 'Message ${widget.channel.name}',
+                          files: _timeline.draftFiles,
+                          voiceDraft: _timeline.voiceDraft,
+                          wait: _timeline.wait,
+                          maxFileBytes: widget.channel.may('attach_files')
+                              ? _session.server?.maxFileBytes
+                              : null,
+                          onMakePoll: _session.hasPolls
+                              ? () => unawaited(_makePoll())
+                              : null,
+                          onSend: _send,
+                          // Otherwise it would take the keyboard from the command line.
+                          takesFocus: _isThread || !context.palette.hasLines,
+                          onTyped: (text) => _session.typing.typed(
+                            _timeline,
+                            isEmpty: text.trim().isEmpty,
+                          ),
                         ),
                       ),
                     ),
@@ -867,7 +901,7 @@ class _ThreadTop extends StatelessWidget {
 const _longest = 8000;
 
 /// Sends what is written in [field] and the files beside it, and empties both. Answers false,
-/// and changes nothing, if there is nothing to send or too much of it.
+/// and changes nothing, if there is nothing to send, too much of it, or slow mode says to wait.
 bool sendWritten(
   Session session,
   Timeline timeline,
@@ -877,14 +911,15 @@ bool sendWritten(
   final files = timeline.draftFiles.value;
   if (text.isEmpty && files.isEmpty ||
       files.length > filesPerMessage ||
-      tooLong(text) > 0) {
+      tooLong(text) > 0 ||
+      timeline.wait.isOn) {
     return false;
   }
   field.clear();
   session.typing.stopped(timeline);
   timeline.draftFiles.value = const [];
   final body = writeMentions(text, session.members);
-  unawaited(timeline.send(body, files: files));
+  unawaited(timeline.send(body, files: files, comesBack: true));
   return true;
 }
 
@@ -922,9 +957,13 @@ class Composer extends StatelessWidget {
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
+    this.wait,
   });
 
   final Session session;
+
+  /// How long slow mode still lasts. Null where there is none.
+  final SlowWait? wait;
 
   /// Whose people can be mentioned. Null where nobody is.
   final String? channelId;
@@ -983,7 +1022,7 @@ class Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, files]),
+      listenable: Listenable.merge([controller, files, wait]),
       builder: (context, _) {
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
@@ -1053,14 +1092,17 @@ class Composer extends StatelessWidget {
                               draft: voiceDraft,
                               maxFileBytes: max,
                             ),
-                          IconButton(
-                            tooltip: 'Send',
-                            color: palette.text,
-                            icon: const Icon(Icons.send_outlined),
-                            onPressed: over > 0 || tooMany || isEmpty
-                                ? null
-                                : onSend,
-                          ),
+                          if (wait case final wait? when wait.isOn)
+                            SlowSend(wait: wait)
+                          else
+                            IconButton(
+                              tooltip: 'Send',
+                              color: palette.text,
+                              icon: const Icon(Icons.send_outlined),
+                              onPressed: over > 0 || tooMany || isEmpty
+                                  ? null
+                                  : onSend,
+                            ),
                         ],
                       ),
                     ),
