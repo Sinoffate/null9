@@ -283,6 +283,22 @@ then neither watch nor join until they are let back in, or the call is over.
 
 [Watching a share](https://github.com/Sinoffate/null9/pull/271) shows how this looks.
 
+## Which format the picture has
+
+Every app plays H.264 and VP8. Newer formats need more, so an app that asks to watch says which
+of them it can play. No app says or sends one yet
+([#508](https://github.com/Sinoffate/null9/issues/508),
+[#536](https://github.com/Sinoffate/null9/issues/536)).
+
+- The person who shares chooses the format. The picture goes out as H.264 while anyone who
+  watches, or was just let in, did not name that format. That change comes at once.
+- The share goes back to the chosen format once everyone has been able to play it for 30
+  seconds, because each change is a short break for all of them.
+- Another format takes a new connection, which starts without a key and passes every check
+  again. See [Sharing from a separate part](call-keys.md#sharing-from-a-separate-part).
+- The server could change the list. Then someone sees no picture, or a share stays H.264. It
+  can't get a key that way, or change who watches.
+
 ## Messages
 
 [Call key messages](call-key-messages.md#watching-a-share) has the exact fields. In short:
