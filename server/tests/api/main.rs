@@ -39,6 +39,7 @@ mod security_keys;
 mod seerr;
 mod setup;
 mod shares;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
