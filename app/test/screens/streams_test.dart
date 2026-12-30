@@ -414,6 +414,40 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  _testDesktop('starts with the settings of the last one, but no source', (
+    tester,
+  ) async {
+    Future<void> pick(String label, String item) async {
+      final list = find.widgetWithText(DropdownButtonFormField<Object>, label);
+      await tester.ensureVisible(list);
+      await tapOn(tester, list);
+      await tester.ensureVisible(find.text(item).last);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text(item).last);
+    }
+
+    await open(tester);
+    await openList(tester);
+    await tapOn(tester, button('Start a stream'));
+    await pick('Resolution', '1920 × 1080');
+    await pick('Frames per second', '144');
+    await tester.ensureVisible(find.text('Notes'));
+    await tapOn(tester, find.text('Notes'));
+    await tapOn(tester, button('Start streaming'));
+    await tapOn(tester, button('Stop streaming').first);
+
+    await openList(tester);
+    await tapOn(tester, button('Start a stream'));
+    expect(find.text('1920 × 1080'), findsOneWidget);
+    expect(find.text('144'), findsOneWidget);
+    expect(
+      tester.widget<ButtonStyleButton>(button('Start streaming')).onPressed,
+      isNull,
+    );
+    await tapOn(tester, find.text('Cancel'));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   _testDesktop('sound goes along when it is wanted, and the panel says so', (
     tester,
   ) async {

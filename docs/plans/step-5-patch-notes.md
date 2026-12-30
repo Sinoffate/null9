@@ -14,6 +14,12 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   to 10 minutes. You can listen to it before you send it, or throw it away. Whoever runs the
   server can listen to voice messages in channels, and calls stay private.
 - Play voice messages from others, jump to any place in them, and play them 1.5 or 2 times as fast.
+- Servers can have emoji of their own, still or moving. Use them in messages and as reactions:
+  press the new emoji button beside Send, or type a colon and the first two letters of a
+  name.
+- Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
+  with a permission who else may do that. The person who runs the server has to update it
+  first.
 - Turn on your camera in a call. You see your own picture first, and nobody else does until you say
   so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
   in the menu of its tray icon.

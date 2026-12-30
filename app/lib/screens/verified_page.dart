@@ -168,7 +168,7 @@ Future<bool> _confirm(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text(title, style: windowTitle),
+        title: Text(title, style: windowTitle(context)),
         content: SizedBox(
           width: 440,
           child: Column(
@@ -416,9 +416,9 @@ class _LeftBehindDialog extends StatelessWidget {
     ];
     return AlertDialog(
       scrollable: true,
-      title: const Text(
+      title: Text(
         'Keep a list from another account?',
-        style: windowTitle,
+        style: windowTitle(context),
       ),
       content: SizedBox(
         width: 480,

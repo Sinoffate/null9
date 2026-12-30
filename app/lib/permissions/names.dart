@@ -535,6 +535,13 @@ const _groups = [
       detail: 'Also takes Invite people',
       alsoFor: 'delete see manage',
     ),
+    PermissionInfo._(
+      'manage_emoji',
+      _Reach.serverOnly,
+      "The server's own emoji",
+      detail: 'Add, rename and remove them',
+      alsoFor: 'emoji custom pictures manage',
+    ),
   ]),
   PermissionGroup._(
     _server,

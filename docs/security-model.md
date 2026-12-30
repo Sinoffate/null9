@@ -9,6 +9,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -112,6 +113,25 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Emoji of a server
+
+Everyone who reads a channel loads the emoji in it, so they follow the rules for profile
+pictures.
+
+- The app draws the file that someone picks again as a small PNG, still or moving. The server
+  takes only that kind, checks its outline and never decodes it. The app checks what it
+  receives in the same way before decoding it.
+- Only members of a server can load its emoji. A message or a reaction can name only those of
+  its own server, so nobody can learn what another server has.
+- Adding, renaming and removing them takes a permission of its own, and goes in the log.
+- Removing one erases its picture at once. Its name stays in old messages and reactions, and
+  a new emoji with the same name does not take its place there.
+- The host sets how much space they take, so nobody with the permission can fill the disk.
+- Deleting an account erases the emoji that the person added, as it does the themes they
+  shared.
+- They hold still for people who turned off moving pictures, or whose system asks for less
+  motion.
 
 ## Join sounds
 

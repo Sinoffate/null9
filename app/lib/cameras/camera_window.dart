@@ -159,7 +159,7 @@ class _CameraWindowState extends State<CameraWindow> {
               icon: const Icon(Icons.videocam_outlined),
               label: Text(isChange ? 'Use this camera' : 'Turn on camera'),
             );
-      const title = Text('Your camera', style: windowTitle);
+      final title = Text('Your camera', style: windowTitle(context));
       if (widget.isPhone) {
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(

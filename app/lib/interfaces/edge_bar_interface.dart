@@ -32,6 +32,7 @@ final edgeBarInterface = AppInterface(
   build: (_, host) => EdgeBarView(host: host),
   isEdgeBar: true,
   phone: PhoneInterface.strip(build: (_, host) => EdgeStrip(host: host)),
+  hasOwnColours: false,
 );
 
 const _isLeftName = 'edge_bar.left';

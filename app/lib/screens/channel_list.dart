@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ import '../soundboard/soundboard_scope.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import '../whispers/whisper_parts.dart';
@@ -77,6 +79,7 @@ class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
     required this.session,
+    required this.settings,
     required this.recordings,
     this.whispers,
     required this.volumes,
@@ -93,6 +96,7 @@ class ChannelList extends StatefulWidget {
   });
 
   final Session session;
+  final Settings settings;
   final Recordings recordings;
   final CallVolumes volumes;
 
@@ -163,6 +167,32 @@ class _ChannelListState extends State<ChannelList> {
 
   Session get session => widget.session;
 
+  static const _closedGroup = 'closed_group.';
+
+  /// Where it is kept that someone closed [group], or the heading for [kind] outside every
+  /// group. Each has a choice of its own, so that two devices don't undo each other's.
+  static String _closedName(String serverId, ChannelKind kind, Group? group) =>
+      '$_closedGroup$serverId.${group?.id ?? kind.name}';
+
+  bool _isClosed(String name) => widget.settings.choice<bool>(name) ?? false;
+
+  /// The groups that were closed at the last look, of every server.
+  late Set<String> _closed = _closedNow;
+  Set<String> get _closedNow =>
+      widget.settings.choicesWith(_closedGroup).where(_isClosed).toSet();
+
+  void _onSettings() {
+    final closed = _closedNow;
+    if (setEquals(closed, _closed)) return;
+    setState(() => _closed = closed);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.settings.addListener(_onSettings);
+  }
+
   /// The rows of channels without a call, each with everything that it was made from. The
   /// next build uses them again where that is still the same. Whatever a row shows or
   /// offers must be in there, or come from something that the row listens to.
@@ -170,6 +200,7 @@ class _ChannelListState extends State<ChannelList> {
 
   @override
   void dispose() {
+    widget.settings.removeListener(_onSettings);
     _drag.dispose();
     _renamedFocus.dispose();
     super.dispose();
@@ -312,11 +343,11 @@ class _ChannelListState extends State<ChannelList> {
       Group? group,
       String? after, {
       String? spoken,
-    }) => MenuAction(
-      Icons.horizontal_rule,
-      text,
-      spoken: spoken,
-      () => unawaited(
+    }) => MenuAction(Icons.horizontal_rule, text, spoken: spoken, () {
+      // It would not be seen otherwise.
+      final closedName = _closedName(server.id, kind, group);
+      if (_isClosed(closedName)) widget.settings.setChoice(closedName, null);
+      unawaited(
         showNewSpacer(
           context,
           session,
@@ -324,8 +355,8 @@ class _ChannelListState extends State<ChannelList> {
           groupId: group?.id,
           after: after,
         ),
-      ),
-    );
+      );
+    });
 
     // Someone who cannot see a group would not see its spacers either.
     bool maySpace(Group? group) =>
@@ -482,22 +513,28 @@ class _ChannelListState extends State<ChannelList> {
           : keys(place, hasName: hasName, child: child),
     );
 
-    Widget heading(String text, ChannelKind kind, Group? group) => Semantics(
-      header: true,
-      customSemanticsActions: {
-        for (final action in [
-          ...groupActions(group, kind).expand((some) => some),
-          ?groupDeleter(group),
-        ])
-          CustomSemanticsAction(label: action.spoken): action.onPressed,
-      },
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(12, palette.headingTop, 12, 4),
-        child: Text(
-          text,
-          style: TextStyle(fontSize: 14, color: palette.listMuted),
-        ),
+    /// [hidden] are the channels that are not shown below it. A press on it calls [onTap].
+    Widget heading(
+      String text,
+      ChannelKind kind,
+      Group? group, {
+      required bool isClosed,
+      required List<Channel> hidden,
+      required VoidCallback? onTap,
+    }) => SectionHeading(
+      text,
+      isClosed: isClosed,
+      inCalls: hidden.fold(
+        0,
+        (sum, channel) => sum + session.callers(channel.id).length,
       ),
+      mentions: hidden.fold(0, (sum, channel) => sum + channel.mentions),
+      unread: hidden.fold(0, (sum, channel) => sum + channel.unread),
+      actions: [
+        ...groupActions(group, kind).expand((some) => some),
+        ?groupDeleter(group),
+      ],
+      onTap: onTap,
     );
     bool isSelected(Channel channel) =>
         widget.showSelection &&
@@ -680,6 +717,16 @@ class _ChannelListState extends State<ChannelList> {
           ? server.rowsOf(kind, null)
           : rowsIn(server, group.id);
       final rows = mayArrange(group) ? all : withoutDoubles(all);
+      final closedName = _closedName(server.id, kind, group);
+      final isClosed = rows.isNotEmpty && _isClosed(closedName);
+      // What this person looks at or takes part in never goes away.
+      bool stays(ListRow row) =>
+          row is Channel &&
+          (row.id == session.callChannel?.id ||
+              session.isJoining(row) ||
+              widget.showSelection && row.id == session.channel?.id ||
+              _renamed == Place.channel(row.id));
+      final shown = isClosed ? rows.where(stays).toList() : rows;
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
       final channelWays = makers(group);
@@ -688,13 +735,28 @@ class _ChannelListState extends State<ChannelList> {
         if (maySpace(group))
           spacerMaker('Add a spacer in $title', first, group, null),
       ];
+      final titleRow = heading(
+        title,
+        first,
+        group,
+        isClosed: isClosed,
+        hidden: [
+          if (isClosed)
+            for (final row in rows)
+              if (row is Channel && !stays(row)) row,
+        ],
+        onTap: rows.isEmpty
+            ? null
+            : () =>
+                  widget.settings.setChoice(closedName, isClosed ? null : true),
+      );
       return [
         if (ways.isNotEmpty || mayArrange(group))
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
-            isLast: rows.isEmpty,
+            isLast: shown.isEmpty,
             place: group == null || !mayArrange(group)
                 ? null
                 : Place.group(group.id),
@@ -705,7 +767,7 @@ class _ChannelListState extends State<ChannelList> {
               deleter: groupDeleter(group),
               builder: (_) => Row(
                 children: [
-                  Expanded(child: heading(title, first, group)),
+                  Expanded(child: titleRow),
                   if (ways.isNotEmpty)
                     Padding(
                       padding: EdgeInsets.only(top: palette.headingTop - 6),
@@ -735,15 +797,15 @@ class _ChannelListState extends State<ChannelList> {
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
-            isLast: rows.isEmpty,
+            isLast: shown.isEmpty,
             place: null,
-            child: heading(title, first, group),
+            child: titleRow,
           ),
-        for (final row in rows)
+        for (final row in shown)
           if (row is Channel)
-            channelRow(row, group, isLast: row == rows.last)
+            channelRow(row, group, isLast: row == shown.last)
           else if (row is ChannelSpacer)
-            spacerRow(row, group, isLast: row == rows.last),
+            spacerRow(row, group, isLast: row == shown.last),
       ];
     }
 
@@ -843,6 +905,112 @@ class _ChannelListState extends State<ChannelList> {
         after: server.lastingRowsOf(ChannelKind.text, null).lastOrNull?.id,
       ),
       builder: (_) => list,
+    );
+  }
+}
+
+/// The heading of a part of the list. A press on it closes that part or opens it again.
+/// While it is closed, it says what is new in there.
+class SectionHeading extends StatelessWidget {
+  const SectionHeading(
+    this.text, {
+    super.key,
+    required this.isClosed,
+    required this.onTap,
+    this.inCalls = 0,
+    this.mentions = 0,
+    this.unread = 0,
+    this.actions = const [],
+  });
+
+  final String text;
+  final bool isClosed;
+
+  /// Null if there is nothing to close.
+  final VoidCallback? onTap;
+
+  /// Of the channels that are out of sight.
+  final int inCalls;
+  final int mentions;
+  final int unread;
+
+  /// What its menu offers, for screen readers.
+  final List<MenuAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    final title = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Row(
+        spacing: 8,
+        children: [
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: unread > 0 ? palette.listText : palette.listMuted,
+                    fontWeight: unread > 0 ? FontWeight.bold : null,
+                  ),
+                ),
+                if (inCalls > 0)
+                  Text(
+                    '$inCalls in calls',
+                    style: TextStyle(fontSize: 13, color: palette.listMuted),
+                  ),
+              ],
+            ),
+          ),
+          if (mentions > 0) _Badge(mentions),
+          if (onTap != null)
+            Icon(
+              isClosed ? Icons.expand_more : Icons.expand_less,
+              size: 20,
+              color: palette.listMuted,
+            ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.only(top: palette.headingTop - 4),
+      child: Semantics(
+        container: true,
+        header: true,
+        button: onTap != null,
+        expanded: onTap == null ? null : !isClosed,
+        label: [
+          text,
+          if (inCalls > 0) '$inCalls in calls',
+          if (mentions > 0) '$mentions mentions',
+          if (unread > 0) '$unread unread',
+        ].join(', '),
+        excludeSemantics: true,
+        onTap: onTap,
+        customSemanticsActions: {
+          for (final action in actions)
+            CustomSemanticsAction(label: action.spoken): action.onPressed,
+        },
+        child: onTap == null
+            ? title
+            : Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: palette.corners,
+                  onTap: onTap,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: isTouch ? 48 : 0),
+                    child: title,
+                  ),
+                ),
+              ),
+      ),
     );
   }
 }
@@ -1359,17 +1527,21 @@ class _Badge extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: palette.accent,
         borderRadius: BorderRadius.circular(11),
       ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        style: TextStyle(
-          color: palette.onAccent,
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
+      // An alignment of the container would make it as wide as it may be.
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          count > 99 ? '99+' : '$count',
+          style: TextStyle(
+            color: palette.onAccent,
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
     );
