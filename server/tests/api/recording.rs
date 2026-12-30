@@ -231,3 +231,28 @@ async fn people_outside_the_call_see_who_records(db: PgPool) {
     let mut live = cat.live(json!({})).await;
     live.wait_for_presence(&s.id, &[&s.ann, &s.bob, &cat], calls).await;
 }
+
+#[sqlx::test]
+async fn recording_takes_a_permission_and_ends_without_it(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let set = async |deny: Value| {
+        let path = format!("/channels/{}/overrides/members/{}", s.channel, s.bob.id);
+        s.ann.put(&path, json!({ "deny": deny, "knows_parts": true })).await.ok(204);
+    };
+    let anns = record(&mut s.anns).await;
+    s.bobs.wait_for("call_recordings").await;
+    record(&mut s.bobs).await;
+    s.anns.wait_for("call_recordings").await;
+    set(json!(["record_calls"])).await;
+    // Only his ends.
+    loop {
+        let recordings = s.anns.wait_for("call_recordings").await["recordings"].clone();
+        if recordings == signs(&s.anns, &anns) {
+            break;
+        }
+    }
+    s.bobs.say("call_record", json!({ "recording_id": Uuid::new_v4() })).await;
+    assert_eq!(refusal(&mut s.bobs, "call_record").await, "forbidden");
+    set(json!([])).await;
+    record(&mut s.bobs).await;
+}

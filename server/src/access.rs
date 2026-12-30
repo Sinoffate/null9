@@ -221,15 +221,15 @@ impl Access {
         if self.can_view(group_id) || settled || self.timed_out_until.is_some() {
             return self.at(group_id);
         }
-        layers.apply_unseen(self.server) & Permissions::MANAGE_CHANNELS
+        layers.apply_unseen(self.server) & Permissions::ANY_OF_CHANNELS
     }
 
-    /// Checks that they may manage a group itself. See `group`.
-    pub fn require_managing(&self, group_id: Uuid) -> Result<()> {
-        if self.group(group_id).contains(Permissions::MANAGE_CHANNELS) {
+    /// Checks one of the permissions to manage channels for a group itself. See `group`.
+    pub fn require_managing(&self, group_id: Uuid, permission: Permissions) -> Result<()> {
+        if self.group(group_id).contains(permission) {
             return Ok(());
         }
-        self.require_in(group_id, Permissions::MANAGE_CHANNELS)
+        self.require_in(group_id, permission)
     }
 
     /// Only for the id of a channel or group that is known to be in this server.
@@ -387,6 +387,12 @@ pub fn require_grantable(held: Permissions, changed: Permissions) -> Result<()> 
     } else {
         Err(Error::Forbidden("You can only change permissions that you have."))
     }
+}
+
+/// For a request that can change several things: `needed` is what its changes take. One that
+/// changes nothing takes any one of `any`.
+pub fn require_changes(held: Permissions, needed: Permissions, any: Permissions) -> Result<()> {
+    if needed.is_empty() && !held.has_any(any) { require(held, any) } else { require(held, needed) }
 }
 
 fn require(held: Permissions, wanted: Permissions) -> Result<()> {
@@ -593,5 +599,93 @@ mod tests {
         assert_eq!(look().await, [false, true]);
         run(&db, format!("DELETE FROM members WHERE user_id = '{GUEST}'")).await;
         assert_eq!(look().await, [false, false]);
+    }
+
+    /// Splitting the broad permissions must leave everyone with exactly the access they had,
+    /// and every part must follow the broad permission that it came from.
+    #[sqlx::test(migrations = false)]
+    async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
+        let (before, after): (Vec<_>, Vec<_>) =
+            crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
+        for migration in before {
+            raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
+        }
+        set_up(&db).await;
+        let look = async || {
+            let mut db = db.acquire().await.unwrap();
+            Access::find_all(&mut db, SERVER, &PEOPLE).await.unwrap()
+        };
+        const LAST_OLD: u32 = 21;
+        let old: Vec<Permissions> = Permissions::ALL.each().map(|(p, _)| p).take(22).collect();
+        assert_eq!(old[LAST_OLD as usize], Permissions::PRIORITY_SPEAKER);
+        let old_ones = old.iter().fold(Permissions::NONE, |all, p| all | *p);
+        let parts = Permissions::PARTS;
+
+        // Different settings each time, the same in every run.
+        let mut state = 1u64;
+        let mut pick = |from: Permissions, one_in: u64| {
+            old.iter().skip(1).fold(Permissions::NONE, |all, p| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let chosen = (state >> 33).is_multiple_of(one_in) && from.contains(*p);
+                if chosen { all | *p } else { all }
+            })
+        };
+        let in_channels = Permissions::CHANNEL & old_ones;
+        let place = |place| if place == OPEN { (Some(OPEN), None) } else { (None, Some(GROUP)) };
+        for round in 0..40 {
+            run(&db, "DROP FUNCTION IF EXISTS may_use_join_sound; DELETE FROM overrides".into())
+                .await;
+            let view = if round % 4 == 0 { Permissions::NONE } else { VIEW };
+            for (role, allowed) in [(EVERYONE, view | pick(old_ones, 2)), (HOST, pick(old_ones, 3))]
+            {
+                query("UPDATE roles SET permissions = $2 WHERE id = $1")
+                    .bind(role)
+                    .bind(allowed)
+                    .execute(&db)
+                    .await
+                    .unwrap();
+            }
+            for (id, subject) in [OPEN, GROUP].into_iter().flat_map(|id| {
+                [
+                    (Some(EVERYONE), None),
+                    (Some(HOST), None),
+                    (None, Some(GUEST)),
+                    (None, Some(PLAIN)),
+                ]
+                .map(|subject| (id, subject))
+            }) {
+                let allow = pick(in_channels, 4);
+                let deny = pick(in_channels & !allow, 5);
+                if !(allow | deny).is_empty() {
+                    exception(&db, place(id), subject, (allow, deny)).await;
+                }
+            }
+
+            let was = look().await;
+            for migration in &after {
+                raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
+            }
+            let is = look().await;
+            assert_eq!(is.len(), was.len());
+            for (person, is) in &is {
+                let was = &was[person];
+                for (what, was, is, settable) in [
+                    ("server", was.server, is.server, Permissions::ALL),
+                    ("open", was.channel(OPEN), is.channel(OPEN), Permissions::CHANNEL),
+                    ("inside", was.channel(INSIDE), is.channel(INSIDE), Permissions::CHANNEL),
+                    ("group", was.group(GROUP), is.group(GROUP), Permissions::CHANNEL),
+                ] {
+                    let about = format!("round {round}, {person}, {what}");
+                    assert_eq!(is & old_ones, was & old_ones, "{about}");
+                    for (broad, parts) in parts {
+                        let parts = parts & settable;
+                        let expected = if was.contains(broad) { parts } else { Permissions::NONE };
+                        assert_eq!(is & parts, expected, "{about}");
+                    }
+                }
+                let recorded = was.channel(OPEN).contains(Permissions::CONNECT);
+                assert!(!recorded || is.channel(OPEN).contains(Permissions::RECORD_CALLS));
+            }
+        }
     }
 }
