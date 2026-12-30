@@ -6,6 +6,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Share your screen from Android, from the page of a call. From Android 15 on, you can share a
   single app instead. Android asks you each time, and "Stop sharing" is in the notification. The
   share ends when the screen turns off. The sound of other apps is not shared yet.
+- Blocking someone now covers private messages as well as whispers and pokes.
 - Say how you are doing: choose Online, Away or Do not disturb in the menu behind your picture, and
   write a few words with an emoji. The words can go away by themselves. People who share a server
   with you see it in the list of people and in your profile.
