@@ -822,16 +822,16 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    if (isPhone)
-                      // The channel above needs some of the screen too.
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(context).height * 0.22,
-                        ),
-                        child: SingleChildScrollView(child: about),
-                      )
-                    else
-                      about,
+                    // The channel above needs some of the screen too, and the buttons below
+                    // must stay in reach with large text.
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight:
+                            MediaQuery.sizeOf(context).height *
+                            (isPhone ? 0.22 : 0.4),
+                      ),
+                      child: SingleChildScrollView(child: about),
+                    ),
                     if (whispers case final whispers?
                         when whispers.held != null)
                       WhisperPanel(whispers: whispers, session: session),

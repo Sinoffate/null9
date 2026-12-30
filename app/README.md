@@ -174,6 +174,10 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/cameras/` has the cameras in calls: the window with the own picture, the tiles and the
+  settings. `camera_choices.dart` hides all of it while `Session.callCameraLimits` is null. A tile
+  that is not built receives nothing, so `camera_room.dart` builds only what is on screen.
+  `lib/call/cameras.dart` is the only thing it knows about sending and receiving.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device

@@ -262,6 +262,11 @@ void main() {
     await api.setMutedInCall('c1', 'u1', isMuted: true);
     expect(requests.last.$1, 'PUT');
     expect(requests.last.$2, '/channels/c1/call/members/u1/mute');
+    for (final (isStopped, method) in [(true, 'PUT'), (false, 'DELETE')]) {
+      await api.setCameraStopped('c1', 'u1', isStopped: isStopped);
+      expect(requests.last.$1, method);
+      expect(requests.last.$2, '/channels/c1/call/members/u1/camera-stop');
+    }
     await api.setTakenOut('c1', 'u1', isTakenOut: false);
     expect(requests.last.$1, 'DELETE');
     expect(requests.last.$2, '/channels/c1/call/members/u1/removal');

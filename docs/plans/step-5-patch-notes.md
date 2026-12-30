@@ -10,3 +10,10 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   don't want to be disturbed.
 - If you like, Null9 shows you as away after 10 minutes in which you use none of your devices. This
   is off until you turn it on in the settings, under Status.
+- Turn on your camera in a call. You see your own picture first, and nobody else does until you say
+  so. It is off in every new call, and Null9 says "Others see you" everywhere while it is on, also
+  in the menu of its tray icon.
+- Make a camera large with a click, hide one or all of them, and choose in the settings how good
+  your own picture is. On a phone, cameras wait on mobile data until you ask for them.
+- Cameras are encrypted like voices: the server passes them on and can't see them. Roles decide who
+  may use one, moderators can stop a camera, and a server can set how many may be on at once.

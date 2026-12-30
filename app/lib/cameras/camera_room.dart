@@ -103,7 +103,7 @@ class CameraRoom extends StatelessWidget {
     double sizeOf(double width, double height) =>
         min(width, max(0, height / large.length - 40) * _shape);
     final isBeside =
-        sizeOf(room.width - small - 2 * _gap, room.height) >
+        sizeOf(room.width - small - 2 * _gap, room.height) >=
         sizeOf(room.width, room.height - small / shape - 2 * _gap);
     final screens = Expanded(
       child: Column(children: [for (final one in large) Expanded(child: one)]),

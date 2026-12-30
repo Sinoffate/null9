@@ -92,9 +92,10 @@ own screen, so the app promises nothing about that.
 | --- | --- | --- |
 | Until the camera passes the check | "Checking encryption" | "Checking encryption" |
 | Not passed after 5 seconds | "Problem with Mako's camera", in coral. It never shows the picture | The same words, before "Encrypted" |
+| The person's own camera does not get through | "Problem with your camera", with "Nobody sees it" | "Problem with your camera". "Others see you" becomes "Your camera is on" |
 | The voice of the call suffers | "Paused, so that your call stays clear". It comes back by itself | |
 | The connection of either side is lost for a moment | The person's picture, no old frame of the camera | "Reconnecting", if it is this device's |
-| Hidden by this person | "You hid this camera", with "Show" | |
+| Hidden by this person | "You hid this camera", with "Show". On a phone only "Hidden", because the button for the menu is larger there | |
 | Not loaded on mobile data | "Not loaded on mobile data", with "Show cameras" | |
 
 A tile of someone in the call who is not in the encryption group can't exist, because the
