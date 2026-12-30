@@ -334,8 +334,8 @@ in the app uses it yet.
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages and no pokes. A person can also keep this
-on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages, no pokes and no warnings about the
+[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -358,6 +358,8 @@ before something runs full. Only accounts that can host see them, and they go no
 - One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
   it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
   the server's parts.
+- The app keeps the ids of the warnings that it showed, so that none comes twice. They say nothing about the
+  machine.
 - The server reads only what any program on the machine can. It has no control over Docker.
 
 ## Which game someone plays
