@@ -98,6 +98,8 @@ For [#594](https://github.com/Sinoffate/null9/issues/594). It is built only if i
 - **With more than 8 people** the pictures get smaller, and the names are only in the list.
 - **A speaker with one channel** turns the switch off for as long as it lasts, with the reason. Placing
   people starts again by itself with a speaker that has sides.
+- **On Android** the app plays one channel today, so this needs a change there first. Until then,
+  "Place people around you" is not in the menu.
 
 | From | What |
 | --- | --- |
@@ -118,7 +120,7 @@ For [#596](https://github.com/Sinoffate/null9/issues/596).
 
 - **"Only for you"** has a slider for what plays now. Without a mood there is no "Mood", and without music
   no "Music". All the way down turns it off.
-- **One volume counts for every mood** and every server on this device.
+- **One volume counts for every mood** and every server on this device. It is 50% at first.
 - **While someone talks** both get quieter, and the slider doesn't move.
 
 ![The first time, turned off, beside music, a lost speaker, deafened, and without the permission](desktop-mood-states.png)
