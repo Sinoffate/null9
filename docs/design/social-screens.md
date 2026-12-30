@@ -482,8 +482,9 @@ For [#474](https://github.com/Sinoffate/null9/issues/474).
 
 For [#483](https://github.com/Sinoffate/null9/issues/483) and
 [#484](https://github.com/Sinoffate/null9/issues/484). How messages are encrypted, stored and
-sent is decided in [#470](https://github.com/Sinoffate/null9/issues/470). The answers of
-`security-engineer` there are part of these screens.
+sent is decided in [#470](https://github.com/Sinoffate/null9/issues/470). The screens follow
+the design in [pull request 493](https://github.com/Sinoffate/null9/pull/493), which is still in
+review.
 
 ### Finding a conversation
 
@@ -516,6 +517,8 @@ sent is decided in [#470](https://github.com/Sinoffate/null9/issues/470). The an
   is not "Encrypted" with a tick for people, because nobody has compared anything yet.
 - **A message** that waits for the connection says "Waiting". One that failed says "Not sent",
   with "Try again" and "Delete". One that was refused has only "Delete".
+- **Deleting** says "It goes away on every device that gets the request. Someone may have kept a
+  copy".
 - **One that can't be read** says "This message can't be opened on this device". It never shows
   letters without meaning.
 - **Search** in the top bar has a part "On this device" for conversations. The words are not
@@ -539,13 +542,40 @@ itself:
   "Send anyway" is there only if they had never verified this person. If they had, comparing is
   the only way on. A screen reader reads the warning at once.
 - In a group, it names the person, and holds back the messages of the whole group.
-- **Adding an own device** shows a code on the new one and on one that is already in use. Both have
-  to answer "It is the same", and the button waits a second, as in calls. "It is different" adds
-  nothing and says to change the password.
-- **Older messages** come from the person's other devices, never from the server. Until then, the
-  new device says so where they would be. While they arrive, it shows how far it is.
-- **Without another device,** "I have no other device" is below the code. It says that the old
-  messages are gone, and that people will see a warning about this device.
+- **"Details"** is the list of who can read the conversation, with every device. Below it stands
+  what the server knows, in one sentence, with "More" for the whole list.
+
+![Questions about own devices, signing out of the last one, and a closed conversation](desktop-direct-own-devices.png)
+
+- **Adding an own device** starts on one that is already in use, with "Is this new device yours?".
+  After "It is mine", both show the same code. Both have to answer "It is the same", and the button
+  waits a second, as in calls. "Not mine" and "It is different" end the new sign-in and offer to
+  change the password. Until then, the new device shows "Waiting for your other device".
+- **Starting over:** "I have no other device" on the new one says what is lost and what others will
+  see. It asks for the password and the second step. The other devices, if there are any, show
+  "Someone started over with your account", with "End that sign-in".
+- **Older messages** come from the person's other devices, never from the server. A device without
+  them says so where they would be. Copying them comes later, in
+  [#494](https://github.com/Sinoffate/null9/issues/494). It gets the question in the second
+  picture, and a line that shows how far it is.
+- **"A device that you don't know can read this conversation"** is about a device under the person's
+  own name. It stands in place of the message box in each conversation it is in, and a sign at the
+  person's own picture leads there. Nothing is sent before "Remove it", or before both devices
+  showed the same code.
+- **Signing out of the last device** warns first, with the button in coral. On any other device,
+  the question says that the messages stay on the others.
+- **Without a safe place for keys** on a computer, "Direct messages" says what to install, in place
+  of the conversations.
+
+### When something is missing
+
+- "A message from Tess may be missing" stands where it would be, in yellow. Pressing it says that
+  the server or the connection may have held it back.
+- "Messages from 18:40 to 19:10 can't be read on this device" stands for a time in which the device
+  had a fault. There is nothing to press.
+- "This conversation is closed" takes the place of the message box, with the reason if it is no
+  secret: no server in common any more, or the other person deleted their account. What was
+  written stays.
 
 ### A group
 
@@ -554,9 +584,10 @@ itself:
 - **"Details"** lists everyone, with their devices and whether they are verified.
 - **Anyone** in the group can add someone and rename it. A line says who did it. Whoever is added
   reads only what comes after that.
-- **Anyone** can take someone out too, in the menu beside the name, after a question that says what
-  happens. Everyone sees who did it. Whoever was taken out keeps what they already had and gets
-  nothing new.
+- **Whoever made the group** can take someone out, in the menu beside the name, after a question
+  that says what happens. The list says "made this group" at their name. When they leave, it
+  passes to the one who joined next, and a line says so. Everyone sees who did it. Whoever was
+  taken out keeps what they already had and gets nothing new.
 - **Leaving** asks first. The messages on this device then go too, unless the person chooses to
   keep them. The others see "Orrin left".
 - "Empty it on this device" says that the others keep theirs.
@@ -571,16 +602,15 @@ itself:
 
 | Choice | What happens with someone new |
 | --- | --- |
-| People I accept. Chosen at first | Their first message waits under "Requests". It makes no sound and never rings |
+| People I accept. Chosen at first | Their first message waits under "Requests". The notice says only "Someone wants to write to you", without a sound. Calls don't ring |
 | Everyone who shares a server with me | It arrives like any other |
 | Nobody new | They read "You can't write to Ann now" |
 
-- **A request** shows the name, the username, the servers both are on, and when it came. The
-  message itself shows only after "Accept", so that nobody can force words or pictures on
-  someone. "Show messages in requests" is a setting, and starts turned off. Links and files stay
-  closed even then.
+- **A request** shows the name, the username, the servers both are on, and when it came. The text is
+  covered until "Show it" or "Accept", so that nobody can force words on someone. Showing it
+  accepts nothing. Links stay closed, and files can't be sent yet.
 - "Accept", "Delete" and "Block" are the only buttons. The other person learns nothing, and their
-  message looks the same as any that was sent. Until it is accepted, they can't send a second one.
+  message looks the same as any that was sent. They can send three until one is accepted.
 - **Being added to a group** by someone new is a request too.
 - **Blocking** says what it does before it happens. There is one list, for messages, calls and
   pokes. It can be undone in the conversation and in the settings.
@@ -591,7 +621,8 @@ itself:
 - **No sign of arrival or reading** shows for any message, because its absence would tell of a
   block. For the same reason, nobody sees who is typing before a request is accepted.
 - **In a group** that both are in, messages of someone blocked are folded to "A message from
-  someone you blocked", with "Show".
+  someone you blocked", with "Show". They can still read the group, so blocking says that too and
+  offers to leave. They can't add this person to a group.
 
 ### Calls
 
@@ -621,8 +652,10 @@ itself:
 
 - A call fills the screen, also on a locked phone if Android allows it. Its buttons are as large
   as a thumb and stand apart.
-- **A locked phone** shows no names and no text, unless the person turned on "Show names and text
-  on the lock screen". That holds for calls too.
+- **A notice** never has the text, because only the open app can read it. It says "Tess, new private
+  message", or "Tess wrote in a group".
+- **A locked phone** shows no names either, unless the person turned on "Show names on the lock
+  screen". That holds for calls too.
 - The page for a conversation has no preview of its text in the list of recent apps.
 
 ### What direct messages need
@@ -640,8 +673,9 @@ itself:
 
 ### Still open for direct messages
 
-- Reporting a private message ([#171](https://github.com/Sinoffate/null9/issues/171)).
-- Whether deleting a message can erase it on the devices of others, and what the app may promise.
+- Reporting a private message ([#171](https://github.com/Sinoffate/null9/issues/171)). The way is
+  decided in #470: the person picks the messages and sees exactly what is sent, and to whom. The
+  screens come with that issue.
 - Whether a blocked person still sees the status of whoever blocked them. These screens change
   nothing there, because both are in the same channels.
 
