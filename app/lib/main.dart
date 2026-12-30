@@ -18,6 +18,7 @@ import 'notifications/phone.dart';
 import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
+import 'interfaces/app_interface.dart' show interfaceFonts;
 import 'interfaces/interface_frame.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
@@ -51,6 +52,11 @@ Future<void> main() async {
         ['Atkinson Hyperlegible $font'],
         await rootBundle.loadString('fonts/OFL-AtkinsonHyperlegible$font.txt'),
       );
+    }
+    for (final font in interfaceFonts) {
+      yield LicenseEntryWithLineBreaks([
+        font.family,
+      ], await rootBundle.loadString(font.licence));
     }
   });
   final settings = Settings(FileSettingsStore());

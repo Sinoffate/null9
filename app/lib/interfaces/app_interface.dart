@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
+import 'game/game_interface.dart';
+import 'interface_font.dart';
 import 'interface_host.dart';
 
 /// Another way to lay out the whole app on a computer.
@@ -45,7 +47,10 @@ class AppInterface {
 
 /// Every interface besides the normal view, in the order of the settings. Add one here to
 /// offer it. `test/interfaces/every_interface_test.dart` then tests it too.
-final interfaces = <AppInterface>[];
+final interfaces = <AppInterface>[gameInterface];
+
+/// Those that are not loaded with the app. Their licences are shown with the others.
+final interfaceFonts = <InterfaceFont>[gameFont];
 
 /// Whether there is anything to choose from. A phone has its own layout.
 bool get hasInterfaces =>

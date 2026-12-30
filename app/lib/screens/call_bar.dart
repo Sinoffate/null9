@@ -258,7 +258,12 @@ class CallBar extends StatelessWidget {
     this.isPhone = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
+    this.hasButtons = true,
   });
+
+  /// Whether the buttons to mute, deafen, share and leave are here. An interface that has
+  /// its own still shows everything else about the call with this.
+  final bool hasButtons;
 
   final Session session;
   final PrioritySpeakers priority;
@@ -604,13 +609,14 @@ class CallBar extends StatelessWidget {
                           WhisperPanel(whispers: whispers, session: session),
                         ?recorded,
                         ...shares,
-                        Row(
-                          spacing: 6,
-                          children: [
-                            for (final button in buttons)
-                              Expanded(child: button),
-                          ],
-                        ),
+                        if (hasButtons)
+                          Row(
+                            spacing: 6,
+                            children: [
+                              for (final button in buttons)
+                                Expanded(child: button),
+                            ],
+                          ),
                       ],
                     ),
             ),

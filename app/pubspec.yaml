@@ -73,6 +73,9 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
+    # Only its own interface loads this one, see lib/interfaces/interface_font.dart.
+    - fonts/PixelifySans-Medium.ttf
+    - fonts/OFL-PixelifySans.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

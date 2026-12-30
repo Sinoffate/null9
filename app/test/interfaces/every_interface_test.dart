@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/interfaces/app_interface.dart';
 
 import '../permissions/open_app.dart';
@@ -52,6 +54,8 @@ final callButtons = [
 ];
 
 void main() {
+  // Before a test, because the news of a font can come at any time after it.
+  setUpAll(() => Future.wait([for (final font in interfaceFonts) font.load()]));
   setUp(() => it = OpenApp()..watcher = FakeWatcher());
 
   test('Each has an id of its own', () {
@@ -114,6 +118,47 @@ void main() {
             );
           }
           semantics.dispose();
+        });
+      }
+
+      for (final size in [one.leastSize, const Size(1440, 900)]) {
+        testDesktop('shows every warning about a full call at $size', (
+          tester,
+        ) async {
+          it.settings.interface = one.id;
+          await it.open(tester, size: size);
+          await joinStaffRoom(tester);
+          it.calls.state.value = CallState(
+            phase: CallPhase.inCall,
+            isMicrophoneOpen: true,
+            notPrivate: null,
+            overdue: const {'mako:1'},
+            recordings: const [RecordingSign(id: 't1', personId: 'tess:1')],
+            people: [
+              for (final (id, name) in [
+                ('ann', 'Ann'),
+                ('tess', 'Tess'),
+                ('mako', 'Mako'),
+                for (var n = 0; n < 22; n++) ('other$n', 'Other $n'),
+              ])
+                CallPerson(
+                  id: '$id:1',
+                  name: name,
+                  isMe: id == 'ann',
+                  isMuted: false,
+                  isTalking: id != 'ann',
+                  isEncrypted: id != 'mako',
+                ),
+            ],
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          for (final words in [
+            "Problem with Mako's sound",
+            'Tess is recording this call',
+          ]) {
+            expect(find.text(words).hitTestable(), findsWidgets, reason: words);
+          }
         });
       }
 
