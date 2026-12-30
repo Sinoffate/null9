@@ -22,9 +22,9 @@ class StatusPage extends StatelessWidget {
           children: [
             Semantics(
               header: true,
-              child: const Text(
+              child: Text(
                 'What others see',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: context.palette.heading(18),
               ),
             ),
             const SizedBox(height: 8),

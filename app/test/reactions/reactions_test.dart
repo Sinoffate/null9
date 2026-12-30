@@ -55,7 +55,7 @@ void main() {
             reactions: [reaction],
             ownId: 'ann',
             mayReact: mayReact,
-            onReact: (emoji, {required reacted}) =>
+            onReact: (emoji, {required reacted, customId}) =>
                 changes.add((emoji, reacted)),
             onAdd: () {},
             onShowPeople: onShowPeople ?? () {},
