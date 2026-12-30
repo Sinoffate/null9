@@ -645,6 +645,8 @@ messages, and it is always in the settings, under "Direct messages".
 | Everyone who shares a server with me | It arrives like any other |
 | Nobody new | They read "You can't write to Ann now" |
 
+Friends are never new: they can write at once with each choice.
+
 - **A request** shows the name, the username, the servers both are on, and when it came. The text is
   covered until "Show it" or "Accept", so that nobody can force words on someone. Showing it
   accepts nothing. Links stay closed, and files can't be sent yet.
