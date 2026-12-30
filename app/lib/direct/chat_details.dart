@@ -71,6 +71,7 @@ class ChatDetails extends StatelessWidget {
                   label: 'Name of the group',
                   action: 'Save',
                   initial: chat.name,
+                  longest: longestGroupName,
                   onName: chat.rename,
                 ),
               ),

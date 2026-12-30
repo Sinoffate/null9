@@ -77,3 +77,6 @@ String messagesText(int count) =>
 
 /// The most people in a group, the person themselves included.
 const mostInGroup = 10;
+
+/// The most characters in the name of a group. A longer one can't be sent.
+const longestGroupName = 100;

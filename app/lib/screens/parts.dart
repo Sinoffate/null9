@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -135,6 +136,7 @@ class LabelledField extends StatelessWidget {
     this.autofillHints,
     this.onSubmitted,
     this.onChanged,
+    this.longest,
   });
 
   final String label;
@@ -156,6 +158,9 @@ class LabelledField extends StatelessWidget {
   final Iterable<String>? autofillHints;
   final VoidCallback? onSubmitted;
   final ValueChanged<String>? onChanged;
+
+  /// How many characters fit. Null for no limit.
+  final int? longest;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -183,6 +188,15 @@ class LabelledField extends StatelessWidget {
               : onSubmitted == null
               ? TextInputAction.next
               : TextInputAction.done,
+          inputFormatters: [
+            if (longest case final longest?) ...[
+              LengthLimitingTextInputFormatter(longest),
+              // An emoji can be several of the characters that are counted elsewhere.
+              TextInputFormatter.withFunction(
+                (old, now) => now.text.runes.length > longest ? old : now,
+              ),
+            ],
+          ],
           onChanged: onChanged,
           onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
           decoration: InputDecoration(

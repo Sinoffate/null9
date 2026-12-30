@@ -375,15 +375,20 @@ class AppModel extends ChangeNotifier {
   /// Answers whether nothing is left that should go.
   Future<bool> _closeDirect(Session closing, {required bool erases}) async {
     var isGone = true;
+    // Whatever goes wrong here, the rest of the sign-out has to go on.
     try {
       await closing.closeDirect(erases: erases);
-    } on ApiException {
+    } on Object {
       isGone = false;
     }
     if (!erases) return true;
-    // Also if they were never opened, and once more if that went wrong.
-    return await eraseDirect?.call(closing.address, closing.signedInId) ??
-        isGone;
+    try {
+      // Also if they were never opened, and once more if that went wrong.
+      return await eraseDirect?.call(closing.address, closing.signedInId) ??
+          isGone;
+    } on Object {
+      return false;
+    }
   }
 
   Future<bool> _eraseLeftBehind(ServerAddress server, String accountId) async {

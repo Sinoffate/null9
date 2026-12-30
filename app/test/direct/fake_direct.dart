@@ -44,7 +44,7 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   bool? hasErased;
 
   /// Why closing goes wrong.
-  ApiException? closeFailure;
+  Exception? closeFailure;
 
   void change(void Function() how) {
     how();

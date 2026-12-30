@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
@@ -7,6 +8,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/activity/installed_games.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/state/app_model.dart';
@@ -531,6 +533,32 @@ void main() {
       canErase = false;
       await DeviceKeys(deviceKey).of(address, 'ann').save('the key');
       await app.signOut();
+      expect(app.notice, contains('private messages could not be deleted'));
+      expect(deviceKey.saved, isNull);
+      expect(store.saved, isNull);
+    });
+
+    test('do not stop the sign-out whatever goes wrong', () async {
+      app = AppModel(
+        store: store,
+        deviceKey: deviceKey,
+        voice: voiceFor(FakeCallService()),
+        makeApi: (_) => api,
+        makeDirect: (_) => direct,
+        eraseDirect: (server, accountId) async {
+          erased.add('$accountId at $server');
+          throw const FileSystemException('No.');
+        },
+        connectLive: (_, _) => live.connect(),
+        settings: settings,
+      );
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await pumpEventQueue();
+      expect(app.session!.direct, direct);
+      direct.closeFailure = const SecretStoreException();
+      await DeviceKeys(deviceKey).of(address, 'ann').save('the key');
+      await app.signOut();
+      expect(erased, ['ann at $address']);
       expect(app.notice, contains('private messages could not be deleted'));
       expect(deviceKey.saved, isNull);
       expect(store.saved, isNull);

@@ -143,6 +143,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         // Nothing changed in the file. Perhaps the disk is full, or the server gave
         // something that can't be used.
         _tryLater(isConnected: _isConnected);
+      } on SecretStoreException {
+        // It may work again in a moment.
+        _tryLater(isConnected: _isConnected);
       }
     }().whenComplete(() => _work.remove(running));
     _work.add(running);
@@ -259,6 +262,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       final session = await _file.session(_null9.token ?? '');
       // What is stored can be read without a connection.
       if (session != null && await _open(session)) {
+        _isSessionKept = true;
         if (await store.note(name: _wasApproved) != null) {
           _setAccess(DirectAccess.ready);
         }
@@ -271,19 +275,27 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (_store == null) {
       final session = await _null9.sessionId();
       if (!await _open(session)) return;
-      await _file.keepSession(_null9.token ?? '', session);
     }
     if (await _sendPackages(settings.packagesLeft)) {
       // The server knows this device only since it has key packages.
       _settings = await api.settings();
     }
-    await _finishStarting();
+    final unfinished = await _finishStarting();
     await _comeIn();
     if (_isClosed) return;
     await _loadConversations();
-    _failures = 0;
     _setConnected(true);
+    // Last, because everything else works without it.
+    if (!_isSessionKept) {
+      await _file.keepSession(_null9.token ?? '', _sessionId);
+      _isSessionKept = true;
+    }
+    if (unfinished != null) throw unfinished;
+    _failures = 0;
   }
+
+  /// Whether the history can be opened without a connection next time.
+  bool _isSessionKept = false;
 
   /// Opens the file. Answers false if this device can't have private messages now.
   Future<bool> _open(String session) async {
@@ -445,8 +457,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   }
 
   /// Sends new groups again that the server hasn't answered for, because the app ended or the
-  /// connection broke. Then writes what they were started for.
-  Future<void> _finishStarting() async {
+  /// connection broke. Then writes what they were started for. One that fails keeps neither
+  /// the others nor the rest away. Answers why one has to be tried again, or null.
+  Future<MessageError?> _finishStarting() async {
+    MessageError? unfinished;
     await alone(() async {
       for (final group in await store.unanswered()) {
         final what = await store.note(name: startingNote(group.nonce));
@@ -464,14 +478,22 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         } on ApiException catch (error) {
           if (!isRefusal(error)) rethrow;
           await _forgetStart(group);
+        } on MessageError catch (error) {
+          unfinished = error;
         }
       }
     });
     for (final nonce in [...(await _readNew()).keys]) {
-      if (!_unsent.any((chat) => chat.startedWith == nonce)) {
+      if (_unsent.any((chat) => chat.startedWith == nonce)) continue;
+      try {
         await _fill(nonce, null);
+      } on ApiException catch (error) {
+        if (!isRefusal(error)) rethrow;
+      } on MessageError catch (error) {
+        unfinished = error;
       }
     }
+    return unfinished;
   }
 
   static const _new = 'new';
@@ -1202,22 +1224,48 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
     final name = what['name'] as String;
     if (name.isNotEmpty) {
-      await store.writeName(conversation: id, name: name, now: nowMs());
+      if (!await _fits(
+        store.writeName(conversation: id, name: name, now: nowMs()),
+      )) {
+        _onProblem(
+          'The name of your new group is too long, so it has none yet.',
+        );
+      }
       await _keepNew(nonce, {...what, 'name': ''});
     }
     for (final text in (what['texts'] as List).cast<Json>()) {
       final message = text['id'] as String;
       // The person may have taken it back.
       if (!(chat?.isWaiting(message) ?? true)) continue;
-      await store.writeText(
-        conversation: id,
-        message: message,
-        text: WrittenText(body: text['body'] as String, files: const []),
-        now: nowMs(),
+      final fits = await _fits(
+        store.writeText(
+          conversation: id,
+          message: message,
+          text: WrittenText(body: text['body'] as String, files: const []),
+          now: nowMs(),
+        ),
       );
+      // A chat that is there still has it, and shows that it was refused.
+      if (!fits && chat == null) {
+        _onProblem(
+          'A message that you wrote before the app closed is too long, so it was '
+          'not sent.',
+        );
+      }
     }
     await _keepNew(nonce, null);
     if (_isHere(line)) await _chatOf(line).refresh();
+  }
+
+  /// Answers false if what [write] writes is too long, which trying again can't change.
+  static Future<bool> _fits(Future<void> write) async {
+    try {
+      await write;
+      return true;
+    } on MessageError catch (error) {
+      if (error != MessageError.tooLarge) rethrow;
+      return false;
+    }
   }
 
   /// Declines a request, or leaves.
@@ -1323,9 +1371,12 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     for (final timer in _timers) {
       timer.cancel();
     }
-    // Only what uses the file now, and that never waits for long.
+    // Only what uses the file now, and that never waits for long. What goes wrong there
+    // must not keep the file open, or here.
     while (_work.isNotEmpty) {
-      await Future.wait([..._work]);
+      await Future.wait([
+        for (final work in _work) work.then((_) {}, onError: (_) {}),
+      ]);
     }
     // Not before, because that work still tells of messages.
     await Future.wait([_arrivals.close(), _cleared.close()]);

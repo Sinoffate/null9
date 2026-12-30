@@ -198,6 +198,8 @@ void main() {
       await tapOn(tester, find.byTooltip('Details'));
       expect(find.text('made this group'), findsOneWidget);
       await tapOn(tester, find.text('Rename the group'));
+      await tester.enterText(field('Name of the group'), 'n' * 101);
+      expect(find.text('n' * 100), findsOneWidget);
       await tester.enterText(field('Name of the group'), 'Leads');
       await tapOn(tester, find.text('Save'));
 

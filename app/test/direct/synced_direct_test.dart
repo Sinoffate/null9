@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/random_id.dart';
 
 import 'synced_app.dart';
 import 'fake_direct_server.dart';
@@ -460,6 +463,105 @@ void main() {
       'the last one is there',
     );
     expect(again.texts.toSet(), hasLength(again.texts.length));
+  });
+
+  for (final (what, name, text) in [
+    ('group name', 'n' * 101, 'Hi'),
+    ('first message', 'Trip', 'm' * 8001),
+  ]) {
+    test('a $what that is too long does not keep the rest away', () async {
+      final a = signIn(ann), t = signIn(tess), b = signIn(bo);
+      final (_, there) = await talk(a, t);
+      await b.ready();
+      final group = a.direct.newGroup({tess.id, bo.id}, name: name);
+      await group.open();
+      group.send(text);
+      await until(
+        () => server.lines.values.any((one) => one.kind == 'group'),
+        'the server has the group',
+      );
+      await until(
+        () =>
+            group.texts.isNotEmpty ||
+            group.outgoing.singleOrNull?.state == OutgoingState.refused,
+        'the first message is through or refused',
+      );
+      await a.close();
+      there.send('While closed');
+      await there.shows(['Hello', 'While closed']);
+      final again = await a.restart();
+      await until(() => again.direct.chats.length == 2, 'both are there');
+      final after = again.chatWith(tess);
+      await after.open();
+      await after.shows(['Hello', 'While closed']);
+    });
+  }
+
+  test(
+    'a start that the app did not finish does not keep the rest away, and the '
+    'person hears what is missing',
+    () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, there) = await talk(a, t);
+      // As a crash leaves it, after the server took the conversation.
+      await a.direct.store.setNote(
+        name: 'new_conversations',
+        text: jsonEncode({
+          'nonce': {
+            'kind': 'pair',
+            'user_ids': [tess.id],
+            'name': '',
+            'texts': [
+              {'id': randomId(), 'body': 'm' * 8001},
+              {'id': randomId(), 'body': 'Short'},
+            ],
+            'id': chat.id,
+          },
+        }),
+      );
+      await a.close();
+      there.send('While closed');
+      await there.shows(['Hello', 'While closed']);
+      final again = await a.restart();
+      await there.shows(['Hello', 'While closed', 'Short']);
+      expect(again.problems.single, contains('too long'));
+    },
+  );
+
+  group('with a key store that fails when the sign-in is noted', () {
+    /// Starts the app again, and waits until it saves which sign-in it was.
+    Future<(DirectApp, Completer<void>)> restart() async {
+      final a = signIn(ann);
+      await a.ready();
+      await a.close();
+      final keys = a.disk.messageKey;
+      final secret = jsonDecode(keys.saved!) as Json;
+      keys.saved = jsonEncode({'key': secret['key']});
+      final hold = keys.hold = Completer<void>();
+      keys.log.clear();
+      final again = await a.restart();
+      await until(() => keys.log.contains('save'), 'it saves');
+      return (again, hold);
+    }
+
+    test('signing out still erases everything', () async {
+      final (app, hold) = await restart();
+      final closing = app.close(erases: true);
+      hold.completeError(const SecretStoreException());
+      await closing;
+      expect(Directory('${app.disk.folder.path}/direct').listSync(), isEmpty);
+      expect(app.disk.messageKey.saved, isNull);
+    });
+
+    test('the messages work, and it is noted later', () async {
+      final (app, hold) = await restart();
+      final keys = app.disk.messageKey..hold = null;
+      hold.completeError(const SecretStoreException());
+      await app.ready();
+      expect(keys.saved, isNot(contains('session')));
+      app.goOnline();
+      await until(() => keys.saved!.contains('session'), 'it is noted');
+    });
   });
 
   test('only the person signing out erases what is stored', () async {
