@@ -161,7 +161,8 @@ async fn find(
         "WITH places AS (
              SELECT c.id AS channel_id, coalesce(r.seq, 0) AS read_seq,
                  greatest(m.joined_seq, s.seq) AS seen_seq,
-                 coalesce(n.level, m.notify) = 'nothing' AS is_muted
+                 coalesce(n.level, m.notify) = 'nothing' OR m.notify_muted OR n.muted IS TRUE
+                     AS is_muted
              FROM channels c
              JOIN members m ON m.server_id = c.server_id AND m.user_id = $1
              LEFT JOIN caught_up_servers s ON s.server_id = c.server_id AND s.user_id = $1

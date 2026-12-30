@@ -1066,7 +1066,7 @@ release of the app shows it yet.
     someone else did. It stands for `more` older replies as well, which stops at 99.
 - **Only what they can see now** is there, and only what they have not read. Reading the channel or
   thread takes an entry out, and so does no longer following the thread.
-- **Where the level is `nothing`,** only mentions are listed.
+- **Where the level is `nothing`,** and in muted channels and servers, only mentions are listed.
 - **Ticking off** changes nothing about what is read. Tick off a `mention` with `seen`. For the
   others, send the `seq` of the entry's `message` for the message that started the thread, which
   covers all replies up to there but no mentions among them.

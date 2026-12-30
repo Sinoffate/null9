@@ -311,7 +311,19 @@ async fn muted_channels_only_show_mentions(db: PgPool) {
     assert_eq!(bodies(&bob).await.len(), 2);
     let follow = json!({ "level": null });
     bob.put(&format!("/channels/{channel}/notifications"), follow).await.ok(204);
-    assert_eq!(bodies(&bob).await, [mention]);
+    assert_eq!(bodies(&bob).await, std::slice::from_ref(&mention));
+
+    // The same for muting, which leaves the levels alone.
+    let level = json!({ "level": "mentions" });
+    bob.put(&format!("/servers/{id}/notifications"), level).await.ok(204);
+    for place in [format!("/channels/{channel}"), format!("/servers/{id}")] {
+        let mute = format!("{place}/notifications/mute");
+        assert_eq!(bodies(&bob).await.len(), 2);
+        bob.put(&mute, json!({ "on": true })).await.ok(204);
+        assert_eq!(bodies(&bob).await, std::slice::from_ref(&mention));
+        bob.put(&mute, json!({ "on": false })).await.ok(204);
+    }
+    assert_eq!(bodies(&bob).await.len(), 2);
 }
 
 /// Writes a mention, or a reply if there is a `root`, as if it had been sent `days` ago.
