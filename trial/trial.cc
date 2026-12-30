@@ -1,5 +1,9 @@
 // Three voices from one connection to another in this process, played on the usual speaker.
 // Usage: trial <plain|hook|placed> <seconds> [stereo-sender]
+#ifdef _WIN32
+#include <winsock2.h>
+#pragma comment(lib, "ws2_32.lib")
+#endif
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -162,13 +166,16 @@ static void Set(scoped_refptr<RTCPeerConnection> pc, bool local, const std::stri
 }
 int main(int argc, char** argv) {
   std::string mode = argc > 1 ? argv[1] : "plain"; double seconds = argc > 2 ? atof(argv[2]) : 8;
-  if (getenv("LOGS")) LibWebRTCLogging::setMinDebugLogLevel(RTCLoggingSeverity::Info);
+  if (getenv("LOGS")) LibWebRTCLogging::setLogSink(RTCLoggingSeverity::Verbose, [](const string& m) { printf("LOG %s\n", m.std_string().c_str()); fflush(stdout); });
+#ifdef _WIN32
+  if (getenv("WSA")) { WSADATA w; printf("sinks: winsock %d\n", WSAStartup(MAKEWORD(2, 2), &w)); }
+#endif
   LibWebRTC::Initialize();
   auto factory = LibWebRTC::CreateRTCPeerConnectionFactory(); factory->Initialize();
   auto dev = factory->GetAudioDevice(); printf("speakers: %d\n", dev->PlayoutDevices());
   static Hook hook(mode == "placed");
   g_inplace = mode == "inplace"; if (mode == "hook" || mode == "placed") factory->GetAudioProcessing()->SetRenderPreProcessing(&hook);
-  RTCConfiguration cfg; auto cons = RTCMediaConstraints::Create();
+  RTCConfiguration cfg; if (getenv("NOV6")) cfg.disable_ipv6 = true; if (getenv("NOTCP")) cfg.tcp_candidate_policy = TcpCandidatePolicy::kTcpCandidatePolicyDisabled; if (getenv("BUNDLE")) cfg.bundle_policy = kBundlePolicyMaxBundle; auto cons = RTCMediaConstraints::Create();
   auto a = factory->Create(cfg, cons), b = factory->Create(cfg, cons);
   static Obs oa, ob; a->RegisterRTCPeerConnectionObserver(&oa); b->RegisterRTCPeerConnectionObserver(&ob);
   std::vector<scoped_refptr<RTCAudioSource>> src; std::vector<scoped_refptr<RTCAudioTrack>> tr;
@@ -198,7 +205,7 @@ int main(int argc, char** argv) {
   if (g_inplace || getenv("STEREO")) add(";stereo=1");
   Set(b, true, answer, "answer"); wait(b); answer = local(b);
   if (getenv("KBPS")) add(";maxaveragebitrate=" + std::string(getenv("KBPS")) + "000");
-  Set(a, false, answer, "answer");
+  Set(a, false, answer, "answer"); if (getenv("LOGS")) printf("%s\n%s\n", offer.c_str(), answer.c_str());
   { size_t p = 0; std::string all = offer + answer; int n = 0; while ((p = all.find("candidate:", p)) != std::string::npos) { p++; n++; } printf("sinks: candidates %d, stereo %d\n", n, answer.find("stereo=1") != std::string::npos); }
   for (int w = 0; w < 100 && b->ice_connection_state() != RTCIceConnectionStateConnected && b->ice_connection_state() != RTCIceConnectionStateCompleted; w++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   printf("sinks: ice %d %d connection %d %d tracks %d\n", a->ice_connection_state(), b->ice_connection_state(), a->peer_connection_state(), b->peer_connection_state(), (int)ob.tracks.size());

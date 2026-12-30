@@ -51,16 +51,16 @@ jobs:
       - name: Try
         run: |
           one() { echo "== $*"; ./record.exe $(($3 + 12)) $1.raw & sleep 1; ./trial.exe $2 $3 $4 2>&1 | tr -d '\r' | grep -E 'speakers|sinks|sink added|state|hook:|mic:|failed' || true; wait; }
-          python -I -c '
-          import socket
-          ip = [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
-          for x in ip:
-              a, b = socket.socket(2, 2), socket.socket(2, 2); a.bind((x, 0)); b.bind((x, 0)); b.settimeout(2)
-              a.sendto(b"hello", b.getsockname())
-              try: print("sinks: own address reached", b.recv(9))
-              except Exception as e: print("sinks: own address not reached", e)
-          '
-          LOGS=1 ./trial.exe plain 2 sides 2>&1 | grep -iE "port|conn|stun|socket|network|dtls|ice" | cut -c1-260 | head -150 || true
+          works=
+          for v in BASE WSA NOV6 NOTCP BUNDLE; do
+            env $v=1 ./trial.exe plain 1 sides 2>&1 | tr -d '\r' | grep "sinks: ice" | sed "s/^/$v /" | tee $v.txt
+            grep -qE "ice [23] [23]" $v.txt && works=$v
+          done
+          echo "sinks: this one connects: $works"
+          LOGS=1 ./trial.exe plain 1 sides 2>&1 | tr -d '\r' | grep -viE "audio|apm|neteq|echo|codec|a=rtpmap|a=extmap|field.?trial" | cut -c1-240 > log.txt || true
+          wc -l log.txt; head -260 log.txt | sed 's/^/L /'
+          [ -n "$works" ] || exit 0
+          export $works=1
           one plain plain 6 sides; python -I trial/ears.py plain.raw
           one placed inplace 6 sides; python -I trial/ears.py placed.raw
           one hookvoice hook 5 sides
