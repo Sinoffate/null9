@@ -51,6 +51,7 @@ mod stream_follows;
 mod streams;
 mod table;
 mod talking;
+mod tasks;
 mod temporary;
 mod themes;
 mod timeouts;

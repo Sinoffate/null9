@@ -37,6 +37,7 @@ before opening a server to the public.
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
+| Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |

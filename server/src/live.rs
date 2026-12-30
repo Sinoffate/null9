@@ -87,6 +87,8 @@ enum ToApp {
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
         #[serde(flatten)]
+        task: Option<ChangedTask>,
+        #[serde(flatten)]
         tournament: Option<ChangedTournament>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
@@ -131,6 +133,13 @@ enum ToApp {
 struct ChangedTournament {
     channel_id: Uuid,
     tournament_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedTask {
+    channel_id: Uuid,
+    task_id: Uuid,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -717,6 +726,11 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
+                let task = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::TASK_CHANGED)
+                    .map(|(channel_id, task_id)| ChangedTask { channel_id, task_id });
                 let tournament = row
                     .channel_id
                     .zip(row.subject_id)
@@ -741,6 +755,7 @@ impl Feed {
                         kind: row.kind.clone(),
                         user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
+                        task,
                         tournament,
                     })
                     .await?;

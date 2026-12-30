@@ -26,13 +26,13 @@ use crate::{
     auth::Caller,
     direct::{self, News},
     error::Result,
-    events::{Personal, Wake},
+    events::{self, Personal, Wake},
     extract::Query,
     health::{self, Warning},
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned,
+    planned, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -70,6 +70,9 @@ struct Notices {
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
+    /// Tasks that others gave the person. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tasks: Vec<tasks::Notice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -239,7 +242,15 @@ impl Phone {
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
             || !batch.only_messages_up_to(newest)
+            || batch.rows.iter().any(|row| {
+                row.kind == events::TASK_CHANGED
+                    && row.subject_id.is_some_and(|id| self.shows_task(id))
+            })
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
+    }
+
+    fn shows_task(&self, id: Uuid) -> bool {
+        self.shown.tasks.iter().any(|notice| notice.task_id == id)
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
@@ -271,7 +282,10 @@ impl Phone {
             Personal::ThreadRead { root_id, .. } => {
                 self.shown.notices.iter().any(|n| n.thread_root_id == Some(root_id))
             }
-            Personal::ThreadFollowed { .. } | Personal::EventNews => true,
+            Personal::ThreadFollowed { .. } | Personal::EventNews | Personal::TaskGiven { .. } => {
+                true
+            }
+            Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
@@ -320,6 +334,7 @@ impl Phone {
             warnings,
             notices: find(&mut db, user_id, self.streams).await?,
             direct: direct::notices(&mut db, self.wire.caller).await?,
+            tasks: tasks::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,

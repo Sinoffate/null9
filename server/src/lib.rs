@@ -86,6 +86,7 @@ mod stream_follows;
 mod streams;
 mod table;
 mod talking;
+mod tasks;
 mod temporary;
 pub mod text;
 mod themes;
@@ -413,6 +414,11 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
+        .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
+        .route("/channels/{channel}/tasks/done", get(tasks::list_done))
+        .route("/tasks/{task}", get(tasks::show).patch(tasks::update))
+        .route("/tasks/{task}/seen", put(tasks::mark_seen))
+        .route("/me/tasks", get(tasks::mine))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
