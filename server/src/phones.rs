@@ -303,7 +303,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
              JOIN channels c ON c.server_id = m.server_id
              LEFT JOIN channel_notify n ON n.user_id = m.user_id AND n.channel_id = c.id
              LEFT JOIN read_markers r ON r.user_id = m.user_id AND r.channel_id = c.id
-             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'),
+             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'
+                 AND NOT m.notify_muted AND n.muted IS NOT TRUE),
          newest AS (
              SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
