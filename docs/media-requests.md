@@ -45,7 +45,8 @@ address and gives it to members. It never contacts Seerr, also not on the same m
 3. The app sends the Plex token to Seerr, which checks it with Plex and starts a session.
 4. Everything after that uses the session. It lasts 30 days, and the app then does step 3 again.
 
-So Seerr needs an address with HTTPS that members can reach, like the Null9 server.
+So Seerr needs an address with HTTPS that members can reach, like the Null9 server. The project
+owner chose this way on 30 December 2026.
 
 ### Other ways we looked at
 
@@ -59,17 +60,24 @@ So Seerr needs an address with HTTPS that members can reach, like the Null9 serv
 
 ## The Plex sign-in
 
-This is the part that needs the most care.
+This is the part that needs the most care. [Decision 0019](decisions/0019-plex-sign-in-for-seerr.md)
+holds the conditions.
 
 - **Seerr keeps the Plex token of everyone who signs in,** also on its own page. It uses it later
   too, for example to read their Plex watchlist. A Plex token opens the whole Plex account, so
   whoever runs that Seerr could misuse it.
 - **A host could enter an address that only looks like Seerr,** to collect tokens. The app can't
   tell the two apart. So the token never goes to an address before the person agrees, and the
-  question shows that address and says what its owner gets: "The owner of requests.example.com
-  will be able to use your Plex account. Only continue if you trust them."
+  question shows that address and says what is at stake: "Whoever runs requests.example.com will
+  receive a token that can open your entire Plex account: your libraries, your watch history and
+  your devices. Only continue if you trust them."
 - **The answer counts for exactly that address,** on that device, for that Null9 server. If the
-  host changes the address, the app forgets the session and asks again.
+  host changes the address, the app forgets the session and asks the same question again.
+- **The password stays with Plex.** People type it only on Plex's own page in their browser.
+- **A limited account is safer.** The question links to a page of the guide that suggests a
+  separate, free Plex account that has only the group's library shared with it. A managed user of
+  Plex Home would be limited too, but has no email address, which Seerr seems to need. The trial
+  shows whether it works.
 - The token and the session stay in the system's key store. They are in no log, and the Null9
   server never gets them.
 - **Signing out** ends the session at Seerr and removes it from the device. Seerr still has the
@@ -125,8 +133,11 @@ Each part is its own pull request. What people can notice stays behind the switc
 [0.5.0](plans/step-5-social.md#keeping-it-out-of-040).
 
 1. This design, agreed with `security-engineer`.
-2. A trial: sign in to Plex, sign in to a real Seerr, search, ask, and take it back.
-3. The address in the Null9 server's settings, with its tests.
+2. A trial: sign in on Plex's page, sign in to a real Seerr with only the token, search, ask, and
+   take it back. Also with a managed user of Plex Home.
+3. The address in the Null9 server's settings, with its tests. The self-hosting guide tells hosts
+   to enter only a Seerr that they or someone they trust controls, and members about a limited
+   account.
 4. The Plex sign-in in the app, shared with [#529](https://github.com/Sinoffate/null9/issues/529).
    Whichever is ready first builds it.
 5. The question, the page and the setting in the app.
@@ -137,8 +148,8 @@ Each part is its own pull request. What people can notice stays behind the switc
    under their own name.
 2. Someone without access to the Plex server, someone over their limit, and someone who asks for what is
    there already each read why it doesn't work.
-3. Nothing is sent to Seerr before the person agreed to its address, and a changed address asks
-   again.
+3. Nothing is sent to Seerr before the person agreed to its address. A changed address asks the
+   same full question again.
 4. An address without HTTPS, with a password or with a path is refused, by the server and by the app.
 5. A Seerr that redirects elsewhere gets no token or session sent there.
 6. A Seerr that answers with something huge, broken or endless does no harm to the app.
