@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
+import '../../theme/backdrop.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../drawing.dart';
@@ -308,6 +309,17 @@ class _DiveInterfaceState extends State<DiveInterface> {
       return from < 250 + swimmers * (band - 12) * 1.5 ? null : from;
     }
 
+    final sea = SeaPainter(
+      bands: rooms.length,
+      bandHeight: band,
+      reefAt: decorAt(1),
+      wreckAt: decorAt(2),
+    );
+    final size = Size(width, band * rooms.length);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    // A picture of very many rooms would take more memory than it is worth.
+    final isHuge =
+        size.width * size.height * pixelRatio * pixelRatio > 12000000;
     return SceneMotion(
       // So that a quiet sea costs nothing.
       isLively:
@@ -324,16 +336,14 @@ class _DiveInterfaceState extends State<DiveInterface> {
             fit: StackFit.expand,
             children: [
               IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: SeaPainter(
-                      bands: rooms.length,
-                      bandHeight: band,
-                      reefAt: decorAt(1),
-                      wreckAt: decorAt(2),
-                    ),
-                  ),
-                ),
+                child: isHuge
+                    ? CustomPaint(painter: sea)
+                    : StillScene(
+                        size: size,
+                        pixelRatio: pixelRatio,
+                        ground: DiveLook.water.last,
+                        painter: sea,
+                      ),
               ),
               Padding(
                 padding: EdgeInsets.only(right: beside),

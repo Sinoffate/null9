@@ -230,7 +230,7 @@ class SeaPainter extends CustomPainter {
       final top = band * bandHeight;
       final colour = waterAt(band, bands);
       canvas.drawRect(
-        Rect.fromLTRB(0, top, size.width, size.height),
+        Rect.fromLTWH(0, top, size.width, bandHeight + 1),
         fill..color = colour,
       );
       if (band == 0) continue;
