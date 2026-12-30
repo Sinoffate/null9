@@ -294,9 +294,10 @@ sends H.265 yet ([#508](https://github.com/Sinoffate/null9/issues/508)).
   watches, or was just let in, did not name that format. That change comes at once.
 - The share goes back to the chosen format once everyone has been able to play it for 30
   seconds, because each change is a short break for all of them.
-- If the pictures arrive in a newer format but none can be decoded, the viewer's app asks to
-  watch again without that format, and leaves it out until it starts again. So everyone gets
-  H.264.
+- If the pictures arrive in a newer format but none can be decoded for a few seconds, the
+  viewer's app asks to watch again without that format, and leaves it out until it starts
+  again. So everyone gets H.264. If no picture was ever decoded, the app has only the server's
+  word for the format, which can at worst lead to H.264.
 - Another format takes a new connection, which starts without a key and passes every check
   again. See [Sharing from a separate part](call-keys.md#sharing-from-a-separate-part).
 - The server could change the list. Then someone sees no picture, or a share stays H.264. It

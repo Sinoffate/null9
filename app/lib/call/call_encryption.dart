@@ -286,8 +286,9 @@ class CallEncryption extends E2EEManager {
   /// Runs when something this app sends is not encrypted.
   void Function()? onSendingFailed;
 
-  /// Runs when the pictures of a track can't be read any more, although they arrive, with
-  /// their codec if it is known.
+  /// Runs when the pictures of a track can't be read, or not any more, although they arrive.
+  /// It gets their codec if it is known. For pictures that never started, that is only the
+  /// media server's word.
   void Function(TrackPublication publication, String? codec)? onUnreadable;
 
   /// Finds the codec of a track, or null when it stays unknown.
@@ -296,6 +297,7 @@ class CallEncryption extends E2EEManager {
 
   final _gate = MediaGate();
   final _readable = Readable();
+  final _neverStarted = NeverStarted();
   final _senders = <String, _Cryptor>{};
   final _own = <Track, _Cryptor>{};
   final _incoming = <String, _Cryptor>{};
@@ -320,11 +322,16 @@ class CallEncryption extends E2EEManager {
   /// change its mind about who sends it, but that does not change this.
   String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
-  /// Checks that what arrives on every open track can be decrypted.
+  /// Checks that what arrives on every open track can be decrypted, and that pictures start.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
     for (final publication in publications.toList()) {
       final track = publication.track;
-      if (track is! RemoteTrack || !_gate.isOpen(track)) continue;
+      if (track is! RemoteTrack) continue;
+      final mayStart =
+          track.kind == TrackType.VIDEO &&
+          !publication.muted &&
+          _gate.isWaiting(track);
+      if (!mayStart && !_gate.isOpen(track)) continue;
       final List<rtc.StatsReport> reports;
       try {
         reports = await track.receiver?.getStats() ?? const [];
@@ -333,6 +340,13 @@ class CallEncryption extends E2EEManager {
       }
       // The track may have gone while we waited.
       if (!_gate.isWatching(track)) continue;
+      if (!_gate.isOpen(track)) {
+        if (_neverStarted.update(track, reports)) {
+          final codec = codecFromReports(reports) ?? publication.mimeType;
+          onUnreadable?.call(publication, codec);
+        }
+        continue;
+      }
       final before = isWorkingOn(publication);
       final wasReadable = _readable.isReadable(track);
       _readable.update(track, reports, isMuted: publication.muted);
@@ -428,6 +442,7 @@ class CallEncryption extends E2EEManager {
     track.mediaStreamTrack.enabled = false;
     _gate.remove(track);
     _readable.remove(track);
+    _neverStarted.remove(track);
     _received.removeWhere((_, received) => received == track);
     _owners.remove(track);
   }

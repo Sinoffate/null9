@@ -28,6 +28,8 @@ class MediaGate {
 
   bool isWatching(Object track) => _tracks.containsKey(track);
 
+  bool isWaiting(Object track) => _tracks[track] == _Check.waiting;
+
   bool isOpen(Object track) => _tracks[track] == _Check.confirmed;
 }
 
