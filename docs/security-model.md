@@ -8,7 +8,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Voice, video, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
-| Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
+| Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -31,6 +31,28 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - A member trying to go beyond their permissions.
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
+
+## Private messages
+
+[direct-messages.md](direct-messages.md) has the design, and what an app must check itself. What the
+server does:
+
+- **It holds sealed messages only until every device has them,** for 30 days at most. It never has a
+  key that opens one, and logs neither what was sent nor which conversation or people it was about.
+- **It follows the public side of each group,** and refuses every change that breaks a rule. An
+  app must check the same again, because it does not trust the server.
+- **It can only ask for a device to be removed,** when the sign-in has ended, the person has left, or the
+  device itself asked for it or sent a new key. A member's app makes the change, and shows
+  that the server asked. The server can add nobody.
+- **A key package is deleted when it is given out,** so nobody else gets the same one. Someone who
+  asks too often gets only the last resort one, and can't use up the others.
+- **A refusal never says why.** A block, a setting, no server in common, an account that is gone and one
+  that never was all get the same answer.
+- **What it still knows:** who is in which conversation, on how many devices, who sends when and
+  roughly how much, and who has blocked whom.
+- **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
+  members. When most devices report the same entry as broken, the server drops the group and the
+  next app makes a new one.
 
 ## The first account
 
@@ -112,6 +134,25 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Emoji of a server
+
+Everyone who reads a channel loads the emoji in it, so they follow the rules for profile
+pictures.
+
+- The app draws the file that someone picks again as a small PNG, still or moving. The server
+  takes only that kind, checks its outline and never decodes it. The app checks what it
+  receives in the same way before decoding it.
+- Only members of a server can load its emoji. A message or a reaction can name only those of
+  its own server, so nobody can learn what another server has.
+- Adding, renaming and removing them takes a permission of its own, and goes in the log.
+- Removing one erases its picture at once. Its name stays in old messages and reactions, and
+  a new emoji with the same name does not take its place there.
+- The host sets how much space they take, so nobody with the permission can fill the disk.
+- Deleting an account erases the emoji that the person added, as it does the themes they
+  shared.
+- They hold still for people who turned off moving pictures, or whose system asks for less
+  motion.
 
 ## Join sounds
 

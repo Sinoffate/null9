@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::{
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
+    direct::Device,
+    emoji,
     files::wait_until_empty,
     profiles::picture,
     security_keys::add_with_code,
@@ -31,6 +33,13 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("conversation_people.asked_by", "goes with the row, or is emptied in a group"),
+    ("conversation_people.user_id", "goes with the row"),
+    ("conversations.pair_high", "goes with the row"),
+    ("conversations.pair_low", "goes with the row"),
+    ("direct_devices.user_id", "goes with the row"),
+    ("direct_entries.user_id", "emptied, with everything in a message"),
+    ("direct_members.user_id", "goes with the row, as soon as a member's app has removed it"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
@@ -54,7 +63,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.body", "emptied. Other people's messages stay as they are"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
+    ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
@@ -71,6 +82,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("security_keys.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("slow_mode_writes.user_id", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
@@ -92,7 +104,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 
 /// Columns that say nothing about a person, or nothing without one from the list above in
 /// the same row. `call_groups.state` names the people in a call, in a form that this test
-/// cannot search. It has a test of its own in `keys.rs`. `servers.owner_id` is never
+/// cannot search. It has a test of its own in `keys.rs`. So do the groups, entries and key
+/// packages of private messages, in `direct.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go. `reports.username` is only there in a
 /// report to the host, which stays whole until its end date. That has a test in `reports.rs`.
 const OTHERS: &str = "
@@ -103,10 +116,22 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps
+        emoji color sound_mode sound_kbps slow_mode_seconds
+    conversation_people: conversation_id place accepted declined sent_unasked read level
+    conversations: id kind last_number last_message
+    direct_devices: session_id state device_key
+    direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
+        file_ids
+    direct_groups: conversation_id group_id epoch has_proposals state
+    direct_handouts: id session_id conversation_id packages made_at
+    direct_key_packages: reference session_id package is_last_resort expires_at
+    direct_members: conversation_id session_id joined_at have last_key_change is_going added_at
+        welcome welcome_epoch welcome_tag
+    direct_nonces: session_id nonce conversation_id number sent_at
+    direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
-    files: id channel_id message_id position size uploaded created_at
-    hidden_messages: message_id report_id
+    files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+    hidden_messages: message_id report_id emoji
     friend_requests: created_at declined withdrawn
     friends: since
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -117,9 +142,12 @@ const OTHERS: &str = "
     members: server_id joined_at joined_seq notify join_sound_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
+        emoji
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
-    reactions: message_id emoji created_at
+    emoji: id server_id name image created_at
+    pins: message_id channel_id seq pinned_at
+    reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
@@ -136,6 +164,7 @@ const OTHERS: &str = "
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address
     sessions: id token_hash created_at last_used_at expires_at
+    slow_mode_writes: channel_id at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     streams: message_id channel_id session_id ended_at
@@ -145,7 +174,7 @@ const OTHERS: &str = "
     timeouts: server_id created_at until
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes
+        accepts_pokes who_may_write
 ";
 
 fn others() -> Vec<String> {
@@ -170,7 +199,7 @@ async fn columns(db: &PgPool) -> BTreeSet<String> {
 }
 
 /// The columns that hold any of these somewhere.
-async fn holding(db: &PgPool, wanted: &[&str]) -> BTreeSet<String> {
+pub async fn holding(db: &PgPool, wanted: &[&str]) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for column in columns(db).await {
         let (table, name) = column.split_once('.').unwrap();
@@ -225,6 +254,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
+    emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);
@@ -239,6 +269,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
     }
+    for message in [&theirs, &root] {
+        zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
+    }
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -252,6 +285,15 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     }
     let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
     let shared = text(&zan.post_message(channel, shared).await.ok(201)["id"]);
+
+    // Two pairs: the older account of the two has the lower id.
+    let mut zans = Device::first(zan.clone()).await;
+    Device::first(ann.clone()).await;
+    let cy = server.join(ann, id, "cy").await;
+    Device::first(cy.clone()).await;
+    for other in [ann, &cy] {
+        zans.pair_with(other).await;
+    }
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
@@ -305,9 +347,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
 
     // What was done to them, in a server that they are not in any more.
-    let (other, _) = ann.create_server().await;
+    let (other, slow) = ann.create_server().await;
     let code = ann.invite(&other).await;
     zan.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    let slow_mode = json!({ "slow_mode_seconds": 60 });
+    ann.patch(&format!("/channels/{slow}"), slow_mode).await.ok(204);
+    zan.say(&slow, "zanzibar").await;
     let voice = ann.voice_channel(&other).await;
     let mute = format!("/channels/{voice}/call/members/{}/mute", zan.id);
     ann.put(&mute, Value::Null).await.ok(204);
@@ -356,6 +401,12 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(limits, 2);
+    // Their message is not pinned any more. What they pinned of someone else's still is.
+    let pins = ann.get(&format!("/channels/{channel}/pins")).await.ok(200);
+    assert_eq!(pins["pins"].as_array().unwrap().len(), 1);
+    assert_eq!(pins["pins"][0]["message"]["body"], "a thread");
+    assert_eq!(pins["pins"][0]["pinned_by"], json!(Uuid::nil()));
+    assert_eq!(pins["pins"][0]["pinned_by_name"], "Deleted account");
     let log = ann.get(&format!("/servers/{id}/log?action=member_banned")).await.ok(200);
     let entry = &log["entries"][0];
     assert_eq!((&entry["actor_id"], &entry["by_server"]), (&Value::Null, &json!(false)));

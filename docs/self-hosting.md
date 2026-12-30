@@ -228,14 +228,15 @@ ones from last time:
 ```sh
 cd /mnt/user/appdata/null9/deploy
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ls -lh null9.backup null9-files.tar
 ```
 
 The last line lists both files. `null9.backup` must not have the size 0.
 
-**2. Download the new version** over the old one:
+**2. Download the new version** over the old one. Don't leave out the first line: in another
+folder this makes a second copy, and your server stays as it is.
 
 ```sh
 cd /mnt/user/appdata/null9
@@ -354,7 +355,8 @@ Good to know:
   `git pull`. It drops the files that the helper put there.
 - A new main version of PostgreSQL has to be installed by hand. The app says so, and nothing
   changes until then.
-- To see what it did, run `docker logs null9-updater-updater-1`.
+- To see what it did, run `docker logs null9-updater-updater-1`. If a version did not start, the
+  last lines of its log are in there too.
 - To turn it off, run `./app-updates.sh off`.
 
 #### If going back failed too
@@ -528,13 +530,16 @@ NULL9_MAX_FILES_GB=10
 
 If another web proxy is in front, it may have an upload limit of its own.
 
+The emoji that people add to a server are in the database, with 50 MB for each server. The
+line `NULL9_MAX_EMOJI_MB=50` changes that.
+
 ### Back up and restore
 
 Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
-    --exclude-table-data=call_groups null9 > null9.backup)
+    --exclude-table-data=call_groups --exclude-table-data='direct_*' null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 

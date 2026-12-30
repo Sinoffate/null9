@@ -3,7 +3,7 @@
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, types::JsonValue};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -462,7 +462,7 @@ async fn find_message(db: &mut PgConnection, id: Option<Uuid>) -> Result<Option<
     Ok(messages::by_ids(db, &[id], None).await?.pop())
 }
 
-/// Deletes a message, but keeps what it takes to bring it back. Its reactions are gone for good.
+/// Deletes a message, but keeps what it takes to bring it back. Its reactions and pin are gone for good.
 async fn put_away(
     db: &mut PgConnection,
     server_id: Uuid,
@@ -471,8 +471,8 @@ async fn put_away(
 ) -> Result<()> {
     // The report's own copy may be from before the last edit.
     sqlx::query(
-        "INSERT INTO hidden_messages (message_id, report_id, body, files)
-         SELECT m.id, $2, m.body,
+        "INSERT INTO hidden_messages (message_id, report_id, body, emoji, files)
+         SELECT m.id, $2, m.body, m.emoji,
              coalesce((SELECT jsonb_agg(to_jsonb(f)) FROM files f WHERE f.message_id = m.id), '[]')
          FROM messages m WHERE m.id = $1",
     )
@@ -524,19 +524,22 @@ pub(super) async fn bring_back(
     server_id: Uuid,
     report_id: Uuid,
 ) -> Result<()> {
-    let found: Option<(Uuid, String, sqlx::types::JsonValue)> = sqlx::query_as(
-        "DELETE FROM hidden_messages WHERE report_id = $1 RETURNING message_id, body, files",
+    type Kept = (Uuid, String, Option<JsonValue>, JsonValue);
+    let found: Option<Kept> = sqlx::query_as(
+        "DELETE FROM hidden_messages WHERE report_id = $1
+         RETURNING message_id, body, emoji, files",
     )
     .bind(report_id)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((message_id, body, files)) = found else { return Ok(()) };
+    let Some((message_id, body, emoji, files)) = found else { return Ok(()) };
     let channel_id: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = $2, deleted_at = NULL
+        "UPDATE messages SET body = $2, emoji = $3, deleted_at = NULL
          WHERE id = $1 AND author_id IS NOT NULL RETURNING channel_id",
     )
     .bind(message_id)
     .bind(&body)
+    .bind(emoji)
     .fetch_optional(&mut *db)
     .await?;
     let Some(channel_id) = channel_id else { return Ok(()) };

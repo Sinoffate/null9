@@ -14,6 +14,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::{
     common::{Client, Live, PASSWORD, TestServer, text},
+    emoji,
     files::{on_disk, wait_until_empty},
 };
 
@@ -105,6 +106,7 @@ impl Scene {
                 max_total_bytes: 1,
                 max_person_bytes: 1,
             }),
+            max_emoji_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
@@ -406,6 +408,40 @@ async fn hiding_looks_like_deleting_and_can_be_taken_back(db: PgPool) {
     s.dan.delete(&format!("/messages/{other}")).await.ok(204);
     s.mo.delete(&hidden).await.ok(204);
     assert_eq!(s.bob.get(&format!("/messages/{other}")).await.ok(200)["deleted"], true);
+}
+
+#[sqlx::test]
+async fn hiding_ends_a_pin_and_showing_again_brings_back_the_emoji(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let party = emoji::add(&s.ann, &s.id, "party").await;
+    let message = text(&s.dan.say(&s.channel, "a :party:").await["id"]);
+    let pin = format!("/messages/{message}/pin");
+    s.ann.put(&pin, json!({})).await.ok(200);
+    let pins = format!("/channels/{}/pins", s.channel);
+    let pinned = async || s.bob.get(&pins).await.ok(200)["pins"].as_array().unwrap().len();
+    assert_eq!(pinned().await, 1);
+
+    let code = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    assert_eq!(pinned().await, 0);
+    let one = format!("/messages/{message}");
+    assert!(s.bob.get(&one).await.ok(200).get("emoji").is_none());
+    s.ann.put(&pin, json!({})).await.ok(404);
+
+    s.mo.delete(&hidden).await.ok(204);
+    let shown = s.bob.get(&one).await.ok(200);
+    assert_eq!(shown["body"], "a :party:");
+    assert_eq!(shown["emoji"], json!({ "party": party }));
+    assert_eq!((&shown["pinned"], pinned().await), (&json!(false), 0));
+
+    // One without any stays without.
+    let plain = s.message(&s.dan, "plain").await;
+    let code = s.report(&s.bob, json!({ "message_id": plain, "reason": "spam" })).await;
+    let hidden = s.path(&format!("/{code}/hidden"));
+    s.mo.put(&hidden, json!({})).await.ok(204);
+    s.mo.delete(&hidden).await.ok(204);
+    assert!(s.bob.get(&format!("/messages/{plain}")).await.ok(200).get("emoji").is_none());
 }
 
 #[sqlx::test]

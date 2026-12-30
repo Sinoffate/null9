@@ -307,13 +307,14 @@ fn explain(error: Error) -> String {
         | Error::Blocked { message: m, .. }
         | Error::Conflict(m)
         | Error::Gone(m)
-        | Error::Unavailable(m) => m.into(),
+        | Error::Unavailable(m)
+        | Error::Refused(_, _, m) => m.into(),
         Error::TwoFactorNeeded(_)
         | Error::TwoFactorWrong
         | Error::SecurityKeyWrong
         | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
-        Error::TooManyRequests => "Too many requests.".into(),
+        Error::TooManyRequests | Error::SlowMode(_) => "Too many requests.".into(),
     }
 }
 

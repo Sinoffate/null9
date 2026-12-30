@@ -89,6 +89,8 @@ CREATE TABLE hidden_messages (
     message_id uuid PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
     report_id uuid NOT NULL REFERENCES reports ON DELETE CASCADE,
     body text NOT NULL,
+    -- As in `messages`.
+    emoji jsonb,
     -- The rows in `files`, as they were. If a later migration adds a column there that can't be
     -- empty, it has to add it in here too, or these can't be shown again.
     files jsonb NOT NULL

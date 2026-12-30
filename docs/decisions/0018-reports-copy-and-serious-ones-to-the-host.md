@@ -41,7 +41,7 @@ What is stored, and for whom, is hard to change once servers hold reports.
 - Backups hold these copies too.
 - The host has to look by themselves until there is a page and a notification for them
   ([#521](https://github.com/Sinoffate/null9/issues/521)).
-- Showing a hidden message again brings back its text and files, but no reactions.
+- Showing a hidden message again brings back its text and files, but no reactions and no pin.
 - Whatever deletes messages in a new way also has to drop what was set aside for hidden ones, or a
   moderator could bring back what its author deleted. `hidden_messages` holds that.
 
