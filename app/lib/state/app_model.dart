@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
@@ -47,6 +48,7 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.games,
+    this.gameSwitcher,
     this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
@@ -98,6 +100,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// Null on a phone too.
+  final GameSwitcher? gameSwitcher;
 
   /// Null in an app without private conversations.
   final DirectMessages Function(Session session)? makeDirect;
@@ -252,6 +257,7 @@ class AppModel extends ChangeNotifier {
       },
     );
     opened.start();
+    gameSwitcher?.open();
   }
 
   void _onEnded(SessionEnd end) {
@@ -259,6 +265,7 @@ class AppModel extends ChangeNotifier {
     if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      gameSwitcher?.forgetPeople();
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);
       }
@@ -312,6 +319,7 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
     final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
+    gameSwitcher?.close();
     await directEnd;
     final left = [
       if (isByPerson && !await _erase(_deviceKey))
@@ -351,6 +359,7 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     session?.dispose();
+    gameSwitcher?.dispose();
     streamerMode.dispose();
     super.dispose();
   }
