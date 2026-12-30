@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
 import '../notifications/mutes.dart';
@@ -1629,6 +1630,8 @@ class _CallerRow extends StatelessWidget {
           )
         : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
+    final hand = session.signs.handOf(channel.id, id);
+    final breakMinutes = session.signs.breakOf(channel.id, id);
     final about = Semantics(
       container: true,
       label: [
@@ -1643,6 +1646,8 @@ class _CallerRow extends StatelessWidget {
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
+        for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
+          words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
@@ -1782,6 +1787,13 @@ class _CallerRow extends StatelessWidget {
                       color: palette.listDanger,
                     ),
                   ),
+                ...handAndBreak(
+                  context,
+                  hand: hand,
+                  breakMinutes: breakMinutes,
+                  isOnBar: true,
+                  hasTime: !isTight && hand == null && !caller.isSharing,
+                ),
                 ...closedSigns(
                   closed,
                   isMutedByModerator: caller.isMuted,

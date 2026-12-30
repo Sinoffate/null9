@@ -203,6 +203,9 @@ class OpenApp {
   /// The clock of the sleep timer. Null for the real one.
   DateTime Function()? now;
 
+  /// How often the sound for someone else's raised hand played.
+  int handSounds = 0;
+
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
@@ -274,6 +277,7 @@ class OpenApp {
       idleTime: idleTime,
       askStillThere: askStillThere,
       now: now ?? DateTime.now,
+      sayHandUp: () => handSounds++,
       games: games,
       plex: plex,
       seerr: seerr,

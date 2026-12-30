@@ -25,6 +25,7 @@ class SoundSettings extends StatefulWidget {
     this.sounds,
     this.appSounds,
     this.usesButton = false,
+    this.hasSigns = false,
   });
 
   final VoiceSettings settings;
@@ -51,6 +52,9 @@ class SoundSettings extends StatefulWidget {
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
   final bool usesButton;
+
+  /// Whether the person sees anything about raised hands.
+  final bool hasSigns;
 
   @override
   State<SoundSettings> createState() => _SoundSettingsState();
@@ -378,6 +382,21 @@ class _SoundSettingsState extends State<SoundSettings> {
             player: player,
             speakerId: settings.speakerId,
           ),
+          if (widget.hasSigns) ...[
+            Text('Sounds for raised hands', style: text.titleSmall),
+            Text(
+              'Only you hear it, when someone else in your call raises a hand. '
+              'Move the volume all the way down to turn it off.',
+              style: text.bodySmall,
+            ),
+            ToneSettings(
+              groups: ToneSettings.signs,
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.speakerId,
+            ),
+          ],
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(

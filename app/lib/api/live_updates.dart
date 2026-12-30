@@ -196,6 +196,10 @@ sealed class LiveUpdate {
       json['event_id'] as String,
     ),
     'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
+    'hand_lowered' => LiveHandLowered(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
@@ -455,6 +459,14 @@ class LiveEventNotice extends LiveUpdate {
 class LiveEventReminderChanged extends LiveUpdate {
   const LiveEventReminderChanged(this.eventId);
   final String eventId;
+}
+
+/// Someone else lowered the hand that this person had raised in a call.
+class LiveHandLowered extends LiveUpdate {
+  const LiveHandLowered(this.channelId, {required this.by});
+
+  final String channelId;
+  final String by;
 }
 
 /// Another device changed a notification setting.

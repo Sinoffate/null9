@@ -453,6 +453,18 @@ List<Command> commandsFor(
     return _did('Your camera is off.');
   }
 
+  final signs = session.signs;
+  Future<Said> sign(
+    Future<void> Function() change,
+    String Function() then,
+  ) async {
+    await change();
+    return switch (signs.problem) {
+      final problem? => _cannot(problem.endsWith('.') ? problem : '$problem.'),
+      null => _did(then()),
+    };
+  }
+
   final isSharing = to.stopSharing != null;
   return [
     Command.about(
@@ -535,6 +547,28 @@ List<Command> commandsFor(
         'Set how loud someone is for you',
         volume,
       ),
+    if (session.signs.isOffered) ...[
+      Command(
+        'hand',
+        signs.isHandUp ? 'Lower your hand' : 'Raise your hand',
+        () => sign(
+          signs.toggleHand,
+          () => signs.isHandUp ? 'Your hand is up.' : 'Your hand is down.',
+        ),
+      ),
+      Command(
+        'brb',
+        signs.isAway
+            ? 'Say that you are back, and stay muted'
+            : 'Mute yourself, and show that you are back soon',
+        () => sign(
+          signs.toggleBreak,
+          () => signs.isAway
+              ? 'You are muted. Others see that you are back soon.'
+              : 'You are back, and still muted. Type /unmute to be heard.',
+        ),
+      ),
+    ],
     if (session.callCameraLimits != null)
       Command(
         'camera',

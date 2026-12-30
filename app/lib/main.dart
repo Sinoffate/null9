@@ -189,6 +189,7 @@ Future<void> main(List<String> arguments) async {
         withSign: sounds.withHeadsetSign,
       ),
     },
+    sayHandUp: sounds.sayHandUp,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null

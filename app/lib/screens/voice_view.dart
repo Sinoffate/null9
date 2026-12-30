@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
 import '../permissions/call_moderation.dart';
@@ -65,6 +66,7 @@ class VoiceView extends StatelessWidget {
     listenable: Listenable.merge([
       session.calls.state,
       session.calls.cameras,
+      session.signs,
       recordings,
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
@@ -473,6 +475,8 @@ class _InCallState extends State<_InCall> {
             onPicked: (device) =>
                 voice.change(voice.settings.withSpeaker(device.id)),
           ),
+          if (session.signs.isOffered)
+            SignButtons(session: session, isPhone: isPhone),
         ],
       ),
     ];
@@ -522,6 +526,8 @@ class _InCallState extends State<_InCall> {
                     '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                     '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
               ),
+            if (!isJoining && session.signs.hands.isNotEmpty)
+              HandsUp(session: session, channel: channel),
             if (cameras.isNotEmpty) ...[
               Expanded(child: _cameraRoom(context, cameras, above: blocked)),
               below(box),

@@ -21,6 +21,7 @@ import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
+import '../call_signs/call_signs.dart';
 import '../direct/direct_messages.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
@@ -189,6 +190,8 @@ class Session extends ChangeNotifier {
     calls.connection.addListener(_sayHowConnectionDoes);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
+    signs = CallSigns(this);
+    voice.onTalkKey = signs.onTalkKey;
   }
 
   final ServerAddress address;
@@ -209,6 +212,9 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final Typing typing;
+
+  /// The raised hands and breaks in this person's own call.
+  late final CallSigns signs;
 
   final bool Function() _triesNext;
 
@@ -1296,6 +1302,8 @@ class Session extends ChangeNotifier {
         }
       case LiveEventReminderChanged(:final eventId):
         events.reminderChanged(eventId);
+      case LiveHandLowered(:final channelId, :final by):
+        signs.wasLowered(channelId, by: by);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2182,6 +2190,10 @@ class Session extends ChangeNotifier {
   String? _callChannelId;
   ScreenLimits _screenLimits = const ScreenLimits();
 
+  /// Whether the server of the call knows raised hands and breaks.
+  bool get callHasSigns => _callHasSigns;
+  bool _callHasSigns = false;
+
   /// The call that the server took this person out of last. It can end before
   /// the news of a move arrives. Holds good for one [_callAttempt].
   ({String channelId, int attempt})? _lostCall;
@@ -2645,6 +2657,7 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
+    _callHasSigns = grant.hasSigns;
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
@@ -2974,6 +2987,8 @@ class Session extends ChangeNotifier {
     // While it can still say so.
     _activity?.dispose();
     _idleNews?.dispose();
+    if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
+    signs.dispose();
     streams
       ..removeListener(notifyListeners)
       ..dispose();
