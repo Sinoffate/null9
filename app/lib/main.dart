@@ -47,11 +47,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
-    for (final font in ['Next', 'Mono']) {
-      yield LicenseEntryWithLineBreaks(
-        ['Atkinson Hyperlegible $font'],
-        await rootBundle.loadString('fonts/OFL-AtkinsonHyperlegible$font.txt'),
-      );
+    for (final (name, file) in [
+      ('Atkinson Hyperlegible Next', 'OFL-AtkinsonHyperlegibleNext'),
+      ('Atkinson Hyperlegible Mono', 'OFL-AtkinsonHyperlegibleMono'),
+    ]) {
+      yield LicenseEntryWithLineBreaks([
+        name,
+      ], await rootBundle.loadString('fonts/$file.txt'));
     }
   });
   SceneFont.registerLicences();

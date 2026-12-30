@@ -813,6 +813,39 @@ read everything, or came back to this interface. Once all is read, a chest stand
 When warnings above it take the room in a small window, the scene goes first. The menu and
 everything about the call stay.
 
+### The Grim Engine
+
+![The Grim Engine: candles, hooded skulls, old paper and sixty switches](desktop-grim-engine.png)
+
+A joke that works. Everything the normal view does in a call or a text channel can be done
+here, between toys that do nothing at all. "Pages" leads to search, threads, streams and
+people.
+
+- **Real:** the messages and the field to write in, on old paper with a tab for each channel.
+  Whoever is in the call, as a hooded skull with their signs, their menu and a volume crank.
+  The first four signs at the top say who talks, whether your microphone is open, what is new
+  and whether the call is encrypted. The last gauge is the real ping.
+- **"Buttons that just work"** is the call bar of the normal view, with every sign and
+  warning. It is plain on purpose, never tilts, and nothing is ever drawn over it. It grows
+  over the switches when it has more to say.
+- **Joining** takes four silly steps: wheel, writ, seal and femur. Only the last one joins.
+  "Just join" beside them does the same in one press. A writ is good for one channel.
+  A room that is being recorded says so before anyone joins, as in the list of channels.
+- **Toys:** sixty switches, the candles, the organ, the other signs and gauges. They are
+  silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
+  messages upside down, never what you write.
+- **The sending machine** starts its show after a message has left, and holds nothing up.
+- **Under the grate** is a button that leads back to the normal view after five seconds.
+- With reduced motion in the system, nothing swings, flies or drifts. Without a call and
+  without a toy in use, everything stands still, as it does while the window is not in use.
+- What stands still is kept as a picture, and a computer that draws slowly gets fewer
+  movements, so that it takes little from a game beside it.
+- In a small window, the candles, the organ and other toys give way first.
+
+It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
+it does not follow the person's theme. A test checks that its text can be read. All drawings
+are our own.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

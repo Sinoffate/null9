@@ -82,6 +82,10 @@ flutter:
     - fonts/OFL-Baloo2.txt
     - fonts/PixelifySans.ttf
     - fonts/OFL-PixelifySans.txt
+    - fonts/Grenze.ttf
+    - fonts/OFL-Grenze.txt
+    - fonts/GrenzeGotisch.ttf
+    - fonts/OFL-GrenzeGotisch.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next
