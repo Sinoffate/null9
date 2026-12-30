@@ -7,7 +7,12 @@ import 'package:flutter/services.dart';
 /// it shows what the app already has, and nothing is sent to it.
 abstract interface class WindowSystem {
   /// Opens a window and returns the id of its view. Throws if the system can't.
-  Future<int> open({required String title, required bool isFullScreen});
+  /// [isOverAll] has it lie over everything on all screens, without a frame.
+  Future<int> open({
+    required String title,
+    required bool isFullScreen,
+    bool isOverAll = false,
+  });
   Future<void> setFullScreen(int view, bool isFullScreen);
 
   /// Only once nothing is drawn in the view any more.
@@ -86,10 +91,15 @@ class DesktopWindows implements WindowSystem {
       _onFocus = report;
 
   @override
-  Future<int> open({required String title, required bool isFullScreen}) async {
+  Future<int> open({
+    required String title,
+    required bool isFullScreen,
+    bool isOverAll = false,
+  }) async {
     final view = await _channel.invokeMethod<int>('open', {
       'title': title,
       'isFullScreen': isFullScreen,
+      'isOverAll': isOverAll,
       'engine': PlatformDispatcher.instance.engineId,
     });
     return view!;

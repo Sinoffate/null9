@@ -54,6 +54,19 @@ class StreamWindow : public Win32Window {
                  SWP_NOZORDER | SWP_NOACTIVATE);
   }
 
+  // Lies over everything on all screens, whatever their scaling, until it closes.
+  void CoverAll() {
+    is_over_all_ = true;
+    const HWND window = GetHandle();
+    SetWindowLongPtr(window, GWL_STYLE, WS_POPUP);
+    SetWindowLongPtr(window, GWL_EXSTYLE, WS_EX_TOPMOST | WS_EX_TOOLWINDOW);
+    SetWindowPos(window, HWND_TOPMOST, GetSystemMetrics(SM_XVIRTUALSCREEN),
+                 GetSystemMetrics(SM_YVIRTUALSCREEN),
+                 GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                 GetSystemMetrics(SM_CYVIRTUALSCREEN),
+                 SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  }
+
   void SetFullScreen(bool full_screen) {
     if (full_screen == is_full_screen_) return;
     is_full_screen_ = full_screen;
@@ -102,6 +115,8 @@ class StreamWindow : public Win32Window {
       all_->OnClosing(view_);
       return 0;
     }
+    // Windows would shrink or grow it for the screen that most of it is on.
+    if (message == WM_DPICHANGED && is_over_all_) return 0;
     // A window also loses the keyboard while it is being destroyed. The app has
     // let go of it by then.
     if (message == WM_ACTIVATE && controller_) {
@@ -122,6 +137,7 @@ class StreamWindow : public Win32Window {
   FlutterDesktopViewControllerRef controller_ = nullptr;
   int64_t view_ = -1;
   bool is_full_screen_ = false;
+  bool is_over_all_ = false;
   WINDOWPLACEMENT before_ = {sizeof(before_)};
 };
 
@@ -152,7 +168,8 @@ StreamWindows::StreamWindows(flutter::FlutterEngine* engine, HWND main_window)
     if (call.method_name() == "open") {
       const int64_t view =
           Open(get("engine").LongValue(), std::get<std::string>(get("title")),
-               std::get<bool>(get("isFullScreen")));
+               std::get<bool>(get("isFullScreen")),
+               std::get<bool>(get("isOverAll")));
       if (view < 0) {
         result->Error("open", "Windows did not open the window");
       } else {
@@ -179,7 +196,7 @@ StreamWindows::~StreamWindows() {
 }
 
 int64_t StreamWindows::Open(int64_t engine_id, const std::string& title,
-                            bool full_screen) {
+                            bool full_screen, bool over_all) {
   auto window = std::make_unique<StreamWindow>(
       this, FlutterDesktopEngineForId(engine_id));
   if (!window->Create(Wide(title), Win32Window::Point(10, 10),
@@ -187,10 +204,16 @@ int64_t StreamWindows::Open(int64_t engine_id, const std::string& title,
     return -1;
   }
   const int64_t view = window->view();
-  window->PlaceOver(main_window_);
+  if (over_all) {
+    window->CoverAll();
+  } else {
+    window->PlaceOver(main_window_);
+  }
   if (full_screen) window->SetFullScreen(true);
   auto& shown = open_[view] = std::move(window);
   shown->Show();
+  // The person pressed a key for it, maybe in another program.
+  SetForegroundWindow(shown->GetHandle());
   return view;
 }
 

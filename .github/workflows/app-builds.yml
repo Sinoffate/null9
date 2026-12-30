@@ -162,6 +162,11 @@ jobs:
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
         run: dart test
+      # It asks for no real screen.
+      - name: Test the cutting and covering of screenshots
+        if: matrix.name == 'Linux'
+        working-directory: app/packages/screenshot
+        run: dart test
       # The build checks its hash. Without it, the build downloads it.
       - name: Keep the noise model
         if: matrix.name != 'Android'

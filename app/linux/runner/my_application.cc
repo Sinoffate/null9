@@ -4,6 +4,7 @@
 
 #include "edge_window.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "screenshots.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "window_memory.h"
@@ -102,6 +103,7 @@ static void my_application_activate(GApplication* application) {
       self->window_channel, window_call_cb, g_object_ref(window),
       g_object_unref);
   stream_windows_start(window, view);
+  screenshots_start(window, view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

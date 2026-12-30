@@ -26,7 +26,8 @@ class StreamWindows {
 
  private:
   // Returns the id of the view, or -1.
-  int64_t Open(int64_t engine_id, const std::string& title, bool full_screen);
+  int64_t Open(int64_t engine_id, const std::string& title, bool full_screen,
+               bool over_all);
   void Tell(const char* method, flutter::EncodableMap about);
 
   HWND main_window_;

@@ -1,0 +1,74 @@
+name: Screenshots
+
+on:
+  pull_request:
+    paths:
+      - "app/native/screenshot/**"
+      - "app/native/hdr_share/**"
+      - "app/lib/screenshots/screen_camera.dart"
+      - "app/packages/screenshot/**"
+      - "app/windows/CMakeLists.txt"
+      - "app/windows/runner/stream_windows.*"
+      - "app/integration_test/screenshots_test.dart"
+      - ".github/workflows/screenshot.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/native/screenshot/**"
+      - "app/native/hdr_share/**"
+      - "app/lib/screenshots/screen_camera.dart"
+      - "app/packages/screenshot/**"
+      - "app/windows/CMakeLists.txt"
+      - "app/windows/runner/stream_windows.*"
+      - "app/integration_test/screenshots_test.dart"
+      - ".github/workflows/screenshot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    name: Take the screens on Windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S app/native/screenshot -B out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out --config Release
+          exit $LASTEXITCODE
+      # This machine has a screen, but no HDR and no graphics card.
+      - name: Test
+        run: out/Release/null9-screenshot-test.exe
+
+  app:
+    name: Take the screens in the app on Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      # The same as in app-builds.yml.
+      FLUTTER_VERSION: 3.50.4
+      FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT" ]
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+          cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Take the screens, and lay a window over them
+        run: flutter test integration_test/screenshots_test.dart -d windows

@@ -90,6 +90,8 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
 
 - Mute, deafen, leave and share work during a call, also while another app is in front. They
   have no key in a new app. Changing the channel and search work only in Null9.
+- The key for a [screenshot](#screenshots) also works without a call. Null9 watches it only once
+  someone chose one, and then does nothing for the other keys outside a call.
 - Starting to share brings Null9 to the front, where the person picks what to share. A system
   can refuse that, and then only marks Null9 in its list of windows.
 - A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
@@ -108,6 +110,30 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
 The package never listens to typing. On Windows and X11 it asks about the chosen keys 100
 times a second, and about Ctrl, Shift and Alt when one of them goes down. X11 answers for the whole keyboard at once, so the package reads one bit and
 clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
+
+### Screenshots
+
+A key freezes all screens, and the person drags over a part. A window opens where they draw on
+it, cover what nobody should see, and send it to a channel or save it. This is only there with
+the switch "Try what comes after 0.5.0" on. `lib/screenshots/` has all of it, and any picture
+that waits in a message can be marked up with the same tools, on Android too.
+
+- Nothing is sent or saved before the person presses a button for it. Until then the picture is
+  in memory only.
+- What someone covers is painted over in the pixels before the file is made. The file holds
+  nothing of what was there, and no blur or mosaic, which can be undone.
+- `screen_camera.dart` takes the picture:
+
+| System | How | Null9's own windows |
+| --- | --- | --- |
+| Windows | `native/screenshot/`, also with the right colors on HDR screens | Can be left out |
+| Linux, X11 | `linux/runner/screenshots.cc` | Can be left out, except on a desktop without window effects |
+| Linux, Wayland | The desktop's own window, where the person also picks the part | The person picks |
+| Android | Not there. Phones have a key of their own for it | |
+
+- On Wayland the desktop leaves its picture in a folder. Null9 reads it and removes it.
+- Some games in exclusive full screen give a black picture. The app says so and offers to try
+  again.
 
 ### Being away
 
@@ -222,6 +248,8 @@ first.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
+- `lib/screenshots/` takes and marks up [screenshots](#screenshots). `packages/screenshot/` cuts
+  and covers pixels, and asks a Wayland desktop for a picture.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
@@ -314,6 +342,13 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
+
+Screenshots have a test that takes real ones, on Windows and on Linux with X11. It lays a window
+over all screens for a moment:
+
+```sh
+flutter test integration_test/screenshots_test.dart -d linux
+```
 
 These sounds have a test that plays them, where PulseAudio runs:
 

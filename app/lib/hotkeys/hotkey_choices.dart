@@ -6,6 +6,9 @@ enum HotkeyReach {
   /// During a call, also while another app is in front, where the system allows it.
   call,
 
+  /// The same, but without a call too.
+  always,
+
   /// Only while Null9 is in front.
   app,
 }
@@ -38,6 +41,7 @@ enum HotkeyAction implements HotkeyUse {
   share('Share a screen or stop sharing', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
+  screenshot('Take a screenshot', HotkeyReach.always),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
   previousChannel('Previous channel', HotkeyReach.app),
@@ -165,7 +169,7 @@ class HotkeyChoices {
 
   /// The window hears about keys, not about buttons.
   static bool _canReach(HotkeyUse action, Hotkey hotkey) =>
-      action.reach == HotkeyReach.call || hotkey.trigger is HoldKey;
+      action.reach != HotkeyReach.app || hotkey.trigger is HoldKey;
 
   /// A key to hold needs the whole key, whatever else is held with it.
   static bool _clash(HotkeyUse a, Hotkey keyOfA, HotkeyUse b, Hotkey keyOfB) =>
@@ -204,7 +208,7 @@ class HotkeyChoices {
   /// [held].
   Map<String, Hotkey> get duringCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
-      if (action.reach == HotkeyReach.call && !action.isHeld) action.id: hotkey,
+      if (action.reach != HotkeyReach.app && !action.isHeld) action.id: hotkey,
   };
 
   /// The keys that the person holds during a call, other than to talk.

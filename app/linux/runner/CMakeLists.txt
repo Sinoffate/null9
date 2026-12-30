@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "edge_window.cc"
   "main.cc"
   "my_application.cc"
+  "screenshots.cc"
   "stream_windows.cc"
   "tray.cc"
   "window_memory.cc"

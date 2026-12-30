@@ -26,8 +26,15 @@ class FakeWindows implements WindowSystem {
   set onFocus(void Function(int view, bool hasFocus) report) => focus = report;
 
   @override
-  Future<int> open({required String title, required bool isFullScreen}) async {
-    log.add('open $title${isFullScreen ? ' in full screen' : ''}');
+  Future<int> open({
+    required String title,
+    required bool isFullScreen,
+    bool isOverAll = false,
+  }) async {
+    log.add(
+      'open $title${isFullScreen ? ' in full screen' : ''}'
+      '${isOverAll ? ' over everything' : ''}',
+    );
     await holdOpen?.future;
     if (failure case final failure?) throw failure;
     final id = ++_lastView;

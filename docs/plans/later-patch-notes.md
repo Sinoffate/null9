@@ -6,4 +6,11 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
-Nothing yet.
+## Screenshots
+
+- Take a screenshot with a key of your choice, also while a game is in front. Pick a part, draw
+  on it, and send it to a channel or save it. Choose the key under Hotkeys.
+- Cover what nobody should see. It is painted over, so nothing of it is in the picture you send.
+- Mark up any picture before you send it, on Android too.
+- Null9's own windows can be left out of your screenshots, on Windows and on most Linux desktops
+  with X11.

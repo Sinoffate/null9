@@ -854,7 +854,8 @@ class _Composer extends StatelessWidget {
             if (over > 0) Problem('$over characters too long to send.'),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
-            if (files.value.isNotEmpty) AttachedFiles(files: files),
+            if (files.value.isNotEmpty)
+              AttachedFiles(files: files, maxFileBytes: maxFileBytes),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.

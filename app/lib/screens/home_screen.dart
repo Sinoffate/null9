@@ -27,6 +27,7 @@ import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../screenshots/screenshots.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -171,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _interfaceBefore = widget.settings.interface;
     widget.settings.addListener(_onSettings);
+    _watchScreenshotKey();
     _fromNotifications = widget.notifications.opened.listen((message) {
       if (!mounted) return;
       // A dialog would cover it.
@@ -323,6 +325,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _volumes.dispose();
     _priority.dispose();
     _recordings.dispose();
+    _hotkeys?.takesScreenshots = false;
+    _screenshots?.dispose();
     _whispers?.dispose();
     _board?.dispose();
     _voicePlayer.dispose();
@@ -332,7 +336,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   String? _interfaceBefore;
 
+  /// Its key does something only for those who try what comes later.
+  void _watchScreenshotKey() => _hotkeys?.takesScreenshots =
+      widget.settings.triesLater && widget.app.screenCamera != null;
+
+  Screenshots? _screenshots;
+
+  Future<void> _takeScreenshot() async {
+    final camera = widget.app.screenCamera;
+    final windows = StreamWindows.maybeOf(context);
+    if (!widget.settings.triesLater ||
+        camera == null ||
+        windows == null ||
+        !windows.isSupported) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await (_screenshots ??= Screenshots(
+        session: _session,
+        settings: widget.settings,
+        windows: windows,
+        camera: camera,
+      )).take();
+    } on PlatformException {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("The window couldn't be opened")),
+      );
+    }
+  }
+
   void _onSettings() {
+    _watchScreenshotKey();
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
     _interfaceBefore = chosen;
@@ -398,6 +433,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
+      case HotkeyAction.screenshot:
+        unawaited(_takeScreenshot());
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
       case HotkeyAction.soundboard:

@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../screenshots/mark_up_page.dart';
 import '../theme/palette.dart';
 import 'file_list.dart';
 import 'file_picker.dart';
 import 'file_settings.dart';
 import 'outgoing_file.dart';
+import 'shared_picture.dart';
 
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
@@ -115,9 +117,35 @@ class _AttachButtonState extends State<AttachButton> {
 
 /// The files that go with the message someone is writing.
 class AttachedFiles extends StatelessWidget {
-  const AttachedFiles({super.key, required this.files});
+  const AttachedFiles({super.key, required this.files, this.maxFileBytes});
 
   final ValueNotifier<List<OutgoingFile>> files;
+
+  /// The largest file that the server takes, if that is known.
+  final int? maxFileBytes;
+
+  Future<void> _markUp(BuildContext context, OutgoingFile file) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    try {
+      final marked = await markUp(context, file);
+      if (marked == null) return;
+      if (maxFileBytes case final most? when marked.size > most) {
+        return say(
+          'With what you drew, ${file.pickedName} is too large. This server takes '
+          'files of up to ${sizeText(most)}.',
+        );
+      }
+      files.value = [
+        for (final other in files.value) other == file ? marked : other,
+      ];
+    } on NotAPicture {
+      say('${file.pickedName} can\'t be marked up.');
+    } on FileSystemException {
+      say('${file.pickedName} could not be read.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -130,7 +158,7 @@ class AttachedFiles extends StatelessWidget {
           spacing: 8,
           runSpacing: 4,
           children: [
-            for (final file in all)
+            for (final file in all) ...[
               InputChip(
                 key: ObjectKey(file),
                 label: ConstrainedBox(
@@ -146,6 +174,17 @@ class AttachedFiles extends StatelessWidget {
                     if (other != file) other,
                 ],
               ),
+              if ((FileSettings.of(context)?.triesLater ?? false) &&
+                  canMarkUp(file))
+                TextButton.icon(
+                  icon: const Icon(Icons.draw_outlined),
+                  label: Text(
+                    'Mark up',
+                    semanticsLabel: 'Mark up ${file.pickedName}',
+                  ),
+                  onPressed: () => unawaited(_markUp(context, file)),
+                ),
+            ],
           ],
         ),
         if (all.any((file) => file.isCleaned))

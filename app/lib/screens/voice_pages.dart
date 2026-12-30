@@ -2,8 +2,10 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../files/file_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
+import '../screenshots/screenshots.dart';
 import '../soundboard/soundboard_page.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../sounds/tone_player.dart';
@@ -114,6 +116,22 @@ class HotkeysPage extends StatelessWidget {
       system: KeySystem.current,
       sounds: hotkeysOn(SoundboardScope.of(context)),
       whispers: WhisperScope.of(context)?.keys ?? const [],
+      aboutScreenshots: switch (FileSettings.of(context)) {
+        // Under Wayland the desktop's own window has the say.
+        final settings? when KeySystem.current != KeySystem.wayland =>
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text("Leave Null9's own windows out"),
+            subtitle: const Text(
+              'Your screenshots show what is behind them. Pictures of the screen that '
+              'other programs take in that moment do too.',
+            ),
+            value: leavesOwnWindowsOut(settings),
+            onChanged: (leavesOut) =>
+                setLeavesOwnWindowsOut(settings, leavesOut),
+          ),
+        _ => null,
+      },
     ),
   );
 }

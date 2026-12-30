@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../activity/game_sharing.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
+import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
@@ -46,6 +47,7 @@ class AppModel extends ChangeNotifier {
     this.idleTime,
     this.askStillThere,
     this.games,
+    this.screenCamera,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -96,6 +98,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// Null on a phone, which has a key of its own for screenshots.
+  final ScreenCamera? screenCamera;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;

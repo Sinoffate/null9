@@ -12,6 +12,7 @@ class StreamWindows extends ChangeNotifier {
     _system?.onClosing = (view) {
       final window = _open.values.where((w) => w._view == view).firstOrNull;
       if (window != null) close(window.source);
+      _others.where((w) => w._view == view).firstOrNull?._onClosing();
     };
     _system?.onFocus = (view, hasFocus) {
       if (hasFocus) {
@@ -31,6 +32,7 @@ class StreamWindows extends ChangeNotifier {
 
   final WindowSystem? _system;
   final _open = <Object, StreamWindow>{};
+  final _others = <OtherWindow>[];
   int? _focused;
 
   /// Whether this system has windows for streams.
@@ -86,6 +88,37 @@ class StreamWindows extends ChangeNotifier {
     }
   }
 
+  /// Opens a window for something that is no stream. [onClosing] hears that the person wants
+  /// it closed, which only [closeOther] does. Throws if the system can't open one.
+  Future<OtherWindow> openOther({
+    required String title,
+    required WidgetBuilder builder,
+    required VoidCallback onClosing,
+    bool isOverAll = false,
+  }) async {
+    final window = OtherWindow._(builder, onClosing);
+    final view = await _system!.open(
+      title: title,
+      isFullScreen: false,
+      isOverAll: isOverAll,
+    );
+    window._view = view;
+    _others.add(window);
+    notifyListeners();
+    return window;
+  }
+
+  void closeOther(OtherWindow window) {
+    if (!_others.remove(window)) return;
+    if (_focused == window._view) _focused = null;
+    notifyListeners();
+    unawaited(
+      WidgetsBinding.instance.endOfFrame.then(
+        (_) => _system!.close(window._view),
+      ),
+    );
+  }
+
   void setFullScreen(StreamWindow window, bool isFullScreen) {
     if (!isFullScreen && window._closesAfterFullScreen) {
       close(window.source);
@@ -133,6 +166,15 @@ class StreamWindow {
   int? _view;
   Timer? _goodbye;
   late final VoidCallback _onChange;
+}
+
+/// A window with something else in it.
+class OtherWindow {
+  OtherWindow._(this._builder, this._onClosing);
+
+  final WidgetBuilder _builder;
+  final VoidCallback _onClosing;
+  late final int _view;
 }
 
 /// Draws the windows of the streams beside the app in [child], which finds them with
@@ -185,8 +227,25 @@ class _StreamWindowsLayerState extends State<StreamWindowsLayer>
                     View(
                       key: ValueKey(id),
                       view: view,
-                      child: _WindowContent(windows: windows, window: window),
+                      child: _WindowContent(
+                        builder: (_) => ListenableBuilder(
+                          listenable: windows,
+                          builder: (_, _) => StreamStage(
+                            source: window.source,
+                            isFullScreen: window.isFullScreen,
+                            onFullScreen: (isFullScreen) =>
+                                windows.setFullScreen(window, isFullScreen),
+                          ),
+                        ),
+                      ),
                     ),
+              for (final window in windows._others)
+                if (windows._system!.viewOf(window._view) case final view?)
+                  View(
+                    key: ValueKey(window._view),
+                    view: view,
+                    child: _WindowContent(builder: window._builder),
+                  ),
             ],
           ),
           child: child!,
@@ -202,10 +261,9 @@ class _Scope extends InheritedNotifier<StreamWindows> {
 }
 
 class _WindowContent extends StatelessWidget {
-  const _WindowContent({required this.windows, required this.window});
+  const _WindowContent({required this.builder});
 
-  final StreamWindows windows;
-  final StreamWindow window;
+  final WidgetBuilder builder;
 
   @override
   Widget build(BuildContext context) => TapRegionSurface(
@@ -222,17 +280,7 @@ class _WindowContent extends StatelessWidget {
     child: HeroControllerScope.none(
       child: Navigator(
         onGenerateRoute: (_) => PageRouteBuilder<void>(
-          pageBuilder: (_, _, _) => Scaffold(
-            body: ListenableBuilder(
-              listenable: windows,
-              builder: (_, _) => StreamStage(
-                source: window.source,
-                isFullScreen: window.isFullScreen,
-                onFullScreen: (isFullScreen) =>
-                    windows.setFullScreen(window, isFullScreen),
-              ),
-            ),
-          ),
+          pageBuilder: (context, _, _) => Scaffold(body: builder(context)),
         ),
       ),
     ),

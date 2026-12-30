@@ -11,10 +11,12 @@ import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
@@ -183,6 +185,10 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+
+  /// Null as on a phone, unless a test sets them before it opens the app.
+  ScreenCamera? screenCamera;
+  StreamWindows? streamWindows;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -233,6 +239,7 @@ class OpenApp {
       idleTime: idleTime,
       askStillThere: askStillThere,
       games: games,
+      screenCamera: screenCamera,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,
@@ -255,6 +262,7 @@ class OpenApp {
         app: app,
         settings: settings,
         notifications: notifications,
+        streamWindows: streamWindows,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
       ),
     );

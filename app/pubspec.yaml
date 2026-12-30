@@ -13,6 +13,7 @@ workspace:
   - packages/soundboard
   - packages/voice_cleaner
   - packages/voice_messages
+  - packages/screenshot
 
 dependencies:
   flutter:
@@ -37,6 +38,8 @@ dependencies:
     path: packages/soundboard
   voice_cleaner:
     path: packages/voice_cleaner
+  screenshot:
+    path: packages/screenshot
   voice_messages:
     path: packages/voice_messages
   connectivity_plus_platform_interface: 2.1.0

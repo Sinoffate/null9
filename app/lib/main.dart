@@ -38,6 +38,7 @@ import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
+import 'screenshots/screen_camera.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'updates/update_checks.dart';
@@ -148,6 +149,7 @@ Future<void> main() async {
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    screenCamera: ScreenCamera.forThisSystem(),
   );
   final updates = UpdateChecks(settings);
   notifications = AppNotifications(

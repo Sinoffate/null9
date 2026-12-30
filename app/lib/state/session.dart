@@ -270,6 +270,9 @@ class Session extends ChangeNotifier {
   ServerDetails? get server => _details[_serverId];
   String? get serverId => _serverId;
 
+  /// The server with [id], or null if it has not loaded or this person left it.
+  ServerDetails? serverWith(String? id) => _details[id];
+
   /// The channel on screen.
   Channel? get channel => _channel(server, _channelIds[_serverId]);
   Timeline? get timeline => _timelines[channel?.id];
