@@ -125,15 +125,16 @@ class _LookPageState extends State<LookPage> {
   }
 
   void _delete(Look theme) {
+    // Also while there is one theme for all day, so that "Undo" puts back everything.
     final halves = [
-      if (_settings.followsDay)
-        for (final half in HalfOfDay.values)
-          if (_settings.themeFor(half) == theme) half,
+      for (final half in HalfOfDay.values)
+        if (_settings.themeFor(half) == theme) half,
     ];
     _settings.deleteTheme(theme);
     final instead = [
-      for (final half in halves)
-        'the ${half.name} uses ${_settings.themeFor(half).name}',
+      if (_settings.followsDay)
+        for (final half in halves)
+          'the ${half.name} uses ${_settings.themeFor(half).name}',
     ].join(' and ');
     _say(
       instead.isEmpty

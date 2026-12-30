@@ -246,6 +246,20 @@ void main() {
       expect(settings.themes, [mine]);
     });
 
+    testWidgets('get one back also while they are off', (tester) async {
+      final mine = ember.copyWith(name: 'Lava');
+      settings
+        ..saveTheme(mine)
+        ..setThemeFor(HalfOfDay.night, mine);
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Delete Lava'));
+      expect(find.text('Lava is deleted.'), findsOne);
+      expect(settings.themeFor(HalfOfDay.night).name, 'Null9 dark');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(settings.themeFor(HalfOfDay.night), mine);
+    });
+
     testWidgets('say that an interface goes along', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       settings
