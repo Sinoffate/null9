@@ -352,6 +352,11 @@ jobs:
             export CC=clang-21 CXX=clang++-21
           fi
           cargo build --release --locked
+      # The build puts it next to the app too.
+      - name: Build the terminal part
+        if: matrix.name != 'Android'
+        working-directory: app/terminal_part
+        run: cargo build --release --locked
       # The build puts it next to the app, too.
       - name: Build the words part
         if: matrix.name != 'Android'
@@ -418,6 +423,7 @@ jobs:
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
           test -x app/build/linux/x64/release/bundle/null9-words
+          test -x app/build/linux/x64/release/bundle/null9-terminal
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -432,7 +438,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words null9-terminal lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
@@ -459,6 +465,7 @@ jobs:
         run: |
           app=app/build/windows/x64/runner/Release
           test -f "$app/null9-share.exe"
+          test -f "$app/null9-terminal.exe"
           test -f "$app/null9-decode.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
