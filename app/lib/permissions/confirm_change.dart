@@ -255,11 +255,11 @@ class _People extends StatelessWidget {
 
   static const _most = 20;
 
-  static String _what(AffectedPerson person) {
+  String _what(AffectedPerson person) {
     String words(Set<String> names) => listed([
-      for (final permission in allPermissions)
-        if (names.contains(permission.name)) permission.here.toLowerCase(),
-      if (!allPermissions.map((known) => known.name).toSet().containsAll(names))
+      for (final words in session.wordsFor(names, isHere: true))
+        words.toLowerCase(),
+      if (!knownPermissions.containsAll(names))
         'something that this version of the app cannot name',
     ]);
     final gained = words(person.gained), lost = words(person.lost);

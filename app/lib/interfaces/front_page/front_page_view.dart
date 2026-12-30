@@ -546,13 +546,8 @@ bool _isQuiet(InterfaceHost host, Channel channel) =>
 String _byline(BuildContext context, Message message) =>
     '${message.authorName}, ${timeOf(context, message.createdAt)}';
 
-String _headline(BuildContext context, InterfaceHost host, Message message) {
-  final headline = headlineOf(message, host.session.nameOf);
-  final streamer = StreamerScope.maybeOf(context);
-  return streamer?.hidesDetails ?? false
-      ? streamer!.withoutInvites(headline)
-      : headline;
-}
+String _headline(BuildContext context, InterfaceHost host, Message message) =>
+    StreamerScope.safeText(context, headlineOf(message, host.session.nameOf));
 
 /// The middle: the newest message in large letters, and below it the channel as it is
 /// everywhere in the app. Only that marks messages as read.

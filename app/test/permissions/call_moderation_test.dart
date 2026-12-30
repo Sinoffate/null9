@@ -33,18 +33,22 @@ void main() {
   );
 
   /// Ann owns the server unless [ownerId] says otherwise.
-  void serve(List<Channel> channels, {String ownerId = 'ann'}) =>
-      it.api.serverList = [
-        ServerDetails(
-          id: 's1',
-          name: 'nullHybrid',
-          seq: 100,
-          ownerId: ownerId,
-          permissions: ownerId == 'ann' ? all : const {},
-          roles: roles,
-          channels: channels,
-        ),
-      ];
+  void serve(
+    List<Channel> channels, {
+    String ownerId = 'ann',
+    bool hasParts = false,
+  }) => it.api.serverList = [
+    ServerDetails(
+      id: 's1',
+      name: 'nullHybrid',
+      seq: 100,
+      ownerId: ownerId,
+      hasPermissionParts: hasParts,
+      permissions: ownerId == 'ann' ? all : const {},
+      roles: roles,
+      channels: channels,
+    ),
+  ];
 
   setUp(() {
     it = OpenApp();
@@ -176,6 +180,34 @@ void main() {
       await tapOn(tester, find.text('End mute'));
       expect(it.api.log, contains('end mute den vee'));
     });
+  });
+
+  testDesktop('someone who may only move people takes nobody out', (
+    tester,
+  ) async {
+    serve([
+      for (final id in ['den', 'attic'])
+        voice(id, may: {'view_channel', 'connect', 'move_members'}),
+    ], hasParts: true);
+    await join(tester);
+    await tapOn(tester, menu);
+    expect(find.text('Move to a voice channel'), findsOneWidget);
+    expect(find.text('Take out of the call'), findsNothing);
+  });
+
+  testDesktop('someone who may only take people out moves nobody', (
+    tester,
+  ) async {
+    serve([
+      for (final id in ['den', 'attic'])
+        voice(id, may: {'view_channel', 'connect', 'take_out_members'}),
+    ], hasParts: true);
+    await join(tester);
+    await tapOn(tester, menu);
+    expect(find.text('Move to a voice channel'), findsNothing);
+    await tapOn(tester, find.text('Take out of the call'));
+    await tapOn(tester, find.text('Take out'));
+    expect(it.api.log, contains('set removal den tess'));
   });
 
   testDesktop('others get no moderation in a call', (tester) async {

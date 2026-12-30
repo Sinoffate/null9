@@ -63,10 +63,7 @@ class _MessageBodyState extends State<MessageBody> {
   }
 
   void _parse() {
-    final streamer = StreamerScope.maybeOf(context);
-    final text = streamer?.hidesDetails ?? false
-        ? streamer!.withoutInvites(widget.text)
-        : widget.text;
+    final text = StreamerScope.safeText(context, widget.text);
     if (text == _shown) return;
     _shown = text;
     _blocks = parseMessage(text);

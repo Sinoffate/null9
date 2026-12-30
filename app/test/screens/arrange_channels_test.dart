@@ -51,7 +51,7 @@ ServerDetails _server({List<Channel>? channels, List<String>? groups}) =>
             _channel('notes', group: 'Staff', follows: true),
             _channel('plans', group: 'Staff'),
           ],
-    );
+    ).inParts;
 
 Finder _row(String name) =>
     find.descendant(of: find.byType(ChannelList), matching: find.text(name));

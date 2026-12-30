@@ -2,12 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/host_info.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/interfaces/front_page/paper.dart';
 import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/server_dialogs.dart';
 import 'package:null9/screens/settings_view.dart';
+import 'package:null9/status/person_status.dart';
 import 'package:null9/streamer_mode/covered.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 
@@ -210,5 +212,49 @@ void main() {
     await share(tester);
     expect(find.byTooltip('Streamer mode is on').hitTestable(), findsOne);
     expect(tester.takeException(), isNull);
+  });
+
+  for (final size in [desktop, phone]) {
+    testWidgets('the menu with a status follows it at ${size.width}', (
+      tester,
+    ) async {
+      it.settings
+        ..isTestVersion = true
+        ..triesNext = true;
+      await it.open(tester, size: size);
+      await tapOn(tester, find.byTooltip('You'));
+      expect(_onScreen('on $_address'), findsOneWidget);
+      // The menu stays open meanwhile.
+      await share(tester);
+      expect(_onScreen(_address), findsNothing);
+      expect(_onScreen('Streamer mode hides the rest'), findsOneWidget);
+    });
+  }
+
+  testDesktop('an invite in a status is hidden', (tester) async {
+    it.settings
+      ..isTestVersion = true
+      ..triesNext = true;
+    it.api.memberList = [
+      for (final member in people)
+        Member(
+          id: member.id,
+          username: member.username,
+          displayName: member.displayName,
+          roleIds: member.roleIds,
+          status: member.id == 'mako'
+              ? const PersonStatus(words: 'Join $_address/#abc')
+              : member.status,
+        ),
+    ];
+    await it.open(tester);
+    it.presence(['ann', 'mako']);
+    await tester.pumpAndSettle();
+    expect(_onScreen('Join $_address'), findsOneWidget);
+    await share(tester);
+    expect(find.text('Join (invite hidden)'), findsOneWidget);
+    await tapOn(tester, find.text('Join (invite hidden)'));
+    expect(find.text('Join (invite hidden)'), findsNWidgets(2));
+    expect(_onScreen(_address), findsNothing);
   });
 }

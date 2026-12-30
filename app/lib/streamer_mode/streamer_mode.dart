@@ -128,4 +128,10 @@ class StreamerScope extends InheritedNotifier<StreamerMode> {
   /// Whether to hide private details now. This builds [context] again when that changes.
   static bool hidesDetails(BuildContext context) =>
       maybeOf(context)?.hidesDetails ?? false;
+
+  /// [text] that someone wrote, as it may be on screen now.
+  static String safeText(BuildContext context, String text) {
+    final mode = maybeOf(context);
+    return mode != null && mode.hidesDetails ? mode.withoutInvites(text) : text;
+  }
 }
