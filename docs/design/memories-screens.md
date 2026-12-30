@@ -28,6 +28,8 @@ too.
 | Badges | A person's profile | The same |
 | Giving a badge | The menu of a person | The same |
 | Making badges | The server's settings, "Badges" | The same |
+| One's own days to celebrate | The settings, "Your profile" | The same |
+| The channel for celebrations | The server's settings, "About this server" | The same |
 
 "Memories" has no number beside it, because nothing there waits for anyone.
 
@@ -203,6 +205,94 @@ they are "badges", because Null9 doesn't watch what anyone achieves.
 | | Whether a badge can be given to someone, without a reason if not |
 | | Telling the person who gets one |
 
+## Celebrations
+
+For [#583](https://github.com/Sinoffate/null9/issues/583). `security-engineer` still has to say whether a day
+of the year, without asking for a birthday, keeps to the rules on
+[children's privacy](../childrens-privacy.md#rules-for-every-feature).
+
+![A small celebration in a channel](desktop-celebration.png)
+
+- **One message for the day,** at 9:00 by the server's clock, with everyone who has a day. It has no
+  mention and no sound of its own. Without anything to celebrate, there is no message.
+- **People answer with reactions,** as on any message. There is no button to congratulate.
+- **The paper** falls once, for 2 seconds, when someone first sees the message, and then lies still. It is always
+  beside the words. With reduced motion it never moves.
+
+![A person's own days, in their settings](desktop-celebration-days.png)
+
+- **"Days to celebrate"** is part of "Your profile" in the settings. Up to 5 for each server.
+- **Nobody else can add one,** and nobody sees the list. Others only read the message on the day.
+- **"Celebrate my years as a member"** is one switch for each server, off at first.
+
+![Adding a day](desktop-celebration-add.png)
+
+- **A day and a month,** and never a year. The app doesn't suggest what the day could be, and never says
+  "birthday".
+- **The words** take 1 to 60 characters. They are needed, because a day without them would make people guess.
+- **Before it is added,** the window names the channel in which everyone will read it. If the person
+  can't see that channel, it says "one of its channels".
+
+![One day, the menu, the server's setting, no days yet, no channel, not saved, 29 February, and an older app](desktop-celebration-states.png)
+
+- **"Take mine out"** removes the entry at once. If it was the only one, the message is gone. The day stays
+  in the settings for next year.
+- **Whoever may manage messages** can delete the message, as any other.
+- **The channel** is off at first. It is picked on the page "About this server" of the server's settings.
+- **Removing a day,** leaving the server or deleting the account takes it out of earlier messages too.
+
+![A celebration, one's own days and adding one on Android](android-celebration.png)
+
+| From | What |
+| --- | --- |
+| The server | A message for the day with names and words, live, and a line of text for older apps |
+| | One's own days and the switch, and nobody else's |
+| | The channel for celebrations, and whether this person can see it |
+
+## Stats
+
+`security-engineer` has to agree to what is kept before this gets an issue for building.
+
+![What is counted, before joining](desktop-stats-join.png)
+
+- **Someone who has not joined in** sees only this page, and none of the numbers. The page does not say who has
+  joined, or how many.
+- **It names everything that is kept,** and that whoever runs the server could look at it. "Join in" is the only
+  way in, and nothing else in the app asks people to join.
+- **Later changes** to what is counted need a new yes. Until then, nothing new is counted for that person.
+
+![The stats of a month](desktop-stats.png)
+
+- **"Everyone added up"** is the sum of the hours of all who joined in. It shows from three people on. With
+  two, each could work out the hours of the other.
+- **One's own hours** are seen only by that person. There is no list of who was there most.
+- **"Most played"** shows up to 5 games. The bars all have one color, and each has its number.
+- **"Longest calls"** shows up to 10, with the month and the pictures of those who joined in. A press on
+  the pictures opens the names.
+- **The arrows** go through the months, back to the first one counted. The longest calls stay the same.
+- **The next month** starts at midnight by the server's clock.
+
+![Nobody else yet, a month without calls, games not counted, the menu, leaving, and not loaded](desktop-stats-states.png)
+
+- **"Leave and delete"** works at once. The person sees the page from before joining again, and a new start
+  counts from zero. A long call in which fewer than two names are left goes off the list.
+- **Games** count only for people who show which one they play. "Change this…" opens that setting.
+- A screen reader reads a game as "Deep Rock Galactic, 21 hours".
+
+![Before joining, the stats, nothing to count yet and leaving on Android](android-stats.png)
+
+| From | What |
+| --- | --- |
+| The server | Whether this person has joined in |
+| | Only then: the sum of a month, the games, the longest calls, and one's own hours |
+| | Which months have numbers |
+
+## In the other interfaces
+
+They need a way in and nothing new to look at. "Memories" and profiles open in the normal view, with the
+usual way back. The command line gets `/wall`, `/quotes` and `/stats`, which open those pages, and `/quote`, which prints a
+random one.
+
 ## Beyond the plan
 
 These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
@@ -219,3 +309,6 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 6. **A badge shows only after the person agreed.** The plan says that a person can hide or refuse it, but
    not that it waits for them. Its own rule says that pages show nobody who did not agree.
 7. **A badge that was given** keeps its name and emoji, and nobody gets the same one twice.
+8. **The group's hours show from three people on,** and nobody sees the hours of another person.
+9. **The hours of games stay** when someone leaves the stats, because the server keeps them without names
+   and can't tell whose they were. The app says so before.
