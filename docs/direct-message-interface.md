@@ -124,7 +124,8 @@ A conversation:
 - `run_by` made the group, and is `null` in the other kinds.
 - `last_message` is the last entry that counts as unread.
 - `direct` says whether [signals](#direct-connections) are passed on. That takes a pair that is open and that both accepted, with
-  `connect_directly` on for both. It is `false` in the same way for every reason, and `direct_changed` tells when it may have changed.
+  `connect_directly` on for both. It is `false` in the same way for every reason. `direct_changed` comes when someone's setting
+  changed it, but not when it was a block or the other person accepting. So look again before connecting.
 - `reason` is `put_back` if the device asked for it, otherwise `started_over` if no approved device of its person is in the
   group, otherwise `new`. It is a hint only. The app decides by who may
   add whom, and by the device key.
@@ -139,9 +140,9 @@ A conversation:
 - **Handing out** a single-use key package deletes it in the same transaction.
 - **`decline`** ends a request for good. In a pair, the server goes on taking what the other one sends, up to
   the usual 3 messages, and throws it away. In a group, use `leave`, which everyone sees.
-- **In a new group for a conversation,** the app leaves out people who had left the last one. A restored server may have
+- **In a new group for a conversation of the kind `group`,** the app leaves out people who had left the last one. A restored server may have
   them in its list again. Everyone who comes has to come with every approved device, otherwise the answer is `409` with `stale`.
-  Whoever was left out is in `waiting`.
+  Whoever was left out is in `waiting`. A pair always needs both people.
 - **`needs_group`** is also `true` when no signed-in device is left in the group that hasn't asked to be put back. In an own
   conversation, only an approved device may make the new group. An app that was never in the
   group before has no list to compare, so it treats every device as one that it never saw.
@@ -312,6 +313,7 @@ As for [channels](server-api.md#files), with these differences:
 - A file belongs to the conversation once an entry names it in `file_ids`. Only people in it can load it.
 - **Until when:** each device sends `POST /files/{file}/have` once it has stored a file, or when it doesn't want it. The
   server deletes the file when every other device that was in the conversation has done so, and 30 days after it was announced at the latest.
+  While the message is a [place](#direct-connections) without contents, the file stays.
   A device says so as well for the files of a message that it had already.
 - **A file that goes directly** is announced first, because its id is in the sealed message. A place may name it before its
   contents are on the server. If a device doesn't get it, the sender uploads it later, and `direct_file` tells the others.
@@ -436,6 +438,7 @@ An answer never says more, and the server logs neither the contents nor which co
 | Messages by one person | 20, then 2 a second, together with channels |
 | Commits by one device | 200, then 1 a second, so that a new device can be added everywhere |
 | Asking for key packages of one person, by one person | 10, then 1 an hour. After that, only the last resort ones |
+| Changing `/me/direct`, by one person | 20, then 1 every 10 seconds |
 | Signals by one device | 60, then 2 a second |
 | `put-back` by one device in one conversation | 3, then 1 an hour |
 | Starting over, by one person | 3 a day |

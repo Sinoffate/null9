@@ -127,6 +127,7 @@ pub async fn change_settings(
     caller: Caller,
     Json(body): Json<Set>,
 ) -> Result<StatusCode> {
+    app.limits.direct_settings(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let connected: Option<bool> =
         sqlx::query_scalar("SELECT connect_directly FROM users WHERE id = $1 FOR NO KEY UPDATE")

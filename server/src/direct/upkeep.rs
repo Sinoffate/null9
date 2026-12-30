@@ -133,7 +133,7 @@ async fn give_up(db: &mut PgConnection, id: Uuid) -> Result<()> {
 /// Deletes the entries that every device has. A device that has to be put back can't use them,
 /// and someone who deleted the request doesn't want them.
 pub async fn trim(db: &mut PgConnection, id: Uuid) -> Result<()> {
-    sqlx::query(concat!(
+    let trimmed = sqlx::query(concat!(
         "DELETE FROM direct_entries e WHERE e.conversation_id = $1
              AND e.number <= (SELECT coalesce(min(greatest(m.have, m.joined_at)), 9e18::bigint)
                  FROM direct_members m WHERE m.conversation_id = $1 AND ",
@@ -147,8 +147,16 @@ pub async fn trim(db: &mut PgConnection, id: Uuid) -> Result<()> {
                      = (e.conversation_id, e.group_id, e.epoch)))"
     ))
     .bind(id)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
+    if trimmed.rows_affected() > 0 {
+        // Those that only stayed because the place of their message was empty.
+        let query = concat!(
+            "DELETE FROM files f WHERE f.conversation_id = $1 AND f.sent_direct AND NOT ",
+            is_waited_for!()
+        );
+        sqlx::query(query).bind(id).execute(db).await?;
+    }
     Ok(())
 }
 

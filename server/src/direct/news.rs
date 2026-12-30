@@ -85,14 +85,17 @@ pub async fn tell_everywhere(db: &mut PgConnection, user: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// Tells those whom this person writes with, and nobody whose request is still open, that
-/// they may connect directly now or no longer. It never says which of the two did it.
+/// Tells everyone who can connect directly with this person now, or no longer, because of this
+/// person's setting. Nobody else hears that it changed.
 pub async fn tell_direct_changed(db: &mut PgConnection, user: Uuid) -> Result<()> {
-    let conversations: Vec<Uuid> = sqlx::query_scalar(
+    let conversations: Vec<Uuid> = sqlx::query_scalar(concat!(
         "SELECT c.id FROM conversations c WHERE c.kind = 'pair' AND $1 IN (c.pair_low, c.pair_high)
-             AND NOT EXISTS (SELECT FROM conversation_people p
-                 WHERE p.conversation_id = c.id AND (NOT p.accepted OR p.declined))",
-    )
+             AND NOT ",
+        is_closed!(),
+        " AND NOT EXISTS (SELECT FROM conversation_people p JOIN users u ON u.id = p.user_id
+                 WHERE p.conversation_id = c.id AND (NOT p.accepted OR p.declined
+                     OR (u.id <> $1 AND u.connect_directly IS NOT TRUE)))"
+    ))
     .bind(user)
     .fetch_all(&mut *db)
     .await?;

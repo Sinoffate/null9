@@ -1739,6 +1739,9 @@ async fn a_place_that_stays_empty_ends_and_holds_up_nobody(db: PgPool) {
     let (mut body, sealed, reply) = desk.place_for(&id, "lost", json!([file])).await;
     let number = reply.ok(200)["number"].clone();
     assert_eq!(next_of(&mut anns, "direct_entry").await["entry"]["file_ids"], json!([file]));
+    // Its file is still needed when the message goes again, even if everyone has it.
+    tess.post(&format!("/files/{file}/have"), Value::Null).await.ok(204);
+    assert_eq!(count(&db, "files").await, 1);
     // The sender says that it has it, and still hears of the end.
     desk.client
         .post(&format!("/conversations/{id}/have"), json!({ "number": number }))
@@ -1835,7 +1838,8 @@ async fn a_file_goes_once_every_device_has_it(db: PgPool) {
 
     // Its contents come after the message, because one device was not there.
     let file = announce().await;
-    desk.place_for(&id, "a file", json!([file])).await.2.ok(200);
+    let (_, sealed, reply) = desk.place_for(&id, "a file", json!([file])).await;
+    assert_eq!(desk.fill(&id, &reply.ok(200)["number"], &sealed).await.0, 204);
     has(&hers, &file).await;
     tess.get(&format!("/files/{file}")).await.ok(404);
     assert_eq!(ann.upload(&file, b"12345".to_vec()).await, 204);
@@ -1851,9 +1855,25 @@ async fn a_file_goes_once_every_device_has_it(db: PgPool) {
     assert_eq!(count(&db, "files").await, 0);
     wait_until(async || count(&db, "removed_files").await == 0).await;
 
+    // When the message went directly too, both go once everyone has both.
+    let direct = announce().await;
+    let reply = desk.place_for(&id, "at once", json!([direct])).await.2;
+    let number = reply.ok(200)["number"].clone();
+    for device in [&hers, &laptop] {
+        has(device, &direct).await;
+    }
+    assert_eq!(count(&db, "files").await, 1);
+    for device in [&desk, &hers, &laptop] {
+        let path = format!("/conversations/{id}/have");
+        device.client.post(&path, json!({ "number": number })).await.ok(204);
+    }
+    assert_eq!(count(&db, "files").await, 0);
+    desk.has.insert(id.clone(), number.as_i64().unwrap());
+
     // One that nobody waits for, because that device was signed out.
     let gone = announce().await;
-    desk.place_for(&id, "another", json!([gone])).await.2.ok(200);
+    let (_, sealed, reply) = desk.place_for(&id, "another", json!([gone])).await;
+    assert_eq!(desk.fill(&id, &reply.ok(200)["number"], &sealed).await.0, 204);
     has(&hers, &gone).await;
     tess.delete(&format!("/me/sessions/{}", laptop.me.session)).await.ok(204);
     let clean = async || null9_server::events::clean_up_once(&db).await.unwrap();

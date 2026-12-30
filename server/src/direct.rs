@@ -49,14 +49,16 @@ macro_rules! is_put_back {
     };
 }
 
-/// Whether a device that is still signed in, of someone who is still in the conversation, needs
-/// the file `f`.
+/// Whether the sealed file `f` has to stay: a device still needs it, or it is in a message
+/// that has a place without contents. That one may end, and then goes again with the same file.
 macro_rules! is_waited_for {
     () => {
-        "EXISTS (SELECT FROM file_waits w
+        "(EXISTS (SELECT FROM file_waits w
              JOIN sessions s ON s.id = w.session_id AND s.expires_at > now()
              JOIN conversation_people p ON p.user_id = s.user_id
-             WHERE w.file_id = f.id AND p.conversation_id = f.conversation_id AND NOT p.declined)"
+             WHERE w.file_id = f.id AND p.conversation_id = f.conversation_id AND NOT p.declined)
+         OR EXISTS (SELECT FROM direct_entries e WHERE e.conversation_id = f.conversation_id
+             AND e.kind = 'message' AND e.data IS NULL AND f.id = ANY(e.file_ids)))"
     };
 }
 
