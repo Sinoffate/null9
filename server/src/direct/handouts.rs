@@ -105,22 +105,40 @@ pub async fn give(
 }
 
 /// Checks that this device was given all of these for this conversation, in the last ten
-/// minutes.
-pub async fn require_given(
+/// minutes. One that can be used only once is used up by this.
+pub async fn use_up(
     db: &mut PgConnection,
     caller: Caller,
     conversation: Option<Uuid>,
     packages: Vec<Vec<u8>>,
 ) -> Result<()> {
+    if packages.is_empty() {
+        return Ok(());
+    }
     let were_given: bool = sqlx::query_scalar(
-        "SELECT $3 <@ coalesce(array_agg(package), '{}') FROM direct_handouts h, unnest(packages) package
+        "SELECT $3 <@ coalesce(array_agg(package), '{}')
+         FROM direct_handouts h, unnest(packages) package
          WHERE h.session_id = $1 AND h.conversation_id IS NOT DISTINCT FROM $2
              AND h.made_at > now() - interval '10 minutes'",
     )
     .bind(caller.session_id)
     .bind(conversation)
-    .bind(packages)
-    .fetch_one(db)
+    .bind(&packages)
+    .fetch_one(&mut *db)
     .await?;
-    if were_given { Ok(()) } else { invalid("Ask for the key packages again.") }
+    if !were_given {
+        return invalid("Ask for the key packages again.");
+    }
+    // Only a last resort is still stored after it was given out.
+    sqlx::query(
+        "UPDATE direct_handouts SET packages = ARRAY(
+             SELECT package FROM unnest(packages) package WHERE package <> ALL($2)
+                 OR EXISTS (SELECT FROM direct_key_packages k WHERE k.reference = package))
+         WHERE session_id = $1 AND packages && $2",
+    )
+    .bind(caller.session_id)
+    .bind(packages)
+    .execute(db)
+    .await?;
+    Ok(())
 }

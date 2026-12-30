@@ -355,7 +355,7 @@ pub async fn commit(
     let checked =
         group.check(here.rules(caller.user_id)?, identity(caller), &body.commit.0, welcome)?;
     let packages = group.references(&checked)?;
-    handouts::require_given(&mut tx, caller, Some(id), packages).await?;
+    handouts::use_up(&mut tx, caller, Some(id), packages).await?;
     let change = allow(&mut tx, caller, &here, &checked, &body.taken_out).await?;
 
     let changes = group.accept(checked)?;

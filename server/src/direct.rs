@@ -55,6 +55,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::Caller,
+    deletion,
     error::{Error, Result},
     keys::{ServerKey, group::Refusal},
 };
@@ -166,6 +167,8 @@ struct Now {
 impl Locked {
     /// Fails with `NotFound` for someone who is not in it.
     async fn open(db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<Self> {
+        // First the account and then the conversation, as when an account is deleted.
+        deletion::hold_off(db, caller.user_id).await?;
         lock(db, id).await?;
         let locked: Self = sqlx::query_as(
             "SELECT c.id, c.kind, c.pair_low, c.pair_high, c.last_number, p.accepted,

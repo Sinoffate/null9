@@ -141,6 +141,11 @@ impl TestServer {
         self.running.take().unwrap().await.unwrap().unwrap();
     }
 
+    /// Someone with this id, signed out.
+    pub fn person(&self, id: &str) -> Client {
+        Client { id: id.into(), ..self.anyone() }
+    }
+
     pub fn anyone(&self) -> Client {
         Client { address: self.address, token: None, id: String::new() }
     }

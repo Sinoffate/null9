@@ -31,6 +31,8 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
+[Private messages](#private-messages) have a few codes of their own.
+
 ## Who runs the server
 
 `GET /about` needs no account, so that people can read it before they make one:
@@ -199,7 +201,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -293,6 +295,9 @@ call. Like a picture, the server can read it.
 - The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
   `reason` in entries about them.
 - What other people wrote stays as it is. A mention then holds an id that leads to nobody.
+- Private conversations between two people go at once, for both. In a group the person is gone at
+  once, and an empty entry takes the place of each message that some device had not fetched yet. Their
+  devices stay in the list of the group until someone's app has made the next commit.
 
 ## Servers and members
 
@@ -829,6 +834,34 @@ To share a file:
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
 
+Files in [private messages](#private-messages) work the same, with a few
+[differences](direct-message-interface.md#files).
+
+## Private messages
+
+Between two people or in a group, and never readable for the server.
+[direct-messages.md](direct-messages.md) explains how, and
+[direct-message-interface.md](direct-message-interface.md) has every request, answer, error and
+limit.
+
+- Everything is under `/me/direct`, `/me/key-packages` and `/conversations`, apart from files.
+- An app that never sends key packages, such as one of 0.4, gets none of it: no live message, no notice,
+  and nobody can write to it.
+- It needs `NULL9_CALL_SIGNING_KEY`, like calls. Without it, the answer is `503`.
+- The locked backup and calls from a conversation are not built yet.
+
+### Blocked people
+
+| Request | Answer |
+| --- | --- |
+| `GET /me/blocks` | `blocked`, a list of user ids |
+| `PUT` or `DELETE /me/blocks/{user}` | `204` |
+
+- There is one list, for private messages and [whispers](#whispers) alike. It holds for every
+  server and every device of the person, and nobody is told that they are on it.
+- `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
+  someone who can't write to a person whether that account is still there.
+
 ## Notifications
 
 | Request | Body | Needs |
@@ -878,6 +911,8 @@ kind of message, at the start and whenever it changes:
 - `notices` is everything to show now. Clear any notification that is not in it.
 - It has one entry for each channel or thread: the newest unread message there that the
   person wants to hear about. It holds at most 20, from the last day.
+- `direct` comes next to `notices` when there are
+  [private messages](direct-message-interface.md#live-updates) to show. It never has their text.
 - The server applies the settings above, and checks what the person may see each time it
   sends something.
 - Changes are sent after 3 seconds, together. A message that is read at once on another
@@ -1103,8 +1138,8 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
   [the extra connection](call-key-messages.md#the-extra-connection) to a channel that this
   device is not in. It returns `url`, `room` and `token`. It answers `409` while nobody
   there listens to this device, or when the device is in that channel's call.
-- `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, a list of user
-  ids. These hold for every server and every device of the person. A change reaches
+- `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, the list of
+  [blocked people](#blocked-people). `/me/whispers/blocked/{user}` is an older address for it. These hold for every server and every device of the person. A change reaches
   running whispers within about a second.
 - Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
   it looks as if the person were not there.
@@ -1140,6 +1175,7 @@ start from now. The server then sends:
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
+| `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
@@ -1312,7 +1348,7 @@ The server tells everyone who can see the channel, in the call or not:
 | Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person | 20, then 2 a second |
+| Messages and edits by one person, private ones too | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
@@ -1326,6 +1362,8 @@ The server tells everyone who can see the channel, in the call or not:
 | Upload tests by one person | 12 MB, then 50 KB a second |
 | Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
+| Private conversations made by one person | 20, then 1 every 5 minutes |
+| Everything else about private messages | See [their limits](direct-message-interface.md#limits) |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out
 of their account. It also means that guesses from many addresses are not stopped

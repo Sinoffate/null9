@@ -1,8 +1,8 @@
 # Direct messages
 
 How people write to each other so that only they can read it. This is the design for
-[#470](https://github.com/Sinoffate/null9/issues/470), planned for release 0.5.0. Nothing of it
-is built yet. The choices that are hard to reverse are in
+[#470](https://github.com/Sinoffate/null9/issues/470), planned for release 0.5.0. The
+server's part is built, apart from the locked backup and calls. The choices that are hard to reverse are in
 [decision 0016](decisions/0016-direct-messages-with-mls.md), and the exact messages in
 [direct-message-interface.md](direct-message-interface.md).
 

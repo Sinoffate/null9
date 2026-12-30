@@ -11,7 +11,7 @@ use super::{
     conversations::{self, Conversation, NewGroup},
     full,
     group::{Package, check_package},
-    identity, news, server_key,
+    identity, news, sent_before, server_key,
 };
 use crate::{
     App,
@@ -337,14 +337,17 @@ pub async fn approve(app: State, caller: Caller, Path(session): Path<Uuid>) -> R
     if state == DeviceState::Approved {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let (is_in_group, approved): (bool, i64) = sqlx::query_as(
+    // One that has to be put back is there with a key that it doesn't have any more.
+    let (is_in_group, approved): (bool, i64) = sqlx::query_as(concat!(
         "SELECT EXISTS (SELECT FROM direct_members m JOIN conversations c
                  ON c.id = m.conversation_id AND c.kind = 'own'
                  JOIN direct_groups g ON g.conversation_id = c.id
-                 WHERE m.session_id = $1 AND m.user_id = $2 AND NOT m.is_going),
+                 WHERE m.session_id = $1 AND m.user_id = $2 AND NOT m.is_going AND NOT ",
+        is_put_back!(),
+        "),
              (SELECT count(*) FROM direct_devices d JOIN sessions s ON s.id = d.session_id
-                 WHERE d.user_id = $2 AND d.state = 'approved' AND s.expires_at > now())",
-    )
+                 WHERE d.user_id = $2 AND d.state = 'approved' AND s.expires_at > now())"
+    ))
     .bind(session)
     .bind(caller.user_id)
     .fetch_one(&mut *tx)
@@ -364,12 +367,23 @@ pub async fn approve(app: State, caller: Caller, Path(session): Path<Uuid>) -> R
 #[derive(Deserialize)]
 pub struct Start {
     group: NewGroup,
+    nonce: Uuid,
     /// The person has none of their approved devices at hand.
     #[serde(default)]
     start_over: bool,
     password: Option<String>,
     #[serde(flatten)]
     proof: Proof,
+}
+
+/// What this device got when it sent the same thing before.
+async fn started_before(
+    db: &mut PgConnection,
+    caller: Caller,
+    nonce: Uuid,
+) -> Result<Option<(StatusCode, Json<Conversation>)>> {
+    let Some((id, _)) = sent_before(db, caller, nonce).await? else { return Ok(None) };
+    Ok(Some((StatusCode::OK, Json(conversations::load_one(db, caller, id).await?))))
 }
 
 /// Makes the own group of a person, with this device alone in it. That approves it.
@@ -380,6 +394,12 @@ pub async fn start(
 ) -> Result<(StatusCode, Json<Conversation>)> {
     server_key(&app)?;
     app.limits.direct_commit(caller.session_id)?;
+    // Before the second step, because its code works only once.
+    let mut tx = app.db.begin().await?;
+    if let Some(done) = started_before(&mut tx, caller, body.nonce).await? {
+        return Ok(done);
+    }
+    tx.rollback().await?;
     let mut tx = if body.start_over {
         let Some(password) = body.password else { return invalid("Send the password too.") };
         let change = Change { password, proof: body.proof };
@@ -392,6 +412,10 @@ pub async fn start(
         two_factor::hold(&mut tx, caller.user_id).await?;
         tx
     };
+    // Again, in case the same request came twice at once.
+    if let Some(done) = started_before(&mut tx, caller, body.nonce).await? {
+        return Ok(done);
+    }
     state_of(&mut tx, caller.user_id, caller.session_id).await?.ok_or(NOT_APPROVED)?;
     let had_others = has_approved(&mut tx, caller.user_id).await?;
     if had_others && !body.start_over {
@@ -419,7 +443,8 @@ pub async fn start(
         .await?;
     conversations::join(&mut tx, caller, id, &[(caller.user_id, true)]).await?;
     let (rules, people) = (null9_call_keys::direct::Kind::Own(caller.user_id), [caller.user_id]);
-    conversations::begin(&app, &mut tx, caller, id, rules, &people, &body.group, None).await?;
+    let (group, nonce) = (&body.group, body.nonce);
+    conversations::begin(&app, &mut tx, caller, id, rules, &people, group, nonce, None).await?;
     if had_others {
         let news = News::StartedOver { session_id: caller.session_id };
         news::tell(&mut tx, caller.user_id, news).await?;

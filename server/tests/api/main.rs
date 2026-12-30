@@ -6,6 +6,7 @@ mod away;
 mod certificates;
 mod common;
 mod deletion;
+mod direct;
 mod files;
 mod invites;
 mod join_sounds;

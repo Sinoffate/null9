@@ -19,6 +19,7 @@ use super::{
 use crate::{
     App,
     auth::Caller,
+    deletion,
     error::{Error, Result, invalid},
     extract::{Json, Path},
     keys::Bytes,
@@ -234,6 +235,7 @@ pub async fn create(
     if let Some((id, _)) = sent_before(&mut tx, caller, body.nonce).await? {
         return Ok((StatusCode::OK, Json(load_one(&mut tx, caller, id).await?)));
     }
+    deletion::hold_off(&mut tx, caller.user_id).await?;
     require_approved(&mut tx, caller).await?;
     // One at a time for each person, or two at once could both be the last that is allowed.
     // Both of a pair, or they could make it twice.
@@ -254,7 +256,7 @@ pub async fn create(
         && let Some(id) = find_pair(&mut tx, low, high).await?
     {
         // Theirs may be a request that this person now answers.
-        lock_and_return(&mut tx, caller, id).await?;
+        return_to(&app, &mut tx, caller, id).await?;
         let conversation = load_one(&mut tx, caller, id).await?;
         tx.commit().await?;
         return Ok((StatusCode::OK, Json(conversation)));
@@ -287,8 +289,7 @@ pub async fn create(
     let others: Vec<(Uuid, bool)> =
         body.user_ids.iter().map(|user| (*user, reached[user])).collect();
     join(&mut tx, caller, id, &others).await?;
-    let placed = begin(&app, &mut tx, caller, id, rules, &everyone, &body.group, None).await?;
-    remember(&mut tx, caller, body.nonce, id, placed).await?;
+    begin(&app, &mut tx, caller, id, rules, &everyone, &body.group, body.nonce, None).await?;
     let conversation = load_one(&mut tx, caller, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(conversation)))
@@ -300,10 +301,27 @@ async fn find_pair(db: &mut PgConnection, low: Uuid, high: Uuid) -> Result<Optio
 }
 
 /// Whoever starts to write to someone takes their messages too, also after they deleted the
-/// request from before.
-async fn lock_and_return(db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<()> {
+/// request from before. What came since then is gone, so their devices have to be put back.
+async fn return_to(app: &App, db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<()> {
     super::lock(db, id).await?;
-    accepted(db, caller, id).await
+    let missed = sqlx::query(
+        "INSERT INTO direct_put_back (conversation_id, session_id, number)
+         SELECT m.conversation_id, m.session_id, m.have FROM direct_members m
+         JOIN conversation_people p
+             ON p.conversation_id = m.conversation_id AND p.user_id = m.user_id
+         JOIN direct_devices d ON d.session_id = m.session_id
+         WHERE m.conversation_id = $1 AND m.user_id = $2 AND p.declined
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .execute(&mut *db)
+    .await?;
+    accepted(db, caller, id).await?;
+    if missed.rows_affected() > 0 {
+        upkeep::settle(db, server_key(app)?, id).await?;
+    }
+    Ok(())
 }
 
 pub async fn accepted(db: &mut PgConnection, caller: Caller, id: Uuid) -> Result<()> {
@@ -359,8 +377,7 @@ pub async fn join(
     Ok(())
 }
 
-/// Starts the group of a conversation, with every device of these people in it. Returns where
-/// the first entry came.
+/// Starts the group of a conversation, with every device of these people in it.
 #[allow(clippy::too_many_arguments)] // Each says something of its own.
 pub async fn begin(
     app: &App,
@@ -370,8 +387,9 @@ pub async fn begin(
     rules: Rules,
     people: &[Uuid],
     new: &NewGroup,
+    nonce: Uuid,
     asked_in: Option<Uuid>,
-) -> Result<Placed> {
+) -> Result<()> {
     let server = server_key(app)?;
     let me = identity(caller);
     let mut group = group::Group::start(server, new.group_id, me, &new.group_info.0)?;
@@ -381,7 +399,7 @@ pub async fn begin(
     let mut new_keys = false;
     if let Some(commit) = &new.commit {
         let checked = group.check(rules, me, &commit.0, welcome)?;
-        handouts::require_given(db, caller, asked_in, group.references(&checked)?).await?;
+        handouts::use_up(db, caller, asked_in, group.references(&checked)?).await?;
         let changes = group.accept(checked)?;
         added.extend(changes.added.iter().map(|new| new.person.identity));
         new_keys = changes.new_keys;
@@ -416,32 +434,33 @@ pub async fn begin(
     .bind(caller.user_id)
     .execute(&mut *db)
     .await?;
-    let placed = if let Some(commit) = &new.commit {
+    if let Some(commit) = &new.commit {
         let entry = Entry {
             kind: "commit",
             now,
             from: Some(caller),
-            nonce: None,
+            nonce: Some(nonce),
             is_quiet: true,
             data: &commit.0,
             file_ids: &[],
         };
         let placed = append(db, id, entry).await?;
         line::let_in(db, id, placed.number, &group, &added, welcome).await?;
-        placed
     } else {
-        Placed { number: 0, sent_at: OffsetDateTime::now_utc() }
-    };
+        // Nobody else is there, so there is nothing to put in the line.
+        let placed = Placed { number: 0, sent_at: OffsetDateTime::now_utc() };
+        remember(db, caller, nonce, id, placed).await?;
+    }
     if new_keys {
         line::keys_changed(db, caller, id).await?;
     }
-    news::tell_all(db, id, News::Changed { conversation_id: id }).await?;
-    Ok(placed)
+    news::tell_all(db, id, News::Changed { conversation_id: id }).await
 }
 
 #[derive(Deserialize)]
 pub struct StartGroup {
     group: NewGroup,
+    nonce: Uuid,
 }
 
 /// Gives a conversation a new group, after its last one was lost.
@@ -453,6 +472,12 @@ pub async fn start_group(
 ) -> Result<StatusCode> {
     app.limits.direct_commit(caller.session_id)?;
     let mut tx = app.db.begin().await?;
+    if let Some((conversation, _)) = sent_before(&mut tx, caller, body.nonce).await? {
+        if conversation != id {
+            return invalid("That nonce was used in another conversation.");
+        }
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let here = Locked::open(&mut tx, caller, id).await?;
     if !here.is_approved {
         return Err(NOT_APPROVED);
@@ -478,7 +503,7 @@ pub async fn start_group(
         .await?;
     let people = people_in(&mut tx, id).await?;
     let rules = here.rules(caller.user_id)?;
-    begin(&app, &mut tx, caller, id, rules, &people, &body.group, Some(id)).await?;
+    begin(&app, &mut tx, caller, id, rules, &people, &body.group, body.nonce, Some(id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -605,7 +630,8 @@ pub async fn leave(
     };
     let emptied = sqlx::query(
         "DELETE FROM conversations c WHERE c.id = $1
-             AND NOT EXISTS (SELECT FROM conversation_people p WHERE p.conversation_id = c.id)",
+             AND NOT EXISTS (SELECT FROM conversation_people p
+                 WHERE p.conversation_id = c.id AND NOT p.declined)",
     )
     .bind(id)
     .execute(&mut *tx)

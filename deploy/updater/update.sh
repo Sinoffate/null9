@@ -209,7 +209,8 @@ install() {
     phase stopped && stop_all_but_database || return 1
 
     tell working backing-up
-    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups null9 < /dev/null > "$work/database" || return 1
+    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups \
+        --exclude-table-data='direct_*' null9 < /dev/null > "$work/database" || return 1
     [ -s "$work/database" ] || return 1
     mkdir -p "$dir/backups" && chmod 700 "$dir/backups" || return 1
     cp "$work/database" "$dir/backups/before-$version.backup" || return 1
