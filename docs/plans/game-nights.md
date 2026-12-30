@@ -56,9 +56,9 @@ Null9.
 "Who's up for a game?" as a card in a text channel.
 
 - **What it does:** someone names a game, how many people they need, and "now" or a time. Others
-  press "I'm in", and can take it back. When it is full, or when the person who asked presses
-  "Start", the card gets a voice channel, and everyone who is in gets a notification with a button
-  to join it.
+  press "I'm in", and can take it back. It starts when it is full and its time has come, or when the
+  person who asked presses "Start". Then the card gets a voice channel, and everyone who is in gets
+  a notification with a button to join it.
 - **The channel** is a temporary one if the person who asked may make those. If not, they pick one
   that exists.
 - **Nobody is put into a call,** and no microphone opens, until they press the button.
@@ -84,6 +84,8 @@ Null9.
 - **What it does:** someone in a voice channel picks the number of teams and presses "Shuffle".
   They can drag people between teams before anything happens. "Split up" moves each team to a
   temporary channel of its own. "Bring everyone back" returns them.
+- **An empty team channel stays** while the call is split, so that people can come back to it. All of
+  them go once everyone is brought back, or 5 minutes after the last one got empty.
 - **Needs:** `move_members`, which exists. Someone without it can still shuffle and show the teams.
 - **Someone who shares their screen or streams** is asked first, because moving would end it.
 - **Bringing back** only moves people who are still in a team's channel. It works after a restart
@@ -96,6 +98,8 @@ Null9.
   end. It can repeat, for rounds and breaks.
 - **The server keeps only when it ends.** Each app counts down by the server's clock, in the way
   that [watching together](https://github.com/Sinoffate/null9/pull/530) measures it.
+- **When a call is split into teams,** its timer runs on in every team's channel. It ends when nobody
+  is left in the channel or its teams.
 - **Everyone in the channel can start one.** The person who started it, or someone with
   `move_members`, can stop it. Each person can turn the sound off.
 - **Left out:** talking time for each person.
