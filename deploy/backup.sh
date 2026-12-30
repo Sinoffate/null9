@@ -19,7 +19,8 @@ test=/var/lib/postgresql/data/test
 socket=/var/run/postgresql
 
 # The owner's number from settings.env, or ours if it makes no sense.
-number() { case $1 in '' | *[!0-9]* | ???????????????*) echo "$2" ;; *) echo "$1" ;; esac; }
+# Without zeros in front, which would make it octal.
+number() { case $1 in '' | *[!0-9]* | ???????????????*) echo "$2" ;; *) echo "$1" | sed 's/^0*\(.\)/\1/' ;; esac; }
 days=$(number "${NULL9_BACKUP_DAYS:-}" 7)
 weeks=$(number "${NULL9_BACKUP_WEEKS:-}" 4)
 hour=$(number "${NULL9_BACKUP_HOUR:-}" 3)
@@ -41,8 +42,9 @@ file_ids="SELECT right(id::text, 2) || '/' || id FROM files WHERE uploaded"
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 now() { date +%s; }
 get() { sed -n "s/^$1=//p" "$store/state" 2> /dev/null | tail -n 1; }
+name_form='2[0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z'
 # shellcheck disable=SC2010 # Only our own names pass.
-names() { ls "$1/backups" 2> /dev/null | grep -Ex '2[0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z'; }
+names() { ls "$1/backups" 2> /dev/null | grep -Ex "$name_form"; }
 newest() { names "$store" | tail -n 1; }
 
 # Never writes to the real database.
@@ -94,10 +96,15 @@ thin() {
 }
 sweep() {
     rm -rf "$1/backups/.new"
-    names "$1" | while read -r name; do cat "$1/backups/$name/files" || echo broken; done > /tmp/lists
-    # Without a list, nobody knows which files are still needed.
-    ! grep -qx broken /tmp/lists || return 0
-    cut -c 67- /tmp/lists | sort -u > /tmp/listed
+    # Deletes nothing unless it knows for sure what is still needed. A drive can fail for a
+    # moment, and then it looks as if there were no backups.
+    ls "$1/backups" > /tmp/names 2> /dev/null || return 0
+    grep -Ex "$name_form" /tmp/names > /tmp/ours || return 0
+    : > /tmp/lists || return 0
+    while read -r name; do
+        cat "$1/backups/$name/files" >> /tmp/lists 2> /dev/null || return 0
+    done < /tmp/ours
+    cut -c 67- /tmp/lists > /tmp/unsorted && sort -u /tmp/unsorted > /tmp/listed || return 0
     (cd "$1/files" && find . -type f) | sed 's|^\./||' | sort | comm -23 - /tmp/listed | while read -r old; do
         rm -f "$1/files/${old:?}"
     done

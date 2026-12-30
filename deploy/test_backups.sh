@@ -105,6 +105,14 @@ if [ "$(ls -A nightly/backups)" != "$(basename "$(newest nightly)")" ] || [ -e "
 fi
 echo "ok: files go with the last backup that has them"
 
+# As when a network drive fails for a moment. As root, only the container feels this.
+chmod 300 nightly/backups
+says "a folder that can't be listed" yes 'made' ./backups.sh now
+chmod 700 nightly/backups
+[ -e "$(kept_file nightly)" ] || backup_fail "the shared files are gone, because the backups could not be listed"
+echo "ok: loses no shared files"
+says "a number may start with zeros" yes 'made' in_backup -e NULL9_BACKUP_SPARE_MB=0008 backup sh /backup.sh now
+
 # None of these may leave anything behind or lose the last good backup.
 left=$(find nightly/backups nightly/files | sort)
 unharmed() { [ "$left" = "$(find nightly/backups nightly/files | sort)" ] || backup_fail "$1 changed the backups: $(find nightly)"; }
@@ -179,6 +187,11 @@ if ! cmp "$(newest nightly)/database" "$(newest "$copy")/database" || ! cmp "$(k
     backup_fail "the second folder has something else"
 fi
 private "$copy" || backup_fail "someone else could read the second folder: $(find "$copy" -ls)"
+chmod 300 "$copy/backups"
+says "a second folder that can't be listed" yes 'copied' ./backups.sh now
+chmod 700 "$copy/backups"
+[ -e "$(kept_file "$copy")" ] || backup_fail "the second folder lost its shared files, because it could not be listed"
+echo "ok: loses no shared files either"
 echo jello > "$(kept_file "$copy")"
 says "damage in the second folder is noticed" no 'second folder' ./backups.sh test
 says "and repaired" yes 'copied' ./backups.sh now
