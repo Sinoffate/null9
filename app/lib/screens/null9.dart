@@ -6,6 +6,7 @@ import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -81,19 +82,22 @@ class _Null9State extends State<Null9> {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: ListenableBuilder(
-          listenable: app,
-          child: switch (streamWindows) {
-            final windows? => StreamWindowsLayer(
-              windows: windows,
+        child: StreamerScope(
+          mode: app.streamerMode,
+          child: ListenableBuilder(
+            listenable: app,
+            child: switch (streamWindows) {
+              final windows? => StreamWindowsLayer(
+                windows: windows,
+                child: child!,
+              ),
+              null => child!,
+            },
+            builder: (_, child) => ProfileScope(
+              session: app.session,
+              motion: settings.pictureMotion,
               child: child!,
             ),
-            null => child!,
-          },
-          builder: (_, child) => ProfileScope(
-            session: app.session,
-            motion: settings.pictureMotion,
-            child: child!,
           ),
         ),
       ),

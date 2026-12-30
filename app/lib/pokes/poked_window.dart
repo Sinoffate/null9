@@ -57,6 +57,8 @@ class _PokedWindowState extends State<_PokedWindow> {
   }
 
   Future<void> _pokeBack(PokesFrom from) async {
+    // Streamer mode can take this window away meanwhile.
+    final pokes = widget.pokes;
     final isDone = await showPokeDialog(
       context,
       widget.session,
@@ -64,7 +66,7 @@ class _PokedWindowState extends State<_PokedWindow> {
       userId: from.last.userId,
       name: from.last.name,
     );
-    if (isDone) widget.pokes.remove(from.last.userId);
+    if (isDone) pokes.remove(from.last.userId);
   }
 
   void _block(PokesFrom from) {

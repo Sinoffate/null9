@@ -6,6 +6,7 @@ import '../api/null9_api.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'person_status.dart';
 import 'status_look.dart';
@@ -36,6 +37,8 @@ class OwnMenu extends StatelessWidget {
     builder: (context, _) {
       final account = session.account;
       final shows = session.showsStatuses;
+      // The sheet is outside this widget, so it has to follow the mode itself.
+      final streamer = StreamerScope.maybeOf(context);
       Widget button(VoidCallback open) => IconButton(
         tooltip: 'You',
         onPressed: open,
@@ -67,7 +70,11 @@ class OwnMenu extends StatelessWidget {
                 8 + MediaQuery.paddingOf(sheet).bottom,
               ),
               child: ListenableBuilder(
-                listenable: Listenable.merge([session, session.liveStatus]),
+                listenable: Listenable.merge([
+                  session,
+                  session.liveStatus,
+                  streamer,
+                ]),
                 builder: (_, _) => Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,7 +98,9 @@ class OwnMenu extends StatelessWidget {
     final account = session.account;
     final palette = context.palette;
     final muted = TextStyle(fontSize: 13, color: palette.muted);
-    final where = '${account.username} on ${session.address}';
+    final where = StreamerScope.hidesDetails(context)
+        ? 'Streamer mode hides the rest'
+        : '${account.username} on ${session.address}';
     final signOut = MenuRow(
       icon: Icons.logout,
       text: 'Sign out',
@@ -232,7 +241,7 @@ class OwnMenu extends StatelessWidget {
                       maxWidth: isPhone ? double.infinity : 200,
                     ),
                     child: Text(
-                      status.line,
+                      StreamerScope.safeText(context, status.line),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

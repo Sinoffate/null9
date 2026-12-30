@@ -162,10 +162,9 @@ class Nvenc : public Encoder {
   };
 
   void Configure(const Wanted& wanted, int preset) {
-    const auto asked = AskPreset(nv_, encoder_, preset, &config_);
+    const auto asked = AskPreset(nv_, encoder_, wanted.format, preset, &config_);
     CheckNv(asked, "NvEncGetEncodePresetConfigEx");
-    Fill(wanted.width, wanted.height, wanted.frame_rate, wanted.kbps, preset, &settings_,
-         &config_);
+    Fill(wanted, preset, &settings_, &config_);
     settings_.enableEncodeAsync = 1;
     CheckNv(nv_.nvEncInitializeEncoder(encoder_, &settings_), "NvEncInitializeEncoder");
   }

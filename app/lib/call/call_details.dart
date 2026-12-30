@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 
 /// How the voice of a call does on its way between this device and the media server. All of
-/// it comes from this device, so nobody else hears of it. It holds no addresses.
+/// it comes from this device, and holds no addresses. The ping and the lost parts also go to
+/// the owner and administrators of the server: see `ConnectionNews`.
 @immutable
 class CallDetails {
   const CallDetails({
