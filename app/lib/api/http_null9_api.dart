@@ -14,6 +14,8 @@ import '../permissions/permission_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -814,6 +816,21 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/messages',
+      body: {'roll': dice, 'nonce': nonce, 'thread_root_id': ?threadRootId},
+    ),
+    Message.fromJson,
+  );
+
+  @override
   Future<Message> edit(String messageId, String body) => readAnswer(
     _ask('PATCH', '/messages/$messageId', body: {'body': body}),
     Message.fromJson,
@@ -1009,6 +1026,45 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
+
+  @override
+  Future<TableDetails> table(String channelId) =>
+      readAnswer(_ask('GET', '/channels/$channelId/table'), readTable);
+
+  @override
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/table/rolls',
+      body: {'dice': dice, if (hidden) 'hidden': true},
+    ),
+    DiceRoll.fromJson,
+  );
+
+  @override
+  Future<void> setGameMaster(String channelId, {required bool on}) =>
+      _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/table/game-master');
+
+  @override
+  Future<TurnList> setTurns(String channelId, TurnList turns) => readAnswer(
+    _ask('PUT', '/channels/$channelId/table/turns', body: turns.toJson()),
+    TurnList.fromJson,
+  );
+
+  @override
+  Future<TurnList> nextTurn(String channelId, {required int revision}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/channels/$channelId/table/turns/next',
+          body: {'revision': revision},
+        ),
+        TurnList.fromJson,
+      );
 
   @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>

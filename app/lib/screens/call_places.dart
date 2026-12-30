@@ -24,6 +24,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.openTable,
     this.sheet,
     required super.child,
   });
@@ -53,6 +54,9 @@ class CallPlaces extends InheritedWidget {
 
   /// What a phone opens above the call panel. Null in a window of its own.
   final PhoneSheet? sheet;
+
+  /// Shows the dice and the list of turns.
+  final VoidCallback openTable;
 
   static CallPlaces? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>();
@@ -91,6 +95,7 @@ Future<void> showCallWindow(
           leave(() => places.watch(channelId, userId)),
       openWatched: () => leave(places.openWatched),
       openStream: (id) => leave(() => places.openStream(id)),
+      openTable: () => leave(places.openTable),
       child: window,
     ),
   );
@@ -188,6 +193,7 @@ class CallWindow extends StatelessWidget {
                   onWatch: places.openWatched,
                   isPhone: true,
                   isCallOpen: false,
+                  hasActivities: false,
                 ),
               ),
             ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call_activities/call_activities.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../cameras/camera_signs.dart';
@@ -22,6 +24,8 @@ import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../tabletop/call_table.dart';
+import '../tabletop/table_parts.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
@@ -417,12 +421,14 @@ class CallBar extends StatelessWidget {
     this.onSoundboard,
     this.soundboardKey,
     this.whispers,
+    this.table,
     this.isPhone = false,
     this.isTyping = false,
     this.isLow = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.hasActivities = true,
   });
 
   final Session session;
@@ -441,6 +447,9 @@ class CallBar extends StatelessWidget {
 
   /// Null on a phone.
   final Whispers? whispers;
+
+  /// The dice and turns of the call.
+  final CallTable? table;
 
   /// Shows what this person watches.
   final VoidCallback onWatch;
@@ -462,6 +471,9 @@ class CallBar extends StatelessWidget {
 
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
+
+  /// Whether "More" leads to the activities. False where the page of the call has a button.
+  final bool hasActivities;
 
   /// Who shares a screen in this person's own call that they don't watch yet.
   String? _nextShare(Channel channel) {
@@ -509,6 +521,7 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        table,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -557,8 +570,11 @@ class CallBar extends StatelessWidget {
             isIn && calls.canRecord && recordings.own == null;
         final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
         final openCamera = isPhone && !isCallOpen ? actions.camera : null;
+        final offersActivities =
+            hasActivities && activitiesOf(session).isNotEmpty;
         final more =
             openCamera == null &&
+                !offersActivities &&
                 togglePriority == null &&
                 openSoundboard == null &&
                 !mayAskToRecord &&
@@ -567,6 +583,9 @@ class CallBar extends StatelessWidget {
             : _MoreButton(
                 isPriority: priority.isOn,
                 togglePriority: togglePriority,
+                openActivities: offersActivities
+                    ? () => unawaited(showActivities(context, session))
+                    : null,
                 openSoundboard: openSoundboard,
                 soundboardKey: soundboardKey,
                 openWhispers: hasWhispers ? () => showWhoHears(context) : null,
@@ -709,6 +728,8 @@ class CallBar extends StatelessWidget {
         final next = _nextShare(channel);
         // Only what is there, because each one takes room.
         final shares = [
+          if (table case final table? when table.isOn && table.isMyTurn)
+            MyTurnPanel(table: table),
           if (next != null)
             FilledButton.icon(
               onPressed: () => CallPlaces.of(context).watch(channel.id, next),
@@ -937,6 +958,7 @@ class _MoreButton extends StatelessWidget {
   const _MoreButton({
     required this.isPriority,
     required this.togglePriority,
+    required this.openActivities,
     required this.openSoundboard,
     required this.soundboardKey,
     required this.openWhispers,
@@ -947,6 +969,7 @@ class _MoreButton extends StatelessWidget {
 
   final bool isPriority;
   final VoidCallback? togglePriority;
+  final VoidCallback? openActivities;
   final VoidCallback? openSoundboard;
   final String? soundboardKey;
   final VoidCallback? openWhispers;
@@ -968,6 +991,12 @@ class _MoreButton extends StatelessWidget {
             leadingIcon: const Icon(Icons.videocam_outlined),
             onPressed: open,
             child: const Text('Camera'),
+          ),
+        if (openActivities case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.sports_esports_outlined),
+            onPressed: open,
+            child: const Text('Activities'),
           ),
         if (openSoundboard case final open?)
           MenuItemButton(

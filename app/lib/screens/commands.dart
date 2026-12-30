@@ -325,6 +325,15 @@ List<Command> commandsFor(
     }
   }
 
+  Future<Said> roll(String dice) async {
+    try {
+      await session.timeline!.roll(dice);
+      return _did('Rolled in ${session.channel!.name}.');
+    } on ApiException catch (error) {
+      return _cannot(error.message);
+    }
+  }
+
   final own = session.account.status;
   Command status(String name, Availability one, String about, String words) =>
       Command(
@@ -532,6 +541,23 @@ List<Command> commandsFor(
         'Open or close your soundboard',
         () => isIn ? go(soundboard, '') : _cannot(outside),
         isOffered: isIn,
+      ),
+    if (session.rollsInText &&
+        session.timeline != null &&
+        (session.channel?.may('send_messages') ?? false))
+      Command.about(
+        'roll',
+        'dice',
+        'Roll dice for everyone in the channel, such as 2d6+3',
+        (typed) => [
+          Suggestion(
+            '/roll $typed',
+            typed.isEmpty ? 'Such as /roll 2d6+3' : 'Roll $typed',
+            () => typed.isEmpty
+                ? _cannot('Type the dice after /roll, such as 2d6+3.')
+                : roll(typed.trim()),
+          ),
+        ],
       ),
     if (session.showsStatuses) ...[
       status(

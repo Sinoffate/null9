@@ -64,6 +64,9 @@ class Timeline extends ChangeNotifier {
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
 
+  /// Why the server did not roll the dice in [draft].
+  final rollProblem = ValueNotifier<String?>(null);
+
   /// The voice message that someone records here, until it is sent or thrown away.
   final voiceDraft = ValueNotifier<VoiceDraft?>(null);
 
@@ -270,6 +273,32 @@ class Timeline extends ChangeNotifier {
     _pending.add(PendingMessage(body, files: files));
     notifyListeners();
     return sendWaiting();
+  }
+
+  /// The dice that this person asked for last, until the server has rolled them.
+  ({String dice, String nonce})? _asked;
+
+  /// Has the server roll [dice] in a message. Throws an [ApiException] if it did not. The same
+  /// dice again then ask for the same roll, because only the answer may have been lost.
+  Future<void> roll(String dice) async {
+    final asked = _asked = _asked?.dice == dice
+        ? _asked!
+        : (dice: dice, nonce: randomId());
+    try {
+      final sent = await _api.sendRoll(
+        channelId,
+        dice: dice,
+        nonce: asked.nonce,
+        threadRootId: root?.id,
+      );
+      if (_asked == asked) _asked = null;
+      if (_isDisposed) return;
+      apply(sent);
+      if (root != null) noteReply(sent);
+    } on ApiException catch (error) {
+      if (!error.isPassing && _asked == asked) _asked = null;
+      rethrow;
+    }
   }
 
   Future<void> retry(PendingMessage message) {

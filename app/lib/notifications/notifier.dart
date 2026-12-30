@@ -297,6 +297,23 @@ class Notifier {
 
   Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
+  static const _turnId = -4;
+
+  /// Says that it is this person's turn at the table of their call.
+  Future<void> yourTurn() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _turnId,
+        title: 'It is your turn',
+        body: 'Open Null9 to see the table.',
+        // There is nothing about anyone in it.
+        isPrivate: false,
+      ),
+    ),
+  );
+
+  Future<void> clearYourTurn() => _inOrder(() => _system.clear(_turnId));
+
   static const _pokeId = -3;
 
   /// Says that [name] poked this person. The newest poke replaces the one before.

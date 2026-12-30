@@ -16,6 +16,7 @@ import '../reactions/reaction_row.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
+import '../tabletop/roll_card.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
 import 'mentions.dart';
@@ -303,6 +304,11 @@ class MessageContent extends StatelessWidget {
         Text(
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
+        )
+      else if (message.roll case final roll? when session.triesLater)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: RollCard(roll: roll, name: session.nameOf(message.authorId)),
         )
       else if (message.body.isNotEmpty)
         ReadableWidth(

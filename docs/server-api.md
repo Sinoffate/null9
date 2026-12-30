@@ -1504,7 +1504,7 @@ While a priority speaker talks, each app plays the others more quietly for its o
 ### Dice and turns
 
 For playing at a table together: dice that everyone in the call sees, a game master with rolls
-that only they see, and whose turn it is. The app does not use this yet.
+that only they see, and whose turn it is.
 
 | Request | Body | Needs, besides this device in the call |
 | --- | --- | --- |

@@ -175,6 +175,24 @@ void main() {
     },
   );
 
+  test(
+    'an own turn is told without names, to someone who looks away',
+    () async {
+      await connect();
+      await notifications.myTurn(isIt: true);
+      // It stands in the panel of the call.
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.myTurn(isIt: true);
+      expect(system.visible.values.single.title, 'It is your turn');
+      await notifications.myTurn(isIt: false);
+      expect(system.visible, isEmpty);
+      await notifications.store.setDoNotDisturb(true);
+      await notifications.myTurn(isIt: true);
+      expect(system.visible, isEmpty);
+    },
+  );
+
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();
     await arrive('nothing special');

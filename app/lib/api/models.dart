@@ -9,6 +9,7 @@ import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
+import '../tabletop/dice.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -184,6 +185,7 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasDice = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -217,6 +219,7 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasDice = json['has_dice'] as bool? ?? false,
       super.fromJson();
 
   final String? ownerId;
@@ -307,6 +310,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether the server is new enough to roll dice and keep a list of turns.
+  final bool hasDice;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -358,6 +364,7 @@ class ServerDetails extends ServerSummary {
     knowsSeerr: knowsSeerr,
     hasPermissionParts: hasPermissionParts,
     limits: limits,
+    hasDice: hasDice,
   );
 }
 
@@ -943,6 +950,7 @@ class Message {
     this.isStream = false,
     this.streamEndedAt,
     this.emoji = const {},
+    this.roll,
   });
 
   Message.fromJson(Json json)
@@ -966,6 +974,14 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      roll = switch (json['roll']) {
+        final Json roll => DiceRoll.fromJson(
+          roll,
+          id: json['id'] as String,
+          userId: json['author_id'] as String,
+        ),
+        _ => null,
+      },
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
         _ => const {},
@@ -1011,6 +1027,9 @@ class Message {
   /// when this was sent.
   final Map<String, String> emoji;
 
+  /// The dice that the server rolled for it. [body] says the same in words.
+  final DiceRoll? roll;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1037,6 +1056,7 @@ class Message {
       isStream: isStream,
       streamEndedAt: streamEndedAt,
       emoji: emoji,
+      roll: roll,
     );
   }
 }

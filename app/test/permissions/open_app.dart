@@ -102,6 +102,7 @@ ServerDetails serverWith({
   knowsSeerr: knowsSeerr,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasDice: true,
   id: 's1',
   name: name,
   screenLimits: screenLimits,

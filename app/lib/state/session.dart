@@ -328,6 +328,8 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _tableNews = StreamController<LiveTable>.broadcast();
+  final _tableMisses = StreamController<void>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -414,6 +416,12 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// The dice and turns of the call that this device is in.
+  Stream<LiveTable> get tableNews => _tableNews.stream;
+
+  /// Tells when something of [tableNews] may have been missed.
+  Stream<void> get tableMisses => _tableMisses.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -983,6 +991,7 @@ class Session extends ChangeNotifier {
         _activity?.reconnected();
         _idleNews?.reconnected();
         _callConnections.add(null);
+        _tableMisses.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
       case LiveCall(:final message):
@@ -1001,6 +1010,7 @@ class Session extends ChangeNotifier {
         _missEmoji(serverId);
         streams.miss(serverId);
         channelPeople.changed();
+        if (serverId == _callServerId) _tableMisses.add(null);
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
@@ -1053,6 +1063,8 @@ class Session extends ChangeNotifier {
         }
       case LiveTyping():
         typing.onNews(update);
+      case LiveTable():
+        _tableNews.add(update);
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
@@ -1804,6 +1816,12 @@ class Session extends ChangeNotifier {
   String? nameInCallOf(String channelId) =>
       _channel(_details[_callServerId], channelId)?.name;
 
+  /// Whether `/roll` rolls dice in the channels of the server on screen.
+  bool get rollsInText => triesLater && (server?.hasDice ?? false);
+
+  /// The server of that call.
+  ServerDetails? get callServer => _details[_callServerId];
+
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
   /// Whether the server of the call lets people record it.
@@ -2537,6 +2555,8 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _tableNews,
+      _tableMisses,
       _callDisconnections,
       _watchMessages,
       _watchConnections,

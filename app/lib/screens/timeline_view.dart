@@ -17,6 +17,7 @@ import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
+import '../tabletop/dice.dart';
 import '../theme/palette.dart';
 import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_player.dart';
@@ -112,6 +113,7 @@ class _TimelineViewState extends State<TimelineView>
       server?.permissions,
       server?.roles,
       _session.emojiIn(widget.channel.id),
+      _session.triesLater,
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
@@ -356,7 +358,7 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
       ),
-      onEdit: isMine ? () => _edit(message) : null,
+      onEdit: isMine && message.roll == null ? () => _edit(message) : null,
       onDelete: isMine || widget.channel.may('manage_messages')
           ? () => _delete(message)
           : null,
@@ -775,12 +777,41 @@ bool sendWritten(
       tooLong(text) > 0) {
     return false;
   }
+  if (rollIn(text) case final dice? when session.rollsInText) {
+    unawaited(_rollWritten(session, timeline, field, dice));
+    return true;
+  }
   field.clear();
   session.typing.stopped(timeline);
   timeline.draftFiles.value = const [];
   final body = writeMentions(text, session.members);
   unawaited(timeline.send(body, files: files));
   return true;
+}
+
+/// What is written stays until the dice have fallen, so that a mistake can be put right.
+Future<void> _rollWritten(
+  Session session,
+  Timeline timeline,
+  TextEditingController field,
+  String dice,
+) async {
+  if (timeline.draftFiles.value.isNotEmpty) {
+    timeline.rollProblem.value = 'A roll has no files. Take them off first.';
+    return;
+  }
+  final written = field.text;
+  timeline.rollProblem.value = null;
+  try {
+    await timeline.roll(dice);
+  } on ApiException catch (error) {
+    timeline.rollProblem.value = error.message;
+    return;
+  }
+  // The channel may be closed by now.
+  if (timeline.draft != written) return;
+  field.clear();
+  session.typing.stopped(timeline);
 }
 
 /// How many characters [text] is over the server's limit.
@@ -866,7 +897,7 @@ class Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, files]),
+      listenable: Listenable.merge([controller, files, timeline?.rollProblem]),
       builder: (context, _) {
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
@@ -875,6 +906,8 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
+            if (timeline?.rollProblem.value case final problem?)
+              Problem(problem),
             if (over > 0) Problem('$over characters too long to send.'),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
@@ -895,7 +928,10 @@ class Composer extends StatelessWidget {
                   child: TextField(
                     controller: controller,
                     focusNode: focusNode,
-                    onChanged: onTyped,
+                    onChanged: (text) {
+                      timeline?.rollProblem.value = null;
+                      onTyped(text);
+                    },
                     autofocus: takesFocus && hasKeyboard,
                     minLines: 1,
                     maxLines: 8,

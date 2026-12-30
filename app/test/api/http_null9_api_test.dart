@@ -943,6 +943,69 @@ void main() {
     );
   });
 
+  test('rolls dice and keeps the turns of a call', () async {
+    const list = {
+      'revision': 5,
+      'round': 1,
+      'current': 't1',
+      'turns': [
+        {'id': 't1', 'name': 'Tess', 'user_id': 'u1'},
+      ],
+    };
+    final roll = {
+      'id': 'r1',
+      'user_id': 'u1',
+      'rolled_at': '2026-12-30T12:00:00Z',
+      'dice': '1d6+2',
+      'what_for': '',
+      'rolled': [
+        {
+          'sides': 6,
+          'faces': [4],
+          'minus': false,
+        },
+      ],
+      'total': 6,
+      'hidden': false,
+    };
+    answer = (request, _) => switch (request.uri.pathSegments.last) {
+      'table' => reply(request, 200, {
+        'game_master': 'u2',
+        ...list,
+        'rolls': [roll],
+      }),
+      'rolls' => reply(request, 201, roll),
+      'game-master' => reply(request, 204),
+      _ => reply(request, 200, list),
+    };
+    final table = await api.table('c1');
+    expect(table.gameMaster, 'u2');
+    expect(table.turns.toJson(), list);
+    expect(table.rolls.single.added, 2);
+    expect((await api.rollDice('c1', '1d6+2')).total, 6);
+    await api.rollDice('c1', '1d6', hidden: true);
+    await api.setGameMaster('c1', on: true);
+    await api.setGameMaster('c1', on: false);
+    await api.setTurns('c1', table.turns.restarted());
+    expect((await api.nextTurn('c1', revision: 5)).revision, 5);
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('GET', '/api/v1/channels/c1/table', 'null'),
+        ('POST', '/api/v1/channels/c1/table/rolls', '{dice: 1d6+2}'),
+        (
+          'POST',
+          '/api/v1/channels/c1/table/rolls',
+          '{dice: 1d6, hidden: true}',
+        ),
+        ('PUT', '/api/v1/channels/c1/table/game-master', 'null'),
+        ('DELETE', '/api/v1/channels/c1/table/game-master', 'null'),
+        ('PUT', '/api/v1/channels/c1/table/turns', '$list'),
+        ('POST', '/api/v1/channels/c1/table/turns/next', '{revision: 5}'),
+      ],
+    );
+  });
+
   test('passes on what the server says is wrong', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {'code': 'forbidden', 'message': 'Not allowed here.'},

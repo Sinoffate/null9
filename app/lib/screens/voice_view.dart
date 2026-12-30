@@ -8,6 +8,7 @@ import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
+import '../call_activities/call_activities.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
@@ -20,6 +21,8 @@ import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
+import '../tabletop/call_table.dart';
+import '../tabletop/table_parts.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show CallActions, canShare;
@@ -43,6 +46,8 @@ class VoiceView extends StatelessWidget {
     required this.priority,
     required this.recordings,
     required this.onShowCameras,
+    this.table,
+    this.onTable,
     this.isPhone = false,
   });
 
@@ -55,6 +60,12 @@ class VoiceView extends StatelessWidget {
   /// Receives cameras that wait on mobile data.
   final VoidCallback onShowCameras;
 
+  /// The dice and turns of the call that this device is in.
+  final CallTable? table;
+
+  /// Opens them. Null while they are open.
+  final VoidCallback? onTable;
+
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
 
@@ -64,6 +75,7 @@ class VoiceView extends StatelessWidget {
       session.calls.state,
       session.calls.cameras,
       recordings,
+      table,
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
@@ -74,6 +86,8 @@ class VoiceView extends StatelessWidget {
             priority: priority,
             recordings: recordings,
             onShowCameras: onShowCameras,
+            table: table,
+            onTable: onTable,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -204,6 +218,8 @@ class _InCall extends StatefulWidget {
     required this.priority,
     required this.recordings,
     required this.onShowCameras,
+    required this.table,
+    required this.onTable,
     required this.isPhone,
   });
 
@@ -214,6 +230,8 @@ class _InCall extends StatefulWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final VoidCallback onShowCameras;
+  final CallTable? table;
+  final VoidCallback? onTable;
   final bool isPhone;
 
   @override
@@ -414,6 +432,22 @@ class _InCallState extends State<_InCall> {
         )
       : StreamPicture(source: CallShareSource(session.calls, share));
 
+  /// The devices and details of the call in one line, for when no button to talk is below.
+  Widget _below(List<Widget> about) => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      Expanded(
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: about.reversed.toList(),
+        ),
+      ),
+      if (!isPhone) ActivitiesButton(session: session),
+    ],
+  );
+
   Widget _person(CallPerson person, {bool isTile = false}) => _Person(
     key: ValueKey(person.id),
     session: session,
@@ -499,14 +533,12 @@ class _InCallState extends State<_InCall> {
                   '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
                   '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
             ),
+          if (widget.table case final table?
+              when table.isOn && table.turns.current != null)
+            TurnSign(table: table, onOpen: widget.onTable),
           if (cameras.isNotEmpty) ...[
             Expanded(child: _cameraRoom(context, cameras, above: blocked)),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: about.reversed.toList(),
-            ),
+            _below(about),
           ] else if (voice.usesButton) ...[
             for (final share in state.shares)
               Expanded(flex: 3, child: _picture(share)),
@@ -527,6 +559,7 @@ class _InCallState extends State<_InCall> {
                       spacing: 12,
                       children: [
                         ...about,
+                        if (!isPhone) ActivitiesButton(session: session),
                         if (hasLargeText(context)) TalkModeSwitch(voice: voice),
                       ],
                     ),
@@ -549,12 +582,7 @@ class _InCallState extends State<_InCall> {
                           _person(state.people[index], isTile: isTile),
                     ),
             ),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: about.reversed.toList(),
-            ),
+            _below(about),
           ],
           if (voice.usesButton) ...[
             TalkButton(

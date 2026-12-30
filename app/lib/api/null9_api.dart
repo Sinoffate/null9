@@ -9,6 +9,8 @@ import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -245,6 +247,14 @@ abstract interface class Null9Api implements FileSource {
     String? threadRootId,
     List<String> fileIds,
   });
+
+  /// Sends what the server rolls for [dice]. The same [nonce] again rolls nothing new.
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
@@ -294,6 +304,23 @@ abstract interface class Null9Api implements FileSource {
 
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
+
+  /// The dice, the game master and the list of turns of the call that this device is in.
+  Future<TableDetails> table(String channelId);
+
+  /// The server rolls. With [hidden], only this person sees it, who has to be the game master.
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  });
+
+  /// Makes this person the game master, or ends the part of whoever is.
+  Future<void> setGameMaster(String channelId, {required bool on});
+
+  /// Fails with [ApiProblem.conflict] if the list is not a change of the newest one.
+  Future<TurnList> setTurns(String channelId, TurnList turns);
+  Future<TurnList> nextTurn(String channelId, {required int revision});
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
