@@ -18,6 +18,13 @@ says() {
     fi
     echo "ok: $what"
 }
+# Some versions of Docker Compose, such as 2.38, can't wait for a part without a health check,
+# which backup-check is.
+start_again() {
+    if ! docker compose up -d 2>/dev/null || ! docker compose up -d --wait server livekit caddy 2>/dev/null; then
+        backup_fail "the server does not start again"
+    fi
+}
 part() { docker compose ps -q "$1"; }
 # Arch Linux has no cmp until something installs it.
 same() { [ -s "$1" ] && [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
@@ -44,6 +51,7 @@ until ./backups.sh status | grep -q 'Last test.*: it works'; do
     sleep 1
 done
 echo "ok: the first backup is made and tested at once"
+docker compose logs backup | grep -Eq 'made 2[0-9-]+T[0-9]+Z' || backup_fail "the log does not name the backups"
 
 for name in backup backup-check; do
     seen=$(docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.Config.User}}' "$(part "$name")")
@@ -129,7 +137,7 @@ docker compose stop database 2>/dev/null
 says "a missing database is noticed" no 'database' ./backups.sh now
 unharmed "a missing database"
 says "the status says so" yes 'Last try.*database' ./backups.sh status
-docker compose up -d --wait 2>/dev/null
+start_again
 
 backup=$(newest nightly)
 real=$(docker compose exec -T database psql -qAtU postgres -c 'SELECT datname FROM pg_database ORDER BY 1')
@@ -182,7 +190,13 @@ if ./backups.sh on --copy-to "$work/nowhere" >/dev/null 2>&1 || ./backups.sh on 
     ./backups.sh on --copy-to "$PWD/nightly" >/dev/null 2>&1; then
     backup_fail "backups.sh took a second folder that makes no sense"
 fi
-says "a second folder on the same disk gets a warning" yes 'same disk' ./backups.sh on --copy-to "$copy"
+# On some machines, the folder for the test is on another disk already.
+if [ "$(stat -c %d "$copy")" = "$(stat -c %d nightly)" ]; then
+    says "a second folder on the same disk gets a warning" yes 'same disk' ./backups.sh on --copy-to "$copy"
+else
+    says "a second folder on another disk gets no warning" yes '^On' ./backups.sh on --copy-to "$copy"
+    if echo "$said" | grep -q 'same disk'; then backup_fail "a warning about the same disk, for another one"; fi
+fi
 copy=$copy/null9-backups
 says "a backup goes to the second folder too" yes 'copied' ./backups.sh now
 if ! same "$(newest nightly)/database" "$(newest "$copy")/database" || ! same "$(kept_file "$copy")" "$(kept_file .)"; then
@@ -205,7 +219,7 @@ says "a second folder that is not there is noticed" no 'second folder' ./backups
 mv "$work/marker" "$copy/null9-backups"
 
 ./setup.sh localhost >/dev/null < /dev/null
-docker compose up -d --wait 2>/dev/null
+start_again
 in_backup backup test -e /copy/null9-backups || backup_fail "setup.sh turned the backups off"
 echo "ok: running setup again keeps the backups on"
 

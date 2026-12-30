@@ -101,8 +101,8 @@ sweep() {
     ls "$1/backups" > /tmp/names 2> /dev/null || return 0
     grep -Ex "$name_form" /tmp/names > /tmp/ours || return 0
     : > /tmp/lists || return 0
-    while read -r name; do
-        cat "$1/backups/$name/files" >> /tmp/lists 2> /dev/null || return 0
+    while read -r one; do
+        cat "$1/backups/$one/files" >> /tmp/lists 2> /dev/null || return 0
     done < /tmp/ours
     cut -c 67- /tmp/lists > /tmp/unsorted && sort -u /tmp/unsorted > /tmp/listed || return 0
     (cd "$1/files" && find . -type f) | sed 's|^\./||' | sort | comm -23 - /tmp/listed | while read -r old; do
