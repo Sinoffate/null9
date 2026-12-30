@@ -162,7 +162,7 @@ void main() {
     (tester) async {
       await open(tester);
       final look = settings.look;
-      await tester.ensureVisible(find.text('Show role colors'));
+      await findOnLook(tester, find.text('Show role colors'));
       await tapOn(tester, find.text('Show role colors'));
       expect(settings.showsRoleColours, isFalse);
       await tester.ensureVisible(
@@ -202,7 +202,7 @@ void main() {
   ) async {
     await open(tester);
     Future<void> pick(String text) async {
-      await tester.ensureVisible(find.text(text));
+      await findOnLook(tester, find.text(text));
       await tester.runAsync(() async {
         await tester.tap(find.text(text));
         // The picture is drawn and packed outside of the test's own clock.
