@@ -49,6 +49,10 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # For one run only.
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,18 +65,22 @@ jobs:
           exit $LASTEXITCODE
       - name: Scan for viruses
         run: scripts/scan_for_viruses.ps1 out/Release/null9-decode.exe, out/Release/hw-watch-test.exe
-      # For one run only: what people have now.
-      - name: Scan the newest test version
-        if: always()
+      # For one run only: the very files that a computer objected to.
+      - name: Scan earlier builds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = gh release list -R $env:GITHUB_REPOSITORY --limit 40 --json tagName --jq '[.[]|select(.tagName|startswith("webrtc-")|not)][0].tagName'
-          gh release download $tag -R $env:GITHUB_REPOSITORY -p '*windows*.exe' -D newest
-          $setup = (Get-ChildItem newest -Filter *.exe)[0].FullName
-          Write-Host $tag $setup
-          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/DIR=$PWD\app-now" -Wait
-          scripts/scan_for_viruses.ps1 newest, app-now
+          foreach ($run in 52732151124, 52728444848, 52076924749, 52077241566, 52078353371, 52079730469, 52082063242) {
+            gh run download $run -R $env:GITHUB_REPOSITORY -p 'hw-*-test' -D "earlier/$run"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $found = 0
+          foreach ($file in Get-ChildItem earlier -Recurse -File) {
+            pwsh -File scripts/scan_for_viruses.ps1 $file.FullName
+            if ($LASTEXITCODE) { $found++; Write-Host "FLAGGED $file" }
+          }
+          Write-Host "$found flagged"
+          if ($found) { exit 1 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hw-watch-test
