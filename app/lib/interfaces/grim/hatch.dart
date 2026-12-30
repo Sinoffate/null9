@@ -118,6 +118,9 @@ class HatchState extends State<Hatch> {
   @override
   Widget build(BuildContext context) {
     final isOver = _hasDuck || _isMended;
+    // On a phone held sideways, the words stand on one line.
+    final isLow = MediaQuery.sizeOf(context).height < 480;
+    final how = Text(widget.module.how, style: GrimFonts.textStyle(17));
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
       child: GrimPanel(
@@ -125,96 +128,107 @@ class HatchState extends State<Hatch> {
         label: widget.module.repair,
         padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
         child: LayoutBuilder(
-          builder: (context, box) => MediaQuery.withClampedTextScaling(
-            // The game keeps some room next to the words about it.
-            maxScaleFactor: box.maxHeight < 500 ? 1.15 : 1.6,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 6,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    widget.module.repair,
-                    style: GrimFonts.titleStyle(box.maxHeight < 500 ? 26 : 34),
-                  ),
-                ),
-                Text(widget.module.how, style: GrimFonts.textStyle(17)),
-                _news(context),
-                Expanded(
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      ExcludeFocus(
-                        excluding: isOver,
-                        child: ExcludeSemantics(
+          builder: (context, box) {
+            final title = Semantics(
+              header: true,
+              child: Text(
+                widget.module.repair,
+                style: GrimFonts.titleStyle(box.maxHeight < 500 ? 26 : 34),
+              ),
+            );
+            return MediaQuery.withClampedTextScaling(
+              // The game keeps some room next to the words about it.
+              maxScaleFactor: box.maxHeight < 500 ? 1.15 : 1.6,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: [
+                  if (isLow)
+                    Wrap(
+                      spacing: 14,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [title, how],
+                    )
+                  else ...[
+                    title,
+                    how,
+                  ],
+                  _news(context),
+                  Expanded(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        ExcludeFocus(
                           excluding: isOver,
-                          child: IgnorePointer(
-                            ignoring: isOver,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: MediaQuery.withNoTextScaling(
-                                child: RepairGame(game, isOver: isOver),
+                          child: ExcludeSemantics(
+                            excluding: isOver,
+                            child: IgnorePointer(
+                              ignoring: isOver,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: MediaQuery.withNoTextScaling(
+                                  child: RepairGame(game, isOver: isOver),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      if (_isMended) const _Stamp(),
-                    ],
+                        if (_isMended) const _Stamp(),
+                      ],
+                    ),
                   ),
-                ),
-                ListenableBuilder(
-                  listenable: game,
-                  builder: (context, _) {
-                    final note = _hasDuck && !_isMended
-                        ? 'The duck is on it. It asks you not to watch.'
-                        : _isMended
-                        ? 'It holds. For now.'
-                        : game.note;
-                    final tune = switch (game) {
-                      final OrganTune organ when organ.isPlaying && !isOver =>
-                        ' The tune is ${organ.tuneInWords}.',
-                      _ => '',
-                    };
-                    return Semantics(
-                      liveRegion: true,
-                      label: '$note$tune',
-                      excludeSemantics: true,
-                      child: Text(
-                        note.isEmpty ? ' ' : note,
-                        style: GrimFonts.textStyle(
-                          18,
-                          color: const Color(0xFFF3CF78),
+                  ListenableBuilder(
+                    listenable: game,
+                    builder: (context, _) {
+                      final note = _hasDuck && !_isMended
+                          ? 'The duck is on it. It asks you not to watch.'
+                          : _isMended
+                          ? 'It holds. For now.'
+                          : game.note;
+                      final tune = switch (game) {
+                        final OrganTune organ when organ.isPlaying && !isOver =>
+                          ' The tune is ${organ.tuneInWords}.',
+                        _ => '',
+                      };
+                      return Semantics(
+                        liveRegion: true,
+                        label: '$note$tune',
+                        excludeSemantics: true,
+                        child: Text(
+                          note.isEmpty ? ' ' : note,
+                          style: GrimFonts.textStyle(
+                            18,
+                            color: const Color(0xFFF3CF78),
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 10,
-                    children: [
-                      if (!_isMended)
+                      );
+                    },
+                  ),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        if (!_isMended)
+                          _button(
+                            'Let the duck fix it',
+                            const Color(0xFF2E2418),
+                            _callDuck,
+                          ),
                         _button(
-                          'Let the duck fix it',
-                          const Color(0xFF2E2418),
-                          _callDuck,
+                          _isMended
+                              ? 'Close the hatch'
+                              : 'Close the hatch, leave it broken',
+                          const Color(0xFF1B1512),
+                          _close,
                         ),
-                      _button(
-                        _isMended
-                            ? 'Close the hatch'
-                            : 'Close the hatch, leave it broken',
-                        const Color(0xFF1B1512),
-                        _close,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

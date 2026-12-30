@@ -103,14 +103,16 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Or sit around a campfire: the people in your call are around the fire, which leans to whoever
   talks. Pick "Campfire" in the same place.
-- Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
-  Windows and Linux: skulls, candles and sixty switches that do nothing. Your calls and
+- Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
+  skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
 - Parts of the Grim Engine now break, and five small games mend them. The duck also does
   repairs. Messages and the buttons of the call never break.
+- Or look out at an eerie street in a cartoon style: voice channels are wires, the people in your
+  call stand below yours, and channels are old monitors. Pick "Power lines" in the same place.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
-- On a computer, turn the whole app into an old role-playing game, under Look in the settings.
+- Turn the whole app into an old role-playing game, under Look in the settings.
   The people in your call are your party, and unread messages are a monster that you beat by
   reading. "Normal view" at the top brings you back.
 - Or read your server as a newspaper, in the same place. The newest message is the headline,
@@ -215,6 +217,9 @@ The first version of the app, for testing calls between a few people.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
   share. Only you see it. It is sharp and smooth, with up to 30 pictures a second, also in a
   window of its own.
+- Streamer mode turns on by itself while you stream or share your screen. It hides the server's
+  address, invites and sign-in codes, and holds message notifications and pokes back. For
+  streaming to another site, turn it on for good in Null9 settings, under "Streamer mode".
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.

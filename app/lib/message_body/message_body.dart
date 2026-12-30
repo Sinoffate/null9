@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
@@ -44,7 +45,10 @@ Future<bool> openInBrowser(Uri address) =>
     launchUrl(address, mode: LaunchMode.externalApplication);
 
 class _MessageBodyState extends State<MessageBody> {
-  late List<MessageBlock> _blocks = _parse();
+  /// What is on screen, which can be less than the whole text, and the emoji it was read with.
+  String? _shown;
+  Set<String>? _names;
+  late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
       _mention,
@@ -54,16 +58,25 @@ class _MessageBodyState extends State<MessageBody> {
 
   static final _mention = RegExp('<@([0-9a-fA-F-]{36})>');
 
-  List<MessageBlock> _parse() =>
-      parseMessage(widget.text, emoji: {...?widget.emoji?.keys});
-
   @override
   void didUpdateWidget(MessageBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text ||
-        !setEquals(oldWidget.emoji?.keys.toSet(), widget.emoji?.keys.toSet())) {
-      _blocks = _parse();
-    }
+    _parse();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _parse();
+  }
+
+  void _parse() {
+    final text = StreamerScope.safeText(context, widget.text);
+    final names = widget.emoji?.keys.toSet();
+    if (text == _shown && setEquals(names, _names)) return;
+    _shown = text;
+    _names = names;
+    _blocks = parseMessage(text, emoji: {...?names});
   }
 
   @override

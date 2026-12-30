@@ -10,6 +10,7 @@ import '../app_interface.dart';
 import '../call_dock.dart';
 import '../drawing.dart';
 import '../interface_host.dart';
+import '../shrinking_text.dart';
 import '../scene_channel.dart';
 import '../scene_fonts.dart';
 import '../scene_motion.dart';
@@ -298,9 +299,14 @@ class _DiveInterfaceState extends State<DiveInterface> {
   Widget _bottles({required bool hasGlass}) => LayoutBuilder(
     builder: (context, box) {
       final all = textChannels(host.session);
-      final width = widget.isPhone ? 112.0 : 136.0;
-      final fits = max(1, box.maxWidth ~/ width);
+      final double least = widget.isPhone ? 112.0 : 136.0;
+      final fits = max(1, box.maxWidth ~/ least);
       final hasMore = all.length > fits;
+      // Names of large letters get what is free.
+      final double width = (box.maxWidth / min(fits, max(1, all.length))).clamp(
+        least,
+        max(least, _grown(context, least)),
+      );
       final openId = host.textChannel?.id;
       return Row(
         crossAxisAlignment: hasGlass
@@ -700,10 +706,8 @@ class _Band extends StatelessWidget {
         Tooltip(
           message: room.name,
           excludeFromSemantics: true,
-          child: Text(
+          child: ShrinkingText(
             room.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: DiveLook.title.copyWith(fontSize: 25),
           ),
         ),

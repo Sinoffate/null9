@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'person_status.dart';
 
@@ -100,7 +101,7 @@ class StatusLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    text,
+    StreamerScope.safeText(context, text),
     style: style,
     maxLines: hasLargeText(context) ? 2 : 1,
     overflow: TextOverflow.ellipsis,
@@ -127,7 +128,10 @@ class StatusPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 2,
               children: [
-                Text(status.line, style: const TextStyle(fontSize: 16)),
+                Text(
+                  StreamerScope.safeText(context, status.line),
+                  style: const TextStyle(fontSize: 16),
+                ),
                 if (status.endsAt case final end?)
                   Text(
                     'Until ${dayAndTime(context, end, now: DateTime.now())}',
