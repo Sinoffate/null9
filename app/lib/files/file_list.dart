@@ -11,6 +11,7 @@ import '../theme_sharing/theme_attachment.dart';
 import '../theme_sharing/theme_card.dart';
 import '../theme_sharing/theme_loader.dart';
 import 'file_saver.dart';
+import 'file_source.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
 import 'shared_picture.dart';
@@ -49,7 +50,7 @@ class FileList extends StatelessWidget {
     this.saver = const SystemFileSaver(),
   });
 
-  final Null9Api api;
+  final FileSource api;
   final List<SharedFile> files;
 
   final FileSaver saver;
@@ -118,7 +119,7 @@ class _FileRow extends StatelessWidget {
 class _SaveButton extends StatefulWidget {
   const _SaveButton(this.api, this.file, this.saver);
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -191,7 +192,7 @@ class _Picture extends StatefulWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -298,7 +299,7 @@ class _Theme extends StatelessWidget {
     required this.saver,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final FileSaver saver;
 
@@ -324,7 +325,7 @@ class _LargePicture extends StatelessWidget {
     required this.save,
   });
 
-  final Null9Api api;
+  final FileSource api;
   final SharedFile file;
   final Widget save;
 
