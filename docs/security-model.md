@@ -368,6 +368,15 @@ No other company passes notifications on, so none can see them, or that there ar
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 
+## Planned, not built
+
+These have a security design. Nothing of them is built yet:
+
+- [Guests](guests.md), who join one call for one evening without an account
+- [Linked servers](linked-servers.md), where two groups share a channel
+- [A spare server](spare-server.md), which holds a copy of everything the server can read
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+
 ## What we do not promise
 
 - Protection on a device that is already compromised.
