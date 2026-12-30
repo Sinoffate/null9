@@ -93,7 +93,7 @@ def measure(name, folder):
     if sys.platform != "win32":
         # A network of its own with nothing in it. On Windows, the firewall has to do it.
         command = ["unshare", "--map-root-user", "--net", *command]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=600)
+    done = subprocess.run(command, capture_output=True, text=True, timeout=150)
     if done.returncode:
         raise RuntimeError(f"{name}: {done.stderr.strip()[-2000:]}")
     return json.loads(done.stdout.splitlines()[-1])
@@ -103,7 +103,7 @@ def measure(name, folder):
 SAME = {
     "5": "five", "10": "ten", "23": "twenty three", "mins": "minutes", "min": "minutes",
     "g g": "gg", "b r b": "brb", "null nine": "null9", "null 9": "null9", "re spawn": "respawn",
-    "mine craft": "minecraft",
+    "mine craft": "minecraft", "i'm": "i am",
 }
 
 

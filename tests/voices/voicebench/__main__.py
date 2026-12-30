@@ -38,7 +38,10 @@ def main():
             print(path)
         return
 
-    results = {name: bench.measure(name, folder) for name in names}
+    results = {}
+    for name in names:
+        print(f"Measuring {name}", file=sys.stderr)
+        results[name] = bench.measure(name, folder)
     heard = {} if options.no_listening else bench.understand(names, folder)
     print("| Voice | First line | Ready after | Sound | Memory | Wrong, plain | Wrong, chat |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
