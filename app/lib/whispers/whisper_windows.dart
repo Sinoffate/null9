@@ -105,13 +105,7 @@ class _Whisper extends StatelessWidget {
             Expanded(
               child: Semantics(
                 header: true,
-                child: Text(
-                  whisper.name,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                child: Text(whisper.name, style: context.palette.heading(17)),
               ),
             ),
             Text('Hold ${whispers.keyOf(whisper.id)}', style: muted),

@@ -171,10 +171,7 @@ class WatchingView extends StatelessWidget {
                             header: true,
                             child: Text(
                               screenOf(share),
-                              style: TextStyle(
-                                fontSize: palette.titleSize,
-                                fontWeight: FontWeight.bold,
-                              ),
+                              style: palette.heading(palette.titleSize),
                             ),
                           ),
                           Text(
@@ -334,7 +331,7 @@ class _Viewers extends StatelessWidget {
         header: true,
         child: Text(
           'Viewers, ${share.viewers.length}',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          style: context.palette.heading(18),
         ),
       ),
       const SizedBox(height: 10),

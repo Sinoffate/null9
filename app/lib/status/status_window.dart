@@ -325,10 +325,7 @@ class _StatusWindowState extends State<StatusWindow> {
             children: [
               Semantics(
                 header: true,
-                child: const Text(
-                  'Your status',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                ),
+                child: Text('Your status', style: context.palette.heading(22)),
               ),
               const SizedBox(height: 16),
               content,

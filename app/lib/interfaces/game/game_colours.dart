@@ -1,7 +1,9 @@
-import 'dart:ui';
+import 'package:flutter/widgets.dart';
 
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../page_look.dart';
 import '../scene_theme.dart';
 
 /// Every colour of the role-playing game. It has its own instead of those of the theme,
@@ -70,4 +72,26 @@ abstract final class GameColours {
     Color(0xFFE3A981),
   ];
   static const boots = Color(0xFF3A2418);
+
+  /// The app's own pages.
+  static final pages = PageLook(
+    look: (_) => const Look(
+      name: 'Game pages',
+      list: night,
+      background: window,
+      text: text,
+      accent: gold,
+      corners: Corners.square,
+      scene: Scene.stars,
+      sceneColour: innerFrame,
+    ),
+    lettering: const Lettering(title: _letters, label: _letters),
+  );
+
+  static const _letters = TextStyle(
+    fontFamily: 'Pixelify Sans',
+    fontFamilyFallback: [Palette.textFont],
+    fontWeight: FontWeight.w500,
+    height: 1.2,
+  );
 }
