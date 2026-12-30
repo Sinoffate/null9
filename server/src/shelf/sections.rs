@@ -321,12 +321,9 @@ pub async fn update(
     let files_before: Vec<Uuid> = was.files.iter().map(|file| file.id).collect();
     let file_ids = body.file_ids.unwrap_or_else(|| files_before.clone());
     // An app that forgets to ask must not show a password to everyone.
-    let count = |fields: &[Field], kind| fields.iter().filter(|field| field.kind == kind).count();
-    let has_more = [Kind::Address, Kind::Password]
-        .iter()
-        .any(|kind| count(&fields, *kind) > count(&was.fields, *kind));
-    if has_more && old.role_ids.is_none() && body.role_ids.is_none() {
-        return invalid("Choose who can read this before you add an address or a password.");
+    let has_new = fields.iter().any(|field| !was.fields.contains(field));
+    if has_new && old.role_ids.is_none() && body.role_ids.is_none() {
+        return invalid("Choose who can read this before you save a new address or password.");
     }
     let readers = match body.role_ids {
         Some(readers) => {
@@ -359,7 +356,10 @@ pub async fn update(
                 .fetch_one(&mut *tx)
                 .await?;
         if versions >= VERSIONS {
-            return Err(Error::Conflict("This was changed too often in the last 30 days."));
+            return Err(Error::Conflict(
+                "This was changed too often in the last 30 days. You can still delete it or change \
+                 who can read it.",
+            ));
         }
         files::attach_to_section(&mut tx, &file_ids, id, access.server_id, caller).await?;
         write(&mut tx, id, caller.user_id, (&title, &text), &fields, &file_ids).await?;

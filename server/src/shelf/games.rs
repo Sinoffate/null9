@@ -33,6 +33,8 @@ const STORED_PER_SERVER: i64 = 1000;
 const NAME_CHARS: usize = 80;
 /// In bytes. The app makes them smaller than this.
 const LARGEST_PICTURE: usize = 500_000;
+/// All of them in a server, in bytes, with those of games that were taken off.
+const ALL_PICTURES: i64 = 50_000_000;
 
 const FULL: Error = Error::Conflict("This shelf holds 200 games, which is the most.");
 
@@ -296,6 +298,16 @@ async fn change_picture(
         .execute(&mut *tx)
         .await?;
     if let Some(image) = image {
+        let others: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(octet_length(p.image)), 0)::bigint
+             FROM shelf_pictures p JOIN shelf_games g ON g.id = p.game_id WHERE g.server_id = $1",
+        )
+        .bind(access.server_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if others + image.len() as i64 > ALL_PICTURES {
+            return Err(Error::Conflict("There is no room for more pictures. Remove one first."));
+        }
         sqlx::query(
             "INSERT INTO shelf_pictures (id, game_id, added_by, image) VALUES ($1, $2, $3, $4)",
         )

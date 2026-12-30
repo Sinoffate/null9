@@ -208,6 +208,12 @@ async fn a_group_writes_down_what_it_knows(db: PgPool) {
     send_cover(&s.ann, &ark, b"GIF89a".to_vec()).await.ok(400);
     send_cover(&s.ann, &ark, vec![0; 500_001]).await.ok(400);
     send_cover(&s.bob, &ark, cover()).await.ok(403);
+    // All pictures of a server share their space.
+    let full = "UPDATE shelf_pictures SET image = decode(repeat('00', 49999990), 'hex')";
+    sqlx::query(full).execute(&s.server.db).await.unwrap();
+    send_cover(&s.ann, &valheim, cover()).await.ok(409);
+    // Replacing one gives its space back first.
+    send_cover(&s.ann, &ark, cover()).await.ok(200);
     let shown = s.ann.delete(&format!("/shelf/games/{ark}/picture")).await.ok(200);
     assert_eq!(shown["picture"], Value::Null);
     assert_eq!(status(&s.bob, &picture).await, 404);
@@ -372,6 +378,9 @@ async fn addresses_and_passwords_start_closed(db: PgPool) {
     update(&s.ann, &open, json!({ "fields": more })).await.ok(400);
     let address = json!([{ "kind": "address", "value": "x" }]);
     update(&s.ann, &open, json!({ "fields": address })).await.ok(400);
+    // So does a new value for the one that it has. Everything else does not.
+    update(&s.ann, &open, json!({ "fields": password("y") })).await.ok(400);
+    let open = s.update(&open, json!({ "fields": password("x"), "text": "ask me" })).await;
     let closed = s.update(&open, json!({ "fields": more, "role_ids": [s.keys] })).await;
     assert!(!sees(&s.bob, &closed).await && sees(&s.cat, &closed).await);
 
@@ -454,6 +463,13 @@ async fn nobody_saves_over_what_they_have_not_seen(db: PgPool) {
     statuses.sort();
     assert_eq!(statuses, [200, 409]);
     let saved = if a.status == 200 { a.body } else { b.body };
+    // After too many versions the text stays, but it can still be closed.
+    let many = "INSERT INTO shelf_versions
+             (id, section_id, author_id, title, body, fields, file_ids, replaced_at)
+         SELECT gen_random_uuid(), section_id, author_id, '', '', '[]', '{}', now()
+         FROM shelf_versions, generate_series(1, 500) WHERE replaced_at IS NULL";
+    sqlx::query(many).execute(&s.server.db).await.unwrap();
+    update(&s.ann, &saved, json!({ "text": "five" })).await.ok(409);
     // Also when only the roles changed, or someone could open it without noticing.
     let closed = s.update(&saved, json!({ "role_ids": [] })).await;
     assert_eq!(closed["changed_at"], saved["changed_at"]);

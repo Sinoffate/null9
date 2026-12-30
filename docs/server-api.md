@@ -592,8 +592,8 @@ Who can see something:
   `edit_shelf` see it. They see everything on the shelf. For a section, someone needs to see its
   game too. The role that everyone has can't be in the list.
 - A role that is deleted opens nothing: it is only missing from the list from then on.
-- **A new section with `fields` starts with an empty list** if `role_ids` is left out. Adding an
-  address or a password to a section that is open to everyone answers `400` without `role_ids`,
+- **A new section with `fields` starts with an empty list** if `role_ids` is left out. Saving a
+  new or changed address or password in a section that is open to everyone answers `400` without `role_ids`,
   so ask the person first.
 - `readers` answers with the `user_ids` of everyone who could read something with this choice,
   so that an app can show them before it saves. `game_id` is the game that a section is in.
@@ -609,7 +609,7 @@ Editing it:
   count here too.
 - A picture is a PNG without opacity, up to 1,600 pixels on each side and 500,000 bytes, with
   nothing in it but the picture. The server never decodes it. Apps check it too. The picture of an
-  id never changes.
+  id never changes. All pictures of a shelf together can have 50 MB. After that, `PUT` answers `409`.
 - A server can have 200 games, and a game 50 sections.
 
 Earlier versions, and what was taken off:
@@ -618,7 +618,8 @@ Earlier versions, and what was taken off:
   first, each with `id`, `title`, who wrote it and when, and `replaced_at`. One of them also has the
   `text`, `fields` and `files`. To use it again, save the section with them.
 - Only people with `edit_shelf` can see them, also when the section is open now: an old one may
-  hold a password from before. A section keeps up to 500, and then can't be saved until old ones end.
+  hold a password from before. A section keeps up to 500, and then its contents can't change
+  until old ones end. It can still be deleted, or limited to other roles.
 - Games and sections that were deleted can come back for 30 days, for the same roles. `deleted`
   lists them as `games` and `sections`, each with `id`, `name`, `game_id`, `game_name`, `deleted_at`
   and `deleted_by`. Sections whose game was deleted come back with it.

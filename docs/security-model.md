@@ -166,8 +166,8 @@ A group can keep the addresses and passwords of its game servers here, for some 
 - People with `edit_shelf` read all of it, or a section could end up with nobody who can repair
   it. The permission has a name of its own, is in no ready-made role, and an app from before it can't
   give it by accident.
-- A section with an address or a password starts closed, and an open one can't get another without
-  a choice of who sees it. Deleting a role opens nothing.
+- A section with an address or a password starts closed, and an open one can't get a
+  new or changed one without a choice of who sees it. Deleting a role opens nothing.
 - Earlier versions are only for people who can edit, also when the section is open now. If an
   older text counts again because someone deleted their account, the section is closed.
 - Addresses, passwords and texts are never in a log. Search does not look through addresses
