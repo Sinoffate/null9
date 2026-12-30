@@ -37,7 +37,7 @@ use crate::{
     reactions, statuses,
     talking::{self, Talkers},
     typing::{self, Typing},
-    voice_state,
+    videos, voice_state,
 };
 
 type State = axum::extract::State<App>;
@@ -231,6 +231,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let connection = Uuid::new_v4();
     let (mut line, mut calls) =
         feed.app.keys.connect(feed.wire.caller.user_id, feed.wire.caller.session_id);
+    let mut videos = feed.app.videos.connect(&feed.wire.caller, connection);
     let app = feed.app.clone();
     let work = async {
         feed.start(cursors).await?;
@@ -287,6 +288,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !voice_state::receive(&app, &feed.wire.caller, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
+                            && !videos::receive(&app, &feed.wire.caller, connection, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
                         }
@@ -302,6 +304,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
+                    None => return Err(End::Close(TRY_AGAIN)),
+                },
+                message = videos.recv() => match message {
+                    Some(text) => feed.wire.send_frame(Frame::Text((&*text).into())).await?,
+                    // Too slow for the video.
                     None => return Err(End::Close(TRY_AGAIN)),
                 },
                 _ = ping.tick() => {
@@ -320,6 +327,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     app.idle.forget(connection);
     app.voice_states.forget(feed.wire.caller.session_id, connection);
     app.said_qualities.forget(feed.wire.caller.session_id, connection);
+    app.videos.disconnect(connection);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.wire.close(reason).await;

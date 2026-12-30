@@ -50,6 +50,7 @@ mod two_factor;
 mod typing;
 mod upload_test;
 mod version;
+mod videos;
 mod voice;
 mod voice_state;
 mod watch;

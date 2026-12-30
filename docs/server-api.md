@@ -494,6 +494,7 @@ or name of a person.
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `video_ended` | None. Only when someone ends another person's [video](#watching-a-video-together). `user_id` is who started it |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
@@ -941,7 +942,11 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
 | `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect`, `share_screen` and `start_streams` |
-| `POST /streams/{stream}/end` | | Being the one who streams |
+| `POST /streams/{stream}/end` | | Being the one who streams. For a video, also `take_out_members` and ranking above that person |
+| `POST /channels/{channel}/videos` | `title`?, `nonce`, `youtube_id`, `position_ms`?, `viewers_control`? | `connect`, `share_screen`, `start_streams`, `speak` and `share_sound` |
+| `GET /videos/{video}` | | `view_channel` |
+| `PUT /videos/{video}/playback` | `revision`, `playing`, `position_ms` | `connect`, and watching it on this device |
+| `PUT /videos/{video}/control` | `viewers_control` | Having started it |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
 - **Order.** `seq` orders messages within a server. Page with it: `before` for
@@ -984,6 +989,7 @@ time, because saying it only sometimes would give a hidden channel away.
   - `GET` lists the `running` streams and those that `ended`, the newest first, in the
     channels that the person can see. Page with the `seq` of the last one in `ended`.
   - Deleting the message of a running stream answers `409`.
+- **Videos.** See [watching a video together](#watching-a-video-together).
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
@@ -1450,6 +1456,7 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `video`, `video_closed`, `video_clock` | How a video is that this device watches | See [Watching a video together](#watching-a-video-together) |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
@@ -1589,6 +1596,65 @@ device for 10 minutes, and when someone does again:
 - The server keeps this in memory only, for as long as this device is connected. It is never stored
   or logged.
 
+### Watching a video together
+
+Each app plays [its own copy](watch-together.md), and the server keeps the moment. `POST` starts a
+video, paused at `position_ms`, or at 0 without one. It makes the same message as for a stream, with
+`video_from` set to `youtube`, and the video's id is the id of that message. So a video is in the
+lists of streams, and an app that doesn't know videos shows a stream with a chat and no picture.
+
+A person has one video at a time, so a new one ends the one before. The server ends one when nobody
+has watched it for a minute, or when the person who started it may not stream there any more. Being
+muted is no reason. It forgets which video it was when it ends.
+
+Over the live connection, an app says that it watches one, or stops:
+
+```json
+{ "type": "video_watch", "video_id": "<message id>" }
+{ "type": "video_leave", "video_id": "<message id>" }
+```
+
+It needs `connect`. A connection watches one video at a time, and stops when it ends. After losing
+it, send `video_watch` again. Everyone who watches gets this at the start and after each change:
+
+```json
+{
+  "type": "video",
+  "video_id": "<message id>",
+  "channel_id": "<channel id>",
+  "started_by": "<user id>",
+  "youtube_id": "<11 characters>",
+  "viewers_control": true,
+  "playing": true,
+  "position_ms": 95000,
+  "moved_at": 1798624800000,
+  "revision": 2,
+  "changed_by": "<user id>",
+  "viewers": ["<user id>"]
+}
+```
+
+- `position_ms` is where the video was at `moved_at`, in milliseconds since 1970 on the server's
+  clock. While `playing`, add the time since then.
+- To compare clocks, send `{ "type": "video_clock", "sent": <any whole number> }`. The answer has the
+  same `sent`, and the server's time as `now`. Do so a few times, and trust the fastest answer.
+- `PUT /videos/{video}/playback` plays, pauses and skips for everyone, and answers with the new
+  state. Send the `revision` that the change was made from. If it is not the newest, the answer
+  is `409` with the code `stale`: show the new state, and don't send the change again.
+- `changed_by` is who last did that, or who started the video. It is `null` after they deleted their
+  account.
+- While `viewers_control` is false, only the person who started it can use `playback`.
+- `position_ms` is a whole number from 0 to 86,400,000, which is 24 hours. `youtube_id` is 11
+  characters from `A` to `Z`, `a` to `z`, `0` to `9`, `-` and `_`. The server refuses anything else,
+  and an app must check both again.
+- `GET /videos/{video}` gives the same without `type`, also to someone who doesn't watch. It answers
+  `404` once the video has ended.
+
+`{ "type": "video_closed", "video_id": "<message id>", "reason": "over" }` says that this device
+doesn't watch it, or not any more. The `reason` is `over` when it has ended, `not_allowed` when the
+person may not watch it or there is none, and `try_again` when something failed or the app asked
+too often.
+
 ### Who is typing
 
 While someone writes, their app sends this over the same connection:
@@ -1710,6 +1776,8 @@ nobody else, not even the person themselves:
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
+| Watching a video, leaving it and comparing clocks, from one device, together | 30, then 1 a second |
+| Playing, pausing and skipping videos, and changing who may, by one person, together | 20, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |

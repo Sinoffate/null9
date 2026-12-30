@@ -399,6 +399,8 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
     let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
     // Someone who streams from outside the call uses the channel too.
     let streaming = app.keys.running_streams().into_iter().map(|s| (s.0, s.2));
+    // So does someone who watches a video there with others.
+    let streaming = streaming.chain(app.videos.viewers());
     let now = Instant::now();
     seen.update(now, present.chain(streaming).filter(|p| !removed.contains(p)).map(|p| p.0));
     let over: Vec<Uuid> =

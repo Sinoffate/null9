@@ -19,6 +19,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
+| Which YouTube video people [watch together](watch-together.md), and where it is | Encrypted in transit, stored until the video ends | Yes. It never contacts YouTube |
+| Who watches it with them | Encrypted in transit, never stored or logged. Everyone who can see the channel can find out | Yes, while they watch |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |

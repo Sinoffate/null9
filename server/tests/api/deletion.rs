@@ -17,6 +17,7 @@ use crate::{
     security_keys::add_with_code,
     themes::{share, theme},
     two_factor::turn_on,
+    videos,
 };
 
 /// The username of the person who goes, and a word in everything that they write or that
@@ -89,6 +90,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
     ("users.username", "goes with the row"),
+    ("videos.changed_by", "emptied"),
     ("whisper_blocks.blocked_id", "goes with the row"),
     ("whisper_blocks.user_id", "goes with the row"),
 ];
@@ -152,7 +154,7 @@ const OTHERS: &str = "
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
-    streams: message_id channel_id session_id ended_at
+    streams: message_id channel_id session_id ended_at video_from
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
     thread_follows: root_id seq
@@ -160,6 +162,7 @@ const OTHERS: &str = "
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes who_may_write
+    videos: message_id youtube_id viewers_control playing position_ms moved_at revision
 ";
 
 fn others() -> Vec<String> {
@@ -278,6 +281,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for other in [ann, &cy] {
         zans.pair_with(other).await;
     }
+
+    // Someone else's video that they paused.
+    let video = videos::start(ann, &voice, "").await;
+    videos::Viewer::new(zan, &video).await.set(1, false, 5000).await.ok(200);
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;

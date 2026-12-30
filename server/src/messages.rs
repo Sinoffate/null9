@@ -64,6 +64,9 @@ pub struct Message {
     /// Empty while it is running.
     #[serde(with = "time::serde::rfc3339::option")]
     pub stream_ended_at: Option<OffsetDateTime>,
+    /// For a stream that is a video that people watch together: the service that has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video_from: Option<String>,
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -80,7 +83,8 @@ macro_rules! select_messages {
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
-                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
+                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
+                 st.video_from
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
              LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (

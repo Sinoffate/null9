@@ -86,6 +86,7 @@ mod typing;
 mod updates;
 mod upload_test;
 mod version;
+mod videos;
 mod voice;
 mod voice_state;
 mod whispers;
@@ -123,6 +124,7 @@ pub struct Shared {
     idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
+    videos: videos::Videos,
     said_qualities: quality::Said,
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
@@ -151,6 +153,7 @@ impl App {
             idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
+            videos: videos::Videos::default(),
             said_qualities: quality::Said::default(),
             qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
@@ -200,6 +203,8 @@ pub async fn serve(
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
+        tokio::spawn(videos::watch(app.clone())),
+        tokio::spawn(videos::tell(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
     ];
@@ -366,6 +371,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/channels/{channel}/videos", post(videos::create))
+        .route("/videos/{video}", get(videos::show))
+        .route("/videos/{video}/playback", put(videos::set_playback))
+        .route("/videos/{video}/control", put(videos::set_control))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))
