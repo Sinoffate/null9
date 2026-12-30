@@ -54,6 +54,15 @@ pub enum Personal {
         channel_id: Uuid,
         by: Uuid,
     },
+    CallCameraStopped {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    /// They may turn it on again. The app must leave it off until they do.
+    CallCameraAllowed {
+        channel_id: Uuid,
+        by: Uuid,
+    },
     CallRemoved {
         channel_id: Uuid,
         by: Uuid,
@@ -71,6 +80,8 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Someone became a friend or stopped being one, or a request came, went or was answered.
+    FriendsChanged,
 }
 
 #[derive(Clone, Copy)]

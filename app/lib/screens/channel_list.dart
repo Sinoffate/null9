@@ -537,6 +537,9 @@ class _ChannelListState extends State<ChannelList> {
                       .any((caller) => caller.isRecording) ||
                   channel.id == session.callChannel?.id &&
                       widget.recordings.isRecorded,
+              // Whoever is there sees the message itself.
+              hasVoiceDraft:
+                  !isSelected(channel) && session.hasVoiceDraft(channel.id),
               isSelected: isSelected(channel),
               isInCall: channel.id == session.callChannel?.id,
               isJoining: session.isJoining(channel),
@@ -593,6 +596,7 @@ class _ChannelListState extends State<ChannelList> {
         server.groups,
         isLast: isLast,
         isSelected: isSelected(channel),
+        hasVoiceDraft: session.hasVoiceDraft(channel.id),
         isJoining: session.isJoining(channel),
         joins: session.canJoin(channel),
         moves: session.callChannel != null,
@@ -850,6 +854,7 @@ class _ChannelRow extends StatelessWidget {
     required this.isSelected,
     required this.isInCall,
     required this.isRecorded,
+    required this.hasVoiceDraft,
     required this.isJoining,
     required this.joins,
     required this.moves,
@@ -870,6 +875,9 @@ class _ChannelRow extends StatelessWidget {
 
   /// Whether anyone in the call records it.
   final bool isRecorded;
+
+  /// Whether a voice message waits here to be sent.
+  final bool hasVoiceDraft;
 
   final bool isJoining;
 
@@ -914,6 +922,7 @@ class _ChannelRow extends StatelessWidget {
         ],
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
+        if (hasVoiceDraft) 'a voice message waits to be sent',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
       ].join(', '),
@@ -926,6 +935,8 @@ class _ChannelRow extends StatelessWidget {
           ? status('Joining…')
           : isRecorded
           ? RecordingMark(colour: palette.listDanger)
+          : hasVoiceDraft
+          ? Icon(Icons.mic_none, size: 18, color: palette.listMuted)
           : null,
       tip: channel.kind == ChannelKind.text
           ? null

@@ -3,10 +3,12 @@
 mod accounts;
 mod activity;
 mod away;
+mod cameras;
 mod certificates;
 mod common;
 mod deletion;
 mod files;
+mod friends;
 mod invites;
 mod join_sounds;
 mod keys;

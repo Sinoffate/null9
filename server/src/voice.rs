@@ -1,8 +1,8 @@
-//! What moderators can do to someone in a call: mute them, take them out, or move them
-//! to another voice channel. `access` takes away `speak` or `connect` for the first two,
-//! and `calls::enforce` brings the call itself in line within about a second.
+//! What moderators can do to someone in a call: mute them, stop their camera, take them out,
+//! or move them to another voice channel. `access` takes away `speak`, `use_camera` or
+//! `connect` for the first three, and `calls::enforce` brings the call itself in line within about a second.
 //!
-//! Nothing here can turn a microphone on. Ending a mute only allows it again.
+//! Nothing here can turn a microphone or camera on. Ending a limit only allows it again.
 
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use crate::{
     channels::Kind,
     error::{Error, Result},
     events::{self, Personal},
-    extract::{Json, Path},
+    extract::{Json, Path, Query},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -38,13 +38,14 @@ const MOVE_WITHIN: Duration = Duration::from_secs(3);
 pub enum Limit {
     Muted,
     Removed,
+    CameraStopped,
 }
 
 impl Limit {
     /// What it takes to set or end it.
     fn permission(self) -> Permissions {
         match self {
-            Limit::Muted => Permissions::MUTE_MEMBERS,
+            Limit::Muted | Limit::CameraStopped => Permissions::MUTE_MEMBERS,
             Limit::Removed => Permissions::TAKE_OUT_MEMBERS,
         }
     }
@@ -64,11 +65,20 @@ pub struct Move {
     channel_id: Uuid,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wanted {
+    /// Apps from before take every limit that is not a removal for a mute.
+    #[serde(default)]
+    cameras: bool,
+}
+
 /// Who is limited in this channel, also while they are not in the call.
 pub async fn list(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
+    Query(wanted): Query<Wanted>,
 ) -> Result<Json<Vec<Limited>>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
@@ -78,9 +88,11 @@ pub async fn list(
     }
     let limited = sqlx::query_as(
         "SELECT user_id, kind, set_by, created_at FROM call_limits
-         WHERE channel_id = $1 ORDER BY created_at, user_id, kind",
+         WHERE channel_id = $1 AND (kind <> 'camera_stopped' OR $2)
+         ORDER BY created_at, user_id, kind",
     )
     .bind(channel_id)
+    .bind(wanted.cameras)
     .fetch_all(&mut *db)
     .await?;
     Ok(Json(limited))
@@ -92,6 +104,22 @@ pub async fn mute(app: State, caller: Caller, path: Path<(Uuid, Uuid)>) -> Resul
 
 pub async fn unmute(app: State, caller: Caller, path: Path<(Uuid, Uuid)>) -> Result<StatusCode> {
     end(app, caller, path, Limit::Muted).await
+}
+
+pub async fn stop_camera(
+    app: State,
+    caller: Caller,
+    path: Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    set(app, caller, path, Limit::CameraStopped).await
+}
+
+pub async fn allow_camera(
+    app: State,
+    caller: Caller,
+    path: Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    end(app, caller, path, Limit::CameraStopped).await
 }
 
 pub async fn take_out(app: State, caller: Caller, path: Path<(Uuid, Uuid)>) -> Result<StatusCode> {
@@ -129,6 +157,9 @@ async fn set(
         let (action, news) = match limit {
             Limit::Muted => ("member_muted", Personal::CallMuted { channel_id, by }),
             Limit::Removed => ("member_taken_out", Personal::CallRemoved { channel_id, by }),
+            Limit::CameraStopped => {
+                ("member_camera_stopped", Personal::CallCameraStopped { channel_id, by })
+            }
         };
         record(&mut tx, &access, action, channel_id, user_id).await?;
         events::tell_person(&mut tx, user_id, news).await?;
@@ -159,6 +190,9 @@ async fn end(
     let (action, news) = match limit {
         Limit::Muted => ("member_unmuted", Personal::CallUnmuted { channel_id, by }),
         Limit::Removed => ("member_let_in", Personal::CallLetIn { channel_id, by }),
+        Limit::CameraStopped => {
+            ("member_camera_allowed", Personal::CallCameraAllowed { channel_id, by })
+        }
     };
     record(&mut tx, &access, action, channel_id, user_id).await?;
     events::tell_person(&mut tx, user_id, news).await?;

@@ -17,10 +17,18 @@ import 'pixel_art.dart';
 /// A figure for everyone in the call, as large as there is room for. [PartyWindow] says all
 /// of it in words, so the figures say nothing to a screen reader.
 class PartyFigures extends StatelessWidget {
-  const PartyFigures({super.key, required this.host, required this.beat});
+  const PartyFigures({
+    super.key,
+    required this.host,
+    required this.beat,
+    this.isPhone = false,
+  });
 
   final InterfaceHost host;
   final ValueNotifier<int> beat;
+
+  /// Closer together, with less room for each name. The list below has them in full.
+  final bool isPhone;
 
   static const _largest = 9.0, _smallest = 3.0;
 
@@ -77,6 +85,8 @@ class PartyFigures extends StatelessWidget {
                 host: host,
                 dot: dot,
                 beat: beat,
+                // Their name and "(you)" have no room there.
+                name: isPhone && facts.person.isMe ? 'You' : null,
               ),
         ];
         return Column(
@@ -124,8 +134,9 @@ class PartyFigures extends StatelessWidget {
     ),
   );
 
-  static double _cellWidth(double dot, double text) =>
-      max(_artWidth * dot + 20, 92 * text);
+  double _cellWidth(double dot, double text) => isPhone
+      ? max(_artWidth * dot + 12, 62 * text)
+      : max(_artWidth * dot + 20, 92 * text);
 
   /// Whoever talks is among them. They keep their order, so that nobody jumps around.
   static List<PersonInCall> _shown(List<PersonInCall> party, int room) {
@@ -155,8 +166,9 @@ class _Figure extends StatelessWidget {
     required InterfaceHost this.host,
     required this.dot,
     required this.beat,
+    String? name,
   }) : userId = facts.person.userId,
-       name = facts.name;
+       name = name ?? facts.name;
 
   final PersonInCall? facts;
   final InterfaceHost? host;
@@ -268,19 +280,48 @@ class PartyWindow extends StatelessWidget {
   final InterfaceHost host;
 
   @override
-  Widget build(BuildContext context) => GameWindow(
-    child: ListenableBuilder(
-      listenable: partyNews(host),
-      builder: (context, _) {
-        final party = partyOf(host);
-        if (party.isEmpty) return Center(child: _alone());
-        return GameScroll(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          gap: 10,
-          children: [for (final one in party) _row(context, one)],
-        );
-      },
-    ),
+  Widget build(BuildContext context) =>
+      GameWindow(child: PartyList(host: host));
+}
+
+/// What stands in a [PartyWindow].
+class PartyList extends StatelessWidget {
+  const PartyList({super.key, required this.host, this.isPhone = false});
+
+  final InterfaceHost host;
+
+  /// Then few rows fit, so whoever has a problem comes first, and this person last, whom the
+  /// panel below is about. Whoever talks stays in place, or a finger would miss the menu.
+  final bool isPhone;
+
+  static List<PersonInCall> _byNeed(List<PersonInCall> party) => [
+    for (final one in party)
+      if (!one.person.isMe && one.isBlocked) one,
+    for (final one in party)
+      if (!one.person.isMe && !one.isBlocked) one,
+    for (final one in party)
+      if (one.person.isMe) one,
+  ];
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: partyNews(host),
+    builder: (context, _) {
+      final party = partyOf(host);
+      if (party.isEmpty) return Center(child: _alone());
+      return GameScroll(
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: isPhone ? 6 : 10,
+        ),
+        gap: isPhone ? 6 : 10,
+        saysHowMany: isPhone,
+        children: [
+          for (final one in isPhone ? _byNeed(party) : party)
+            _row(context, one),
+        ],
+      );
+    },
   );
 
   Widget _alone() => Padding(

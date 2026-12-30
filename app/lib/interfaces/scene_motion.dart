@@ -7,7 +7,12 @@ import 'package:flutter/widgets.dart';
 /// It stands still while the window is hidden or behind another one, such as a game, while
 /// something covers it, and for people who want less motion. A still scene costs nothing.
 class SceneMotion extends StatefulWidget {
-  const SceneMotion({super.key, required this.isLively, required this.builder});
+  const SceneMotion({
+    super.key,
+    required this.isLively,
+    this.step = SceneMotion.usual,
+    required this.builder,
+  });
 
   /// Whether the scene has a reason to move.
   final bool isLively;
@@ -19,7 +24,10 @@ class SceneMotion extends StatefulWidget {
 
   /// Slow things look the same as with every picture that the screen can show, at a third
   /// of the work or less.
-  static const step = Duration(milliseconds: 50);
+  static const usual = Duration(milliseconds: 50);
+
+  /// The time between two pictures.
+  final Duration step;
 
   @override
   State<SceneMotion> createState() => _SceneMotionState();
@@ -68,8 +76,8 @@ class _SceneMotionState extends State<SceneMotion> with WidgetsBindingObserver {
       return;
     }
     _timer ??= Timer.periodic(
-      SceneMotion.step,
-      (_) => _time.value += SceneMotion.step.inMilliseconds / 1000,
+      widget.step,
+      (_) => _time.value += widget.step.inMilliseconds / 1000,
     );
   }
 

@@ -19,6 +19,7 @@ import 'package:null9/call/encryption_status.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/message_recorder.dart';
 import 'package:null9/call/microphone_access.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/overdue.dart';
@@ -898,6 +899,7 @@ void main() {
       calls: a,
       watcher: null,
       test: FakeTest(),
+      recorder: MicrophoneRecorder(a),
       save: (_) async {},
     );
     final player = SilentPlayer();

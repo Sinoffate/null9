@@ -50,14 +50,29 @@ size_t NextUnit(const std::vector<uint8_t>& data, size_t from) {
   return data.size();
 }
 
-bool HasParameterSets(const std::vector<uint8_t>& data) {
+bool HasParameterSets(const std::vector<uint8_t>& data, Format format) {
+  const bool is_h265 = format == Format::kH265;
+  // Only H.265 has a set for the whole video.
+  bool has_video = !is_h265;
   bool has_sequence = false;
   bool has_picture = false;
   for (size_t at = NextUnit(data, 0); at < data.size(); at = NextUnit(data, at)) {
-    has_sequence |= (data[at] & 31) == 7;
-    has_picture |= (data[at] & 31) == 8;
+    const int kind = is_h265 ? data[at] >> 1 & 63 : data[at] & 31;
+    has_video |= is_h265 && kind == 32;
+    has_sequence |= kind == (is_h265 ? 33 : 7);
+    has_picture |= kind == (is_h265 ? 34 : 8);
   }
-  return has_sequence && has_picture;
+  return has_video && has_sequence && has_picture;
+}
+
+const GUID& NameOf(Format format) {
+  return format == Format::kH265 ? MFVideoFormat_HEVC : MFVideoFormat_H264;
+}
+
+// The better ones make a sharper picture from the same number of bits.
+std::vector<UINT32> ProfilesOf(Format format) {
+  if (format == Format::kH265) return {eAVEncH265VProfile_Main_420_8};
+  return {eAVEncH264VProfile_High, eAVEncH264VProfile_Main, eAVEncH264VProfile_Base};
 }
 
 ComPtr<IMFMediaType> MakeType(const GUID& format, const Wanted& wanted) {
@@ -79,8 +94,8 @@ ComPtr<IMFMediaType> MakeType(const GUID& format, const Wanted& wanted) {
 // EncoderImpl is gone, so they keep this alive.
 class Work : public IMFAsyncCallback {
  public:
-  Work(ComPtr<IMFTransform> transform, bool is_async)
-      : transform_(std::move(transform)), is_async_(is_async) {
+  Work(ComPtr<IMFTransform> transform, Format format, bool is_async)
+      : transform_(std::move(transform)), format_(format), is_async_(is_async) {
     if (is_async_) Check(transform_.As(&events_), "event generator");
   }
 
@@ -246,7 +261,7 @@ class Work : public IMFAsyncCallback {
       throw;
     }
     buffer->Unlock();
-    if (frame.is_key && !HasParameterSets(frame.data)) AddParameterSets(&frame.data);
+    if (frame.is_key && !HasParameterSets(frame.data, format_)) AddParameterSets(&frame.data);
 
     const std::lock_guard lock(mutex_);
     frame.took_us = 0;
@@ -273,6 +288,7 @@ class Work : public IMFAsyncCallback {
 
   std::atomic<ULONG> references_{1};
   const ComPtr<IMFTransform> transform_;
+  const Format format_;
   const bool is_async_;
   ComPtr<IMFMediaEventGenerator> events_;
 
@@ -307,7 +323,7 @@ class EncoderImpl : public Encoder {
     Configure(wanted);
     MakeAllocator(wanted);
 
-    work_.Attach(new Work(transform_, is_on_card));
+    work_.Attach(new Work(transform_, wanted.format, is_on_card));
     try {
       work_->Listen();
       Check(transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0), "begin");
@@ -389,13 +405,11 @@ class EncoderImpl : public Encoder {
     yes.boolVal = VARIANT_TRUE;
     codec_->SetValue(&CODECAPI_AVLowLatencyMode, &yes);
 
-    const auto encoded = MakeType(MFVideoFormat_H264, wanted);
+    const auto encoded = MakeType(NameOf(wanted.format), wanted);
     Check(encoded->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(wanted.kbps) * 1000),
           "bitrate");
-    // The better ones make a sharper picture from the same number of bits.
     HRESULT set = E_FAIL;
-    for (const auto profile :
-         {eAVEncH264VProfile_High, eAVEncH264VProfile_Main, eAVEncH264VProfile_Base}) {
+    for (const UINT32 profile : ProfilesOf(wanted.format)) {
       Check(encoded->SetUINT32(MF_MT_MPEG2_PROFILE, profile), "profile");
       set = transform_->SetOutputType(0, encoded.Get(), 0);
       if (SUCCEEDED(set)) break;
@@ -440,10 +454,10 @@ std::wstring Text(IMFAttributes* attributes, const GUID& key) {
   return result;
 }
 
-// The H.264 encoders that Windows knows, best first.
-std::vector<ComPtr<IMFActivate>> List(UINT32 flags) {
+// The encoders for this format that Windows knows, best first.
+std::vector<ComPtr<IMFActivate>> List(Format format, UINT32 flags) {
   MFT_REGISTER_TYPE_INFO from = {MFMediaType_Video, MFVideoFormat_NV12};
-  MFT_REGISTER_TYPE_INFO to = {MFMediaType_Video, MFVideoFormat_H264};
+  MFT_REGISTER_TYPE_INFO to = {MFMediaType_Video, NameOf(format)};
   IMFActivate** found = nullptr;
   UINT32 count = 0;
   Check(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags | MFT_ENUM_FLAG_SORTANDFILTER, &from, &to,
@@ -484,7 +498,7 @@ std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted&
   try {
     StartMediaFoundation();
     const auto maker = MakerOf(device);
-    for (const auto& activate : List(MFT_ENUM_FLAG_HARDWARE)) {
+    for (const auto& activate : List(wanted.format, MFT_ENUM_FLAG_HARDWARE)) {
       // On a laptop with two cards, the other card's encoder can't read our pictures.
       if (Text(activate.Get(), MFT_ENUM_HARDWARE_VENDOR_ID_Attribute) != maker) continue;
       try {
@@ -502,7 +516,8 @@ std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted&
 
 std::unique_ptr<Encoder> OpenOnProcessor(ID3D11Device* device, const Wanted& wanted) {
   StartMediaFoundation();
-  const auto found = List(MFT_ENUM_FLAG_SYNCMFT);
+  if (wanted.format != Format::kH264) throw Failure{E_NOTIMPL, "H.265 on the processor"};
+  const auto found = List(wanted.format, MFT_ENUM_FLAG_SYNCMFT);
   if (found.empty()) throw Failure{MF_E_TOPO_CODEC_NOT_FOUND, "no encoder in Windows"};
   return Open(found.front().Get(), device, wanted, false);
 }

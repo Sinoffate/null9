@@ -35,6 +35,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
     ("certificates.user_id", "goes with the row"),
+    ("friend_requests.from_id", "goes with the row"),
+    ("friend_requests.to_id", "goes with the row"),
+    ("friends.high", "goes with the row"),
+    ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
@@ -90,6 +94,8 @@ const OTHERS: &str = "
         emoji color sound_mode sound_kbps
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
+    friend_requests: created_at declined withdrawn
+    friends: since
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
@@ -108,6 +114,7 @@ const OTHERS: &str = "
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
+        max_cameras camera_max_height
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
@@ -235,6 +242,19 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let block = format!("/me/whispers/blocked/{}", blocked.id);
         person.put(&block, Value::Null).await.ok(204);
     }
+    // A friend with an older account and one with a newer one, and requests in both directions.
+    sqlx::query(
+        "INSERT INTO friends (low, high) SELECT least(id, $1), greatest(id, $1) FROM users
+         WHERE id <> $1",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
+    let eve = server.join(ann, id, "eve").await;
+    let fay = server.join(ann, id, "fay").await;
+    zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
+    fay.put(&format!("/me/friends/{}", zan.id), Value::Null).await.ok(204);
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);

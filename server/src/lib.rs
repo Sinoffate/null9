@@ -26,6 +26,7 @@ pub mod auth;
 mod away;
 mod batches;
 mod calls;
+mod cameras;
 mod certificates;
 mod challenges;
 mod channels;
@@ -36,6 +37,7 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod friends;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -106,6 +108,7 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
+    cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -145,6 +148,7 @@ impl App {
             said_qualities: quality::Said::default(),
             qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
+            cameras: cameras::Cameras::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
@@ -243,6 +247,8 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/friends", get(friends::list))
+        .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
@@ -313,6 +319,10 @@ fn router(app: App) -> Router {
         .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),
+        )
+        .route(
+            "/channels/{channel}/call/members/{user}/camera-stop",
+            put(voice::stop_camera).delete(voice::allow_camera),
         )
         .route(
             "/channels/{channel}/call/members/{user}/removal",

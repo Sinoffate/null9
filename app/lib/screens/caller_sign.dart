@@ -19,15 +19,20 @@ CallerSign? callerSignOf(Session session, Channel channel, String userId) {
   if (state.phase == CallPhase.idle || state.phase == CallPhase.joining) {
     return null;
   }
+  final isBlocked = EncryptionStatus.of(state).blocked
+      .any((one) => !one.isShare && one.id.split(':').first == userId);
   final checks = session.codeChecks;
   final person = checks.sorted
       .where((person) => person.userId == userId)
       .firstOrNull;
   if (person == null) {
-    return (trust: null, isBlocked: false, words: 'Connecting');
+    // Sound can come from someone who never got the keys.
+    return (
+      trust: null,
+      isBlocked: isBlocked,
+      words: isBlocked ? soundBlocked : 'Connecting',
+    );
   }
-  final isBlocked = EncryptionStatus.of(state).blocked
-      .any((one) => !one.isShare && one.id.split(':').first == userId);
   final trust = checks.trustOf(person);
   final hasSign = standsOut(trust);
   if (!hasSign && !isBlocked) return null;

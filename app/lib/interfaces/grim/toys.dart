@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../call/call_details.dart';
 import '../../stream_details/detail_parts.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
@@ -23,11 +22,14 @@ class Gauges extends StatelessWidget {
       colour: GrimColours.iron,
       label: 'Gauges',
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-      child: ValueListenableBuilder<CallDetails?>(
-        valueListenable: host.session.calls.connection,
-        builder: (context, details, _) => ToyBuilder(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          host.session,
+          host.session.calls.connection,
+        ]),
+        builder: (context, _) => ToyBuilder(
           builder: (context, state) {
-            final ping = details?.ping;
+            final ping = host.session.calls.connection.value?.ping;
             final isDoomed = state.isOn('Doom');
             final wild = isDoomed ? 58.0 : 18.0;
             return Row(
@@ -57,7 +59,11 @@ class Gauges extends StatelessWidget {
                       ),
                       (
                         'Ping',
-                        ping == null ? 'No call' : timeInWords(ping),
+                        ping != null
+                            ? timeInWords(ping)
+                            : host.session.callChannel == null
+                            ? 'No call'
+                            : 'Unknown',
                         // The red begins at 250 ms, as in the details of the call.
                         ping == null
                             ? -84.0
