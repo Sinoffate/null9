@@ -118,8 +118,11 @@ For [#552](https://github.com/Sinoffate/null9/issues/552).
 - **"Ends"** is offered below "Starts" once a press on "Add an end" asks for it. Most game nights have
   none.
 - **"Tell people in"** posts the event as a message in a text channel, or says "Nobody". It offers
-  only channels in which the person may write. Someone who can read that channel but not see the
-  voice channel gets a message without its content, "An event you can't see".
+  only channels in which the person may write.
+- **Someone who can read that channel but not see the voice channel** gets nothing at all: no
+  message, no gap, no unread sign, and nothing in the search or the pins. A placeholder would
+  tell them that hidden events exist, and when. `security-engineer` asked for this in
+  [#558](https://github.com/Sinoffate/null9/pull/558).
 - **A time that has passed** is said below the field, and "Plan it" is off.
 
 ![An event in a channel, one that runs, one that moved, one called off, and an empty page](desktop-event-states.png)
@@ -136,6 +139,7 @@ For [#552](https://github.com/Sinoffate/null9/issues/552).
 | From | What |
 | --- | --- |
 | The server | The events that the person can see, with title, start, end, channel, words and who comes, live |
+| | Whether someone may see the event, checked by the server for the page, the message, the search, the pins and the notifications |
 | | A permission to plan events |
 | | A reminder that comes once, also after a restart |
 | | The old time together with the new one |
@@ -164,6 +168,9 @@ because it ends in one.
 
 - **The winner** becomes an event with the game as its title, and the card shows it. Everyone who
   voted gets one notification with the result and "I'm coming".
+- **Someone who can't see the voice channel** can vote, because the vote is a message to everyone
+  in that text channel. Afterwards they read the game and the time that won, without the voice
+  channel, the event and "I'm coming". The notification leaves them out too.
 - **Nobody is put down as coming** because of their vote. Each person still says so.
 - **A tie** waits for the person who made the vote. They get a notification and choose on the card.
   Others see that it waits, and for whom. If games and times both have a tie, both are asked.
