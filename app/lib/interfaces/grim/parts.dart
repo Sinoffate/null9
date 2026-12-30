@@ -199,8 +199,6 @@ class PlatePainter extends CustomPainter {
   /// How dirty it is, from 0 to 1.
   final double dirt;
 
-  static final _still = Matrix4.identity().storage;
-
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
@@ -214,7 +212,12 @@ class PlatePainter extends CustomPainter {
             picture,
             TileMode.repeated,
             TileMode.repeated,
-            _still,
+            // Each plate has another part of it, so that no stain comes twice.
+            Matrix4.translationValues(
+              -(size.width * 7 + colour.toARGB32() % 811).roundToDouble(),
+              -(size.height * 3 + colour.toARGB32() % 577).roundToDouble(),
+              0,
+            ).storage,
           ),
       );
     }

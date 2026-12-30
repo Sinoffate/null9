@@ -10,6 +10,8 @@ import 'package:null9/interfaces/grim/grim_colours.dart';
 import 'package:null9/interfaces/grim/grim_engine.dart';
 import 'package:null9/interfaces/grim/grim_state.dart';
 import 'package:null9/interfaces/grim/omens.dart';
+import 'package:null9/interfaces/grim/parts.dart';
+import 'package:null9/recording/recording_parts.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/menu_parts.dart';
 
@@ -140,6 +142,74 @@ void main() {
     await it.open(tester);
     await tapOn(tester, button('Just join Room 1'));
     expect(it.session.callChannel?.name, 'Room 1');
+  });
+
+  testDesktop('Says before joining that a room is being recorded', (
+    tester,
+  ) async {
+    addChannels([_voice(1)]);
+    await it.open(tester);
+    expect(find.byType(RecordingMark), findsNothing);
+    it.live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': ['ann', 'tess'],
+      'calls': {
+        'voice1': {
+          'tess': {'recording': true},
+        },
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordingMark), findsOne);
+    expect(find.text('Recording').hitTestable(), findsOne);
+    expect(
+      said(
+        'One. Turn the wheel of fates, now at Room 1, 1 inside, being recorded',
+      ),
+      findsOne,
+    );
+  });
+
+  for (final size in const [
+    Size(1024, 640),
+    Size(1024, 700),
+    Size(1440, 900),
+  ]) {
+    testDesktop('Shows whole rows of switches, and the way to more, at $size', (
+      tester,
+    ) async {
+      await it.open(tester, size: size);
+      await join(tester);
+      final grid = tester.getRect(find.byType(GridView));
+      final cells = [
+        for (final one in tester.widgetList(
+          find.descendant(
+            of: find.byType(GridView),
+            matching: find.byType(GrimTap),
+          ),
+        ))
+          tester.getRect(find.byWidget(one)),
+      ].where((cell) => cell.top < grid.bottom - 1).toList();
+      expect(cells, isNotEmpty);
+      for (final cell in cells) {
+        expect(cell.bottom, lessThanOrEqualTo(grid.bottom + 1));
+      }
+      final more = find.textContaining('more below');
+      final hidden = grimSwitches.length - cells.length;
+      expect(tester.widget<Text>(more).data, 'And $hidden more below');
+      while (more.evaluate().isNotEmpty) {
+        await tapOn(tester, more);
+      }
+      expect(find.text('???').hitTestable(), findsOne);
+      await tapOn(tester, find.text('Back to the top'));
+      expect(find.text('Crows').hitTestable(), findsWidgets);
+    });
+  }
+
+  testDesktop('Has the gauges at the usual size of a window', (tester) async {
+    await it.open(tester, size: const Size(1440, 900));
+    expect(find.text('Dread'), findsOne);
   });
 
   testDesktop('No toy touches the call', (tester) async {

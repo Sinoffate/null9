@@ -732,6 +732,7 @@ people.
   over the switches when it has more to say.
 - **Joining** takes four silly steps: wheel, writ, seal and femur. Only the last one joins.
   "Just join" beside them does the same in one press. A writ is good for one channel.
+  A room that is being recorded says so before anyone joins, as in the list of channels.
 - **Toys:** sixty switches, the candles, the organ, the other signs and gauges. They are
   silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
   messages upside down, never what you write.

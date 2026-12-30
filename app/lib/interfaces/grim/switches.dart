@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'grim_colours.dart';
 import 'grim_state.dart';
+import 'overflowing.dart';
 import 'parts.dart';
 import 'still.dart';
 
@@ -37,20 +38,27 @@ class SwitchBoard extends StatelessWidget {
                     (box.maxWidth + _gap) ~/ (_width + _gap),
                   );
                   final down = (grimSwitches.length / across).ceil();
-                  final height = max(
-                    _least,
-                    (box.maxHeight + _gap) / down - _gap,
-                  );
-                  return GridView.builder(
-                    padding: EdgeInsets.zero,
-                    itemCount: grimSwitches.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: across,
-                      mainAxisSpacing: _gap,
-                      crossAxisSpacing: _gap,
-                      mainAxisExtent: min(height, _most),
+                  // Whole rows, also when they don't all fit.
+                  final room = box.maxHeight + _gap;
+                  final fits = down * (_least + _gap) <= room;
+                  final under = fits ? room : room - Overflowing.lineHeight;
+                  final rows = fits ? down : max(1, under ~/ (_least + _gap));
+                  return Overflowing(
+                    count: grimSwitches.length,
+                    across: across,
+                    gap: _gap,
+                    builder: (controller) => GridView.builder(
+                      controller: controller,
+                      padding: EdgeInsets.zero,
+                      itemCount: grimSwitches.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: across,
+                        mainAxisSpacing: _gap,
+                        crossAxisSpacing: _gap,
+                        mainAxisExtent: (under / rows - _gap).clamp(20, _most),
+                      ),
+                      itemBuilder: (context, n) => _Switch(n),
                     ),
-                    itemBuilder: (context, n) => _Switch(n),
                   );
                 },
               ),

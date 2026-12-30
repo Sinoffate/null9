@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
+import '../../profiles/person_picture.dart';
 import '../../screens/timeline_view.dart';
 import '../../state/timeline.dart';
 import '../../theme/palette.dart';
@@ -29,14 +30,17 @@ class ScriptureBook extends StatelessWidget {
       curve: Curves.easeInOut,
       builder: (context, turn) => Transform.rotate(
         angle: turn,
-        child: DefaultTextStyle.merge(
-          style: state.isOn('Heresy')
-              ? const TextStyle(
-                  fontFamily: GrimFonts.title,
-                  fontFamilyFallback: [Palette.textFont],
-                )
-              : null,
-          child: messages,
+        child: PictureShade(
+          colour: const Color(0x59402A16),
+          child: DefaultTextStyle.merge(
+            style: state.isOn('Heresy')
+                ? const TextStyle(
+                    fontFamily: GrimFonts.title,
+                    fontFamilyFallback: [Palette.textFont],
+                  )
+                : null,
+            child: messages,
+          ),
         ),
       ),
     ),
@@ -264,6 +268,9 @@ class SendingMachine extends StatefulWidget {
 
   static const height = 158.0;
 
+  /// With one line less, where the gauges would not fit otherwise.
+  static const lowHeight = 122.0;
+
   static const steps = [
     'Weighing the soul of your words.',
     'The quill admires the commas.',
@@ -348,34 +355,39 @@ class _SendingMachineState extends State<SendingMachine> {
       label: 'Sending machine and book of grudges',
       padding: const EdgeInsets.fromLTRB(14, 9, 14, 8),
       child: Still(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 3,
-          children: [
-            SizedBox(
-              height: 60,
-              child: Sprung(
-                value: _stops[step ?? 0],
-                duration: const Duration(milliseconds: 500),
-                curve: Curves.easeInOut,
-                builder: (context, at) => CustomPaint(
-                  painter: _MachinePainter(step == null ? null : at),
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 3,
+            children: [
+              SizedBox(
+                height: box.maxHeight < 120 ? 42 : 60,
+                child: Sprung(
+                  value: _stops[step ?? 0],
+                  duration: const Duration(milliseconds: 500),
+                  curve: Curves.easeInOut,
+                  builder: (context, at) => CustomPaint(
+                    painter: _MachinePainter(step == null ? null : at),
+                  ),
                 ),
               ),
-            ),
-            ExcludeSemantics(
-              child: Text(
-                step == null
-                    ? 'Scales, quill, hooded duck, stamp, cannon. All ready, and '
-                          'tired.'
-                    : SendingMachine.steps[step],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GrimFonts.textStyle(16, color: const Color(0xFFF3CF78)),
+              ExcludeSemantics(
+                child: Text(
+                  step == null
+                      ? 'Scales, quill, hooded duck, stamp, cannon. All ready, and '
+                            'tired.'
+                      : SendingMachine.steps[step],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GrimFonts.textStyle(
+                    16,
+                    color: const Color(0xFFF3CF78),
+                  ),
+                ),
               ),
-            ),
-            const Expanded(child: _Grudges()),
-          ],
+              Expanded(child: _Grudges(lines: box.maxHeight < 120 ? 2 : 3)),
+            ],
+          ),
         ),
       ),
     );
@@ -406,7 +418,9 @@ class _MachinePainter extends CustomPainter {
 
 /// The last things that the engine had to say.
 class _Grudges extends StatelessWidget {
-  const _Grudges();
+  const _Grudges({required this.lines});
+
+  final int lines;
 
   @override
   Widget build(BuildContext context) => ToyBuilder(
@@ -426,7 +440,7 @@ class _Grudges extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (n, line) in state.lines.indexed)
+                  for (final (n, line) in state.lines.take(lines).indexed)
                     Semantics(
                       liveRegion: n == 0,
                       child: Text(

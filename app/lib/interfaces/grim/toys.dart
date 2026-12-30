@@ -14,7 +14,7 @@ import 'still.dart';
 class Gauges extends StatelessWidget {
   const Gauges({super.key});
 
-  static const height = 108.0;
+  static const height = 108.0, lowHeight = 94.0;
 
   @override
   Widget build(BuildContext context) {

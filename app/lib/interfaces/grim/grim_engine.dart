@@ -350,14 +350,28 @@ class _Plan {
       (_Part.organ, Organ.height),
     ]);
     final middle = _edge + side + _gap;
+    const least = 390.0;
+    final isLow =
+        bottom - top < least + SendingMachine.height + Gauges.height + 2 * _gap;
+    final hasBoth =
+        bottom - top >=
+        least + SendingMachine.lowHeight + Gauges.lowHeight + 2 * _gap;
     _stack(
       middle,
       column.left - _gap - middle,
       top,
       bottom,
       first: _Part.book,
-      least: 390,
-      [(_Part.sending, SendingMachine.height), (_Part.gauges, Gauges.height)],
+      least: least,
+      isLow && hasBoth
+          ? [
+              (_Part.sending, SendingMachine.lowHeight),
+              (_Part.gauges, Gauges.lowHeight),
+            ]
+          : [
+              (_Part.sending, SendingMachine.height),
+              (_Part.gauges, Gauges.height),
+            ],
     );
     // The gauges look best above the messages.
     if ((places[_Part.gauges], places[_Part.book], places[_Part.sending]) case (
@@ -498,14 +512,34 @@ class _Air extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
+        Still(child: CustomPaint(painter: _CablesPainter(plan))),
         // Only over the edges of the plates, never over words.
         if (hasShelf && plan.places.containsKey(_Part.organ)) ...[
-          if (plan.places[_Part.rite] case final rite?)
+          if (plan.places[_Part.rite] case final rite?) ...[
             oath(
               'I vow to mute whilst eating',
               rite.topRight.translate(-26, -24),
               4,
             ),
+            oath(
+              'The sand\u00ADwich endures',
+              rite.bottomRight.translate(-13, -158),
+              -6,
+            ),
+          ],
+          if (plan.side >= 400) ...[
+            oath(
+              'No update on a raid night',
+              plan.column.bottomLeft.translate(-28, -150),
+              -5,
+            ),
+            Positioned(
+              right: 14,
+              top: plan.column.top - 1,
+              width: 140,
+              child: const NightNote(),
+            ),
+          ],
           Positioned(
             left: book.right - 26,
             top: plan.places[_Part.shelf]!.top,
@@ -518,6 +552,82 @@ class _Air extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Cables along the edges of the plates, and what drips from the shelf.
+class _CablesPainter extends CustomPainter {
+  const _CablesPainter(this.plan);
+
+  final _Plan plan;
+
+  static void _cable(Canvas canvas, Offset from, Offset to, Color light) {
+    final way = to - from;
+    final aside = Offset(-way.dy, way.dx) / way.distance * 7;
+    final path = Path()..moveTo(from.dx, from.dy);
+    for (var part = 1; part <= 4; part++) {
+      final end = from + way * (part / 4);
+      final middle =
+          from + way * ((part - 0.5) / 4) + (part.isOdd ? aside : -aside);
+      path.quadraticBezierTo(middle.dx, middle.dy, end.dx, end.dy);
+    }
+    for (final (colour, width) in [
+      (const Color(0xFF030202), 8.0),
+      (light, 3.0),
+    ]) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..color = colour
+          ..strokeWidth = width,
+      );
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const copper = Color(0xFF6A3520), rope = Color(0xFF6E5C39);
+    final book = plan.places[_Part.book]!;
+    final top = plan.column.top - 4, bottom = plan.column.bottom + 2;
+    final left = book.left - 3, right = book.right + 3;
+    _cable(canvas, Offset(left, top), Offset(left, bottom), copper);
+    _cable(canvas, Offset(right, top), Offset(right, bottom), rope);
+    if (plan.places[_Part.rite] case final rite?) {
+      final y = rite.top - 3;
+      _cable(canvas, Offset(rite.left + 90, y), Offset(left, y), rope);
+    }
+    if (plan.places[_Part.sending] case final sending?) {
+      final y = sending.top - 3;
+      _cable(canvas, Offset(left, y), Offset(right, y), copper);
+    }
+    if (plan.places[_Part.shelf] case final shelf?) {
+      for (var n = 0; 4 + n * 31.5 < size.width; n++) {
+        final drip = Rect.fromLTWH(
+          4 + n * 31.5 + n * 7 % 13,
+          shelf.bottom - 2,
+          3 + n % 3 * 2,
+          5 + n * 11 % 13,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndCorners(
+            drip,
+            bottomLeft: const Radius.circular(4),
+            bottomRight: const Radius.circular(4),
+          ),
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF0A0605), Color(0xFF4A1C0E)],
+            ).createShader(drip),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CablesPainter old) => old.plan.size != plan.size;
 }
 
 /// The buttons of the call, as the normal view has them. They never move, tilt or get dirty.

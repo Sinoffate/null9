@@ -289,6 +289,37 @@ class _OathPainter extends CustomPainter {
   bool shouldRepaint(_OathPainter old) => false;
 }
 
+/// What the night shift left on the switches.
+class NightNote extends StatelessWidget {
+  const NightNote({super.key});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Transform.rotate(
+      angle: -3 * pi / 180,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(7, 3, 7, 5),
+        decoration: const BoxDecoration(
+          color: Color(0xFF96855D),
+          boxShadow: [
+            BoxShadow(color: GrimColours.black, offset: Offset(1, 3)),
+          ],
+        ),
+        child: Text(
+          'Do NOT wake the crows again',
+          textScaler: TextScaler.noScaling,
+          maxLines: 2,
+          style: GrimFonts.titleStyle(
+            15,
+            height: 0.95,
+            color: const Color(0xFF5C0C0A),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// Everything in the air above the machine: crows, fog, embers, eyes, the red moon and the
 /// dark that comes with snuffed candles. It never takes a click.
 class Weather extends StatelessWidget {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
+import '../../recording/recording_parts.dart';
 import '../../theme/palette.dart';
 import 'channels.dart';
 import 'drawings.dart';
@@ -73,7 +74,7 @@ class RiteOfPassage extends StatelessWidget {
     final session = host.session;
     const title = Padding(
       padding: EdgeInsets.only(left: 12),
-      child: PlateTitle('Rite of passage between rooms'),
+      child: PlateTitle('Rite of passage'),
     );
     if (room == null) {
       return Column(
@@ -94,7 +95,10 @@ class RiteOfPassage extends StatelessWidget {
         ],
       );
     }
-    final inside = session.callers(room.id).length;
+    final callers = session.callers(room.id);
+    final inside = callers.length;
+    // As in the list of channels, before anyone joins.
+    final isRecorded = callers.values.any((caller) => caller.isRecording);
     final isSigned = state.isSignedFor(room.id);
     final isSealed = state.isSealedFor(room.id);
     final isReady = isSigned && isSealed;
@@ -106,7 +110,8 @@ class RiteOfPassage extends StatelessWidget {
 
     final wheel = GrimTap(
       label:
-          'One. Turn the wheel of fates, now at ${room.name}, $inside inside',
+          'One. Turn the wheel of fates, now at ${room.name}, $inside inside'
+          '${isRecorded ? ', being recorded' : ''}',
       onTap: () {
         final next = others[(others.indexOf(room) + 1) % others.length];
         state.turnWheelTo(next.id);
@@ -132,7 +137,7 @@ class RiteOfPassage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'I. Turn the wheel of fates',
+                    'I. Turn the wheel',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GrimFonts.textStyle(15),
@@ -165,7 +170,7 @@ class RiteOfPassage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'II. Writ IX, leave to walk to ${room.name}',
+                'II. Writ IX, for ${room.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GrimFonts.textStyle(
@@ -175,7 +180,7 @@ class RiteOfPassage extends StatelessWidget {
                 ),
               ),
               Text(
-                'The duck is my witness. Sign in blood:',
+                'Sign here, in blood:',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GrimFonts.textStyle(14, color: GrimColours.ink),
@@ -240,7 +245,7 @@ class RiteOfPassage extends StatelessWidget {
             ),
             Expanded(
               child: Text(
-                'III. Press the seal of mild regret',
+                'III. Press the seal',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GrimFonts.textStyle(15),
@@ -314,18 +319,26 @@ class RiteOfPassage extends StatelessWidget {
           spacing: 8,
           children: [
             Expanded(
-              child: Text(
-                [
-                  if (own == null)
-                    'You dwell nowhere.'
-                  else
-                    'You dwell in ${own.name}.',
-                  if (isReady) 'The femur is ready.',
-                ].join(' '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: GrimFonts.textStyle(15, color: const Color(0xFFF3CF78)),
-              ),
+              child: isRecorded
+                  ? RecordingMark(
+                      colour: context.palette.listDanger,
+                      fontSize: 15,
+                    )
+                  : Text(
+                      [
+                        if (own == null)
+                          'You dwell nowhere.'
+                        else
+                          'You dwell in ${own.name}.',
+                        if (isReady) 'The femur is ready.',
+                      ].join(' '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GrimFonts.textStyle(
+                        15,
+                        color: const Color(0xFFF3CF78),
+                      ),
+                    ),
             ),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 190),

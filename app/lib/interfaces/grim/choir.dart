@@ -11,6 +11,7 @@ import '../../state/call_volumes.dart';
 import '../../theme/palette.dart';
 import 'drawings.dart';
 import 'grim_colours.dart';
+import 'overflowing.dart';
 import 'parts.dart';
 import 'still.dart';
 
@@ -27,7 +28,28 @@ class _ChoirState extends State<Choir> {
   bool _isTouched = false;
   List<String> _order = const [];
 
-  static const _narrowest = 116.0;
+  static const _narrowest = 84.0, _gap = 8.0;
+
+  /// What the words and the crank below a picture take.
+  static const _below = 84.0;
+
+  /// How many stand beside each other, and how high their pictures are, so that these are as
+  /// large as they can be.
+  static (int across, double height) _bestFor(int people, Size room) {
+    final most = max(1, (room.width + _gap) ~/ (_narrowest + _gap));
+    var best = (min(most, people), 0.0);
+    for (var across = 1; across <= min(most, people); across++) {
+      final width = (room.width - _gap * (across - 1)) / across;
+      final down = (people / across).ceil();
+      final height = min(
+        (room.height - _gap * (down - 1)) / down - _below,
+        min(width * 1.1, 220.0),
+      );
+      if (height >= best.$2) best = (across, height);
+    }
+    // Too many for the room, which then scrolls.
+    return best.$2 >= 80 ? best : (min(most, people), 92);
+  }
 
   /// The ones who talk come first when not all have room.
   List<CallPerson> _sorted(List<CallPerson> people, int room) {
@@ -63,33 +85,38 @@ class _ChoirState extends State<Choir> {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        const gap = 8.0;
-        final most = max(1, (box.maxWidth + gap) ~/ (_narrowest + gap));
-        final across = min(most, max(others.length, 3));
-        final width = (box.maxWidth - gap * (across - 1)) / across;
-        final down = (others.length / across).ceil();
-        // The words and the crank below a picture take about 80.
-        final height = (box.maxHeight / down - 84).clamp(96.0, width * 1.1);
+        final (across, height) = _bestFor(others.length, box.biggest);
+        final width = min(
+          (box.maxWidth - _gap * (across - 1)) / across,
+          height * 1.2 + 10,
+        );
         return MouseRegion(
           onEnter: (_) => _isTouched = true,
           onExit: (_) => setState(() => _isTouched = false),
-          child: SingleChildScrollView(
-            child: Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final person in _sorted(others, across))
-                  SizedBox(
-                    key: ValueKey(person.id),
-                    width: width,
-                    child: _Niche(
-                      person: person,
-                      channel: channel,
-                      state: state,
-                      height: height,
+          child: Overflowing(
+            count: others.length,
+            across: across,
+            gap: _gap,
+            builder: (controller) => SingleChildScrollView(
+              controller: controller,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: _gap,
+                runSpacing: _gap,
+                children: [
+                  for (final person in _sorted(others, across))
+                    SizedBox(
+                      key: ValueKey(person.id),
+                      width: width,
+                      child: _Niche(
+                        person: person,
+                        channel: channel,
+                        state: state,
+                        height: height,
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -157,6 +184,13 @@ class _Niche extends StatelessWidget {
   final Channel channel;
   final CallState state;
 
+  /// Behind a sign, so that the rays don't hide it.
+  static final _disc = BoxDecoration(
+    shape: BoxShape.circle,
+    color: GrimColours.black,
+    border: Border.all(color: GrimColours.brass, width: 2),
+  );
+
   @override
   Widget build(BuildContext context) {
     final host = GrimScope.of(context).host;
@@ -186,15 +220,25 @@ class _Niche extends StatelessWidget {
                   colour: Avatar.colourOf(person.userId),
                   isTalking: facts.isTalking,
                 ),
-                Positioned(top: 2, right: 2, child: menu),
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: DecoratedBox(decoration: _disc, child: menu),
+                ),
                 if (facts.isTalking)
-                  const Positioned(
-                    left: 12,
-                    bottom: 9,
-                    child: DrawnPicture(
-                      wave,
-                      width: 22,
-                      colour: Color(0xFFFFCF5C),
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: _disc,
+                      child: const DrawnPicture(
+                        wave,
+                        width: 22,
+                        colour: Color(0xFFFFCF5C),
+                      ),
                     ),
                   ),
               ],
@@ -210,7 +254,7 @@ class _Niche extends StatelessWidget {
           _Crank(
             volumes: host.volumes,
             userId: person.userId,
-            name: host.session.nameOf(person.userId),
+            name: facts.name,
           ),
         ],
       ),

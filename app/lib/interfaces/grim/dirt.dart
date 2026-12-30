@@ -10,7 +10,7 @@ class Dirt extends ValueNotifier<ui.Image?> {
   Dirt._() : super(null);
 
   static final one = Dirt._();
-  static const side = 512;
+  static const side = 1024;
 
   Future<void>? _making;
 
@@ -65,8 +65,8 @@ Float32List _noise(int side, int across, int down, int layers, Random random) {
 
 Uint8List _paint(int side) {
   final random = Random(9);
-  final rust = _noise(side, 6, 9, 5, random);
-  final soot = _noise(side, 10, 5, 4, random);
+  final rust = _noise(side, 12, 18, 5, random);
+  final soot = _noise(side, 20, 10, 4, random);
   final pixels = Uint8List(side * side * 4);
   for (var n = 0; n < side * side; n++) {
     final rusty = ((rust[n] - 0.5) * 4).clamp(0.0, 0.6);
