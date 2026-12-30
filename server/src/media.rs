@@ -264,6 +264,17 @@ impl Media {
         Ok(rooms)
     }
 
+    /// Ends every call, because another machine is in charge now.
+    pub async fn end_all(&self) -> Result<()> {
+        let found: Option<RoomList> =
+            self.ask("ListRooms", json!({ "roomList": true }), json!({})).await?;
+        for room in found.map_or_else(Vec::new, |found| found.rooms) {
+            let body = json!({ "room": room.name });
+            self.ask::<Value>("DeleteRoom", json!({ "roomCreate": true }), body).await?;
+        }
+        Ok(())
+    }
+
     /// Every connection to one channel's room.
     async fn devices_in(&self, channel_id: Uuid) -> Result<Vec<Device>> {
         let grant = json!({ "roomAdmin": true, "room": channel_id });

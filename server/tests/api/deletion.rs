@@ -95,6 +95,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
     ("stream_follows.follower_id", "goes with the row"),
+    ("takeovers.user_id", "emptied"),
     ("task_changes.changed_by", "emptied"),
     ("task_changes.person_id", "emptied"),
     ("tasks.assigned_to", "emptied"),
@@ -197,6 +198,7 @@ const OTHERS: &str = "
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
     streams: message_id channel_id session_id ended_at
+    takeovers: term machine at planned copied_until place
     task_changes: id task_id what changed_at
     tasks: id server_id channel_id version message_id message_deleted is_copied made_at
         given_at due done_at done_seq
@@ -421,6 +423,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for _ in 0..2 {
         ann.put(&format!("/servers/{other}/bans/{}", zan.id), why.clone()).await.ok(204);
     }
+    sqlx::query(
+        "INSERT INTO takeovers (term, machine, at, planned, copied_until, place, user_id)
+         VALUES (1, 2, now(), true, now(), '0/1', $1)",
+    )
+    .bind(zan.id.parse::<Uuid>().unwrap())
+    .execute(&server.db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
         .bind(zan.id.parse::<Uuid>().unwrap())
         .execute(&server.db)
