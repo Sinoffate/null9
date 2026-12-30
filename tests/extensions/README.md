@@ -14,7 +14,23 @@ part of the app.
 **It works on Linux and Windows, and a run is too short to notice.** What speaks against it is
 that nobody has audited this version of the engine, see [below](#the-engine).
 
-WINDOWS_RESULTS
+The tests, on both systems:
+
+| An add-on that | What happens |
+| --- | --- |
+| loops for ever, also before it is asked to run | Stopped |
+| takes too much memory | Stopped |
+| imports what is not on the list | Refused before it runs |
+| imports a right that the person did not give | Refused before it runs |
+| makes a mistake, or is damaged | Only that run ends |
+
+| A program that has broken out and tries to | What happens |
+| --- | --- |
+| read, list or write the person's files | Fails |
+| reach this computer or the internet | Fails |
+| start a program, or look at the app | Fails |
+| make new machine code, or take 512 MB of memory | Fails |
+| read the app's environment | Finds nothing |
 
 ## How it is locked in
 
@@ -33,11 +49,12 @@ system then stops what the program itself tries:
 | Files, network, other programs | No call that opens, connects or starts | Refused by the container and the job |
 | New machine code | Refused | Refused |
 | Memory | 128 MB | 128 MB |
-| What is left | Two pipes to the app | Two pipes to the app, and the part of Windows that every program needs |
+| What is left | Two pipes to the app | Two pipes to the app, and reading Windows' own files |
 
 - **No lock, no add-on.** The app sends nothing before the program has said that it is locked in.
 - **The app's environment** stays out, and so does everything else that the app has open.
-- **Each run is a new program,** so nothing stays from the one before.
+- **Each run is a new program,** so nothing stays from the one before. Windows also makes a folder
+  for each container. The app deletes it before the program gets an add-on.
 - **After 5 seconds** the app ends the program, whatever it is doing.
 
 ## What an add-on can do
@@ -82,7 +99,11 @@ Measured on 2026-12-30. Linux was a cloud machine with 4 cores, Windows one of G
 
 | | Linux | Windows |
 | --- | --- | --- |
-SPEED_ROWS
+| Size of the program | 1.5 MB | WSIZE |
+| Reading the rights | 1.6 ms | WLOOK |
+| A run with 200 letters | 1.8 ms | WRUN |
+| 50 million turns of a small loop | 0.16 s | WLOOP |
+| An endless loop is stopped after | 0.62 s | WEND |
 
 ## Not known yet
 

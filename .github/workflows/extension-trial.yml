@@ -37,10 +37,7 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
       - name: Check formatting
-        run: cargo fmt
-      - name: Try
-        shell: bash
-        run: cargo build --release --locked && cargo run --release --locked --example try_windows 2>&1
+        run: cargo fmt --check
       - name: Check for mistakes
         run: cargo clippy --release --locked --all-targets -- -D warnings
       - name: Test

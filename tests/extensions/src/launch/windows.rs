@@ -64,8 +64,6 @@ const NAME: &str = "Null9.Extension";
 const PROTECTIONS: u64 =
     1 << 24 | 1 << 28 | 1 << 32 | 1 << 36 | 1 << 48 | 1 << 52 | 1 << 56 | 1 << 60;
 
-pub static TRY: AtomicU32 = AtomicU32::new(0);
-
 /// A running program. Windows ends it when this goes out of scope, and when the app ends.
 pub struct Started {
     _job: OwnedHandle,
@@ -99,20 +97,13 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
     // Also without what Windows lets every other container read.
     let no_common_files = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     let no_programs = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
-    let bits = TRY.load(Ordering::Relaxed);
-    let protections = PROTECTIONS
-        & !(u64::from(bits >> 8 & 1) << 28)
-        & !(u64::from(bits >> 9 & 1) << 36)
-        & !(u64::from(bits >> 10 & 1) << 24);
     let mut rules = Rules::new(6)?;
     rules.add(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &no_permissions)?;
-    if bits & 1 == 0 {
-        rules.add(PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &no_common_files)?;
-    }
+    rules.add(PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &no_common_files)?;
     rules.add(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles)?;
     rules.add(PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobs)?;
     rules.add(PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &no_programs)?;
-    rules.add(PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &protections)?;
+    rules.add(PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &PROTECTIONS)?;
 
     let mut information = STARTUPINFOEXW::default();
     information.StartupInfo.cb = mem::size_of::<STARTUPINFOEXW>() as u32;
@@ -147,23 +138,13 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
             &mut process,
         )
     })?;
-    if bits & 4 != 0 {
-        unsafe {
-            windows_sys::Win32::System::Threading::WaitForSingleObject(process.hProcess, 1000);
-            let mut code = 0;
-            windows_sys::Win32::System::Threading::GetExitCodeProcess(process.hProcess, &mut code);
-            eprintln!("exit code {code:#x}");
-        }
-    }
     // SAFETY: both are new and ours. The job is enough to end the program.
     unsafe {
         drop(OwnedHandle::from_raw_handle(process.hThread));
         drop(OwnedHandle::from_raw_handle(process.hProcess));
     }
     // If this fails, the program ends with the job, and nothing has run.
-    if bits & 2 == 0 {
-        container.delete_profile()?;
-    }
+    container.delete_profile()?;
     Ok(Started { _job: job, pipes: Some((to_program.into(), from_program.into())) })
 }
 

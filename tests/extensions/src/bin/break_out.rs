@@ -20,6 +20,9 @@ fn main() {
         lock::end();
     }
     say(&[wire::LOCKED]);
+    // Without this, the app could still be sending when we are done, and see that as an end
+    // without an answer. The free ones get no request.
+    let _ = wire::Request::read(&mut io::stdin().lock());
     let got_out = attempt(what, with).is_ok();
     // As the answer of the real program: a byte, then an empty block.
     say(&[u8::from(got_out), 0, 0, 0, 0]);
