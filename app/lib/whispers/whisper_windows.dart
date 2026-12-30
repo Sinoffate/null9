@@ -464,7 +464,7 @@ class _Options extends StatelessWidget {
                 );
                 Navigator.pop(context);
               },
-              child: Text('Block whispers from $name'),
+              child: Text('Block whispers and pokes from $name'),
             ),
             OutlinedButton(
               onPressed: () {

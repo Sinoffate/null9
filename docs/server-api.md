@@ -486,7 +486,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -531,7 +531,7 @@ it also covered has names of its own:
   the parts in such a request. If a broad name changed, its parts change with it. If it did
   not, they stay as they were.
 - `record_calls` and `use_join_sound` belong to no broad name, so an older app can't change
-  them.
+  them. `poke` belongs to none either, but it came later, and any app can change it.
 
 ## Channels
 
@@ -857,7 +857,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -868,6 +868,8 @@ limit.
 | --- | --- | --- |
 | `GET /me/notifications` | | |
 | `PUT /me/do-not-disturb` | `on` | |
+| `PUT /me/pokes` | `on` | |
+| `POST /servers/{server}/members/{user}/poke` | `message` | `poke` |
 | `PUT /servers/{server}/notifications` | `level` | Membership |
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
 
@@ -876,12 +878,26 @@ The app decides from them which live updates to show as notifications.
 
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
-- `GET` returns `do_not_disturb`, `servers` and `channels`. The last two hold levels by id.
+- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers` and `channels`. The last two hold
+  levels by id.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
-- Do not disturb silences everything.
+- Do not disturb silences everything. A poke then only opens its window.
 - Load the settings again after a lost connection, since a change may have been missed.
 - Leaving a server forgets its settings.
+
+### Pokes
+
+A poke asks for the attention of someone who is online. Everyone may do it until a role takes
+`poke` away.
+
+- `message` is one line of up to 100 characters, and can be left out.
+- It goes to every device of that person with an open [live connection](#live-updates), as a
+  `poke`. The server never stores or logs it. A phone with only the quiet connection does not
+  hear of it.
+- The answer is `409` if they are not online, or turned pokes off with `PUT /me/pokes`.
+- Whoever is on their [list of blocked people](#blocked-people) gets the usual answer, and nothing
+  arrives.
 
 ### The quiet connection for phones
 
@@ -1139,8 +1155,9 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
   device is not in. It returns `url`, `room` and `token`. It answers `409` while nobody
   there listens to this device, or when the device is in that channel's call.
 - `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, the list of
-  [blocked people](#blocked-people). `/me/whispers/blocked/{user}` is an older address for it. These hold for every server and every device of the person. A change reaches
-  running whispers within about a second.
+  [blocked people](#blocked-people). `/me/whispers/blocked/{user}` is an older address for it. These
+  hold for every server and every device of the person. A change reaches running whispers within
+  about a second.
 - Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
   it looks as if the person were not there.
 - A whisper connection never shows in `presence`. It does not count as being in the call.
@@ -1166,6 +1183,7 @@ start from now. The server then sends:
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `poke` | `user_id`, called `user_name`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once. See [Pokes](#pokes) |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
@@ -1350,6 +1368,8 @@ The server tells everyone who can see the channel, in the call or not:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
+| Pokes by one person | 10, then 1 every 5 seconds |
+| Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
 | Searches by one person | 10, then 1 a second |

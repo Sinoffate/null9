@@ -43,6 +43,16 @@ bool FlutterWindow::OnCreate() {
           // A notification was clicked.
           tray_.Open();
           result->Success();
+        } else if (call.method_name() == "flash") {
+          // Someone poked the person. This ends when the window comes to the
+          // front.
+          if (GetForegroundWindow() != GetHandle()) {
+            FLASHWINFO flash = {sizeof(flash)};
+            flash.hwnd = GetHandle();
+            flash.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;
+            FlashWindowEx(&flash);
+          }
+          result->Success();
         } else if (call.method_name() == "setTray") {
           const auto& about = std::get<EncodableMap>(*call.arguments());
           tray_.Set(std::get<bool>(about.at(EncodableValue("minimizes"))),
