@@ -11,6 +11,7 @@ import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/ui/share_dialog.dart';
 
 import '../permissions/open_app.dart';
+import '../type_to_talk/fake_speech.dart';
 import '../voice_input/fake_watcher.dart';
 import 'fake_held_keys_watcher.dart';
 import 'fake_hotkey_watcher.dart';
@@ -23,7 +24,7 @@ void main() {
   late int raised;
 
   Future<void> open(WidgetTester tester, {ServerDetails? server}) async {
-    app = OpenApp();
+    app = OpenApp()..speech = FakeSpeech();
     if (server != null) app.api.serverList = [server];
     watcher = FakeHotkeyWatcher();
     raised = 0;
@@ -160,6 +161,34 @@ void main() {
     await press(tester, HotkeyAction.leave);
     expect(app.calls.leaveCount, 1);
     expect(state().phase, CallPhase.idle);
+  });
+
+  testDesktop('type to talk brings the window to the front, with the cursor', (
+    tester,
+  ) async {
+    await open(tester);
+    await app.session.joinCall(
+      app.session.server!.channels.firstWhere(
+        (channel) => channel.kind == ChannelKind.voice,
+      ),
+    );
+    inCall();
+    await press(tester, HotkeyAction.typeToTalk);
+    expect(find.text('Say it'), findsNothing);
+    expect(raised, 0);
+    app.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    for (var i = 0; i < 2; i++) {
+      await press(tester, HotkeyAction.typeToTalk);
+      expect(raised, i + 1);
+      final field = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Type what to say'),
+      );
+      expect(field.focusNode!.hasFocus, isTrue);
+      field.focusNode!.unfocus();
+      await tester.pump();
+    }
   });
 
   testDesktop('sharing brings the window to the front and opens one picker', (

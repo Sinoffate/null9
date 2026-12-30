@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:speech/speech.dart';
 
 import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
@@ -142,6 +143,7 @@ Future<void> main(List<String> arguments) async {
     connectLive: connectLive,
     settings: settings,
     soundPlayer: soundPlayer,
+    speechMaker: SpeechMaker.forThisSystem(),
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
         ? playToEndOnPhone(recordingSound())

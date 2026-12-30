@@ -44,6 +44,7 @@ class InterfaceHost {
     required this.openPage,
     required this.closePage,
     required this.toggleSoundboard,
+    required this.closeBoard,
     required this.pick,
     required this.isChannelOpen,
     required this.middle,
@@ -89,6 +90,9 @@ class InterfaceHost {
 
   /// Null where there is no soundboard.
   final VoidCallback? toggleSoundboard;
+
+  /// Closes whatever [board] is.
+  final VoidCallback closeBoard;
 
   /// Runs [CallActions.share], unless its window is open already.
   final Future<void> Function(Future<void> Function() share) pick;

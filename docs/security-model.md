@@ -322,8 +322,8 @@ window closes. It is not saved, logged or sent anywhere.
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
-loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
-in the app uses it yet.
+loud](https://github.com/Sinoffate/null9/issues/611), and for
+[typed lines in calls](#typed-lines-in-calls).
 
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
@@ -338,6 +338,26 @@ in the app uses it yet.
   the sound. It lies in the app's private folder, without a name from the moment that the phone
   has it open, and is gone when the phone is done.
 - **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
+
+### Typed lines in calls
+
+`app/lib/type_to_talk/` lets a person type a line that a computer's voice reads out to everyone in
+their call.
+
+- **The text stays on their device.** It is in memory until it was read or the call ends, and in no
+  file, log or error. A line that failed goes back into their own box.
+- **The sound goes out like one from the soundboard**, on the same encrypted track, with the same
+  key and the same limits. It needs the permission to speak, a moderator's mute stops it and drops
+  the lines that wait, and the microphone stays as it was.
+- **The media server can see that it is a typed line**, how long it lasts and when, but not what it
+  says. The track's stream has the name `reads-out`, so that others see "Reads out" next to the
+  name. The track starts again whenever a line follows a sound, or a sound a line.
+- **That mark is only the word of the sender's app and the media server.** A line is as loud as the
+  listener set that person, and the volume for soundboards does not count. So a changed app or
+  server can get a sound past that volume by marking it as a line. It gets no louder than the
+  person's voice could be, and turning the person down or off works on it.
+- **A computer's voice says nothing about who typed.** It is as sure as the voice of that person:
+  the key belongs to their device, but no one hears that it is them.
 
 ## Streamer mode
 

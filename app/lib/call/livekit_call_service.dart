@@ -1187,10 +1187,14 @@ class LiveKitCallService implements CallService {
   bool get canPlaySounds => SoundboardOutput.isSupported;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     final sounds = _sounds;
     if (sounds == null) throw const CallException('You are not in a call.');
-    await sounds.play(sound, volume: volume);
+    await sounds.play(sound, volume: volume, use: use);
   }
 
   @override
@@ -1201,6 +1205,9 @@ class LiveKitCallService implements CallService {
 
   @override
   Duration? get soundPosition => _sounds?.position;
+
+  @override
+  SentSound? get sentSound => _sounds?.use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async {
@@ -2150,7 +2157,13 @@ class LiveKitCallService implements CallService {
   }) {
     final speaker = _speakerOf(person, publication);
     final chosen = _volumes[speaker] ?? 1;
-    if (_isSoundboard(publication)) return chosen * others * _soundboardVolume;
+    if (_isSoundboard(publication)) {
+      // A typed line is what they say, so it is as loud as they are. Their app says which it
+      // is, and it could not get louder this way than their voice.
+      return SoundSender.isLine(publication)
+          ? chosen * others
+          : chosen * others * _soundboardVolume;
+    }
     if (_isWhisper(publication)) return chosen * _whisperVolume;
     return _isPriority(speaker) ? chosen : chosen * others;
   }
@@ -2638,6 +2651,9 @@ class LiveKitCallService implements CallService {
             owner: _ownerOf(person, publication),
             isAudio: publication.kind == TrackType.AUDIO,
             isSoundboard: _isSoundboard(publication),
+            isLine: person is LocalParticipant
+                ? _sounds?.use == SentSound.line
+                : SoundSender.isLine(publication),
             isOpen: _isOpen(publication),
             // The library measures our own microphone before it is muted.
             isTalking: person is LocalParticipant && _isSoundboard(publication)

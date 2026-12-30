@@ -28,6 +28,8 @@ import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import 'call_places.dart';
+import '../type_to_talk/reading_sign.dart';
+import '../type_to_talk/type_to_talk.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
@@ -416,6 +418,9 @@ class CallBar extends StatelessWidget {
     required this.onWatch,
     this.onSoundboard,
     this.soundboardKey,
+    this.talk,
+    this.onTypeToTalk,
+    this.typeToTalkKey,
     this.whispers,
     this.isPhone = false,
     this.isTyping = false,
@@ -438,6 +443,15 @@ class CallBar extends StatelessWidget {
 
   /// The key that does the same.
   final String? soundboardKey;
+
+  /// Says what is read while the box is closed. Null while it is open.
+  final TypeToTalk? talk;
+
+  /// Opens or closes the box to type to talk. Null where there is none.
+  final VoidCallback? onTypeToTalk;
+
+  /// The key that opens it.
+  final String? typeToTalkKey;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -553,6 +567,7 @@ class CallBar extends StatelessWidget {
         );
         final togglePriority = actions.priority;
         final openSoundboard = isIn ? onSoundboard : null;
+        final openTypeToTalk = isIn ? onTypeToTalk : null;
         final mayAskToRecord =
             isIn && calls.canRecord && recordings.own == null;
         final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
@@ -561,6 +576,7 @@ class CallBar extends StatelessWidget {
             openCamera == null &&
                 togglePriority == null &&
                 openSoundboard == null &&
+                openTypeToTalk == null &&
                 !mayAskToRecord &&
                 !hasWhispers
             ? null
@@ -569,6 +585,8 @@ class CallBar extends StatelessWidget {
                 togglePriority: togglePriority,
                 openSoundboard: openSoundboard,
                 soundboardKey: soundboardKey,
+                openTypeToTalk: openTypeToTalk,
+                typeToTalkKey: typeToTalkKey,
                 openWhispers: hasWhispers ? () => showWhoHears(context) : null,
                 offersRecording: mayAskToRecord,
                 record: actions.recordWith(recordings),
@@ -612,6 +630,10 @@ class CallBar extends StatelessWidget {
                   style: TextStyle(fontSize: 14, color: palette.listText),
                 ),
         );
+        final reading = switch (talk) {
+          final talk? when isIn => ReadingSign(talk: talk),
+          _ => null,
+        };
         final music = isIn && state.isForMusic
             ? opens(
                 Row(
@@ -694,6 +716,7 @@ class CallBar extends StatelessWidget {
             ),
             if (isIn) microphone,
             ?seen,
+            ?reading,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             ?whisperReady,
@@ -781,6 +804,7 @@ class CallBar extends StatelessWidget {
                         MicrophoneSign.isSilent(state)))
                   microphone,
                 if (isIn) opens(HeardByViewers(session: session)),
+                ?reading,
                 ArrivalNews(checks: session.codeChecks),
                 if (!isTyping)
                   Wrap(
@@ -939,6 +963,8 @@ class _MoreButton extends StatelessWidget {
     required this.togglePriority,
     required this.openSoundboard,
     required this.soundboardKey,
+    required this.openTypeToTalk,
+    required this.typeToTalkKey,
     required this.openWhispers,
     required this.offersRecording,
     required this.record,
@@ -949,6 +975,8 @@ class _MoreButton extends StatelessWidget {
   final VoidCallback? togglePriority;
   final VoidCallback? openSoundboard;
   final String? soundboardKey;
+  final VoidCallback? openTypeToTalk;
+  final String? typeToTalkKey;
   final VoidCallback? openWhispers;
   final bool offersRecording;
 
@@ -968,6 +996,16 @@ class _MoreButton extends StatelessWidget {
             leadingIcon: const Icon(Icons.videocam_outlined),
             onPressed: open,
             child: const Text('Camera'),
+          ),
+        if (openTypeToTalk case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(readsOutIcon),
+            trailingIcon: switch (typeToTalkKey) {
+              final key? => Text(key),
+              null => null,
+            },
+            onPressed: open,
+            child: const Text('Type to talk'),
           ),
         if (openSoundboard case final open?)
           MenuItemButton(

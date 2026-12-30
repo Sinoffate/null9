@@ -39,6 +39,7 @@ enum HotkeyAction implements HotkeyUse {
   camera('Turn your camera on or off', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
+  typeToTalk('Type to talk', HotkeyReach.call),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
   previousChannel('Previous channel', HotkeyReach.app),
@@ -52,6 +53,9 @@ enum HotkeyAction implements HotkeyUse {
   final HotkeyReach reach;
   @override
   String get id => name;
+
+  /// Whether it is only for who tries what comes after 0.5.0.
+  bool get isLater => this == typeToTalk;
   @override
   bool get isHeld => this == talk;
 }

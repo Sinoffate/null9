@@ -512,7 +512,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   silence until encryption works. The server can't start a sound by unmuting it, and can't
   ask for pauses in it, which would give away which sound it is. The track has a name that
   marks it as a soundboard. If the media server puts that name on a voice, or takes it away
-  here, the app tries the wrong key and plays nothing.
+  here, the app tries the wrong key and plays nothing. Lines that someone typed, in a
+  computer's voice, [go out on this track too](security-model.md#typed-lines-in-calls).
 - **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.

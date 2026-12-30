@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_service.dart';
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -24,6 +25,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../type_to_talk/reading_sign.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
@@ -241,6 +243,16 @@ class _ChannelListState extends State<ChannelList> {
     // A whisper can reach the other channels too.
     final isInServerCall = session.serverId == session.callServerId;
     final state = session.calls.state.value;
+    final playing = !isInCall
+        ? null
+        : state.people
+              .where(
+                (person) =>
+                    person.userId == id &&
+                    person.isPlayingSound &&
+                    person.volume > 0,
+              )
+              .firstOrNull;
     return _CallerRow(
       session: session,
       volumes: widget.volumes,
@@ -254,19 +266,16 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
-      sound:
-          isInCall &&
-              state.people.any(
-                (person) =>
-                    person.userId == id &&
-                    person.isPlayingSound &&
-                    person.volume > 0,
-              )
-          ? (id == session.account.id
-                    ? SoundboardScope.of(context)?.playing?.name
-                    : null) ??
-                'Playing a sound'
-          : null,
+      sound: switch (playing) {
+        null => null,
+        CallPerson(isReadingOut: true) => 'Reads out',
+        _ =>
+          (id == session.account.id
+                  ? SoundboardScope.of(context)?.playing?.name
+                  : null) ??
+              'Playing a sound',
+      },
+      isReadingOut: playing?.isReadingOut ?? false,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       badConnection: switch (session.connectionOf(channel.id, id)) {
@@ -1282,6 +1291,7 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.isReadingOut = false,
     this.whisper,
     this.isRecording = false,
     this.isMissing = false,
@@ -1311,8 +1321,9 @@ class _CallerRow extends StatelessWidget {
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
 
-  /// What to say while their soundboard plays.
+  /// What to say while their soundboard plays, or a line that they typed.
   final String? sound;
+  final bool isReadingOut;
 
   /// What a whisper between them and this person does now.
   final String? whisper;
@@ -1354,7 +1365,7 @@ class _CallerRow extends StatelessWidget {
           )
         : sound != null
         ? (
-            icon: Icons.play_arrow_outlined,
+            icon: isReadingOut ? readsOutIcon : Icons.play_arrow_outlined,
             words: sound!,
             colour: palette.listAccent,
           )
@@ -1382,7 +1393,7 @@ class _CallerRow extends StatelessWidget {
         if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
-        if (sound != null) 'playing a sound',
+        if (sound != null) isReadingOut ? 'reads out' : 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',

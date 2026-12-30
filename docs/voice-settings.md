@@ -295,6 +295,18 @@ detection or its noise removal.
   sound of a call was heard after about 0.75 seconds, because its track has to start. Later
   ones took about 0.16 seconds.
 
+### Typed lines
+
+A line that someone typed goes out on the same track, in a computer's voice.
+
+- The track starts again when a line comes after a sound, or a sound after a line, because the mark
+  that tells them apart belongs to the track. They never play over each other: a line waits for a
+  sound, and a sound that is pressed during a line comes right after it.
+- In real encrypted calls on Linux, with no network but the call's own, a line of 10 words was heard
+  0.84 to 0.98 seconds after Enter when it was the first, and after 0.44 to 0.51 seconds when it
+  followed another line. The goal is 2 seconds. Windows' voices were
+  [not measured in a call](https://github.com/Sinoffate/null9/issues/777).
+
 ## Lost packets
 
 All rows use constant bitrate and lose 5% of packets in total.

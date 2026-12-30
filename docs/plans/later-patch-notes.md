@@ -6,6 +6,12 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Calls
+
+- **Type to talk.** Type a line in a call, and a computer's voice reads it out to everyone. It works
+  while you are muted. Open it under "More" in the call panel, or set a key for it under Hotkeys. The
+  voice is made on your device, and the text is not sent or kept. You can send from Windows and Linux.
+
 ## New people
 
 - **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says

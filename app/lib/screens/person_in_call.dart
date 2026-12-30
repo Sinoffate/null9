@@ -14,6 +14,7 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../type_to_talk/reading_sign.dart';
 import 'call_bar.dart' show MicrophoneSign;
 import 'closed_sign.dart';
 import 'priority_parts.dart';
@@ -217,7 +218,13 @@ class PersonInCall {
           mainAxisAlignment: along,
           children: [
             Flexible(
-              child: SoundSign('Playing a sound', colour: palette.warning),
+              child: SoundSign(
+                person.isReadingOut ? 'Reads out' : 'Playing a sound',
+                icon: person.isReadingOut
+                    ? readsOutIcon
+                    : Icons.play_arrow_outlined,
+                colour: palette.warning,
+              ),
             ),
           ],
         ),

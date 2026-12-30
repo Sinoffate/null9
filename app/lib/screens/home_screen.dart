@@ -12,6 +12,7 @@ import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../call/card_decoding.dart';
 import '../call/watching.dart';
+import '../call/call_service.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -51,6 +52,8 @@ import '../cameras/camera_choices.dart';
 import '../cameras/camera_signs.dart';
 import '../updates/update_checks.dart';
 import '../voice_input/voice_settings.dart';
+import '../type_to_talk/type_to_talk.dart';
+import '../type_to_talk/type_to_talk_card.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
 import '../whispers/whisper_parts.dart';
@@ -159,6 +162,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final VoicePlayer _voicePlayer;
   bool _isBoardOpen = false;
 
+  /// Null where typed lines can't go into a call.
+  TypeToTalk? _talk;
+
+  /// Only one of the two is open.
+  bool _isTalkOpen = false;
+  final _talkField = FocusNode(debugLabel: 'type to talk');
+
   /// Null where the system never says how long nobody has used it.
   AwayWatch? _away;
   var _isAsking = false;
@@ -231,6 +241,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         speakerId: () => _session.voice.settings.speakerId,
         files: widget.app.soundFiles,
       );
+      if (widget.app.speechMaker case final maker?) {
+        _talk = TypeToTalk(
+          calls: _session.calls,
+          settings: widget.settings,
+          maker: maker,
+          player: widget.app.soundPlayer,
+          speakerId: () => _session.voice.settings.speakerId,
+          isSoundNext: () => _board?.playing != null,
+        );
+      }
     }
     _voicePlayer = VoicePlayer(
       calls: _session.calls,
@@ -356,6 +376,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _priority.dispose();
     _recordings.dispose();
     _whispers?.dispose();
+    _talk?.dispose();
+    _talkField.dispose();
     _board?.dispose();
     _voicePlayer.dispose();
     _beside.dispose();
@@ -438,6 +460,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         unawaited(call.priority?.call());
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
+      case HotkeyAction.typeToTalk:
+        if (_isInFront && _session.callChannel != null) {
+          _typeToTalk?.call(toggles: false);
+        }
       case HotkeyAction.soundboard:
         if (_isInFront && _session.callChannel != null) _toggleBoard();
       case HotkeyAction.nextChannel:
@@ -660,10 +686,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _closePane() => _show(_Pane.channel);
 
-  void _toggleBoard() => setState(() => _isBoardOpen = !_isBoardOpen);
+  void _toggleBoard() => setState(() {
+    _isBoardOpen = !_isBoardOpen;
+    _isTalkOpen = false;
+  });
+
+  void _closeBoard() => setState(() => _isBoardOpen = _isTalkOpen = false);
+
+  /// Opens the box to type to talk. Null where there is none.
+  void Function({bool toggles})? get _typeToTalk =>
+      _talk == null || !widget.settings.triesLater ? null : _openTalk;
+
+  void _openTalk({bool toggles = true}) {
+    if (_isTalkOpen && toggles) return _closeBoard();
+    setState(() {
+      _isTalkOpen = true;
+      _isBoardOpen = false;
+    });
+    if (toggles) return;
+    // A key was pressed, perhaps in a game.
+    unawaited(raiseWindow());
+    _talkField.requestFocus();
+  }
 
   /// The soundboard, while it is open during a call.
-  Widget? _boardCard() {
+  Widget? _boardCard() => _isTalkOpen ? _talkCard() : _soundCard();
+
+  Widget? _talkCard() {
+    final talk = _talk;
+    final channel = _session.callChannel;
+    if (_typeToTalk == null || talk == null || channel == null) return null;
+    return ValueListenableBuilder(
+      valueListenable: _session.calls.state,
+      builder: (context, state, _) {
+        final call = CallActions(context, _session, widget.settings, _priority);
+        return TypeToTalkCard(
+          talk: talk,
+          field: _talkField,
+          channelName: channel.name,
+          soundName: () => _board?.playing?.name,
+          block: !call.maySpeak
+              ? (
+                  icon: Icons.mic_off_outlined,
+                  title: channel.isMutedHere
+                      ? 'A moderator muted you'
+                      : 'You may not speak in ${channel.name}',
+                  text: channel.isMutedHere
+                      ? 'You can type to talk again when they unmute you.'
+                      : 'That goes for typing to talk too.',
+                  isTaken: channel.isMutedHere,
+                )
+              : state.phase != CallPhase.inCall
+              ? (
+                  icon: Icons.info_outline,
+                  title: 'You are not connected yet',
+                  text: 'You can type to talk once the call is connected.',
+                  isTaken: false,
+                )
+              : null,
+          onClose: _closeBoard,
+        );
+      },
+    );
+  }
+
+  Widget? _soundCard() {
     final board = _board;
     final channel = _session.callChannel;
     if (!_isBoardOpen || board == null || channel == null) return null;
@@ -710,6 +797,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     onWatch: _openWatched,
     onSoundboard: _board == null ? null : _toggleBoard,
     soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
+    talk: _typeToTalk == null || _isTalkOpen ? null : _talk,
+    onTypeToTalk: _typeToTalk,
+    typeToTalkKey: _hotkeys?.choices[HotkeyAction.typeToTalk]?.label,
     isPhone: isPhone,
     isTyping: isTyping,
     isLow: isLow,
@@ -1526,6 +1616,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       },
       closePage: _closePane,
       toggleSoundboard: _board == null ? null : _toggleBoard,
+      closeBoard: _closeBoard,
       pick: _pick,
       isChannelOpen: !isPhone || _isChannelOpen,
       middle: ({writer}) =>

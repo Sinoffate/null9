@@ -17,6 +17,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:speech/speech.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
@@ -210,6 +211,9 @@ class OpenApp {
   final store = FakeSettingsStore();
   late final settings = Settings(store);
 
+  /// Null where typed lines can't be read out.
+  SpeechMaker? speech;
+
   /// The server says who is online.
   void presence(
     List<String> online, {
@@ -241,6 +245,7 @@ class OpenApp {
         ),
       voice: voice,
       voiceOutput: voiceOutput,
+      speechMaker: speech,
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,

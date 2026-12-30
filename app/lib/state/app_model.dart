@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:speech/speech.dart';
 
 import '../activity/game_sharing.dart';
 import '../game_settings/game_switcher.dart';
@@ -43,6 +44,7 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.speechMaker,
     this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
     this.playRecordingSound,
@@ -83,6 +85,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
+
+  /// Turns typed lines into speech for a call. Null where Null9 can't.
+  final SpeechMaker? speechMaker;
 
   /// What plays voice messages. Null for this system's own.
   final VoiceOutput? voiceOutput;
