@@ -26,6 +26,7 @@ import 'leavers.dart';
 import 'lost_tracks.dart';
 import 'media_keys.dart';
 import 'microphone_access.dart';
+import 'microphone_level.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
@@ -582,7 +583,7 @@ class LiveKitCallService implements CallService {
     _encryption = null;
     _keys = null;
     _microphone = null;
-    _stopLevel = null;
+    _level.lose();
     _share = null;
     _ownShare = null;
     _received = null;
@@ -606,7 +607,7 @@ class LiveKitCallService implements CallService {
     await _briefly(separateShare?.ended);
     // A new call may be using it by now.
     if (attempt == _attempt && !viewerVoice.isOn) noiseRemoval.stop();
-    _listenToLevel();
+    _level.follow();
     viewerVoice.check();
     await _briefly(events?.dispose());
     await _briefly(_takeApart(room, encryption));
@@ -795,7 +796,7 @@ class LiveKitCallService implements CallService {
     try {
       if (isCancelled()) return;
       _microphone = microphone;
-      _listenToLevel();
+      _level.follow();
       // Opening one makes the library go back to the first device.
       final device = _microphoneInUse ?? await systemMicrophone.toOpen();
       if (isCancelled() || isDropped()) return;
@@ -883,7 +884,7 @@ class LiveKitCallService implements CallService {
     _isMuted = _wasMutedBeforeDeafened = _wasDropped = true;
     final microphone = _microphone;
     _microphone = null;
-    _stopLevel = null;
+    _level.lose();
     _refresh();
     if (microphone != null) await _stopSending(_room, microphone);
   }
@@ -1088,8 +1089,7 @@ class LiveKitCallService implements CallService {
       await _shareSound?.pause();
       await streaming.pauseSound();
       await viewerVoice.pause();
-      await _stopLevel?.call();
-      _stopLevel = null;
+      await _level.stop();
       await microphone.setBuiltInNoiseRemoval(noiseRemoval.isBuiltIn);
     } catch (_) {
       // The connection is being rebuilt. The next check tries again.
@@ -1103,10 +1103,10 @@ class LiveKitCallService implements CallService {
       // The call ended or a moderator muted them meanwhile, so nothing else closes
       // what was just opened.
       await microphone.stop();
-      _listenToLevel();
+      _level.follow();
       return;
     }
-    _listenToLevel();
+    _level.follow();
     _refresh();
   }
 
@@ -1124,30 +1124,17 @@ class LiveKitCallService implements CallService {
   String? _callChannelId;
 
   @override
-  Stream<double> get microphoneLevel => _level.stream;
+  Stream<double> get microphoneLevel => _level.shown;
 
-  late final _level = StreamController<double>.broadcast(
-    onListen: _listenToLevel,
-    onCancel: () {
-      unawaited(_stopLevel?.call());
-      _stopLevel = null;
-    },
+  @override
+  Stream<double> get voiceLevel => _level.forVoice;
+
+  late final _level = MicrophoneLevel(
+    microphone: () => _microphone ?? viewerVoice.microphone,
+    isMuted: () => _isMuted && _isInCall,
+    // Whoever opens the microphone again follows it when it is open.
+    isReopening: () => _isReopening,
   );
-  Future<void> Function()? _stopLevel;
-
-  /// What [_level] is of.
-  GatedMicrophone? _measured;
-
-  /// Works out the level only while something uses it.
-  void _listenToLevel() {
-    // Whoever opens the microphone again calls this when it is open.
-    if (!_level.hasListener || _isReopening) return;
-    final microphone = _microphone ?? viewerVoice.microphone;
-    if (_stopLevel != null && microphone == _measured) return;
-    unawaited(_stopLevel?.call());
-    _measured = microphone;
-    _stopLevel = microphone?.listenToLevel(_level.add);
-  }
 
   // Sounds
 
@@ -2400,6 +2387,8 @@ class LiveKitCallService implements CallService {
   /// Opens or closes every track as [CallEncryption] says, then updates [state].
   void _refresh([CallPhase? connection]) {
     if (connection != null) _connection = connection;
+    // The person can have muted or unmuted themselves.
+    _level.follow();
     // Before anything that viewers or the call can hear opens.
     _whispers?.silence();
     viewerVoice.check();
@@ -2744,7 +2733,7 @@ class _VoiceForViewers implements VoiceSource {
   void voiceChanged() {
     final calls = _calls;
     if (!calls._isInCall && !calls.viewerVoice.isOn) calls.noiseRemoval.stop();
-    calls._listenToLevel();
+    calls._level.follow();
   }
 }
 

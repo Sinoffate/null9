@@ -63,6 +63,30 @@ void main() {
     expect(loudest, lessThan(200));
     expect(cleaner.slowest, greaterThan(Duration.zero));
 
+    // It lets this pass, because it is much like a voice.
+    var time = 0;
+    double after(int pieces) {
+      final samples = sound.asTypedList(480);
+      for (var piece = 0; piece < pieces; piece++) {
+        for (var i = 0; i < 480; i++, time++) {
+          samples[i] = 0;
+          for (var tone = 1; tone <= 20; tone++) {
+            samples[i] += 3000 / tone * sin(2 * pi * 150 * tone * time / 48000);
+          }
+        }
+        process.asFunction<void Function(Pointer<Float>, int)>()(sound, 480);
+      }
+      return samples.map((one) => one.abs()).reduce(max);
+    }
+
+    expect(after(20), greaterThan(100));
+    VoiceCleaner.rest(true, system: 'android');
+    expect(after(1), greaterThan(100));
+    VoiceCleaner.rest(true);
+    expect(after(20), 0);
+    VoiceCleaner.rest(false);
+    expect(after(5), greaterThan(100));
+
     VoiceCleaner(system: 'linux', connect: (_) => true).stop();
     expect(cleaner.status, CleanerStatus.cleaning);
     cleaner.stop();

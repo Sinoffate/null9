@@ -1,5 +1,7 @@
 import 'package:voice_cleaner/voice_cleaner.dart';
 
+import 'microphone_use.dart';
+
 export 'package:voice_cleaner/voice_cleaner.dart' show VoiceCleaner;
 
 enum NoiseSuppression {
@@ -14,9 +16,11 @@ enum NoiseSuppression {
 
 /// Decides what takes noise out of the microphone.
 class NoiseRemoval {
-  NoiseRemoval(this.cleaner);
+  NoiseRemoval(this.cleaner, {MicrophoneUse? use})
+    : _use = use ?? MicrophoneUse.shared;
 
   final VoiceCleaner cleaner;
+  final MicrophoneUse _use;
 
   NoiseSuppression choice = NoiseSuppression.strong;
 
@@ -31,6 +35,7 @@ class NoiseRemoval {
     cleaner.stop();
     if (_inUse == NoiseSuppression.strong && cleaner.isSupported) {
       cleaner.start();
+      _use.tell();
     }
   }
 
