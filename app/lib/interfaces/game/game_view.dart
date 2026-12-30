@@ -69,6 +69,9 @@ class _GameViewState extends State<GameView> {
   late _Standing _standing = _standingNow;
   late int _unread = _unreadNow;
 
+  /// Whose messages [_unread] counts.
+  late String? _serverId = _host.session.serverId;
+
   /// The most that was unread since everything was read the last time.
   late int _strength = _unread;
 
@@ -130,6 +133,14 @@ class _GameViewState extends State<GameView> {
 
   void _count() {
     final unread = _unreadNow;
+    final serverId = _host.session.serverId;
+    if (serverId != _serverId) {
+      // The other server has a monster of its own, and nothing was read by going there.
+      _serverId = serverId;
+      _unread = _strength = unread;
+      _line = '';
+      return;
+    }
     final fall = _unread - unread;
     _unread = unread;
     if (unread == 0) {
@@ -781,13 +792,16 @@ class _GameViewState extends State<GameView> {
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 6, 0, 0),
               child: ExcludeSemantics(
-                child: Text(session.nameOf(id), style: nameText()),
+                child: Text(
+                  session.nameOf(id, serverId: session.callServerId),
+                  style: nameText(),
+                ),
               ),
             ),
             PersonVolume(
               volumes: _host.volumes,
               userId: id,
-              name: session.nameOf(id),
+              name: session.nameOf(id, serverId: session.callServerId),
             ),
           ],
         ),

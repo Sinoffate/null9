@@ -122,6 +122,27 @@ void main() {
       expect(find.text('message 3'), findsOne);
     });
 
+    testDesktop('is another one on another server', (tester) async {
+      it.api.serverList = [
+        ...it.api.serverList,
+        ServerDetails(
+          id: 's2',
+          name: 'Another',
+          seq: 100,
+          ownerId: 'ann',
+          permissions: all,
+          channels: [_text('news', unread: 2)],
+        ),
+      ];
+      await it.open(tester);
+      for (final (server, unread) in [('s2', 2), ('s1', 6), ('s2', 2)]) {
+        it.session.selectServer(server);
+        await tester.pumpAndSettle();
+        expect(find.text('$unread unread'), findsOne);
+        expect(said('damage'), findsNothing);
+      }
+    });
+
     testDesktop('leaves a chest when all is read', (tester) async {
       it.api.serverList = [
         serverWith().withChannels([_text('netcode')]),
