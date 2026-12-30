@@ -49,6 +49,8 @@ class _Group extends Fake implements CallGroup {
   @override
   Uint8List soundKey({required String sender}) => Uint8List(32)..[0] = 2;
   @override
+  Uint8List cameraKey({required String sender}) => Uint8List(32)..[0] = 3;
+  @override
   void stop() => isStopped = true;
   @override
   NewCommit commit() => NewCommit(commit: Uint8List(5));

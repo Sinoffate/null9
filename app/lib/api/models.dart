@@ -699,6 +699,7 @@ class Member {
 class Reaction {
   const Reaction({
     required this.emoji,
+    this.customId,
     required this.count,
     this.mine = false,
     this.people = const [],
@@ -706,6 +707,7 @@ class Reaction {
 
   Reaction.fromJson(Json json)
     : emoji = json['emoji'] as String,
+      customId = json['custom_id'] as String?,
       count = json['count'] as int,
       mine = json['mine'] as bool,
       people = listOf(
@@ -714,7 +716,11 @@ class Reaction {
             (id: person['user_id'] as String, name: person['name'] as String),
       );
 
+  /// For an emoji of the server, its name between colons, which can have a number.
   final String emoji;
+
+  /// The id of an emoji of the server. Null for the ones that everyone has.
+  final String? customId;
   final int count;
 
   /// Whether this person is one of them.
@@ -741,6 +747,62 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+}
+
+/// A picture of a server's own, for messages and reactions there.
+@immutable
+class ServerEmoji {
+  const ServerEmoji({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+  });
+
+  ServerEmoji.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  /// Its picture never changes.
+  final String id;
+
+  /// Without the colons that people type around it.
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+}
+
+/// All emoji of a server.
+@immutable
+class EmojiList {
+  EmojiList(this.all, {required this.maxBytes});
+
+  EmojiList.fromJson(Json json)
+    : all = listOf(json['emoji'], ServerEmoji.fromJson),
+      maxBytes = json['max_bytes'] as int;
+
+  /// By name.
+  final List<ServerEmoji> all;
+
+  /// How much room they can take together.
+  final int maxBytes;
+
+  late final Map<String, ServerEmoji> byId = {
+    for (final one in all) one.id: one,
+  };
+  late final Map<String, ServerEmoji> byName = {
+    for (final one in all) one.name: one,
+  };
+  late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
 }
 
 /// A look for the app that someone shared with everyone on a server.
@@ -788,6 +850,7 @@ class Message {
     this.files = const [],
     this.isStream = false,
     this.streamEndedAt,
+    this.emoji = const {},
   });
 
   Message.fromJson(Json json)
@@ -811,6 +874,10 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      emoji = switch (json['emoji']) {
+        final Json names => names.cast<String, String>(),
+        _ => const {},
+      },
       streamEndedAt = switch (json['stream_ended_at']) {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
@@ -848,6 +915,10 @@ class Message {
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
+  /// The emoji of the server in [body]: the name of each, and the id of what it stood for
+  /// when this was sent.
+  final Map<String, String> emoji;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -873,6 +944,7 @@ class Message {
       files: files,
       isStream: isStream,
       streamEndedAt: streamEndedAt,
+      emoji: emoji,
     );
   }
 }

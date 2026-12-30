@@ -233,6 +233,7 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
          WHERE t.made_by = $1 LIMIT 1",
+        "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -253,7 +254,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     // Empty records stay, so that threads hold together. Those that were deleted before
     // lose their author too.
     let messages: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = '', author_id = NULL, edited_at = NULL,
+        "UPDATE messages SET body = '', emoji = NULL, author_id = NULL, edited_at = NULL,
              deleted_at = coalesce(deleted_at, now())
          WHERE id = ANY(ARRAY(
              SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id
@@ -269,6 +270,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM mentions WHERE message_id = ANY($1)",
         "DELETE FROM files WHERE message_id = ANY($1)",
         "DELETE FROM reactions WHERE message_id = ANY($1)",
+        "DELETE FROM pins WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
@@ -280,6 +282,8 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
                  AND c.server_id = $2",
             "DELETE FROM tournaments t USING channels c
              WHERE t.made_by = $1 AND c.id = t.channel_id AND c.server_id = $2",
+            // With the reactions that others made with them.
+            "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

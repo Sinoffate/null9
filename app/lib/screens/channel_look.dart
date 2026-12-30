@@ -68,9 +68,9 @@ class ChannelLookPicker extends StatelessWidget {
   final ValueChanged<ChannelLook> onChanged;
 
   Future<void> _chooseEmoji(BuildContext context) async {
-    final emoji = await chooseEmoji(context, title: 'Choose an emoji');
-    if (emoji != null && context.mounted) {
-      onChanged((emoji: emoji, color: value.color));
+    final chosen = await chooseEmoji(context, title: 'Choose an emoji');
+    if (chosen != null && context.mounted) {
+      onChanged((emoji: chosen.emoji, color: value.color));
     }
   }
 
