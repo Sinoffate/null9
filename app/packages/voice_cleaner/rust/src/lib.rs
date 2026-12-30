@@ -25,6 +25,14 @@ pub extern "C" fn voice_cleaner_stop() {
     CLEANER.stop();
 }
 
+/// Gives out silence instead of the microphone while `rests`, which costs much less. Call it
+/// only while nobody hears the microphone and nothing needs to know how loud it is. A start
+/// ends it.
+#[unsafe(no_mangle)]
+pub extern "C" fn voice_cleaner_rest(rests: bool) {
+    CLEANER.rest(rests);
+}
+
 /// See `CleanerStatus` in Dart.
 #[unsafe(no_mangle)]
 pub extern "C" fn voice_cleaner_status() -> i32 {

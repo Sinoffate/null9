@@ -3,6 +3,7 @@ import 'package:livekit_client/livekit_client.dart'
     show AudioCaptureOptions, LocalAudioTrack;
 
 import 'call_service.dart';
+import 'microphone_use.dart';
 import 'noise_removal.dart';
 import 'steady_recording.dart';
 import 'system_microphone.dart';
@@ -30,11 +31,15 @@ abstract interface class MicrophoneTest {
 /// Sends the microphone through a connection from this app to itself, so the
 /// person hears what a call would do to their voice.
 class LoopbackMicrophoneTest implements MicrophoneTest {
-  LoopbackMicrophoneTest([SystemMicrophone? systemMicrophone])
-    : _system = systemMicrophone ?? SystemMicrophone.ofThisSystem();
+  LoopbackMicrophoneTest({
+    SystemMicrophone? systemMicrophone,
+    MicrophoneUse? use,
+  }) : _system = systemMicrophone ?? SystemMicrophone.ofThisSystem(),
+       _use = use ?? MicrophoneUse.shared;
 
   final SystemMicrophone _system;
-  final _noise = NoiseRemoval(VoiceCleaner());
+  final MicrophoneUse _use;
+  late final _noise = NoiseRemoval(VoiceCleaner(), use: _use);
   _Loop? _loop;
 
   @override
@@ -45,7 +50,10 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
   }) async {
     // Take the old one's place before any wait, so that stop() always finds this one.
     final old = _loop;
-    final loop = _loop = _Loop();
+    final loop = _loop = _Loop(_use);
+    // Its microphone can still open after the loop was closed.
+    final opening = Object();
+    _use.add(opening);
     try {
       await old?.close();
       if (!identical(_loop, loop)) return;
@@ -62,6 +70,8 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
       _loop = null;
       _noise.stop();
       throw const CallException('Could not test the microphone.');
+    } finally {
+      _use.remove(opening);
     }
   }
 
@@ -78,6 +88,12 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
 }
 
 class _Loop {
+  /// Its microphone is open from the start.
+  _Loop(this._use) {
+    _use.add(this);
+  }
+
+  final MicrophoneUse _use;
   LocalAudioTrack? _microphone;
   rtc.RTCPeerConnection? _from;
   rtc.RTCPeerConnection? _to;
@@ -164,9 +180,13 @@ class _Loop {
     _microphone = null;
     _from = null;
     _to = null;
-    await microphone?.stop();
-    await microphone?.dispose();
-    await from?.dispose();
-    await to?.dispose();
+    try {
+      await microphone?.stop();
+      await microphone?.dispose();
+      await from?.dispose();
+      await to?.dispose();
+    } finally {
+      _use.remove(this);
+    }
   }
 }
