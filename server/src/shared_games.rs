@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use axum::{extract::Request, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
+use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
 use crate::{
@@ -86,10 +87,7 @@ pub async fn change(app: State, caller: Caller, request: Request) -> Result<Stat
 
     let mut tx = app.db.begin().await?;
     // Two changes at once could go over the limit together.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!("null9 games {}", caller.user_id))
-        .execute(&mut *tx)
-        .await?;
+    lock(&mut tx, caller.user_id).await?;
     deletion::hold_off(&mut tx, caller.user_id).await?;
     sqlx::query("DELETE FROM shared_games WHERE user_id = $1 AND folded = ANY($2)")
         .bind(caller.user_id)
@@ -127,11 +125,24 @@ pub async fn change(app: State, caller: Caller, request: Request) -> Result<Stat
 
 /// Stops sharing. The server forgets the whole list.
 pub async fn stop(app: State, caller: Caller) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    // A change under way would otherwise share games again after this.
+    lock(&mut tx, caller.user_id).await?;
     sqlx::query("DELETE FROM shared_games WHERE user_id = $1")
         .bind(caller.user_id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lets one request at a time change someone's list, until its transaction ends.
+async fn lock(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("null9 games {user_id}"))
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -169,6 +180,10 @@ pub async fn compare(
     let mut db = app.db.acquire().await?;
     Access::load(&mut db, server_id, caller.user_id).await?;
     app.limits.games_compare(caller.user_id)?;
+    // Whoever waits holds no connection to the database.
+    drop(db);
+    let slot = app.comparing_slots.clone().acquire_owned().await.expect("never closed");
+    let mut db = app.db.acquire().await?;
     let found = shared_by(&mut db, server_id, caller.user_id, &people).await?;
     drop(db);
     let sharing: BTreeSet<Uuid> = found.iter().map(|row| row.user_id).collect();
@@ -176,7 +191,13 @@ pub async fn compare(
         return Err(Error::Conflict("Share your own games first."));
     }
     let not_sharing = people.difference(&sharing).copied().collect();
-    Ok(Json(Comparison { games: in_common(found), not_sharing }))
+    let games = spawn_blocking(move || {
+        let _slot = slot;
+        in_common(found, caller.user_id)
+    })
+    .await
+    .expect("comparing does not panic");
+    Ok(Json(Comparison { games, not_sharing }))
 }
 
 #[derive(sqlx::FromRow)]
@@ -211,42 +232,51 @@ async fn shared_by(
     Ok(rows)
 }
 
-/// Two entries are the same game if Steam gives them one number, or if their names are the
-/// same once folded.
-fn in_common(shared: Vec<Shared>) -> Vec<Common> {
-    // Entries that belong together form a tree. Each holds the place of the one above it.
-    let mut above: Vec<usize> = (0..shared.len()).collect();
-    fn top(above: &mut [usize], mut at: usize) -> usize {
-        while above[at] != at {
-            above[at] = above[above[at]];
-            at = above[at];
-        }
-        at
-    }
-    let (mut names, mut numbers) = (HashMap::new(), HashMap::new());
-    for (at, entry) in shared.iter().enumerate() {
-        let by_name = *names.entry(entry.folded.as_str()).or_insert(at);
-        let by_number = entry.game.steam_app.map(|number| *numbers.entry(number).or_insert(at));
-        for other in [Some(by_name), by_number].into_iter().flatten() {
-            let (one, other) = (top(&mut above, at), top(&mut above, other));
-            // The first entry stays on top, so that the same lists give the same names.
-            above[one.max(other)] = one.min(other);
+/// What makes entries one game.
+#[derive(PartialEq, Eq, Hash)]
+enum Same {
+    Number(i64),
+    Name(String),
+}
+
+/// Entries with a number from Steam are the same game if it is the same. One without a number
+/// joins the game that has its name, and most people if there are several.
+///
+/// So nobody can make two games of others into one, whatever names and numbers they send.
+/// Games are named as `me` has them, if they do.
+fn in_common(shared: Vec<Shared>, me: Uuid) -> Vec<Common> {
+    let mut with_name = HashMap::<String, BTreeMap<i64, usize>>::new();
+    for entry in &shared {
+        if let Some(number) = entry.game.steam_app {
+            *with_name.entry(entry.folded.clone()).or_default().entry(number).or_default() += 1;
         }
     }
-    let mut games = BTreeMap::<usize, Common>::new();
-    for (at, entry) in shared.into_iter().enumerate() {
-        let Shared { user_id, game, .. } = entry;
-        let common = games.entry(top(&mut above, at)).or_insert_with(|| Common {
-            name: game.name,
-            steam_app: None,
+    let number_of: HashMap<String, i64> = with_name
+        .into_iter()
+        .filter_map(|(name, numbers)| {
+            let most = numbers.into_iter().max_by_key(|&(number, people)| (people, -number));
+            most.map(|(number, _)| (name, number))
+        })
+        .collect();
+    let mut games = HashMap::<Same, Common>::new();
+    for Shared { user_id, folded, game } in shared {
+        let steam_app = game.steam_app.or_else(|| number_of.get(&folded).copied());
+        let same = steam_app.map_or(Same::Name(folded), Same::Number);
+        let common = games.entry(same).or_insert_with(|| Common {
+            name: game.name.clone(),
+            steam_app,
             user_ids: BTreeSet::new(),
         });
-        common.steam_app = common.steam_app.or(game.steam_app);
+        if user_id == me {
+            common.name = game.name;
+        }
         common.user_ids.insert(user_id);
     }
     let mut games: Vec<Common> =
         games.into_values().filter(|game| game.user_ids.len() > 1).collect();
-    games.sort_by_cached_key(|game| (usize::MAX - game.user_ids.len(), folded(&game.name)));
+    games.sort_by_cached_key(|game| {
+        (usize::MAX - game.user_ids.len(), folded(&game.name), game.steam_app)
+    });
     games.truncate(MOST_COMMON);
     games
 }
@@ -271,33 +301,63 @@ mod tests {
         assert_eq!(folded(" ??? "), "???");
     }
 
+    fn entry(user_id: Uuid, name: &str, steam_app: Option<i64>) -> Shared {
+        Shared { user_id, folded: folded(name), game: Game { name: name.into(), steam_app } }
+    }
+
+    fn game(name: &str, steam_app: Option<i64>, people: &[Uuid]) -> Common {
+        Common { name: name.into(), steam_app, user_ids: people.iter().copied().collect() }
+    }
+
     #[test]
-    fn a_name_and_a_number_each_make_it_the_same_game() {
+    fn a_number_or_else_a_name_makes_it_the_same_game() {
         let [ann, bob, cy, dan] = [1, 2, 3, 4].map(Uuid::from_u128);
-        let entry = |user_id, name: &str, steam_app| Shared {
-            user_id,
-            folded: folded(name),
-            game: Game { name: name.into(), steam_app },
-        };
-        let common = in_common(vec![
-            entry(ann, "Old Name", Some(7)),
-            entry(ann, "Alone", None),
-            entry(bob, "Zoo", None),
-            entry(bob, "New Name", None),
-            entry(cy, "New name™", Some(7)),
-            entry(cy, "zoo", Some(9)),
-            // The same person twice is still one person.
-            entry(dan, "Deluxe", Some(3)),
-            entry(dan, "Plain", Some(3)),
-        ]);
-        let game = |name: &str, steam_app, people: &[Uuid]| Common {
-            name: name.into(),
-            steam_app,
-            user_ids: people.iter().copied().collect(),
-        };
+        let common = in_common(
+            vec![
+                entry(ann, "Old Name", Some(7)),
+                entry(ann, "Alone", None),
+                entry(ann, "Kart", None),
+                entry(bob, "Zoo", None),
+                entry(bob, "new name", None),
+                entry(bob, "KART", None),
+                entry(cy, "New name™", Some(7)),
+                entry(cy, "zoo", Some(9)),
+                // The same person twice is still one person.
+                entry(dan, "Deluxe", Some(3)),
+                entry(dan, "Plain", Some(3)),
+            ],
+            cy,
+        );
         assert_eq!(
             common,
-            [game("Old Name", Some(7), &[ann, bob, cy]), game("Zoo", Some(9), &[bob, cy])]
+            [
+                game("New name™", Some(7), &[ann, bob, cy]),
+                game("Kart", None, &[ann, bob]),
+                game("zoo", Some(9), &[bob, cy]),
+            ]
+        );
+    }
+
+    #[test]
+    fn nobody_can_make_the_games_of_others_into_one() {
+        let [ann, bob, eve] = [1, 2, 3].map(Uuid::from_u128);
+        let mut shared = Vec::new();
+        for person in [ann, bob] {
+            shared.push(entry(person, "Hills", Some(1)));
+            shared.push(entry(person, "Trains", Some(2)));
+            shared.push(entry(person, "Kart", None));
+        }
+        // Wrong numbers for names that others have, and many names with one number.
+        for (name, number) in [("Hills", 2), ("Trains", 1), ("Zoo", 1), ("Moon", 1)] {
+            shared.push(entry(eve, name, Some(number)));
+        }
+        assert_eq!(
+            in_common(shared, ann),
+            [
+                game("Hills", Some(1), &[ann, bob, eve]),
+                game("Trains", Some(2), &[ann, bob, eve]),
+                game("Kart", None, &[ann, bob]),
+            ]
         );
     }
 }

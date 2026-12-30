@@ -39,7 +39,6 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
-mod games;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -70,6 +69,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod shared_games;
 mod sound;
 mod spacers;
 mod statuses;
@@ -102,6 +102,8 @@ pub struct Shared {
     limits: limits::Limits,
     keys: keys::Calls,
     password_slots: Arc<Semaphore>,
+    /// Comparing can hold several long lists in memory.
+    comparing_slots: Arc<Semaphore>,
     connections: live::Connections,
     phones: live::Connections,
     batches: batches::Batches,
@@ -160,6 +162,7 @@ impl App {
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
+            comparing_slots: Arc::new(Semaphore::new(2)),
             connections: live::Connections::default(),
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
@@ -254,7 +257,10 @@ fn router(app: App) -> Router {
         .route("/me/pokes", put(pokes::set))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
-        .route("/me/games", get(games::list).patch(games::change).delete(games::stop))
+        .route(
+            "/me/games",
+            get(shared_games::list).patch(shared_games::change).delete(shared_games::stop),
+        )
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
@@ -267,7 +273,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
-        .route("/servers/{server}/games/compare", post(games::compare))
+        .route("/servers/{server}/games/compare", post(shared_games::compare))
         .route("/servers/{server}/members/{user}", delete(members::remove))
         .route("/servers/{server}/members/{user}/poke", post(pokes::send))
         .route(

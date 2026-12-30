@@ -107,9 +107,11 @@ less work for each person, but the server would know everyone's Steam account an
 
 ## Telling games apart
 
-- Two entries are the same game if Steam's number is the same, or else the name without
-  capitals, spaces, punctuation and signs such as ™. A wrong match is possible, for example
-  between an old game and its remake with the same name.
+- Two entries from Steam are the same game if Steam's number is the same. An entry without a
+  number, such as one from Epic, joins the game with the same name, without capitals, spaces,
+  punctuation and signs such as ™. A wrong match is possible, for example between an old game and
+  its remake with the same name. Nobody can make two games of others into one by sending wrong
+  names or numbers.
 - **Null9 does not know whether people can play together across stores.** So the app says "check
   that it works between Steam and Epic" rather than promise it.
 - **Which games are for several people** is in Steam's store. One of its addresses gave it without a

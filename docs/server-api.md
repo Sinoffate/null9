@@ -11,6 +11,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).
+  A change to someone's [games](#games-in-common) can be up to 1 MB.
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -1353,8 +1354,8 @@ The games that people let others compare with their own.
   `remove` holds names. One request changes at most 1,000 games, and a list has at most 5,000. It
   answers `400` and changes nothing if that is too many, or if a name breaks the rules for a
   display name or has over 128 characters.
-- Two games are the same if `steam_app` is the same, or if their names are the same without capitals,
-  spaces, punctuation and signs. Adding a game again changes how its name is written.
+- Two games with a `steam_app` are the same if it is the same. One without joins the game that has
+  its name, without capitals, spaces, punctuation and signs. Adding a game again changes how its name is written.
 - `compare` takes up to 50 people and always counts the person too. It answers `409` if they share
   nothing themselves. `games` holds each game that at least two of them have, with its `name`,
   `steam_app` or `null`, and `user_ids`, those who have it. Those that most people have come first,
