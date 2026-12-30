@@ -25,6 +25,9 @@ too.
 | --- | --- | --- |
 | Photo wall, quote book and stats | "Memories" above the channels, below "Events", with one tab for each | The same |
 | Adding a picture or a quote | The menu of a message | Hold the message |
+| Badges | A person's profile | The same |
+| Giving a badge | The menu of a person | The same |
+| Making badges | The server's settings, "Badges" | The same |
 
 "Memories" has no number beside it, because nothing there waits for anyone.
 
@@ -145,6 +148,61 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
 | | Telling the person quoted, and remembering which messages were taken out for good |
 | | Whether someone may be quoted. It refuses a quote if not |
 
+## Badges
+
+For [#581](https://github.com/Sinoffate/null9/issues/581). The plan calls them achievements. In the app
+they are "badges", because Null9 doesn't watch what anyone achieves.
+
+![Badges on a profile, with one of them open](desktop-badges-profile.png)
+
+- **On a profile** they stand below the roles, with emoji and name. A press opens what it was for, who gave it
+  and on which day. The first one is not open by itself.
+- **Only for this server.** Someone who opens the profile from another server doesn't see them.
+- **They stand nowhere else,** not beside a name in a chat or a call. Otherwise long names would push
+  everything else aside.
+- **Without a badge** that part of the profile is not there.
+
+![Choosing a badge and saying what for](desktop-badges-give.png)
+
+- **"Give a badge…"** is in the menu of a person, below "Write a private message", and only for people with the new
+  permission. One can be given to oneself.
+- **A badge** has an emoji, also one of the [server's own](social-screens.md), and a name of 1 to 30
+  characters. **What for** belongs to each time it is given, takes 1 to 150 characters, and is needed.
+- **"New badge"** makes one in the same window and chooses it.
+- **"Given before"** marks one that this person has or had. It can't be given to them again.
+
+![The badges of a server, in its settings](desktop-badges-settings.png)
+
+- **The page "Badges"** in the server's settings is there for people with the permission. A server has up to
+  50 badges, in the order in which they were made.
+- **The log of the server** says who made, gave, took away and deleted which badge. It does not say
+  what for, and not what the person answered.
+
+![Getting one, one's own profile, giving it back, a new badge, who has it, deleting, without the permission, none yet, and a name that is taken](desktop-badges-states.png)
+
+- **The person is asked first.** Until they press "Show it", the badge is on no profile. Without an
+  answer it waits, on the person's own profile, for as long as they like.
+- **"No, thanks", "Hide it" and no answer** look the same to others: "Not shown". The person who gave
+  it isn't told either.
+- **A hidden badge** stays on the person's own profile with a crossed-out eye, and "Show it" brings it
+  back. "Give it back" removes it for good.
+- **Name and emoji** can be changed only while nobody has been given the badge. Otherwise someone who agreed to one
+  badge could end up with another.
+- **"Take away"** removes it from one person. They are not told, and it can't be given to them again.
+- **If the person leaves the server,** their badges are deleted. If the one who gave it deletes the account, it
+  stays and the name is left out.
+- A screen reader reads "Badges, 3. Lost again, for walking past the exit four times in one evening, from Mako".
+  The emoji is not read.
+
+![A profile, giving a badge, one's own profile and the settings on Android](android-badges.png)
+
+| From | What |
+| --- | --- |
+| The server | A permission to make and give badges |
+| | The badges of the server, and those that a person shows. For oneself also the hidden and unanswered ones |
+| | Whether a badge can be given to someone, without a reason if not |
+| | Telling the person who gets one |
+
 ## Beyond the plan
 
 These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
@@ -158,3 +216,6 @@ These points came up while drawing. `planner` and `security-engineer` have not a
    told each time.
 4. **Quotes that others typed go away** when the person leaves the server.
 5. **Up to 300 characters.** A quote book of long messages is hard to read.
+6. **A badge shows only after the person agreed.** The plan says that a person can hide or refuse it, but
+   not that it waits for them. Its own rule says that pages show nobody who did not agree.
+7. **A badge that was given** keeps its name and emoji, and nobody gets the same one twice.
