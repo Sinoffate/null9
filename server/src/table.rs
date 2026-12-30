@@ -290,7 +290,16 @@ impl Tables {
         }
     }
 
-    /// Ends what has been left alone for too long.
+    /// Ends what has been left alone for too long. Asks again who is in each call: `follow` can
+    /// be told a moment too late, and an older answer would then keep a table for good.
+    fn look(&self, people_in: impl Fn(Uuid) -> HashSet<Uuid>, now: Instant) {
+        let channels: Vec<Uuid> = self.lock().keys().copied().collect();
+        for channel_id in channels {
+            self.follow(channel_id, &people_in(channel_id), now);
+        }
+        self.end_old(now);
+    }
+
     fn end_old(&self, now: Instant) {
         let is_over = |since: Option<Instant>, limit: Duration| {
             since.is_some_and(|since| now.saturating_duration_since(since) >= limit)
@@ -320,7 +329,7 @@ pub async fn watch(app: App) {
     let mut often = tokio::time::interval(LOOK_EVERY);
     loop {
         often.tick().await;
-        app.tables.end_old(Instant::now());
+        app.tables.look(|channel_id| app.keys.people_in(channel_id), Instant::now());
     }
 }
 
@@ -608,6 +617,21 @@ mod tests {
         tables.follow(here, &HashSet::new(), at(300));
         tables.end_old(at(310));
         assert!(master().is_none());
+    }
+
+    #[test]
+    fn a_table_that_missed_the_end_of_the_call_goes_too() {
+        let (here, busy, ann) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let tables = Tables::default();
+        for channel_id in [here, busy] {
+            tables.lock().insert(channel_id, Table::default());
+        }
+        let start = Instant::now();
+        let people = |channel_id| if channel_id == busy { [ann].into() } else { HashSet::new() };
+        for minutes in [0, 5, 10] {
+            tables.look(people, start + Duration::from_secs(minutes * 60));
+        }
+        assert_eq!(tables.lock().keys().collect::<Vec<_>>(), [&busy]);
     }
 
     #[test]
