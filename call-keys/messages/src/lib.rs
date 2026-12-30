@@ -256,7 +256,8 @@ impl Messages {
     }
 
     /// The same with an id that the app chose, because it showed the message before it could
-    /// be written, such as while its files were on their way.
+    /// be written, such as while its files were on their way. Does nothing if the message is
+    /// here already, so an app that isn't sure can do it again.
     pub fn write_as(
         &mut self,
         conversation: Uuid,
@@ -268,6 +269,10 @@ impl Messages {
             return Err(Rule::NotAllowed.into());
         }
         self.change(|change| {
+            let waits = change.outgoing(conversation)?.iter().any(|one| one.id == id);
+            if waits || change.message(conversation, id)?.is_some() {
+                return Ok(());
+            }
             let made = change.write(conversation, content, now)?;
             change.db.execute("UPDATE outbox SET id = ?2 WHERE id = ?1", [made, id])?;
             Ok(())

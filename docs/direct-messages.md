@@ -544,7 +544,8 @@ rest for the app.
 | Where | What |
 | --- | --- |
 | `call-keys/src/direct.rs` | The rules for key packages, proposals and commits. The app and the server use the same ones |
-| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, and sealing files. It talks to no server. Not in the app yet |
+| `call-keys/messages/` | The app's side: the sealed file, joining, reading and writing the line, whose device is whose, the history with search, and sealing files. It talks to no server |
+| `call-keys/bridge/src/messages.rs` | Lets the app use it. Nothing in the app does so yet |
 
 What the library decides where this page leaves it open:
 
@@ -565,7 +566,7 @@ What the library decides where this page leaves it open:
   once somebody vouches for it. A dishonest server could otherwise bring in a device and delete what someone wrote.
 - **A refused message** gives its number in the count back. If that is no longer possible, `nothing` goes out in its place, so that it doesn't
   look as if the server held something back.
-- **A sealed file** is kept on the device until the server has all of it, and an interrupted upload sends the same bytes again.
-  Sealing always makes a new key, and there is no way to choose one.
+- **A file is sealed as a whole** before any of it is uploaded, so nothing is read twice under one key. Trying again after an error
+  seals it once more. Sealing always makes a new key, and there is no way to choose one.
 - **The file** is locked while the app runs. Before the first message after a start, the app has to read
   each line to its end, so that an older copy of the file shows itself before anything is sent.

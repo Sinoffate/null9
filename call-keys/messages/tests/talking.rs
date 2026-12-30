@@ -392,9 +392,15 @@ fn a_message_keeps_the_id_that_the_app_chose() {
     let mut tess = person(&mut server, TESS, 1).1.remove(0);
     let id = talk(&mut server, PAIR, &mut ann, &[&tess]);
     let message = uuid::Uuid::new_v4();
-    ann.messages.write_as(id, message, &Content::text("chosen"), NOW).unwrap();
-    assert_eq!(ann.messages.outgoing(id).unwrap()[0].id, message);
+    let write = |ann: &mut App| {
+        ann.messages.write_as(id, message, &Content::text("chosen"), NOW).unwrap();
+        ann.messages.outgoing(id).unwrap()
+    };
+    assert_eq!(write(&mut ann)[0].id, message);
+    // An app that isn't sure whether it did that before a crash does it again.
+    assert_eq!(write(&mut ann).len(), 1);
     ann.run(&mut server, id);
+    assert!(write(&mut ann).is_empty());
     tess.run(&mut server, id);
     for app in [&ann, &tess] {
         assert!(app.messages.message(id, message).unwrap().is_some());
