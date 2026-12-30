@@ -129,7 +129,16 @@ for its conditions.
 - **Always on `view_channel`** opens every private channel to the role: the channel, its text
   and who is there. It gives no `connect`, no `speak` and no call key. The "why" answer,
   the preview and the log show it plainly.
-- **The owner and administrators** can't lose anything to never, a deny or protection.
+- **Protection adds up.** When someone has several roles, whoever acts has to be allowed by
+  every one of them that says who may act, and still has to outrank the person.
+- **The owner and administrators** can't lose anything to never or a deny, and who may act
+  on a role doesn't bind them. An administrator still has to outrank the person. Only the
+  owner is above every role.
+- **Raising a limit by removing one.** Taking a limit away, deleting a role that has one, or
+  taking such a role from someone can raise what a person may do. It takes the same as
+  setting the higher limit.
+- **Copying a channel's settings** is one trial run and one save for all of them, so that a
+  private channel is never open in between.
 
 ## Sources
 
