@@ -13,6 +13,7 @@ import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../status/person_status.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -855,6 +856,12 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<Uint8List> readPicture(String pictureId) =>
       _readAll('/pictures/$pictureId', maxPictureBytes);
+
+  @override
+  Future<Account> setStatus(PersonStatus status) => readAnswer(
+    _ask('PUT', '/me/status', body: status.toJson()),
+    Account.fromJson,
+  );
 
   @override
   Future<Account> setJoinSound(Uint8List sound) =>

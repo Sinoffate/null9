@@ -81,7 +81,7 @@ pub enum Event {
     ChannelsChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound or text about themselves.
+    /// A new display name, picture, join sound, status or text about themselves.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,

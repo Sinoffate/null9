@@ -24,12 +24,12 @@ import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
-import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
+import '../status/own_menu.dart';
 import '../sounds/tones.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
@@ -54,7 +54,6 @@ import 'call_places.dart';
 import 'channel_list.dart';
 import 'channel_settings.dart';
 import 'join_call.dart';
-import 'menu_parts.dart';
 import 'more_below.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
@@ -1140,6 +1139,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasGames: _session.games != null,
                           hasCardDecoding: CardDecoding.here != null,
                           hasTray: Tray.here != null,
+                          hasStatuses: _session.showsStatuses,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -1496,6 +1496,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasGames: _session.games != null,
                       hasCardDecoding: CardDecoding.here != null,
                       hasTray: Tray.here != null,
+                      hasStatuses: _session.showsStatuses,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -1890,35 +1891,7 @@ class _TopBar extends StatelessWidget {
               hasWord: !isPhone && !hasLargeText(context),
             ),
             const SizedBox(width: 4),
-            MenuAnchor(
-              menuChildren: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    '${session.account.displayName}\n'
-                    '${session.account.username} on ${session.address}',
-                  ),
-                ),
-                const MenuLine(),
-                MenuRow(
-                  icon: Icons.logout,
-                  text: 'Sign out',
-                  onPressed: app.signOut,
-                ),
-              ],
-              builder: (context, menu, _) => IconButton(
-                tooltip: 'You',
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                icon: PersonPicture(
-                  id: session.account.id,
-                  name: session.account.displayName,
-                  size: 28,
-                ),
-              ),
-            ),
+            OwnMenu(session: session, onSignOut: app.signOut, isPhone: isPhone),
           ],
         ),
       ),

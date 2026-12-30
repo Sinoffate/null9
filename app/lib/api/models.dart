@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
+import '../status/person_status.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -25,6 +26,8 @@ class Account {
     this.picture,
     this.joinSound,
     this.hasJoinSounds = true,
+    this.status = const PersonStatus(),
+    this.hasStatuses = true,
   });
 
   Account.fromJson(Json json)
@@ -35,7 +38,9 @@ class Account {
       about = json['about'] as String?,
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
-      hasJoinSounds = json.containsKey('join_sound');
+      hasJoinSounds = json.containsKey('join_sound'),
+      status = _statusIn(json),
+      hasStatuses = json.containsKey('status');
 
   final String id;
   final String username;
@@ -56,7 +61,31 @@ class Account {
 
   /// False for a server that is too old for those.
   final bool hasJoinSounds;
+
+  final PersonStatus status;
+
+  /// False for a server that is too old for those.
+  final bool hasStatuses;
+
+  Account withStatus(PersonStatus status) => Account(
+    id: id,
+    username: username,
+    displayName: displayName,
+    isAdmin: isAdmin,
+    about: about,
+    picture: picture,
+    joinSound: joinSound,
+    hasJoinSounds: hasJoinSounds,
+    status: status,
+    hasStatuses: hasStatuses,
+  );
 }
+
+/// Null, or nothing from an older server, says that they set none.
+PersonStatus _statusIn(Json json) => switch (json['status']) {
+  final Json status => PersonStatus.fromJson(status),
+  _ => const PersonStatus(),
+};
 
 /// What someone shows about themselves to people who share a server with them.
 class Profile {
@@ -590,6 +619,7 @@ class Member {
     this.picture,
     this.joinSound,
     this.isJoinSoundOff = false,
+    this.status = const PersonStatus(),
   });
 
   Member.fromJson(Json json)
@@ -599,6 +629,7 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      status = _statusIn(json),
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -617,6 +648,8 @@ class Member {
   /// Whether a moderator turned it off on this server. The server tells only the person and
   /// those who could change it.
   final bool isJoinSoundOff;
+
+  final PersonStatus status;
 }
 
 /// One kind of reaction to a message.
