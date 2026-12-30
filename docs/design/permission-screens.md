@@ -71,7 +71,9 @@ what will happen.
 
 ### Permissions with parts, in a channel
 
-New, [#458](https://github.com/Sinoffate/null9/issues/458).
+In the app since [#458](https://github.com/Sinoffate/null9/issues/458). What this says about
+never and always comes with [#460](https://github.com/Sinoffate/null9/issues/460), and about
+roles held in one channel with [#461](https://github.com/Sinoffate/null9/issues/461).
 
 ![One role in a voice channel, with the parts of sharing a screen open](desktop-channel-parts.png)
 
@@ -192,14 +194,15 @@ move with buttons, so ordering works by keyboard.
 
 ### The page of one role
 
-New, [#458](https://github.com/Sinoffate/null9/issues/458) for the parts, the search and
-copying.
+The parts, the search and copying are in the app since
+[#458](https://github.com/Sinoffate/null9/issues/458). What this says about never, always and
+"Set all to…" comes with [#460](https://github.com/Sinoffate/null9/issues/460).
 
 ![A role with some of its permissions opened](desktop-role-open.png)
 
 ![A role on Android: closed, a permission opened, parts opened, and searching](android-role-permissions.png)
 
-There are 45 permissions, and the closed page still has 21 rows, as many as before. All but
+There are 46 permissions, and the closed page has 22 rows, one more than before. All but
 "Extras in calls" can be ticked without opening them. Opening one shows, in this order: its
 parts if it has any, or else the choices, the limits and who may hand it on.
 
@@ -405,6 +408,8 @@ shows a name on a dark and on a light theme. The role that everyone has cannot h
 | --- | --- |
 | Who did what, to whom and when | Entries in pages, newest first |
 | Filters for the kind of change and who made it | The same filters on the server |
+| Filters for one channel or group, and for the last day, week or month | The same filters on the server |
+| All details of one entry, after pressing its arrow: the time to the second, usernames, what each setting was and is, and what someone lost by leaving | Those details in each entry, and the names of people who left |
 | Only entries the viewer may see | Other entries left out by the server before it splits the log into pages, so that a short page gives nothing away |
 
 The log always says that entries about channels the viewer can't see are not listed. It

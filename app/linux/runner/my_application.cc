@@ -21,12 +21,22 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static void window_active_cb(GtkWindow* window) {
+  if (gtk_window_is_active(window)) gtk_window_set_urgency_hint(window, FALSE);
+}
+
 static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                            gpointer window) {
   g_autoptr(FlMethodResponse) response = nullptr;
   if (strcmp(fl_method_call_get_name(call), "raise") == 0) {
     // For when a notification was clicked.
     tray_open(GTK_WINDOW(window));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(fl_method_call_get_name(call), "flash") == 0) {
+    // Someone poked the person. How it looks is up to the desktop.
+    if (!gtk_window_is_active(GTK_WINDOW(window))) {
+      gtk_window_set_urgency_hint(GTK_WINDOW(window), TRUE);
+    }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = tray_answer(GTK_WINDOW(window), call);
@@ -49,6 +59,8 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_default_size(window, 1280, 720);
   window_memory_start(window);
   tray_start(window);
+  g_signal_connect(window, "notify::is-active", G_CALLBACK(window_active_cb),
+                   nullptr);
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and

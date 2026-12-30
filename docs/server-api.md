@@ -57,7 +57,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status) |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -219,13 +219,14 @@ without padding.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /users/{user}` | | `id`, `username`, `display_name`, `about`, `picture` |
+| `GET /users/{user}` | | `id`, `username`, `display_name`, `about`, `picture`, [`status`](#status) |
 | `GET /pictures/{picture}` | | The picture |
 | `PUT /me/picture` | The picture itself, not JSON | The account |
 | `DELETE /me/picture` | | The account |
 | `GET /join-sounds/{sound}` | | The [join sound](#join-sounds) |
 | `PUT /me/join-sound` | The samples themselves, not JSON | The account |
 | `DELETE /me/join-sound` | | The account |
+| `PUT /me/status` | [`availability`, `emoji`?, `words`?, `ends_at`?](#status) | The account |
 
 Only the person and people who share a server with them get a profile or a picture. For
 everyone else, neither exists.
@@ -274,13 +275,38 @@ call. Like a picture, the server can read it.
 - **Who may use one:** people without `use_join_sound` on a server have none there:
   `join_sound` in its list of members is `null`. Everyone has it at first.
 
+### Status
+
+What someone says about themselves for now. The person and people who share a server with them
+see it, in the account, the profile and the list of members:
+
+```json
+{ "availability": "away", "emoji": "🍜", "words": "Lunch, back at two", "ends_at": "2026-12-30T14:20:00Z" }
+```
+
+- It is `null` while someone set nothing. An account without the key comes from a server that is
+  too old for this, so leave it out of the app's menus there.
+- `availability` is `online`, `away` or `do_not_disturb`. It stays until the person changes it.
+- `words` is one line of up to 128 characters, with the same rules as a display name. `emoji` is a
+  single emoji. Each is empty without one. They are untrusted, like a message, and an app opens no
+  link in them.
+- `ends_at` is when the emoji and the words end, up to a year ahead, or `null` if they stay. The
+  server leaves them out from then on, and erases them within seconds. No app has to run for that.
+- `PUT` replaces all of it. `online` without an emoji and words removes it.
+- `do_not_disturb` also turns on [do not disturb](#notifications) on all of the person's devices,
+  and another choice turns it off. Turning that off by itself makes the status `online` again.
+  Turning only that on is private, and changes nothing here.
+- `member_updated` announces a change.
+- Show `away` and `do_not_disturb` only for someone who is online. Someone who is `online` can also
+  be [away because they use no device](#using-no-device).
+
 ### Deleting an account
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
 `is_admin`. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, profile, picture, join sound, password hash, two-factor sign-in, sessions, memberships and invites go before
+- The username, display name, profile, picture, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
@@ -317,7 +343,7 @@ call. Like a picture, the server can read it.
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
-| `GET /servers/{server}/log?before=&actor_id=&user_id=&action=` | | `view_log` |
+| `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
@@ -392,47 +418,62 @@ People share looks for the app with everyone on a server.
 
 ### The log
 
-The log says who did what, to whom and when. It covers moderation, and changes to roles,
-permissions, channels, invites and the server itself. Nobody can edit it, and entries are
+The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
+changes to roles, permissions, channels, invites and the server itself. Nobody can edit it, and entries are
 deleted after 90 days.
 
 Entries come newest first, 50 at a time, as `entries` and `has_more`. For the next ones,
 pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was about) and
-`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `by_server`,
-`action`, `user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply
+`action` each narrow it down, and so do `place_id` (a channel or group), `since` and `until`
+(times such as `2026-12-30T08:00:00Z`; `until` itself is left out). An entry has `id`, `created_at`, `actor_id`, `by_server`,
+`action`, `user_id`, `role_id`, `channel_id`, `group_id`, `role_name`, `place_name` and
+`details`. The two names are what the role, and the channel or group, were called at that
+moment. They are `null` in entries from before the server kept them. Ids that do not apply
 are `null`. Without an `actor_id`, `by_server` tells what the server did by itself from what
 was done by someone who has deleted their account since. A role, channel or group may have been deleted since.
 
+`people` in the answer has the `id`, `username` and `display_name` of everyone in those
+entries, also of those who left. The names are looked up for each answer and are not in the
+log, so they go when an account is deleted. For the same reason `details` never holds the id
+or name of a person.
+
 | `action` | `details` |
 | --- | --- |
-| `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `member_joined` | `invite_id`. `user_id` is who made the invite |
+| `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
+| `owner_changed`, `server_created` | |
 | `join_sound_turned_off`, `join_sound_allowed` | |
-| `member_banned` | `reason` |
-| `timeout_given` | `minutes`, `reason` |
+| `member_banned` | `reason`, `was_member`. Also what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
+| `member_unbanned` | `reason` and `banned_at` of the ban |
+| `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
+| `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
-| `message_deleted` | None. Only when someone deletes another person's message |
-| `reaction_removed` | None. Only when someone removes another person's reaction |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `theme_removed` | None. Only when someone takes out another person's theme |
-| `role_created`, `role_deleted` | `name`, `permissions` |
+| `role_created` | `name`, `permissions`, and `color` if it has one |
+| `role_deleted` | The same, and `position` and `people` (how many had it) |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
-| `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
-| `group_updated` | Changed: `name` |
-| `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
+| `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
+| `group_updated` | Changed: `name`, `reordered` |
+| `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
+| `group_created`, `group_deleted` | `name` |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
-| `spacer_updated` | Changed: `style`, `text`, `align`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
+| `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
-| `invite_deleted` | `invite_id`. `user_id` is who made it |
+| `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
-out. The log never holds message text or invite codes.
+out. `moved` and `reordered` only say that it happened. The log never holds message text,
+names of files or themes, invite codes, internet addresses or devices.
 
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
@@ -467,7 +508,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -513,7 +554,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied.
+  screen, and denied it wherever `share_screen` was denied. `poke` belongs to none either, but
+  any app can change it.
 
 ## Channels
 
@@ -823,6 +865,8 @@ To share a file:
 | --- | --- | --- |
 | `GET /me/notifications` | | |
 | `PUT /me/do-not-disturb` | `on` | |
+| `PUT /me/pokes` | `on` | |
+| `POST /servers/{server}/members/{user}/poke` | `message` | `poke` |
 | `PUT /servers/{server}/notifications` | `level` | Membership |
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
 
@@ -831,12 +875,28 @@ The app decides from them which live updates to show as notifications.
 
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
-- `GET` returns `do_not_disturb`, `servers` and `channels`. The last two hold levels by id.
+- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers` and `channels`. The last two hold
+  levels by id.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
-- Do not disturb silences everything.
+- Do not disturb silences everything. A poke then only opens its window.
+- A [status](#status) of `do_not_disturb` turns it on, and lets others see it. Turning it on here
+  does not, and turning it off here ends such a status.
 - Load the settings again after a lost connection, since a change may have been missed.
 - Leaving a server forgets its settings.
+
+### Pokes
+
+A poke asks for the attention of someone who is online. Everyone may do it until a role takes
+`poke` away.
+
+- `message` is one line of up to 100 characters, and can be left out.
+- It goes to every device of that person with an open [live connection](#live-updates), as a
+  `poke`. The server never stores or logs it. A phone with only the quiet connection does not
+  hear of it.
+- The answer is `409` if they are not online, or turned pokes off with `PUT /me/pokes`.
+- Whoever is on their [list of blocked people](#whispers) gets the usual answer, and nothing
+  arrives.
 
 ### The quiet connection for phones
 
@@ -1114,7 +1174,7 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
   there listens to this device, or when the device is in that channel's call.
 - `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, a list of user
   ids. These hold for every server and every device of the person. A change reaches
-  running whispers within about a second.
+  running whispers within about a second. `blocked` also stops [pokes](#pokes).
 - Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
   it looks as if the person were not there.
 - A whisper connection never shows in `presence`. It does not count as being in the call.
@@ -1140,6 +1200,7 @@ start from now. The server then sends:
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `poke` | `user_id`, called `user_name`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once. See [Pokes](#pokes) |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
@@ -1155,7 +1216,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name, picture, join sound or `about`. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
@@ -1178,7 +1239,8 @@ start from now. The server then sends:
   "online": ["<user id>"],
   "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": ["<group id>"] } } },
   "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
-  "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } }
+  "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } },
+  "idle": ["<user id>"]
 }
 ```
 
@@ -1196,6 +1258,8 @@ start from now. The server then sends:
   not. It is left out when there are none. Only `calls` says who is in the call.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
   left out when there is none.
+- `idle` has those who [use none of their devices](#using-no-device), if they want others to know.
+  It is left out when there is nobody.
 - `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
@@ -1253,6 +1317,24 @@ If the person turned this on, their app says over the same connection which game
   connected. If several devices say something, the newest counts.
 - The server keeps this in memory only. It is never stored or logged.
 - Any app can claim any game. Show it as plain text, and never where people check who someone is.
+
+### Using no device
+
+If the person turned this on, their app says over the same connection when nobody has used its
+device for 10 minutes, and when someone does again:
+
+```json
+{ "type": "idle", "idle": true }
+```
+
+- Send it when it changes, and again after every `ready` while it is `true`. `false` always counts,
+  however often something was sent before.
+- Everyone who shares a server with the person gets it in `presence`, once each of the person's
+  `/live` connections says so. A device that says nothing counts as used.
+- Show the person as away, unless their [status](#status) says something else. Never show since
+  when, and never send how long it was.
+- The server keeps this in memory only, for as long as this device is connected. It is never stored
+  or logged.
 
 ### Who is typing
 
@@ -1327,8 +1409,12 @@ The server tells everyone who can see the channel, in the call or not:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
+| Pokes by one person | 10, then 1 every 5 seconds |
+| Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |
 | News about games from one device | 5, then 1 every 4 seconds |
+| News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
+| New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |

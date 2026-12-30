@@ -29,13 +29,25 @@ The first version of the app, for testing calls between a few people.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
   games to show. Discord may miss a game's details while this is on.
+- Poke someone who is online, with a few words if you like: right-click them in the list of
+  people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
+  pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
+  may poke. The person who runs the server has to update it first.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
+- Set each part of a permission on its own, such as making channels without deleting them.
+  Press a permission to see its parts, or look for one by name. Copy what another role says,
+  or the permissions of another channel or group. The person who runs the server has to
+  update it first. Nobody gains or loses anything with that.
 - Ask why someone can or cannot do something, and see the channel list as they do.
+- Read in the log who changed what on a server, who joined with whose invite and who left.
+  Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
+  the log down to one channel or to the last day, week or month. The person who runs the server
+  has to update it first.
 - Make a channel with the + beside a heading in the list of channels, or with a right click
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu

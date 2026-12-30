@@ -220,7 +220,16 @@ class AppModel extends ChangeNotifier {
       knownDevices: knownDevices,
       asksAboutLists: isNewSignIn,
       sharesTyping: () => settings.sharesTyping,
+      triesNext: () => settings.triesNext,
       games: games,
+      idleness: switch (idleTime) {
+        final read? => (
+          changes: settings,
+          isShared: () => settings.triesNext && settings.sharesIdle,
+          read: read,
+        ),
+        null => null,
+      },
     );
     opened.start();
   }

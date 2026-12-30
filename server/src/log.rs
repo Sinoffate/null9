@@ -1,13 +1,15 @@
-//! A record of moderation and of changes to roles, permissions, channels and invites.
+//! A record of moderation, of who joins and leaves, and of changes to roles, permissions,
+//! channels and invites.
 //!
 //! Entries are added in the same transaction as the change, and nothing can edit them.
-//! They never hold message text or invite codes. An entry about a channel or group that
+//! They never hold message text or invite codes. `details` never holds the id or name of a
+//! person, because deleting an account could not clear it there. An entry about a channel or group that
 //! someone cannot see is left out for them completely.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
-use time::OffsetDateTime;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
 use crate::{
@@ -60,6 +62,18 @@ impl Entry {
         self
     }
 
+    /// Leaves out what is not there.
+    pub fn detail_if(self, name: &str, value: Option<impl Serialize>) -> Self {
+        match value {
+            Some(value) => self.detail(name, value),
+            None => self,
+        }
+    }
+
+    pub fn moment(self, name: &str, at: impl Into<Option<OffsetDateTime>>) -> Self {
+        self.detail_if(name, at.into().and_then(|at| at.format(&Rfc3339).ok()))
+    }
+
     /// Notes what a setting was and what it is now, if that differs.
     pub fn change(self, name: &str, from: impl Serialize, to: impl Serialize) -> Self {
         let (from, to) = (json!(from), json!(to));
@@ -81,8 +95,11 @@ impl Entry {
         sqlx::query(
             "INSERT INTO log
                  (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details,
-                  by_server)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $3 IS NULL)",
+                  by_server, role_name, place_name)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $3 IS NULL,
+                 (SELECT name FROM roles WHERE id = $6),
+                 coalesce((SELECT name FROM channels WHERE id = $7),
+                     (SELECT name FROM channel_groups WHERE id = $8)))",
         )
         .bind(Uuid::now_v7())
         .bind(server_id)
@@ -135,12 +152,27 @@ pub struct Wanted {
     actor_id: Option<Uuid>,
     user_id: Option<Uuid>,
     action: Option<String>,
+    /// A channel or group.
+    place_id: Option<Uuid>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    since: Option<OffsetDateTime>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    until: Option<OffsetDateTime>,
 }
 
 #[derive(Serialize)]
 pub struct Page {
     entries: Vec<Shown>,
     has_more: bool,
+    /// Whoever did something in these entries or whom they are about, also after they left.
+    people: Vec<Person>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Person {
+    id: Uuid,
+    username: String,
+    display_name: String,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -156,6 +188,9 @@ pub struct Shown {
     role_id: Option<Uuid>,
     channel_id: Option<Uuid>,
     group_id: Option<Uuid>,
+    /// What these were called at that moment. Empty in entries from before this was kept.
+    role_name: Option<String>,
+    place_name: Option<String>,
     details: Value,
 }
 
@@ -182,7 +217,7 @@ pub async fn list(
         .collect();
     let mut entries: Vec<Shown> = sqlx::query_as(
         "SELECT id, created_at, actor_id, by_server, action, user_id, role_id, channel_id,
-             group_id, details
+             group_id, role_name, place_name, details
          FROM log
          WHERE server_id = $1 AND created_at > now() - interval '90 days'
              AND ($2 OR was_open OR num_nonnulls(channel_id, group_id) = 0
@@ -191,7 +226,10 @@ pub async fn list(
              AND ($6::uuid IS NULL OR actor_id = $6)
              AND ($7::uuid IS NULL OR user_id = $7)
              AND ($8::text IS NULL OR action = $8)
-         ORDER BY id DESC LIMIT $9",
+             AND ($9::uuid IS NULL OR channel_id = $9 OR group_id = $9)
+             AND ($10::timestamptz IS NULL OR created_at >= $10)
+             AND ($11::timestamptz IS NULL OR created_at < $11)
+         ORDER BY id DESC LIMIT $12",
     )
     .bind(server_id)
     .bind(access.server.contains(Permissions::ADMINISTRATOR))
@@ -201,10 +239,24 @@ pub async fn list(
     .bind(wanted.actor_id)
     .bind(wanted.user_id)
     .bind(wanted.action)
+    .bind(wanted.place_id)
+    .bind(wanted.since)
+    .bind(wanted.until)
     .bind(PAGE + 1)
     .fetch_all(&mut *db)
     .await?;
     let has_more = entries.len() as i64 > PAGE;
     entries.truncate(PAGE as usize);
-    Ok(Json(Page { entries, has_more }))
+    let mut ids: Vec<Uuid> =
+        entries.iter().flat_map(|e| [e.actor_id, e.user_id]).flatten().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let people = sqlx::query_as(
+        "SELECT id, username, display_name FROM users
+         WHERE id = ANY($1) AND NOT being_deleted ORDER BY id",
+    )
+    .bind(ids)
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(Json(Page { entries, has_more, people }))
 }

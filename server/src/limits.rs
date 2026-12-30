@@ -65,7 +65,12 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    pokes: Bucket<Uuid>,
+    /// From the first person to the second.
+    pokes_of_one: Bucket<(Uuid, Uuid)>,
     activity: Bucket<Uuid>,
+    statuses: Bucket<Uuid>,
+    idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
@@ -99,7 +104,11 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
+            pokes: Bucket::new(10.0, 0.2),
+            pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
+            statuses: Bucket::new(10.0, 1.0 / 20.0),
+            idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
@@ -197,9 +206,24 @@ impl Limits {
         self.typing.take(session)
     }
 
+    pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
+        self.pokes_of_one.take((user, target))?;
+        self.pokes.take(user)
+    }
+
     /// Every app that shares a server with this person hears of it.
     pub fn activity(&self, session: Uuid) -> Result<()> {
         self.activity.take(session)
+    }
+
+    /// Every app that shares a server with this person loads the members again.
+    pub fn status(&self, user: Uuid) -> Result<()> {
+        self.statuses.take(user)
+    }
+
+    /// For saying that nobody uses a device.
+    pub fn idle(&self, session: Uuid) -> Result<()> {
+        self.idle.take(session)
     }
 
     pub fn search(&self, user: Uuid) -> Result<()> {

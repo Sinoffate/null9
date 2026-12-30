@@ -1,8 +1,8 @@
 # Main screens and call controls
 
 **Status:** The project owner approved the look on 2026-12-26, with dark as the
-default and room for people to make it their own. The theme maker and the open
-questions at the end are still proposals.
+default and room for people to make it their own. The theme maker is
+still a proposal.
 
 This says what each screen shows and what it needs from the
 [Null9 server and media server](../architecture.md). It names needs, not an
@@ -316,6 +316,28 @@ under voice channels and in the call. The role's name stands beside the person's
 here, so that the colour is never the only sign. The app changes the shade where it would
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.
+
+A right click on a person, or a long press on a phone, opens the same menu about them as in
+a call.
+
+### Pokes
+
+**Asked for by the project owner, 2026-12-29:** "Add the ability to poke people. When poked a
+user will get a popup and Null9 will flash on the taskbar."
+
+- "Poke" is in the menu about a person and in their profile, while they are online and the role
+  allows it. It asks for a few words first, which can be left empty. Enter sends it.
+- The window that opens for the other person says who it was, when, and what they wrote. A click
+  beside it does not close it, because it can open while someone is clicking.
+- There is one window for all pokes. More from the same person count up in it, with the last
+  five messages.
+- While another app is in front, Null9 flashes on the taskbar until it is opened, and the
+  system shows a notification. That also reaches someone who hid the window in the tray. On
+  Linux the desktop decides how the flashing looks. Wayland has none, so only the notification
+  comes.
+- During do not disturb, the window waits in Null9 and nothing flashes.
+- "Let people poke you" is in the settings, under Notifications. "Block pokes and whispers" in
+  the window stops one person, who is not told. The menu about them undoes it.
 
 ## Text channel
 
@@ -1037,8 +1059,3 @@ window, in every view, have a button "More below" while there is more to read.
 - **No permission:** names the channel or action, and says to ask someone who manages the
   server. A channel that someone may not see is never named.
 - **Loading:** keep the last known list on screen and mark it as updating.
-
-## Open question
-
-- **Sharing a screen from Android.** The roadmap covers desktop only, so the phone's
-  Share button stays out of the first version unless that changes.

@@ -159,11 +159,31 @@ class Settings extends ChangeNotifier {
   set showsChannelLooks(bool shows) =>
       setChoice(_channelLooks, shows ? null : false);
 
+  /// Whether this is a test version. Set at the start. Until then, and in a stable version,
+  /// nothing can turn on [triesNext].
+  bool isTestVersion = false;
+
+  static const _next = 'next.tried';
+
+  /// Whether the app shows what is being built for 0.5.0. Everything that a person could
+  /// notice of it has to ask this, and the answer can change at any time. It hides things and
+  /// protects nothing. It goes away once 0.4.0 is out.
+  ///
+  /// A choice made in a test version does not count in a stable one.
+  bool get triesNext => isTestVersion && (choice<bool>(_next) ?? false);
+  set triesNext(bool tries) => setChoice(_next, tries ? true : null);
+
   static const _typing = 'typing.shared';
 
   /// Whether others see when this person is typing.
   bool get sharesTyping => choice<bool>(_typing) ?? true;
   set sharesTyping(bool shares) => setChoice(_typing, shares ? null : false);
+
+  static const _idle = 'idle.shared';
+
+  /// Whether others see that this person is away once nobody uses this device.
+  bool get sharesIdle => choice<bool>(_idle) ?? false;
+  set sharesIdle(bool shares) => setChoice(_idle, shares ? true : null);
 
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;

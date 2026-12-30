@@ -132,6 +132,7 @@ sealed class LiveUpdate {
             in (json['activities'] as Json? ?? const {}).entries)
           userId: GameActivity.fromJson(activity as Json),
       },
+      idle: {for (final id in json['idle'] as List? ?? const []) id as String},
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -149,6 +150,12 @@ sealed class LiveUpdate {
     'call_removed' => _moderated(json, CallModeration.takenOut),
     'call_let_in' => _moderated(json, CallModeration.letIn),
     'call_moved' => _moderated(json, CallModeration.moved),
+    'poke' => LivePoke(
+      serverId: json['server_id'] as String,
+      userId: json['user_id'] as String,
+      name: json['user_name'] as String,
+      message: json['message'] as String,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     // The rest of these are about its keys.
@@ -179,6 +186,7 @@ class LivePresence extends LiveUpdate {
     required this.calls,
     this.streams = const {},
     this.activities = const {},
+    this.idle = const {},
   });
 
   final String serverId;
@@ -190,6 +198,9 @@ class LivePresence extends LiveUpdate {
 
   /// Which game people play, of those who want others to know.
   final Map<String, GameActivity> activities;
+
+  /// Those who use none of their devices, and want others to know.
+  final Set<String> idle;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -303,6 +314,24 @@ class LiveTyping extends LiveUpdate {
   final String? rootId;
   final String userId;
   final bool isTyping;
+}
+
+/// Someone wants this person's attention.
+class LivePoke extends LiveUpdate {
+  const LivePoke({
+    required this.serverId,
+    required this.userId,
+    required this.name,
+    this.message = '',
+  });
+
+  /// Where both of them are.
+  final String serverId;
+  final String userId;
+  final String name;
+
+  /// What they added, or nothing.
+  final String message;
 }
 
 /// Another device changed a notification setting.

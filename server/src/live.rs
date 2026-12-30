@@ -30,8 +30,9 @@ use crate::{
     events::{self, Wake},
     keys,
     messages::Message,
+    pokes,
     presence::Present,
-    reactions,
+    reactions, statuses,
     talking::{self, Talkers},
     typing::{self, News, Typing},
     voice_state,
@@ -101,6 +102,11 @@ enum ToApp {
         #[serde(flatten)]
         news: News,
     },
+    /// Someone wants this person's attention.
+    Poke {
+        #[serde(flatten)]
+        news: Arc<pokes::News>,
+    },
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -120,9 +126,13 @@ impl Connections {
         Ok(Slot(self.clone(), user))
     }
 
-    /// Everyone with at least one open connection.
-    pub fn people(&self) -> Vec<Uuid> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect()
+    pub fn has(&self, user: Uuid) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&user)
+    }
+
+    /// Everyone with at least one open connection, and how many they have.
+    pub fn people(&self) -> HashMap<Uuid, usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -192,6 +202,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut presence = app.presence.subscribe();
     let mut talkers = app.talkers.subscribe();
     let mut typing = app.typing.subscribe();
+    let mut pokes = app.pokes.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -256,6 +267,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         if let Frame::Text(text) = frame
                             && !talking::receive(&app, &feed.wire.caller, &text)
                             && !activity::receive(&app, &feed.wire.caller, connection, &text)
+                            && !statuses::receive(&app, &feed.wire.caller, connection, &text)
                             && !voice_state::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
                         {
@@ -265,6 +277,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
+                Ok(poke) = pokes.recv() => {
+                    if poke.to == feed.wire.caller.user_id {
+                        feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -283,6 +300,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let ended: Result<(), End> = work.await;
     app.talking.forget(feed.wire.caller.session_id);
     app.activities.forget(feed.wire.caller.session_id, connection);
+    app.idle.forget(connection);
     app.voice_states.forget(feed.wire.caller.session_id, connection);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {

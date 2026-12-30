@@ -11,7 +11,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
-    error::{Error, Result, invalid},
+    error::{Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
     log::Entry,
@@ -77,6 +77,15 @@ pub async fn give(
     let mut tx = app.db.begin().await?;
     let access = require_control(&mut tx, server_id, caller, user_id).await?;
     Access::load(&mut tx, server_id, user_id).await?;
+    let replaced: Option<(OffsetDateTime, String)> = sqlx::query_as(
+        "SELECT until, reason FROM timeouts
+         WHERE server_id = $1 AND user_id = $2 AND until > now()",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (old_until, old_reason) = replaced.unzip();
     let timeout: Timeout = sqlx::query_as(
         "INSERT INTO timeouts (server_id, user_id, given_by, reason, until)
          VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))
@@ -92,8 +101,15 @@ pub async fn give(
     .bind(body.minutes)
     .fetch_one(&mut *tx)
     .await?;
-    let entry = Entry::new("timeout_given").person(user_id).detail("minutes", body.minutes);
-    entry.detail("reason", &timeout.reason).add(&mut tx, &access).await?;
+    Entry::new("timeout_given")
+        .person(user_id)
+        .detail("minutes", body.minutes)
+        .detail("reason", &timeout.reason)
+        .moment("until", timeout.until)
+        .moment("old_until", old_until)
+        .detail_if("old_reason", old_reason)
+        .add(&mut tx, &access)
+        .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(Json(timeout))
@@ -107,16 +123,21 @@ pub async fn end(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let access = require_control(&mut tx, server_id, caller, user_id).await?;
-    let ended =
-        sqlx::query("DELETE FROM timeouts WHERE server_id = $1 AND user_id = $2 AND until > now()")
-            .bind(server_id)
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-    if ended.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    Entry::new("timeout_ended").person(user_id).add(&mut tx, &access).await?;
+    // `NotFound` when none is running.
+    let (until, reason): (OffsetDateTime, String) = sqlx::query_as(
+        "DELETE FROM timeouts WHERE server_id = $1 AND user_id = $2 AND until > now()
+         RETURNING until, reason",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Entry::new("timeout_ended")
+        .person(user_id)
+        .moment("until", until)
+        .detail("reason", reason)
+        .add(&mut tx, &access)
+        .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

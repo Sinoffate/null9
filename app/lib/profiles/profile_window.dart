@@ -6,8 +6,11 @@ import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../permissions/ranks.dart';
+import '../pokes/poke_dialog.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../status/person_status.dart';
+import '../status/status_look.dart';
 import '../theme/palette.dart';
 import 'person_picture.dart';
 
@@ -86,6 +89,7 @@ class _ProfileWindowState extends State<ProfileWindow> {
       final isMe = userId == session.account.id;
       final username = _profile?.username ?? session.memberOf(userId)?.username;
       final roles = session.rolesOf(userId);
+      final status = session.statusOf(userId);
       return AlertDialog(
         scrollable: true,
         content: SizedBox(
@@ -98,11 +102,16 @@ class _ProfileWindowState extends State<ProfileWindow> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 16,
                 children: [
-                  PersonPicture(
-                    id: userId,
-                    name: name,
+                  WithStatusSign(
+                    availability: status.availability,
                     size: 96,
-                    isLarge: true,
+                    back: palette.panel,
+                    child: PersonPicture(
+                      id: userId,
+                      name: name,
+                      size: 96,
+                      isLarge: true,
+                    ),
                   ),
                   Expanded(
                     child: Column(
@@ -124,11 +133,28 @@ class _ProfileWindowState extends State<ProfileWindow> {
                         ),
                         // Nobody else can have it, unlike the name and the picture.
                         if (username != null) Text('@$username', style: muted),
+                        if (status.availability != Availability.online)
+                          Row(
+                            spacing: 8,
+                            children: [
+                              Icon(
+                                availabilityIcon(status.availability),
+                                size: 18,
+                              ),
+                              Flexible(
+                                child: Text(
+                                  status.availability.title,
+                                  style: const TextStyle(fontSize: 16),
+                                ),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
                 ],
               ),
+              if (status.line.isNotEmpty) StatusPanel(status: status),
               if (session.activityOf(userId) case final activity?)
                 ActivityPanel(activity: activity),
               if (_profile case Profile(:final about) when about.isNotEmpty)
@@ -159,6 +185,19 @@ class _ProfileWindowState extends State<ProfileWindow> {
           ),
         ),
         actions: [
+          if (session.mayPoke(userId))
+            OutlinedButton(
+              onPressed: () => unawaited(
+                showPokeDialog(
+                  context,
+                  session,
+                  serverId: session.serverId!,
+                  userId: userId,
+                  name: name,
+                ),
+              ),
+              child: const Text('Poke'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),

@@ -35,9 +35,11 @@ Future<Place?> makeGroup(BuildContext context, Session session) async {
       : place;
 }
 
-/// Following shows who can get in, so it takes seeing the group.
+/// Following shows who can get in, so it takes more than moving the channel.
 bool mayFollow(Channel channel, Group group) =>
-    channel.may('manage_roles') && group.permissions.contains('view_channel');
+    channel.may('change_channel_permissions') &&
+    channel.may('manage_channels') &&
+    group.permissions.containsAll(const {'view_channel', 'manage_channels'});
 
 /// Asks where to move [channel], and says who that affects before it is saved. Answers
 /// with what was done.
@@ -122,47 +124,57 @@ class PlaceMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = session.nameOfPlace(place);
-    if (name == null || !session.heldIn(place).contains('manage_channels')) {
-      return const SizedBox.shrink();
-    }
+    if (name == null) return const SizedBox.shrink();
     final channel = session.channelOf(place.id);
-    return MenuAnchor(
-      menuChildren: [
-        if (channel == null)
+    final held = session.heldIn(place);
+    final mayArrange = held.contains('arrange_channels');
+    final entries = [
+      if (channel == null) ...[
+        if (mayArrange)
           MenuRow(
             icon: Icons.edit_outlined,
             text: 'Rename',
             onPressed: () => _rename(context),
-          )
-        else if (channel.temporary != null)
-          for (final change in temporaryChanges(context, session, channel))
-            MenuRow.of(change)
-        else
-          MenuRow(
-            icon: Icons.settings_outlined,
-            text: 'Channel settings',
-            onPressed: () => showChannelSettings(
-              context,
-              session,
-              channel,
-              open: ServerNavigation.of(context),
-            ),
           ),
-        if (channel != null &&
-            channel.temporary == null &&
-            session.server!.groups.isNotEmpty)
-          MenuRow(
-            icon: Icons.drive_file_move_outline,
-            text: 'Move to a group',
-            onPressed: () => moveToGroup(context, session, channel),
-          ),
-        const MenuLine(),
+      ] else if (channel.temporary != null)
+        for (final change in temporaryChanges(context, session, channel))
+          MenuRow.of(change)
+      else if (session.mayEdit(channel))
         MenuRow(
-          icon: Icons.delete_outline,
-          text: 'Delete',
-          isHarmful: true,
-          onPressed: () => _delete(context),
+          icon: Icons.settings_outlined,
+          text: 'Channel settings',
+          onPressed: () => showChannelSettings(
+            context,
+            session,
+            channel,
+            open: ServerNavigation.of(context),
+          ),
         ),
+      if (mayArrange &&
+          channel != null &&
+          channel.temporary == null &&
+          session.server!.groups.isNotEmpty)
+        MenuRow(
+          icon: Icons.drive_file_move_outline,
+          text: 'Move to a group',
+          onPressed: () => moveToGroup(context, session, channel),
+        ),
+    ];
+    final mayDelete = channel == null
+        ? mayArrange
+        : held.contains('delete_channels');
+    if (entries.isEmpty && !mayDelete) return const SizedBox.shrink();
+    return MenuAnchor(
+      menuChildren: [
+        ...entries,
+        if (entries.isNotEmpty && mayDelete) const MenuLine(),
+        if (mayDelete)
+          MenuRow(
+            icon: Icons.delete_outline,
+            text: 'Delete',
+            isHarmful: true,
+            onPressed: () => _delete(context),
+          ),
       ],
       builder: (context, menu, _) => IconButton(
         tooltip: 'More for $name',
@@ -217,7 +229,7 @@ class _MoveDialogState extends State<_MoveDialog> {
                     ),
                     for (final group in session.server!.groups)
                       if (group.id == channel.groupId ||
-                          group.permissions.contains('manage_channels'))
+                          group.permissions.contains('arrange_channels'))
                         RadioListTile<String?>(
                           contentPadding: EdgeInsets.zero,
                           value: group.id,

@@ -145,6 +145,7 @@ pub async fn close(
         "DELETE FROM recovery_codes WHERE user_id = $1",
         "DELETE FROM pictures WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
+        "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
@@ -209,7 +210,7 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
     for query in [
         // Moderators may have named the person in it.
-        "UPDATE log SET details = details - 'reason' WHERE user_id = $1",
+        "UPDATE log SET details = details - 'reason' - 'old_reason' WHERE user_id = $1",
         // Those about messages hold the id of the message instead.
         "UPDATE events SET kind = 'account_deleted', subject_id = NULL
          WHERE subject_id = $1 AND channel_id IS NULL",

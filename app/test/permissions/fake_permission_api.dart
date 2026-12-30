@@ -140,6 +140,31 @@ class FakePermissionApi implements PermissionApi {
   }
 
   @override
+  Future<Effect> tryCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+  }) async {
+    _note(
+      'try copy ${_of(from)}${withPeople ? ' with people' : ''} to ${_of(place)}',
+    );
+    return effect;
+  }
+
+  @override
+  Future<void> saveCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+    required String check,
+  }) async => _save(
+    'save $check copy ${_of(from)}${withPeople ? ' with people' : ''} '
+    'to ${_of(place)}',
+  );
+
+  @override
   Future<Effect> tryChannel(String channelId, ChannelChange change) async {
     _note('try $channelId ${jsonEncode(change)}');
     return effect;
@@ -214,6 +239,10 @@ class FakePermissionApi implements PermissionApi {
   /// Every entry, the newest first. Pages hold two.
   List<LogEntry> entries = [];
 
+  /// What the log was last narrowed down to.
+  String? logPlace;
+  DateTime? logSince;
+
   @override
   Future<List<Timeout>> timeouts(String serverId) async => timedOut;
 
@@ -271,8 +300,12 @@ class FakePermissionApi implements PermissionApi {
     String? action,
     String? actorId,
     String? userId,
+    String? placeId,
+    DateTime? since,
   }) async {
     _note('log $before $action $actorId $userId');
+    logPlace = placeId;
+    logSince = since;
     final start = entries.indexWhere((entry) => entry.id == before) + 1;
     final rest = entries.skip(start);
     return LogPage([...rest.take(2)], hasMore: rest.length > 2);
