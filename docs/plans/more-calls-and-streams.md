@@ -108,8 +108,9 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
   [allows a microphone after a press on a widget](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
 - **It has to stay fresh without draining the phone.** Android itself
   [refreshes a widget every 30 minutes at best](https://developer.android.com/develop/ui/views/appwidgets/advanced). But Null9 already holds
-  the [quiet connection](../server-api.md#the-quiet-connection-for-phones). If the phone asks for it, the server also sends who is
-  in the chosen channels, at most once a minute. Without a widget, nothing is added.
+  the [quiet connection](../server-api.md#the-quiet-connection-for-phones). The phone asks over it who is in the chosen channels, at
+  most once a minute and only while it is in use, and the server answers each time. The server never sends it by
+  itself. Without a widget, nothing is added.
 - **Without that connection,** because the person turned it off or the network is gone, the widget says how old it is. After 30 minutes the
   names go away, so that it never shows old ones as if they were new.
 - **Others can read a home screen,** so the widget can show numbers instead of names. In the app's settings, that is one switch. Streamer mode

@@ -114,6 +114,10 @@ impl Present {
         self.calls.keys()
     }
 
+    pub fn people_in_call(&self, channel: Uuid) -> impl Iterator<Item = Uuid> {
+        self.calls.get(&channel).into_iter().flat_map(|people| people.keys().copied())
+    }
+
     /// How many are in calls, and how many screens and streams they send.
     pub fn count_in_calls(&self) -> (usize, usize) {
         let mut sending = HashSet::new();

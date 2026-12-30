@@ -246,6 +246,8 @@ first.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/voice_widgets/` keeps the widget with voice channels on an Android home screen up to date.
+  `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

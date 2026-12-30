@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../state/settings.dart';
+import '../voice_widgets/voice_widgets.dart';
 import 'level_picker.dart';
 import 'notification_settings.dart';
 import 'phone_notifications.dart';
@@ -15,6 +17,7 @@ class NotificationsPage extends StatelessWidget {
     required this.working,
     required this.servers,
     this.phone,
+    this.homeScreen,
   });
 
   final NotificationSettingsStore store;
@@ -26,6 +29,9 @@ class NotificationsPage extends StatelessWidget {
   /// Null on a computer.
   final PhoneNotifications? phone;
 
+  /// Holds the choice for the widgets on the home screen. Null on a computer.
+  final Settings? homeScreen;
+
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
 
@@ -36,6 +42,7 @@ class NotificationsPage extends StatelessWidget {
       store.isLoaded,
       working,
       phone,
+      homeScreen,
     ]),
     builder: (context, _) {
       if (!store.isLoaded.value) {
@@ -79,6 +86,16 @@ class NotificationsPage extends StatelessWidget {
               value: settings.hideText,
               onChanged: (on) =>
                   saveSetting(context, () => store.setHideText(on)),
+            ),
+          if (homeScreen case final device? when device.triesLater)
+            SwitchListTile(
+              title: const Text('Show numbers on your home screen, not names'),
+              subtitle: const Text(
+                'For the Null9 widget with your voice channels. Others may see your '
+                'home screen',
+              ),
+              value: VoiceWidgets.showsNumbersIn(device),
+              onChanged: (on) => VoiceWidgets.setShowsNumbers(device, on),
             ),
           if (settings.acceptsPokes case final acceptsPokes?)
             SwitchListTile(

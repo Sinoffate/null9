@@ -107,6 +107,18 @@ final whispersPage = SettingsPage(
   (_, session, _) => WhispersPage(session: session),
 );
 
+final notificationsPage = SettingsPage(
+  'Notifications',
+  Icons.notifications_outlined,
+  (settings, session, notifications) => NotificationsPage(
+    store: notifications.store,
+    working: notifications.working,
+    phone: notifications.phone,
+    homeScreen: notifications.phone == null ? null : settings,
+    servers: {for (final server in session.servers) server.id: server.name},
+  ),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -120,16 +132,7 @@ final settingsPages = [
     Icons.palette_outlined,
     (settings, session, _) => LookPage(settings: settings, session: session),
   ),
-  SettingsPage(
-    'Notifications',
-    Icons.notifications_outlined,
-    (_, session, notifications) => NotificationsPage(
-      store: notifications.store,
-      working: notifications.working,
-      phone: notifications.phone,
-      servers: {for (final server in session.servers) server.id: server.name},
-    ),
-  ),
+  notificationsPage,
   SettingsPage(
     'Files',
     Icons.image_outlined,

@@ -44,6 +44,7 @@ mod extract;
 mod files;
 mod friends;
 pub mod health;
+mod home_screen;
 mod invites;
 mod join_sounds;
 mod keys;

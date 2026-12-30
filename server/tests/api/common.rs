@@ -461,7 +461,7 @@ impl Live {
         assert!(news.is_err(), "{news:?}");
     }
 
-    async fn next_of_any(&mut self) -> Value {
+    pub async fn next_of_any(&mut self) -> Value {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {

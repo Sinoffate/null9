@@ -57,6 +57,7 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'beside.dart';
 import 'call_bar.dart';
+import '../voice_widgets/voice_widgets.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
@@ -106,6 +107,7 @@ class HomeScreen extends StatefulWidget {
     required this.settings,
     required this.updates,
     required this.notifications,
+    this.voiceWidgets,
   });
 
   final AppModel app;
@@ -113,6 +115,9 @@ class HomeScreen extends StatefulWidget {
   final Settings settings;
   final UpdateChecks updates;
   final AppNotifications notifications;
+
+  /// Null on a computer.
+  final VoiceWidgets? voiceWidgets;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -192,6 +197,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
     });
+    if (widget.voiceWidgets case final widgets?) {
+      widgets.addListener(_onWidgetPress);
+      _session.addListener(_onWidgetPress);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onWidgetPress());
+    }
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
@@ -351,7 +361,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
-    _session.removeListener(_onSession);
+    _session
+      ..removeListener(_onSession)
+      ..removeListener(_onWidgetPress);
+    widget.voiceWidgets?.removeListener(_onWidgetPress);
     _cameraChoices.dispose();
     _priority.dispose();
     _recordings.dispose();
@@ -492,6 +505,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!await joinCall(context, _session, channel) || !mounted) return;
     }
     _open(channel);
+  }
+
+  /// Does what someone pressed on the home screen of their phone. It waits until the app
+  /// knows what is going on, so this looks again with every change.
+  void _onWidgetPress() {
+    final widgets = widget.voiceWidgets!;
+    final press = widgets.press;
+    if (press == null || !mounted) return;
+    final channel = switch (press) {
+      OpenNotifications() => null,
+      JoinFromWidget(:final serverId, :final channelId) => () {
+        if (!_session.isLive || _session.loadedServer(serverId) == null) {
+          return null;
+        }
+        return _session.loadedChannel(channelId);
+      }(),
+    };
+    if (press is JoinFromWidget && channel == null) return;
+    widgets.pressDone();
+    // A dialog would cover it.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (press is JoinFromWidget) {
+      if (_session.serverId != press.serverId) {
+        _session.selectServer(press.serverId);
+      }
+      unawaited(_choose(channel!));
+    } else {
+      _showSettings(notificationsPage);
+    }
   }
 
   void _goBackToCall() {

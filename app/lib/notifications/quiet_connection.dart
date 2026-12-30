@@ -22,6 +22,8 @@ class QuietConnection {
     required this._onNotices,
     required this._onSignedOut,
     required this._onAccountDeleted,
+    this._onConnected,
+    this._onCalls,
   });
 
   /// The server lets itself be heard every 4 minutes. After this long without a word,
@@ -38,6 +40,10 @@ class QuietConnection {
   final void Function(Notices notices) _onNotices;
   final void Function() _onSignedOut;
   final void Function() _onAccountDeleted;
+  final void Function()? _onConnected;
+
+  /// Hears who is in the channels that an [ask] named.
+  final void Function(Json calls)? _onCalls;
 
   final _random = Random();
   LiveSocket? _socket;
@@ -46,6 +52,20 @@ class QuietConnection {
 
   /// Changes with every attempt, so that an old one can tell it was replaced.
   int _attempt = 0;
+
+  bool get isConnected => _socket != null;
+
+  /// Asks who is in the calls of these channels. The server answers at most once a minute,
+  /// and one from before this never does. Answers whether it was sent.
+  bool ask(List<String> channelIds, {required bool withNames}) {
+    final socket = _socket;
+    socket?.send(
+      jsonEncode({
+        'calls': {'channels': channelIds, 'names': withNames},
+      }),
+    );
+    return socket != null;
+  }
 
   /// Connects, also when it is connected already: the phone may have moved to another
   /// network. Completes once that worked or failed.
@@ -87,14 +107,17 @@ class QuietConnection {
       final socket = await _connect();
       if (attempt != _attempt) return socket.close();
       _socket = socket;
+      _onConnected?.call();
       await for (final text in socket.messages) {
         if (attempt != _attempt) return;
         unawaited(_phone.wakeIn(_silence));
         isPromising = true;
         _failures = 0;
         try {
-          final notices = readNotices(jsonDecode(text) as Json);
+          final message = jsonDecode(text) as Json;
+          final notices = readNotices(message);
           if (notices != null) _onNotices(notices);
+          if (message['calls'] case final Json calls) _onCalls?.call(calls);
         } on Object {
           // From a server that this app does not understand. The text goes nowhere.
         }

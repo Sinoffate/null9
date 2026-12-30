@@ -1240,8 +1240,9 @@ Someone can ask to be told when another person starts to stream.
 ### The quiet connection for phones
 
 `/live` sends everything, which would keep waking a phone. An app in the background opens
-a WebSocket at `/me/notifications/live` instead, and sends nothing. The server sends one
-kind of message, at the start and whenever it changes:
+a WebSocket at `/me/notifications/live` instead. It has nothing to send, unless it has
+[voice channels on the home screen](#voice-channels-on-the-home-screen). The server sends one
+kind of message by itself, at the start and whenever it changes:
 
 ```json
 {
@@ -1286,6 +1287,39 @@ kind of message, at the start and whenever it changes:
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
   nothing about the notifications.
+
+#### Voice channels on the home screen
+
+A phone can show who is in a few voice channels on its home screen. It asks for that over the
+quiet connection, each time that it wants to know:
+
+```json
+{ "calls": { "channels": ["<channel id>", "<another>"], "names": true } }
+```
+
+The answer has the channels with someone in them:
+
+```json
+{
+  "calls": {
+    "<channel id>": {
+      "count": 5,
+      "people": [{ "user_id": "<user id>", "name": "Ann" }]
+    }
+  }
+}
+```
+
+- **One answer for each question,** and at most one a minute on a connection. One that comes
+  too early is answered once the minute is over. If there are several by then, only the newest
+  counts. Without a question, the server sends nothing about this.
+- **The server checks each time** what the person may see at that moment. A channel that is empty,
+  hidden or deleted is left out, and nothing says which it is.
+- `people` has up to three, by name. Without `names` it is left out, so leave `names` out if the
+  person wants to see only numbers.
+- The server looks at the first 20 channels, and a question has at most 1,024 bytes.
+- Nothing is stored or logged, and asking makes nobody online.
+- An older server never answers. The app then says that it doesn't know who is there.
 - The close codes are those of `/live`. This connection does not make someone online.
 
 ## Calls

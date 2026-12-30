@@ -451,6 +451,23 @@ No other company passes notifications on, so none can see them, or that there ar
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 
+### Voice channels on the home screen
+
+On Android, a widget can show who is in up to 4 voice channels that the person chose. Others can
+read a home screen, so there is a choice to show numbers in place of names. Streamer mode always shows
+numbers.
+
+- The phone asks the server over the connection above, at most once a minute, and only while the phone
+  is unlocked with its screen on. The server learns which channels are on the home screen, and when the
+  phone was in use. It stores and logs neither.
+- The server checks each answer against what the person may see then. A hidden channel looks like an
+  empty one.
+- The app keeps the names in memory only, and the widget drops them after 30 minutes without news and after
+  signing out. The names of the chosen channels and their server are in a file that other apps can't read.
+- From Android 16 on, the widget stays off the lock screen. If a phone shows it there all the same, it has
+  numbers only.
+- Any app can open Null9's screen. A secret that only the widget has keeps them from making it join a call.
+
 ## Planned, not built
 
 These have a security design. Nothing of them is built yet:

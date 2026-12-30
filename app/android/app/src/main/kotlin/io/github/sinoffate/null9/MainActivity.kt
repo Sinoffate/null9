@@ -42,6 +42,7 @@ class MainActivity : FlutterActivity() {
     private fun pass(intent: Intent) {
         AppEngine.notices?.onIntent(intent)
         AppEngine.links?.onIntent(intent)
+        VoiceWidgets.onIntent(this, intent)
     }
 
     override fun provideFlutterEngine(context: Context): FlutterEngine = AppEngine.get(context)
