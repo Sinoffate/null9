@@ -190,6 +190,14 @@ impl Change<'_> {
         Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Forgets a new group that never came to be.
+    pub fn never_started(&self, nonce: Uuid) -> Result<()> {
+        let new = self.unanswered()?.into_iter().find(|new| new.nonce == nonce);
+        let Some(NewGroup { group_id, .. }) = new else { return Ok(()) };
+        self.db.execute("DELETE FROM starting WHERE nonce = ?1", [nonce])?;
+        self.delete_group(group_id)
+    }
+
     /// Takes the server's answer: which conversation it is, which group it has now, and the
     /// last number before this group.
     pub fn started(

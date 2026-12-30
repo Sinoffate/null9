@@ -1595,6 +1595,7 @@ dependencies = [
  "flutter_rust_bridge",
  "minisign-verify",
  "null9-call-keys",
+ "null9-messages",
  "unicode-normalization",
  "unicode-security",
  "uuid",

@@ -139,6 +139,25 @@ fn a_new_group_that_was_not_answered_goes_again() {
 }
 
 #[test]
+fn a_new_group_that_was_refused_never_goes_again() {
+    let mut server = Server::new();
+    let mut ann = person(&mut server, ANN, 1).1.remove(0);
+    let tess = person(&mut server, TESS, 1).1.remove(0);
+    let [refused, other] = [0, 1].map(|_| {
+        let offered = [server.offer(tess.identity)];
+        ann.messages.start(PAIR, &offered, server.key()).unwrap()
+    });
+    ann.messages.never_started(refused.nonce).unwrap();
+    // Once more, as after an answer that came twice.
+    ann.messages.never_started(refused.nonce).unwrap();
+    ann = ann.restart();
+    assert_eq!(ann.messages.unanswered().unwrap(), std::slice::from_ref(&other));
+    let id = server.create(ann.identity, PAIR, &other);
+    ann.messages.started(other.nonce, id, other.group_id, 0, NOW).unwrap();
+    assert_eq!(ann.say(&mut server, id, "hello"), Next::Nothing);
+}
+
+#[test]
 fn a_text_that_is_too_long_is_refused() {
     let mut server = Server::new();
     let mut ann = person(&mut server, ANN, 1).1.remove(0);

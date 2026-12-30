@@ -143,6 +143,11 @@ impl Messages {
         self.change(|change| change.started(nonce, conversation, group_id, before, now))
     }
 
+    /// Forgets a new group that the server never got, or that it refused.
+    pub fn never_started(&mut self, nonce: Uuid) -> Result<()> {
+        self.change(|change| change.never_started(nonce))
+    }
+
     /// The new groups that the server has not answered for. Send them again.
     pub fn unanswered(&self) -> Result<Vec<NewGroup>> {
         self.store.look(|change| change.unanswered())
