@@ -25,6 +25,11 @@ bool leavesOwnWindowsOut(Settings settings) =>
 void setLeavesOwnWindowsOut(Settings settings, bool leavesOut) =>
     settings.setChoice(_leavesOut, leavesOut ? true : null);
 
+/// Another program keeps the mouse or the keyboard, so nothing can be picked.
+class _NoInput implements Exception {
+  const _NoInput();
+}
+
 /// Takes screenshots, from the key to the window that sends or saves them. Nothing leaves
 /// here, and nothing is kept, before the person presses a button for it.
 class Screenshots {
@@ -48,10 +53,11 @@ class Screenshots {
   var _isTaking = false;
   var _isDisposed = false;
 
-  /// Takes one, unless the person is just picking a part. Throws a [PlatformException] if the
-  /// system can't open a window.
+  /// Takes one. While the person is picking a part, this closes that instead, so that the key
+  /// also ends what it began. Throws a [PlatformException] if the system can't open a window.
   Future<void> take() async {
-    if (_isTaking || _isDisposed) return;
+    if (_isTaking) return _stopPicking?.call();
+    if (_isDisposed) return;
     _isTaking = true;
     try {
       final Pixels? picture;
@@ -87,6 +93,13 @@ class Screenshots {
             ),
           );
       }
+    } on _NoInput {
+      await _show(
+        const ScreenshotProblem(
+          'Another program kept the mouse and the keyboard to itself, as some games '
+          'do. Open the menu of the game, or show it in a window, and try again.',
+        ),
+      );
     } on OwnWindowsStay {
       await _show(
         const ScreenshotProblem(
@@ -118,7 +131,7 @@ class Screenshots {
     }
   }
 
-  /// Has the person pick a part. Null if they closed it.
+  /// Has the person pick a part. Null if they closed it. Throws a [_NoInput].
   Future<Rectangle<int>?> _pick(List<ScreenPicture> screens) async {
     final picked = Completer<Rectangle<int>?>();
     void done(Rectangle<int>? part) {
@@ -134,13 +147,18 @@ class Screenshots {
         onClosed: () => done(null),
       ),
       onClosing: () => done(null),
+      onNoInput: () {
+        if (!picked.isCompleted) picked.completeError(const _NoInput());
+      },
     );
     if (window == null) return null;
     _stopPicking = () => done(null);
-    final part = await picked.future;
-    _stopPicking = null;
-    _close(window);
-    return part;
+    try {
+      return await picked.future;
+    } finally {
+      _stopPicking = null;
+      _close(window);
+    }
   }
 
   void Function()? _stopPicking;
@@ -171,6 +189,7 @@ class Screenshots {
     required String title,
     required WidgetBuilder builder,
     required VoidCallback onClosing,
+    VoidCallback? onNoInput,
     bool isOverAll = false,
   }) async {
     if (_isDisposed) return null;
@@ -178,7 +197,10 @@ class Screenshots {
       title: title,
       builder: builder,
       onClosing: onClosing,
+      onNoInput: onNoInput,
       isOverAll: isOverAll,
+      // People who watch a shared screen would see what is not covered yet.
+      isOutOfCaptures: true,
     );
     if (_isDisposed) {
       windows.closeOther(window);

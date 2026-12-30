@@ -82,13 +82,13 @@ gboolean main_window_state_cb(GtkWidget* window, GdkEventWindowState* event,
   return FALSE;
 }
 
-// For how many pictures to go on asking for the mouse and the keyboard. A key
-// that is still held for another program can be in the way.
-constexpr int kGrabTries = 180;
+// How long to go on asking for the mouse and the keyboard, in microseconds. A
+// key that is still held for another program can be in the way.
+constexpr gint64 kGrabTime = 2 * G_USEC_PER_SEC;
 
 struct Grab {
   StreamWindows* self;
-  int tries;
+  gint64 until;
 };
 
 // Runs with each picture, and no more once the window is gone.
@@ -103,7 +103,10 @@ gboolean grab_cb(GtkWidget* window, GdkFrameClock* clock, gpointer data) {
     tell(grab->self, "focus", window, has_focus);
     return G_SOURCE_REMOVE;
   }
-  return ++grab->tries < kGrabTries ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
+  if (g_get_monotonic_time() < grab->until) return G_SOURCE_CONTINUE;
+  // Nobody could close it: every press goes to the other program.
+  tell(grab->self, "noInput", window, nullptr);
+  return G_SOURCE_REMOVE;
 }
 
 // Lays |window| over all screens. Window managers differ in whether they let a
@@ -162,7 +165,8 @@ int64_t open_window(StreamWindows* self, GtkWindow* main_window,
   gtk_widget_grab_focus(GTK_WIDGET(view));
   if (is_over_all) {
     gtk_widget_add_tick_callback(
-        window, grab_cb, new Grab{self, 0},
+        window, grab_cb,
+        new Grab{self, g_get_monotonic_time() + kGrabTime},
         [](gpointer data) { delete static_cast<Grab*>(data); });
   }
   return id;

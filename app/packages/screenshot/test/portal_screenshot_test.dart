@@ -85,6 +85,14 @@ void main() {
     expect(await file.exists(), isFalse);
   });
 
+  test('leaves no file behind if it is too large', () async {
+    final opened = await file.open(mode: FileMode.append);
+    await opened.truncate(PortalScreenshot.maxBytes + 1);
+    await opened.close();
+    await expectLater(screenshot.take(), throwsA(NoScreenshot.failed));
+    expect(await file.exists(), isFalse);
+  });
+
   test('never removes a file from before', () async {
     await file.setLastModified(DateTime(2020));
     expect(await screenshot.take(), [1, 2, 3]);

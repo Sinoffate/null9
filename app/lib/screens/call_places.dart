@@ -49,12 +49,37 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
-  static CallPlaces of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<CallPlaces>()!;
+  static CallPlaces of(BuildContext context) => maybeOf(context)!;
+
+  static CallPlaces? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CallPlaces>();
+
+  /// The same places for [child] on a page above the app, which [leave] closes before it
+  /// opens one of them.
+  CallPlaces above({
+    required void Function(VoidCallback open) leave,
+    required Widget child,
+  }) => CallPlaces(
+    session: session,
+    priority: priority,
+    recordings: recordings,
+    whispers: whispers,
+    settings: settings,
+    openCall: () => leave(openCall),
+    openVerified: () => leave(openVerified),
+    watch: (channelId, userId) => leave(() => watch(channelId, userId)),
+    openWatched: () => leave(openWatched),
+    openStream: (id) => leave(() => openStream(id)),
+    child: child,
+  );
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }
+
+/// A page with work that is lost when it closes. It gives [CallPlaces.above] a way to leave
+/// that asks.
+abstract interface class KeepsWork {}
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
 Future<void> showCallWindow(
@@ -65,27 +90,15 @@ Future<void> showCallWindow(
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   void leave(VoidCallback open) {
-    navigator.popUntil((route) => route.isFirst);
+    // What is on such a page asks first, before it closes.
+    navigator.popUntil((route) => route.isFirst || route is KeepsWork);
     open();
   }
 
   if (replaces) navigator.pop();
   return showDialog<void>(
     context: navigator.context,
-    builder: (_) => CallPlaces(
-      session: places.session,
-      priority: places.priority,
-      recordings: places.recordings,
-      whispers: places.whispers,
-      settings: places.settings,
-      openCall: () => leave(places.openCall),
-      openVerified: () => leave(places.openVerified),
-      watch: (channelId, userId) =>
-          leave(() => places.watch(channelId, userId)),
-      openWatched: () => leave(places.openWatched),
-      openStream: (id) => leave(() => places.openStream(id)),
-      child: window,
-    ),
+    builder: (_) => places.above(leave: leave, child: window),
   );
 }
 

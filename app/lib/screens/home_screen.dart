@@ -12,6 +12,7 @@ import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../call/card_decoding.dart';
 import '../call/watching.dart';
+import '../files/attach_files.dart' show ScreenshotTaker;
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -341,6 +342,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.settings.triesLater && widget.app.screenCamera != null;
 
   Screenshots? _screenshots;
+
+  /// How long the system may need to take a closed menu off the screen.
+  static const _menuGone = Duration(milliseconds: 200);
+
+  /// The same without a key, from the menu beside a message. Null where nothing can be taken.
+  VoidCallback? get _screenshotFromMenu =>
+      widget.settings.triesLater &&
+          widget.app.screenCamera != null &&
+          (StreamWindows.maybeOf(context)?.isSupported ?? false)
+      ? _afterMenu
+      : null;
+
+  void _afterMenu() => unawaited(
+    Future<void>.delayed(_menuGone).then((_) {
+      if (mounted) return _takeScreenshot();
+    }),
+  );
 
   Future<void> _takeScreenshot() async {
     final camera = widget.app.screenCamera;
@@ -1753,58 +1771,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       _openStream(stream);
                     }
                   },
-                  child: LeftBehindQuestion(
-                    session: _session,
-                    child: LayoutBuilder(
-                      key: _inside,
-                      builder: (context, box) {
-                        _session.hasRoomForThread = box.maxWidth >= 1040;
-                        final isNarrow = box.maxWidth < phoneWidth;
-                        if (usesPhoneInterfaces) {
-                          final chosen = chosenInterface(widget.settings);
-                          if (chosen != null && chosen != _broken) {
-                            final isInSettings =
-                                _pane == _Pane.settings ||
-                                _pane == _Pane.server;
-                            // On a tablet the settings stay as they are, also while someone
-                            // tries one interface after the other in them.
-                            return isInSettings && !isNarrow
-                                ? _desktop(palette, box.maxWidth)
-                                : _phone(palette, chosen);
+                  child: ScreenshotTaker(
+                    take: _screenshotFromMenu,
+                    child: LeftBehindQuestion(
+                      session: _session,
+                      child: LayoutBuilder(
+                        key: _inside,
+                        builder: (context, box) {
+                          _session.hasRoomForThread = box.maxWidth >= 1040;
+                          final isNarrow = box.maxWidth < phoneWidth;
+                          if (usesPhoneInterfaces) {
+                            final chosen = chosenInterface(widget.settings);
+                            if (chosen != null && chosen != _broken) {
+                              final isInSettings =
+                                  _pane == _Pane.settings ||
+                                  _pane == _Pane.server;
+                              // On a tablet the settings stay as they are, also while someone
+                              // tries one interface after the other in them.
+                              return isInSettings && !isNarrow
+                                  ? _desktop(palette, box.maxWidth)
+                                  : _phone(palette, chosen);
+                            }
                           }
-                        }
-                        final (shown, chosen) = _interfaceFor(box.biggest);
-                        if (shown != null) {
-                          _isEdgeBack = shown.isEdgeBar;
-                          return _interface(palette, shown, box.biggest);
-                        }
-                        if (_isEdgeBack && box.maxWidth < 300) {
-                          return _EdgeGoesBack(
-                            onLate: () => setState(() => _isEdgeBack = false),
+                          final (shown, chosen) = _interfaceFor(box.biggest);
+                          if (shown != null) {
+                            _isEdgeBack = shown.isEdgeBar;
+                            return _interface(palette, shown, box.biggest);
+                          }
+                          if (_isEdgeBack && box.maxWidth < 300) {
+                            return _EdgeGoesBack(
+                              onLate: () => setState(() => _isEdgeBack = false),
+                            );
+                          }
+                          _isEdgeBack = false;
+                          if (isNarrow) return _phone(palette);
+                          final normal = _desktop(palette, box.maxWidth);
+                          // While a server loads or can't be reached, it says so itself.
+                          if (chosen == null ||
+                              chosen != _broken &&
+                                  (_session.server == null ||
+                                      _session.problem != null)) {
+                            return normal;
+                          }
+                          return Column(
+                            children: [
+                              NormalForNow(
+                                interface: chosen,
+                                problem: chosen == _broken ? _whyBroken : null,
+                                fits: _fits(chosen, box.biggest),
+                                onBack: _backToInterface,
+                              ),
+                              Expanded(child: normal),
+                            ],
                           );
-                        }
-                        _isEdgeBack = false;
-                        if (isNarrow) return _phone(palette);
-                        final normal = _desktop(palette, box.maxWidth);
-                        // While a server loads or can't be reached, it says so itself.
-                        if (chosen == null ||
-                            chosen != _broken &&
-                                (_session.server == null ||
-                                    _session.problem != null)) {
-                          return normal;
-                        }
-                        return Column(
-                          children: [
-                            NormalForNow(
-                              interface: chosen,
-                              problem: chosen == _broken ? _whyBroken : null,
-                              fits: _fits(chosen, box.biggest),
-                              onBack: _backToInterface,
-                            ),
-                            Expanded(child: normal),
-                          ],
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
                 ),

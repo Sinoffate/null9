@@ -14,6 +14,16 @@ import 'shared_picture.dart';
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
 
+/// Lets everything below it take a screenshot. [take] is null where that is not possible.
+class ScreenshotTaker extends InheritedWidget {
+  const ScreenshotTaker({super.key, required this.take, required super.child});
+
+  final VoidCallback? take;
+
+  @override
+  bool updateShouldNotify(ScreenshotTaker old) => take != old.take;
+}
+
 /// Adds files to a message that someone is writing.
 class AttachButton extends StatefulWidget {
   const AttachButton({
@@ -107,12 +117,39 @@ class _AttachButtonState extends State<AttachButton> {
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: 'Add files',
-    color: context.palette.text,
-    icon: const Icon(Icons.attach_file),
-    onPressed: _isBusy ? null : () => unawaited(_pick()),
-  );
+  Widget build(BuildContext context) {
+    final takeScreenshot = context
+        .dependOnInheritedWidgetOfExactType<ScreenshotTaker>()
+        ?.take;
+    if (takeScreenshot == null) {
+      return IconButton(
+        tooltip: 'Add files',
+        color: context.palette.text,
+        icon: const Icon(Icons.attach_file),
+        onPressed: _isBusy ? null : () => unawaited(_pick()),
+      );
+    }
+    return MenuAnchor(
+      menuChildren: [
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.attach_file),
+          onPressed: _isBusy ? null : () => unawaited(_pick()),
+          child: const Text('Add files'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.screenshot_monitor),
+          onPressed: takeScreenshot,
+          child: const Text('Take a screenshot'),
+        ),
+      ],
+      builder: (context, menu, _) => IconButton(
+        tooltip: 'Add to the message',
+        color: context.palette.text,
+        icon: const Icon(Icons.add),
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      ),
+    );
+  }
 }
 
 /// The files that go with the message someone is writing.

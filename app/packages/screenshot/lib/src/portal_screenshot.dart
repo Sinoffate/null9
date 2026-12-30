@@ -43,13 +43,14 @@ class PortalScreenshot {
     final file = File(uri.toFilePath());
     try {
       final about = await file.stat();
-      if (about.type != FileSystemEntityType.file || about.size > maxBytes) {
-        throw NoScreenshot.failed;
+      if (about.type != FileSystemEntityType.file) throw NoScreenshot.failed;
+      try {
+        if (about.size > maxBytes) throw NoScreenshot.failed;
+        return await file.readAsBytes();
+      } finally {
+        // An older file is not a picture that was made for this.
+        if (about.modified.isAfter(asked)) await _remove(file);
       }
-      final bytes = await file.readAsBytes();
-      // An older file is not a picture that was made for this.
-      if (about.modified.isAfter(asked)) await _remove(file);
-      return bytes;
     } on FileSystemException {
       throw NoScreenshot.failed;
     }

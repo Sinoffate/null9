@@ -7,10 +7,16 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/screenshots/drawing.dart' as drawing;
+import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/call_places.dart';
+import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screenshots/mark_up.dart';
+import 'package:null9/screenshots/mark_up_page.dart';
 import 'package:null9/screenshots/part_picker.dart';
 import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/screenshots/screenshot_window.dart';
@@ -103,7 +109,9 @@ void main() {
   testDesktop('a part is picked, and sent only with a press', (tester) async {
     await open(tester);
     await press(tester);
-    expect(windows.log, ['open Pick a part of the screen over everything']);
+    expect(windows.log, [
+      'open Pick a part of the screen over everything, out of captures',
+    ]);
     final box = tester.getRect(find.byType(PartPicker));
     final scale = box.height / 300;
     final drag = await tester.startGesture(
@@ -180,10 +188,125 @@ void main() {
     expect(windows.opened, isEmpty);
     await press(tester);
     expect(windows.opened, hasLength(1), reason: 'the next one works');
-    await press(tester);
-    expect(windows.opened, hasLength(1), reason: 'only one at a time');
     expect(sent(), isEmpty);
   });
+
+  testDesktop('the key also closes what it opened', (tester) async {
+    await open(tester);
+    await press(tester);
+    expect(find.byType(PartPicker), findsOneWidget);
+    await press(tester);
+    expect(windows.opened, isEmpty);
+    expect(camera.taken, hasLength(1), reason: 'it took no other one');
+    await press(tester);
+    expect(find.byType(PartPicker), findsOneWidget);
+  });
+
+  testDesktop('it closes when a game keeps the mouse, and says so', (
+    tester,
+  ) async {
+    await open(tester);
+    await press(tester);
+    windows.refuseInput(windows.opened.keys.single);
+    await settle(tester);
+    expect(find.byType(PartPicker), findsNothing);
+    expect(find.textContaining('kept the mouse'), findsOneWidget);
+    await tap(tester, 'Try again');
+    expect(find.byType(PartPicker), findsOneWidget);
+    expect(windows.opened, hasLength(1));
+  });
+
+  testDesktop('it needs no key', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('Add to the message'));
+    await settle(tester);
+    expect(find.text('Add files'), findsOneWidget);
+    await tap(tester, 'Take a screenshot');
+    await settle(tester);
+    expect(find.text('Add files'), findsNothing);
+    expect(find.byType(PartPicker), findsOneWidget);
+  });
+
+  testDesktop('the menu has it only while the switch is on', (tester) async {
+    await open(tester, tries: false);
+    expect(find.byTooltip('Add to the message'), findsNothing);
+    expect(find.byTooltip('Add files'), findsOneWidget);
+  });
+
+  testDesktop('a black picture goes where the person was', (tester) async {
+    await open(tester);
+    camera.shot = ScreensShot([screen(Pixels.black(400, 300))]);
+    await shoot(tester);
+    await tester.tap(find.text('roadmap').first);
+    await settle(tester);
+    await tap(tester, 'Use it anyway');
+    expect(find.text('To #netcode on nullHybrid'), findsOneWidget);
+  });
+
+  for (final (name, size) in const [('phone', phone), ('computer', desktop)]) {
+    testWidgets('marking up keeps the call in reach on a $name', (
+      tester,
+    ) async {
+      app = OpenApp()
+        ..api.serverList = [serverWith(maxFileBytes: 25000000)]
+        ..settings.isTestVersion = true
+        ..settings.triesLater = true;
+      await app.open(tester, size: size);
+      final channels = app.session.server!.channels;
+      await app.session.joinCall(channels[1]);
+      app.calls.state.value = const CallState(phase: CallPhase.inCall);
+      await settle(tester);
+      await tester.tap(find.text('netcode').first);
+      await settle(tester);
+      final some = drawing.Drawing(picture(400, 300));
+      final bytes = (await tester.runAsync(some.render))!;
+      some.dispose();
+      app.session.timeline!.draftFiles.value = [
+        OutgoingFile(
+          name: 'a.png',
+          size: bytes.length,
+          open: () => Stream.value(bytes),
+        ),
+      ];
+      await settle(tester);
+      await tap(tester, 'Mark up');
+      final page = find.byType(MarkUpPage);
+      Finder inPage(Finder what) => find.descendant(of: page, matching: what);
+      for (final part in [
+        for (final word in ['Mute', 'Deafen', 'Leave call'])
+          find.byWidgetPredicate(
+            (one) =>
+                one is CallButton &&
+                (one.control.text == word || one.control.label == word),
+          ),
+        find.byType(EncryptionSign),
+      ]) {
+        expect(inPage(part).hitTestable(), findsOneWidget);
+      }
+      expect(tester.getSize(find.byType(MarkUp)).height, greaterThan(300));
+
+      // Going to the call asks about what was drawn.
+      tester
+          .widget<MarkUp>(find.byType(MarkUp))
+          .drawing
+          .add(
+            const drawing.Mark(drawing.MarkKind.box, [
+              Offset(10, 10),
+              Offset(110, 60),
+            ], color: Color(0xFF000000)),
+          );
+      final places = tester.widget<CallPlaces>(inPage(find.byType(CallPlaces)));
+      places.openCall();
+      await settle(tester);
+      await tap(tester, 'Keep drawing');
+      expect(page, findsOneWidget);
+      places.openCall();
+      await settle(tester);
+      await tap(tester, 'Throw it away');
+      expect(page, findsNothing);
+      expect(app.session.channel!.id, 'room');
+    });
+  }
 
   testDesktop('closing asks only if something was drawn', (tester) async {
     await open(tester);

@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../files/image_check.dart';
 import '../files/outgoing_file.dart';
 import '../files/shared_picture.dart';
+import '../screens/call_bar.dart';
+import '../screens/call_places.dart';
+import '../screens/parts.dart' show phoneWidth;
 import '../theme/palette.dart';
 import 'drawing.dart';
 import 'mark_up.dart';
@@ -46,11 +49,12 @@ Future<OutgoingFile?> markUp(BuildContext context, OutgoingFile file) async {
     drawing.dispose();
     return null;
   }
+  final places = CallPlaces.maybeOf(context);
   final marked = await Navigator.of(context, rootNavigator: true)
       .push<Uint8List>(
-        MaterialPageRoute(
+        _MarkUpRoute(
           fullscreenDialog: true,
-          builder: (_) => MarkUpPage(drawing: drawing),
+          builder: (_) => MarkUpPage(drawing: drawing, places: places),
         ),
       );
   if (marked == null) return null;
@@ -66,12 +70,20 @@ Future<OutgoingFile?> markUp(BuildContext context, OutgoingFile file) async {
   );
 }
 
-/// A whole page of the app to draw on a picture. Gives the new one as a PNG.
+class _MarkUpRoute extends MaterialPageRoute<Uint8List> implements KeepsWork {
+  _MarkUpRoute({required super.builder, super.fullscreenDialog});
+}
+
+/// A whole page of the app to draw on a picture. Gives the new one as a PNG. During a call,
+/// its buttons and signs stay in reach at the bottom.
 class MarkUpPage extends StatefulWidget {
-  const MarkUpPage({super.key, required this.drawing});
+  const MarkUpPage({super.key, required this.drawing, this.places});
 
   /// This page disposes of it.
   final Drawing drawing;
+
+  /// Where the call leads to. Null outside of the app's home.
+  final CallPlaces? places;
 
   @override
   State<MarkUpPage> createState() => _MarkUpPageState();
@@ -86,10 +98,39 @@ class _MarkUpPageState extends State<MarkUpPage> {
     super.dispose();
   }
 
-  Future<void> _cancel() async {
+  Future<void> _cancel([VoidCallback? then]) async {
     if (!await mayDrop(context, widget.drawing) || !mounted) return;
     Navigator.pop(context);
+    then?.call();
   }
+
+  /// The call of this device, if there is one.
+  Widget _call(CallPlaces places) => places.above(
+    leave: (open) {
+      if (!_isBusy) unawaited(_cancel(open));
+    },
+    child: Builder(
+      builder: (context) {
+        final here = CallPlaces.of(context);
+        final size = MediaQuery.sizeOf(context);
+        return ListenableBuilder(
+          listenable: here.session,
+          builder: (_, _) => CallBar(
+            session: here.session,
+            priority: here.priority,
+            recordings: here.recordings,
+            settings: here.settings,
+            onOpen: here.openCall,
+            onWatch: here.openWatched,
+            isPhone: true,
+            // On a computer there is room for all of it in one line.
+            isLow: size.width >= phoneWidth || size.height < 480,
+            isCallOpen: false,
+          ),
+        );
+      },
+    ),
+  );
 
   Future<void> _done() async {
     if (widget.drawing.marks.isEmpty) return Navigator.pop(context);
@@ -125,43 +166,50 @@ class _MarkUpPageState extends State<MarkUpPage> {
       child: Scaffold(
         backgroundColor: context.palette.main,
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          'Mark up',
-                          style: Theme.of(context).textTheme.titleLarge,
+          child: Column(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              header: true,
+                              child: Text(
+                                'Mark up',
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                            ),
+                          ),
+                          if (!isPhone) ...[cancel, done],
+                        ],
+                      ),
+                      Expanded(
+                        child: AbsorbPointer(
+                          absorbing: _isBusy,
+                          child: MarkUp(drawing: widget.drawing),
                         ),
                       ),
-                    ),
-                    if (!isPhone) ...[cancel, done],
-                  ],
-                ),
-                Expanded(
-                  child: AbsorbPointer(
-                    absorbing: _isBusy,
-                    child: MarkUp(drawing: widget.drawing),
-                  ),
-                ),
-                if (isPhone)
-                  Row(
-                    spacing: 8,
-                    children: [
-                      Expanded(child: cancel),
-                      Expanded(child: done),
+                      if (isPhone)
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(child: cancel),
+                            Expanded(child: done),
+                          ],
+                        ),
                     ],
                   ),
-              ],
-            ),
+                ),
+              ),
+              if (widget.places case final places?) _call(places),
+            ],
           ),
         ),
       ),

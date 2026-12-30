@@ -113,7 +113,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 
 ### Screenshots
 
-A key freezes all screens, and the person drags over a part. A window opens where they draw on
+A key, or "Take a screenshot" in the plus beside a message, freezes all screens, and the person
+drags over a part. A window opens where they draw on
 it, cover what nobody should see, and send it to a channel or save it. This is only there with
 the switch "Try what comes after 0.5.0" on. `lib/screenshots/` has all of it, and any picture
 that waits in a message can be marked up with the same tools, on Android too.
@@ -131,6 +132,13 @@ that waits in a message can be marked up with the same tools, on Android too.
 | Linux, Wayland | The desktop's own window, where the person also picks the part | The person picks |
 | Android | Not there. Phones have a key of their own for it | |
 
+- The key also closes the frozen picture, as Escape does. If another program keeps the mouse or
+  the keyboard for 2 seconds, it closes by itself, and the app says why. On Windows, Null9
+  shares the input of the program in front for a moment (`AttachThreadInput`), because Windows
+  lets no other program take the keyboard. It reads nothing of what is typed there.
+- On Windows, the windows of a screenshot stay out of shared screens and recordings, so that
+  nobody sees what is not covered yet. On Linux they are seen, because it has no way for that.
+- Marking up a picture during a call keeps the call's buttons and signs at the bottom.
 - On Wayland the desktop leaves its picture in a folder. Null9 reads it and removes it.
 - Some games in exclusive full screen give a black picture. The app says so and offers to try
   again.
@@ -344,7 +352,8 @@ To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+
 there.
 
 Screenshots have a test that takes real ones, on Windows and on Linux with X11. It lays a window
-over all screens for a moment:
+over all screens for a moment. On Windows it also opens Notepad, and checks that the window gets
+the keyboard from it:
 
 ```sh
 flutter test integration_test/screenshots_test.dart -d linux

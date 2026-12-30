@@ -9,7 +9,8 @@ without the switch "Try what comes after 0.5.0", which
 ## Screenshots
 
 - Take a screenshot with a key of your choice, also while a game is in front. Pick a part, draw
-  on it, and send it to a channel or save it. Choose the key under Hotkeys.
+  on it, and send it to a channel or save it. Choose the key under Hotkeys, or use the
+  plus beside a message.
 - Cover what nobody should see. It is painted over, so nothing of it is in the picture you send.
 - Mark up any picture before you send it, on Android too.
 - Null9's own windows can be left out of your screenshots, on Windows and on most Linux desktops

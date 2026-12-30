@@ -14,6 +14,8 @@ class StreamWindows extends ChangeNotifier {
       if (window != null) close(window.source);
       _others.where((w) => w._view == view).firstOrNull?._onClosing();
     };
+    _system?.onNoInput = (view) =>
+        _others.where((w) => w._view == view).firstOrNull?._onNoInput?.call();
     _system?.onFocus = (view, hasFocus) {
       if (hasFocus) {
         _focused = view;
@@ -89,18 +91,22 @@ class StreamWindows extends ChangeNotifier {
   }
 
   /// Opens a window for something that is no stream. [onClosing] hears that the person wants
-  /// it closed, which only [closeOther] does. Throws if the system can't open one.
+  /// it closed, which only [closeOther] does. [onNoInput] hears that another program keeps the
+  /// mouse or the keyboard from a window over everything. Throws if the system can't open one.
   Future<OtherWindow> openOther({
     required String title,
     required WidgetBuilder builder,
     required VoidCallback onClosing,
+    VoidCallback? onNoInput,
     bool isOverAll = false,
+    bool isOutOfCaptures = false,
   }) async {
-    final window = OtherWindow._(builder, onClosing);
+    final window = OtherWindow._(builder, onClosing, onNoInput);
     final view = await _system!.open(
       title: title,
       isFullScreen: false,
       isOverAll: isOverAll,
+      isOutOfCaptures: isOutOfCaptures,
     );
     window._view = view;
     _others.add(window);
@@ -170,10 +176,11 @@ class StreamWindow {
 
 /// A window with something else in it.
 class OtherWindow {
-  OtherWindow._(this._builder, this._onClosing);
+  OtherWindow._(this._builder, this._onClosing, this._onNoInput);
 
   final WidgetBuilder _builder;
   final VoidCallback _onClosing;
+  final VoidCallback? _onNoInput;
   late final int _view;
 }
 

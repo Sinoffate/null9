@@ -23,11 +23,13 @@ class StreamWindows {
   // For the windows: the person closes one, or it gets or loses the keyboard.
   void OnClosing(int64_t view);
   void OnFocus(int64_t view, bool has_focus);
+  // It lies over everything, and the keyboard stays with another program.
+  void OnNoInput(int64_t view);
 
  private:
   // Returns the id of the view, or -1.
   int64_t Open(int64_t engine_id, const std::string& title, bool full_screen,
-               bool over_all);
+               bool over_all, bool out_of_captures);
   void Tell(const char* method, flutter::EncodableMap about);
 
   HWND main_window_;

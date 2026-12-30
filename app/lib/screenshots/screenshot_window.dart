@@ -94,11 +94,8 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
   late bool _isBlack = _drawing?.pixels.isBlack ?? false;
 
   /// Where they were when they took it. What they open later changes nothing.
-  late final _serverId = _session.serverId;
-  late String? _channelId = switch (_session.channel) {
-    final channel? when channel.kind == ChannelKind.text => channel.id,
-    _ => null,
-  };
+  late final String? _serverId;
+  late String? _channelId;
   final _words = TextEditingController();
   bool _isBusy = false;
   bool _isAsking = false;
@@ -110,6 +107,16 @@ class ScreenshotWindowState extends State<ScreenshotWindow> {
 
   /// How much was drawn when it was last saved. Then there is nothing to lose.
   List<Mark>? _saved;
+
+  @override
+  void initState() {
+    super.initState();
+    _serverId = _session.serverId;
+    _channelId = switch (_session.channel) {
+      final channel? when channel.kind == ChannelKind.text => channel.id,
+      _ => null,
+    };
+  }
 
   @override
   void dispose() {
