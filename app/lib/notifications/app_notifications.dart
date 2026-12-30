@@ -11,6 +11,7 @@ import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../ui/raise_window.dart';
+import 'host_warnings.dart';
 import 'notification_settings.dart';
 import 'notifier.dart';
 import 'phone.dart';
@@ -38,7 +39,8 @@ class AppNotifications {
         system: system,
         settings: _store.settings,
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
-        open: (arrival) => _open(arrival.message),
+        open: (arrival) => _opened.add(arrival.message),
+        openHealth: () => _healthOpened.add(null),
         textOf: (arrival) => readMentions(
           arrival.message.body,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
@@ -56,6 +58,20 @@ class AppNotifications {
           onTurnedOff: _onTurnedOff,
         );
       }
+    }
+    if (_notifier case final notifier?) {
+      _warnings = HostWarnings(
+        device: device,
+        mayShow: _mayWarn,
+        show: (warning) => unawaited(notifier.warned(warning)),
+        clear: (about) => unawaited(notifier.clearWarning(about)),
+      );
+      _mayWarnNow = Listenable.merge([
+        device,
+        _store.settings,
+        _store.isLoaded,
+        _app.streamerMode,
+      ])..addListener(_warnings!.tell);
     }
     _app.addListener(_onApp);
     _app.streamerMode.addListener(_onStreamerMode);
@@ -87,18 +103,21 @@ class AppNotifications {
   /// Messages that arrived before the settings were known.
   final Set<ArrivedMessage> _waiting = {};
 
-  /// Clicked before there was a screen to open it on.
-  Message? _unopened;
-  late final StreamController<Message> _opened =
-      StreamController<Message>.broadcast(
-        onListen: () {
-          if (_unopened case final message?) _opened.add(message);
-          _unopened = null;
-        },
-      );
+  final _opened = _Clicks<Message>();
+  final _healthOpened = _Clicks<void>();
 
-  void _open(Message message) =>
-      _opened.hasListener ? _opened.add(message) : _unopened = message;
+  /// Both are null where the app shows no notifications.
+  HostWarnings? _warnings;
+  Listenable? _mayWarnNow;
+
+  bool _mayWarn() =>
+      _session!.triesLater &&
+      phone?.isOn != false &&
+      !_app.streamerMode.holdsBack &&
+      (phone?.isQuiet == true ||
+          _store.isLoaded.value && !_store.settings.value.doNotDisturb);
+
+  void _onWarnings() => _warnings?.hear(_session!.healthWarnings.value);
 
   NotificationSettingsStore get store => _store;
 
@@ -107,6 +126,9 @@ class AppNotifications {
 
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
+
+  /// Warnings about the machine whose notification was clicked.
+  Stream<void> get healthOpened => _healthOpened.stream;
 
   void _onApp() {
     final session = _app.session;
@@ -118,16 +140,21 @@ class AppNotifications {
     _listening = const [];
     _session?.removeListener(_onCall);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.healthWarnings.removeListener(_onWarnings);
+    _warnings?.hear(const []);
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
     _waiting.clear();
-    _unopened = null;
+    _opened.forget();
+    _healthOpened.forget();
     if (_session != null) unawaited(_notifier?.clearAll());
     _session = session;
     _store.use(session?.api);
     if (session == null) return;
     session.addListener(_onCall);
+    session.healthWarnings.addListener(_onWarnings);
+    _onWarnings();
     session.calls.watching.state.addListener(_onWatching);
     final notifier = _notifier;
     _listening = [
@@ -237,13 +264,36 @@ class AppNotifications {
   void dispose() {
     _app.removeListener(_onApp);
     _app.streamerMode.removeListener(_onStreamerMode);
+    _mayWarnNow?.removeListener(_warnings!.tell);
     _session?.removeListener(_onCall);
+    _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
     }
     phone?.dispose();
     _store.use(null);
-    unawaited(_opened.close());
+    _opened.close();
+    _healthOpened.close();
   }
+}
+
+/// Notifications that were clicked. The last one waits if there is no screen yet to open it
+/// on.
+class _Clicks<T> {
+  (T,)? _waiting;
+  late final StreamController<T> _all = StreamController<T>.broadcast(
+    onListen: () {
+      if (_waiting case (final click,)) _all.add(click);
+      _waiting = null;
+    },
+  );
+
+  Stream<T> get stream => _all.stream;
+
+  void add(T click) => _all.hasListener ? _all.add(click) : _waiting = (click,);
+
+  void forget() => _waiting = null;
+
+  void close() => unawaited(_all.close());
 }

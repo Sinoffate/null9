@@ -13,6 +13,8 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
 
+import '../health/health_samples.dart';
+
 const _message = {
   'id': 'm1',
   'channel_id': 'c1',
@@ -1081,6 +1083,37 @@ void main() {
       });
       await expectLater(api.about(), throwsA(isA<ApiException>()));
     });
+  });
+
+  test('reads how the machine does, unless the server can not say', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, healthJson());
+    expect((await api.machineHealth())!.people, 7);
+    expect(requests.single, ('GET', '/api/v1/health', null, 'Bearer secret'));
+
+    answer = (request, _) => reply(request, 404, {
+      'error': {'code': 'not_found', 'message': 'Not found.'},
+    });
+    expect(await api.machineHealth(), isNull);
+    answer = (request, _) => reply(request, 503, {
+      'error': {'code': 'unavailable', 'message': 'Try again.'},
+    });
+    await expectLater(
+      api.machineHealth(),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.notReady,
+        ),
+      ),
+    );
+
+    answer = (request, _) => reply(request, 200, [
+      {'at': '2026-12-30T12:00:00Z', 'sent': 12.5, 'people': 3},
+    ]);
+    expect((await api.healthHistory()).single.sent, 13);
+    expect(requests.last.$2, '/api/v1/health/history');
   });
 
   test('reads the version of a server, unless it is too old to tell', () async {

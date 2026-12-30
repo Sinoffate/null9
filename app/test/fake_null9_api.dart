@@ -7,6 +7,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -743,6 +744,22 @@ class FakeNull9Api implements Null9Api {
   Future<ServerVersion?> serverVersion() async {
     _check('version');
     return version;
+  }
+
+  /// Null for a server from before it could say.
+  MachineHealth? health;
+  List<HealthRow> healthRows = const [];
+
+  @override
+  Future<MachineHealth?> machineHealth() async {
+    _check('health');
+    return health;
+  }
+
+  @override
+  Future<List<HealthRow>> healthHistory() async {
+    _check('health history');
+    return healthRows;
   }
 
   /// Runs when the server is asked to update.

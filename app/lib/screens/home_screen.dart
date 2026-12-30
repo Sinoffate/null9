@@ -137,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
+  late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<LivePoke> _fromPokes;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
@@ -186,6 +187,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // A dialog would cover it.
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
+    });
+    _fromHealth = widget.notifications.healthOpened.listen((_) {
+      if (!mounted || !_session.mayOpen(const HealthPlace())) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openServer(const HealthPlace());
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
@@ -326,6 +332,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    unawaited(_fromHealth.cancel());
     unawaited(_fromPokes.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
@@ -720,7 +727,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
     } else if (_pane == _Pane.server && _serverPlace != null) {
-      _openServer(null);
+      _openServer(switch (_serverPlace) {
+        HealthPlace(showsWeek: true) => const HealthPlace(),
+        _ => null,
+      });
     } else if (_pane == _Pane.streams && _openedStream != null) {
       _showStreams();
     } else if (_pane != _Pane.channel) {
