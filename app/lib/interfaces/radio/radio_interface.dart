@@ -8,6 +8,7 @@ import '../../screens/call_bar.dart';
 import '../../state/closed.dart';
 import '../app_interface.dart';
 import '../interface_host.dart';
+import '../scene_channel.dart';
 import '../scene_fonts.dart';
 import '../scene_pages.dart';
 import '../scene_people.dart';
@@ -622,11 +623,9 @@ class _Paper extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                   clipBehavior: Clip.antiAlias,
                   child: switch (host.textChannel) {
-                    final channel? => LayoutBuilder(
-                      builder: (context, box) => host.channelPart(
-                        channel,
-                        hasTopic: box.maxWidth > 320 && box.maxHeight > 420,
-                      ),
+                    final channel? => SceneChannel(
+                      host: host,
+                      channel: channel,
                     ),
                     null => const Center(
                       child: Text('There is no text channel here.'),
