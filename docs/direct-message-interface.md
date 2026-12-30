@@ -5,6 +5,7 @@ exists and what must be checked. If the two disagree, `direct-messages.md` wins.
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. The server's part
 is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls).
+[Direct connections](direct-connections.md#messages-between-app-and-server) adds a few requests, which are not built yet.
 
 ## Basics
 

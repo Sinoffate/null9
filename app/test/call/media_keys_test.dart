@@ -103,6 +103,41 @@ void main() {
     expect(library.keys.values, everyElement(isNull));
   });
 
+  testKeys('looks after the key for the camera in the same way', (
+    tester,
+  ) async {
+    final all = MediaKeys(
+      me: 'me',
+      sound: soundKeyOf('me'),
+      camera: cameraKeyOf('me'),
+      write: library.write,
+      use: library.use,
+      onFailed: () => failures++,
+    );
+    void loadAll(int epoch) => all.load(epoch, {
+      'me': _key(epoch + 1),
+      cameraKeyOf('me'): _key(epoch + 51),
+    });
+    loadAll(0);
+    loadAll(1);
+    await tester.pump();
+    expect(library.keys, {
+      ('me', 0): 1,
+      ('camera:me', 0): 51,
+      ('me', 1): 2,
+      ('camera:me', 1): 52,
+    });
+    expect(library.writes.lastWhere((one) => one.$1 == 'camera:me').$2, 0);
+    unawaited(all.clear());
+    await tester.pump();
+    expect(library.keys.values, everyElement(isNull));
+  });
+
+  test('knows whose camera a key is for', () {
+    expect(personOfKey(cameraKeyOf('ann')), 'ann');
+    expect(isSoundKey(cameraKeyOf('ann')), isFalse);
+  });
+
   testKeys('sends with a new key once everyone has it', (tester) async {
     load(0);
     load(1);

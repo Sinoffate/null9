@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/channel_look.dart';
 import 'package:null9/theme/look.dart';
@@ -293,6 +294,57 @@ void main() {
     expect((row(tester, 'network').leading! as ChannelIcon).emoji, '🦊');
   });
 
+  testDesktop('text channels are muted one by one, or all at once', (
+    tester,
+  ) async {
+    const less = {'view_channel', 'send_messages'};
+    it.api.serverList = [
+      _server(
+        channels: _usual(held: less),
+        held: less,
+      ),
+    ];
+    it.api.notifications = const NotificationSettings(
+      mutes: (servers: {}, channels: {}),
+    );
+    await it.open(tester);
+    Future<void> choose(String where, String what) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ChannelList),
+          matching: find.text(where),
+        ),
+        buttons: 2,
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text(what));
+    }
+
+    const muted = 'notifications muted';
+    expect(menu(tester, 'den').join(), isNot(contains('ute')));
+    await choose('roadmap', 'Mute notifications');
+    expect(it.api.log, contains('mute roadmap true'));
+    expect(label(tester, 'roadmap'), contains(muted));
+    expect(label(tester, 'netcode'), isNot(contains(muted)));
+    expect(menu(tester, 'netcode'), contains('Mute notifications of netcode'));
+
+    // Someone who may change nothing gets this too.
+    await choose('Text', 'Mute all text channels');
+    expect(it.api.log, contains('mute s1 true'));
+    expect(label(tester, 'netcode'), contains(muted));
+    expect(label(tester, 'den'), isNot(contains(muted)));
+    await choose('netcode', 'Unmute all text channels');
+    expect(label(tester, 'netcode'), isNot(contains(muted)));
+    expect(label(tester, 'roadmap'), contains(muted));
+    await choose('roadmap', 'Unmute notifications');
+    expect(label(tester, 'roadmap'), isNot(contains(muted)));
+  });
+
+  testDesktop('an older server offers no mutes', (tester) async {
+    await it.open(tester);
+    expect(menu(tester, 'netcode').join(), isNot(contains('ute ')));
+  });
+
   testDesktop('a channel can still be renamed in its place', (tester) async {
     await it.open(tester);
     await tester.tap(find.text('roadmap'), buttons: 2);
@@ -319,4 +371,59 @@ void main() {
     expect(row(tester, 'den').colour, Palette.of(look).listMuted);
     expect(row(tester, 'den').colour, isNot(before));
   });
+
+  for (final (count, text, most) in [
+    (2, 1.0, 25),
+    (120, 1.0, 51),
+    (120, 2.0, 90),
+  ]) {
+    testDesktop(
+      'The number of $count mentions is only as wide as it has to be, '
+      'text $text',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        it.api.serverList = [
+          ServerDetails(
+            id: 's1',
+            name: 'nullHybrid',
+            seq: 100,
+            ownerId: 'x',
+            permissions: all,
+            roles: roles,
+            mentionedThreads: count,
+            unreadThreads: count,
+            channels: [
+              Channel(
+                id: 'netcode',
+                name: 'netcode',
+                kind: ChannelKind.text,
+                permissions: all,
+                unread: count,
+                mentions: count,
+              ),
+            ],
+          ),
+        ];
+        await it.open(tester);
+        final badges = find.ancestor(
+          of: find.descendant(
+            of: find.byType(ChannelList),
+            matching: find.text(count > 99 ? '99+' : '$count'),
+          ),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container &&
+                widget.constraints ==
+                    const BoxConstraints(minWidth: 22, minHeight: 22),
+          ),
+        );
+        // On the channel and on the threads. Letters in tests are as wide as high.
+        expect(badges, findsNWidgets(2));
+        for (final badge in badges.evaluate()) {
+          expect(badge.size!.width, inInclusiveRange(22, most));
+        }
+      },
+    );
+  }
 }

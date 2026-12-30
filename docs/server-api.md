@@ -1047,16 +1047,21 @@ limit.
 | `POST /servers/{server}/members/{user}/poke` | `message` | `poke` |
 | `PUT /servers/{server}/notifications` | `level` | Membership |
 | `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
+| `PUT /servers/{server}/notifications/mute` | `on` | Membership |
+| `PUT /channels/{channel}/notifications/mute` | `on` | `view_channel` |
 
 These settings are the same on all of a person's devices, and nobody else can see them.
 The app decides from them which live updates to show as notifications.
 
 - `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
   threads, and is where every server starts.
-- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers` and `channels`. The last two hold
-  levels by id.
+- `GET` returns `do_not_disturb`, `accepts_pokes`, `servers`, `channels`, `muted_servers` and
+  `muted_channels`. `servers` and `channels` hold levels by id. The last two are lists of ids.
   `channels` lists only those that differ from their server. A `level` of `null` makes a
   channel follow its server again.
+- A muted channel notifies about nothing, not even mentions, and neither does any channel of a
+  muted server. The levels stay as they are, and count again once the mute ends. Messages still
+  count as unread.
 - Do not disturb silences everything. A poke then only opens its window.
 - A [status](#status) of `do_not_disturb` turns it on, and lets others see it. Turning it on here
   does not, and turning it off here ends such a status.
