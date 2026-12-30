@@ -1849,13 +1849,13 @@ class Session extends ChangeNotifier {
   Future<void> joinCall(Channel channel) =>
       _enter(_serverOf(channel.id) ?? _serverId, channel);
 
-  /// A channel of any server that is loaded.
   /// The channels for writing on a server that this person can see. Empty until it is loaded.
   Iterable<Channel> textChannelsOf(String serverId) =>
       (_details[serverId]?.channels ?? const <Channel>[]).where(
         (channel) => channel.kind == ChannelKind.text,
       );
 
+  /// A channel of any server that is loaded.
   Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);
 
   /// Starts a stream in the voice channel [channel]. As for [Streams.start].
