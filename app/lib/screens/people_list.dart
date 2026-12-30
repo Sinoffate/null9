@@ -11,6 +11,8 @@ import '../profiles/profile_window.dart';
 import '../state/channel_people.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../status/person_status.dart';
+import '../status/status_look.dart';
 import '../theme/palette.dart';
 import 'menu_gestures.dart';
 
@@ -52,7 +54,8 @@ class _PeopleListState extends State<PeopleList> {
     final session = widget.session;
     final role = session.colourRoleOf(member.id);
     final activity = session.activityOf(member.id);
-    final from = (member, role, activity, widget.isOnList, isDim);
+    final status = session.statusOf(member.id);
+    final from = (member, role, activity, status, widget.isOnList, isDim);
     if (_rows[member.id] case (final old, final row) when old == from) {
       return row;
     }
@@ -62,6 +65,7 @@ class _PeopleListState extends State<PeopleList> {
       isMe: member.id == session.account.id,
       role: role,
       activity: activity,
+      status: status,
       isOnList: widget.isOnList,
       isDim: isDim,
       onMenu: _openMenu,
@@ -297,6 +301,7 @@ class _Person extends StatelessWidget {
     required this.isMe,
     required this.role,
     required this.activity,
+    required this.status,
     required this.isOnList,
     required this.isDim,
     required this.onMenu,
@@ -310,6 +315,7 @@ class _Person extends StatelessWidget {
 
   /// What they play, if they want others to know.
   final GameActivity? activity;
+  final PersonStatus status;
   final bool isOnList;
   final bool isDim;
 
@@ -333,12 +339,20 @@ class _Person extends StatelessWidget {
       fontSize: 13,
       color: isOnList ? palette.listMuted : palette.muted,
     );
-    Widget line(String text, TextStyle style) =>
-        Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
-    final game = switch (activity) {
+    Widget line(String text, TextStyle style, {String? spoken}) => Text(
+      text,
+      semanticsLabel: spoken,
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    // Their own words come first, because they chose them. The profile has both.
+    final below = switch (activity) {
+      _ when status.line.isNotEmpty => StatusLine(status.line, style: small),
       final activity? => line(playing(activity), small),
       null => null,
     };
+    final spoken = nameWithSign(name, status.availability);
     final row = MenuGestures(
       onOpen: (position) => onMenu(member.id, position),
       child: MergeSemantics(
@@ -356,10 +370,15 @@ class _Person extends StatelessWidget {
                   // Only the picture, so that the name stays easy to read.
                   Opacity(
                     opacity: isDim ? 0.45 : 1,
-                    child: PersonPicture(
-                      id: member.id,
-                      name: member.displayName,
+                    child: WithStatusSign(
+                      availability: status.availability,
                       size: isShort ? 24 : 30,
+                      back: isOnList ? palette.list : palette.main,
+                      child: PersonPicture(
+                        id: member.id,
+                        name: member.displayName,
+                        size: isShort ? 24 : 30,
+                      ),
                     ),
                   ),
                   Expanded(
@@ -376,7 +395,11 @@ class _Person extends StatelessWidget {
                                       children: [
                                         Flexible(
                                           flex: 3,
-                                          child: line(name, big),
+                                          child: line(
+                                            name,
+                                            big,
+                                            spoken: spoken,
+                                          ),
                                         ),
                                         // Someone could take the name of another person,
                                         // but not their username.
@@ -398,15 +421,15 @@ class _Person extends StatelessWidget {
                                     ),
                                 ],
                               ),
-                              ?game,
+                              ?below,
                             ],
                           )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(name, style: big),
+                              Text(name, semanticsLabel: spoken, style: big),
                               Text(about, style: small),
-                              ?game,
+                              ?below,
                             ],
                           ),
                   ),
@@ -417,11 +440,12 @@ class _Person extends StatelessWidget {
         ),
       ),
     );
-    return isShort
+    return isShort || status.line.isNotEmpty
         ? Tooltip(
             message: [
               member.displayName,
               about,
+              if (status.line.isNotEmpty) status.line,
               if (activity case final activity?) playing(activity),
             ].join('\n'),
             waitDuration: const Duration(milliseconds: 500),

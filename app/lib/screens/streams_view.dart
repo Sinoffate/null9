@@ -26,6 +26,7 @@ List<Channel> channelsToStreamIn(Session session) {
       if (channel.kind == ChannelKind.voice &&
           channel.may('connect') &&
           channel.may('share_screen') &&
+          channel.may('start_streams') &&
           !channel.isTakenOut)
         channel,
   ];
@@ -57,6 +58,7 @@ Future<Message?> startStream(
           startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),
           maySpeak: channel.may('speak'),
+          maySendSound: channel.may('share_sound'),
           title: 'Start a stream',
           button: 'Start streaming',
           header: _About(

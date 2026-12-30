@@ -111,7 +111,7 @@ class _PeoplePageState extends State<PeoplePage> {
     );
   }
 
-  Widget _bans() {
+  Widget _bans({required bool mayUndo}) {
     final server = _session.server!;
     return Loaded(
       load: () => _session.api.permissions.bans(server.id),
@@ -136,21 +136,25 @@ class _PeoplePageState extends State<PeoplePage> {
                 if (ban.bannedBy case final by?) 'By ${_session.nameOf(by)}',
                 if (ban.reason.isNotEmpty) ban.reason,
               ].join('. '),
-              trailing: OutlinedButton(
-                onPressed: () async {
-                  final isDone = await attempt(
-                    context,
-                    _session,
-                    () =>
-                        _session.api.permissions.undoBan(server.id, ban.userId),
-                  );
-                  if (isDone) await reload();
-                },
-                child: Text(
-                  'Undo',
-                  semanticsLabel: 'Undo the ban of ${ban.username}',
-                ),
-              ),
+              trailing: !mayUndo
+                  ? const SizedBox.shrink()
+                  : OutlinedButton(
+                      onPressed: () async {
+                        final isDone = await attempt(
+                          context,
+                          _session,
+                          () => _session.api.permissions.undoBan(
+                            server.id,
+                            ban.userId,
+                          ),
+                        );
+                        if (isDone) await reload();
+                      },
+                      child: Text(
+                        'Undo',
+                        semanticsLabel: 'Undo the ban of ${ban.username}',
+                      ),
+                    ),
             ),
         ],
       ),
@@ -185,7 +189,7 @@ class _PeoplePageState extends State<PeoplePage> {
           )
         else
           _people(const []),
-        if (may('ban_members')) _bans(),
+        if (may('view_bans')) _bans(mayUndo: may('undo_bans')),
       ],
     );
   }

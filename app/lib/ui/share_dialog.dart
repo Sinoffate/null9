@@ -79,6 +79,7 @@ class ShareDialog extends StatefulWidget {
     this.startsWithEncoder,
     this.startsWithPicks = const SharePicks(),
     this.maySpeak,
+    this.maySendSound = true,
     this.offersStream = false,
     this.sendTest,
     this.title = 'Share your screen',
@@ -105,8 +106,11 @@ class ShareDialog extends StatefulWidget {
   /// What is picked at first.
   final SharePicks startsWithPicks;
 
-  /// Whether the person may send sound there. Null for the call that they are in.
+  /// Whether the person may speak there. Null for the call that they are in.
   final bool? maySpeak;
+
+  /// Whether they may send the sound of a share there. It takes both.
+  final bool maySendSound;
 
   /// Whether to offer [ShareSource.obs] too.
   final bool offersStream;
@@ -435,10 +439,10 @@ class _ShareDialogState extends State<ShareDialog> {
     ),
   );
 
-  /// The server lets nobody send sound who may not speak.
   bool get _offersSound =>
       widget.startsWithSound != null &&
       widget.calls.shareSupport.sound &&
+      widget.maySendSound &&
       (widget.maySpeak ?? widget.calls.state.value.maySpeak);
 
   String get _aboutSound {

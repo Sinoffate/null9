@@ -38,7 +38,7 @@ class _InviteRolePickerState extends State<InviteRolePicker> {
       for (final role in server?.roles ?? const <Role>[])
         if (!role.isEveryone && session.outranks(Subject.role(role.id))) role,
     ];
-    final mayGive = server?.permissions.contains('manage_roles') ?? false;
+    final mayGive = server?.permissions.contains('give_roles') ?? false;
     if (!mayGive || roles.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       width: 240,
@@ -165,7 +165,7 @@ class _InvitesPageState extends State<InvitesPage> {
                     style: TextStyle(fontSize: 16),
                   ),
                 for (final invite in usable) _invite(invite, reload),
-                if (!server.permissions.contains('manage_server'))
+                if (!server.permissions.contains('manage_invites'))
                   const Padding(
                     padding: EdgeInsets.only(top: 12),
                     child: Muted('You only see invites that you made.'),

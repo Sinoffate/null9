@@ -359,7 +359,7 @@ class StreamSender implements Streaming {
   }
 
   static const _mayNotSpeak =
-      'You stream without sound now, because you may not speak there.';
+      'You stream without sound now, because you may not send sound there.';
 
   static const _notEncrypted =
       'Your stream ended, because its encryption did not work.';

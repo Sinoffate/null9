@@ -21,6 +21,10 @@ class HttpPermissionApi implements PermissionApi {
 
   static const _trial = {'dry_run': 'true'};
 
+  /// Without it, the server takes this for an older app, which knows only the broad
+  /// permissions.
+  static const _knowsParts = {'knows_parts': true};
+
   @override
   Future<void> updateServer(
     String serverId, {
@@ -52,6 +56,7 @@ class HttpPermissionApi implements PermissionApi {
     body: {
       'name': name,
       'permissions': [...permissions],
+      ..._knowsParts,
     },
   );
 
@@ -74,6 +79,7 @@ class HttpPermissionApi implements PermissionApi {
     body: {
       'name': ?name,
       'permissions': ?permissions?.toList(),
+      if (permissions != null) ..._knowsParts,
       'expected_permissions': ?expected?.toList(),
       'position': ?position,
       if (color != null)
@@ -125,6 +131,7 @@ class HttpPermissionApi implements PermissionApi {
       body: {
         'allow': [...change.allow],
         'deny': [...change.deny],
+        ..._knowsParts,
       },
     );
   }
@@ -146,6 +153,42 @@ class HttpPermissionApi implements PermissionApi {
     PermissionOverride change, {
     required String check,
   }) => _putOverride(serverId, place, change, {'expect': check});
+
+  Future<Object?> _copy(
+    String serverId,
+    Place place,
+    Place from,
+    bool withPeople,
+    Map<String, String> query,
+  ) => _ask(
+    'POST',
+    '${_overrides(serverId, place)}/copy',
+    query: query,
+    body: {
+      (from.isGroup ? 'group_id' : 'channel_id'): from.id,
+      'people': withPeople,
+    },
+  );
+
+  @override
+  Future<Effect> tryCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+  }) => readAnswer(
+    _copy(serverId, place, from, withPeople, _trial),
+    Effect.fromJson,
+  );
+
+  @override
+  Future<void> saveCopy(
+    String serverId,
+    Place place, {
+    required Place from,
+    required bool withPeople,
+    required String check,
+  }) => _copy(serverId, place, from, withPeople, {'expect': check});
 
   @override
   Future<Effect> tryChannel(String channelId, ChannelChange change) =>

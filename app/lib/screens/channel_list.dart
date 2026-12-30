@@ -262,7 +262,9 @@ class _ChannelListState extends State<ChannelList> {
 
     // Who manages one group can add channels to that group only.
     bool mayMakeIn(Group? group) =>
-        (group?.permissions ?? server.permissions).contains('manage_channels');
+        (group?.permissions ?? server.permissions).contains('make_channels');
+    bool mayArrange(Group? group) =>
+        (group?.permissions ?? server.permissions).contains('arrange_channels');
     MenuAction maker(String where, ChannelKind kind, Group? group) {
       final isVoice = kind == ChannelKind.voice;
       final kindName = isVoice ? 'voice' : 'text';
@@ -320,7 +322,7 @@ class _ChannelListState extends State<ChannelList> {
 
     // Someone who cannot see a group would not see its spacers either.
     bool maySpace(Group? group) =>
-        mayMakeIn(group) &&
+        mayArrange(group) &&
         (group?.permissions.contains('view_channel') ?? true);
 
     /// What can be done with a channel, a spacer or a group itself.
@@ -328,6 +330,7 @@ class _ChannelListState extends State<ChannelList> {
       Movable place,
       String name, {
       bool hasName = true,
+      bool moves = true,
     }) => [
       if (hasName)
         MenuAction(
@@ -340,7 +343,7 @@ class _ChannelListState extends State<ChannelList> {
         ('up', Icons.arrow_upward, true),
         ('down', Icons.arrow_downward, false),
       ])
-        if (stepAfter(server, place, isUp: isUp) != null)
+        if (moves && stepAfter(server, place, isUp: isUp) != null)
           MenuAction(
             icon,
             'Move $text',
@@ -362,13 +365,13 @@ class _ChannelListState extends State<ChannelList> {
       String? after,
     }) => [
       [
-        if (group != null && mayMakeIn(group))
+        if (group != null && mayArrange(group))
           ...arrangers(Place.group(group.id), group.name),
       ],
       [
         ...makers(group),
         if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
-        if (server.permissions.contains('manage_channels'))
+        if (mayArrange(null))
           MenuAction(
             Icons.create_new_folder_outlined,
             'Make a group',
@@ -376,29 +379,35 @@ class _ChannelListState extends State<ChannelList> {
           ),
       ],
     ];
-    MenuAction? groupDeleter(Group? group) => group != null && mayMakeIn(group)
+    MenuAction? groupDeleter(Group? group) => group != null && mayArrange(group)
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
-        else if (channel.may('manage_channels')) ...[
-          MenuAction(
-            Icons.settings_outlined,
-            'Settings',
-            spoken: 'Settings for ${channel.name}',
-            () => unawaited(
-              showChannelSettings(
-                context,
-                session,
-                channel,
-                open: ServerNavigation.of(context),
+        else ...[
+          if (session.mayEdit(channel))
+            MenuAction(
+              Icons.settings_outlined,
+              'Settings',
+              spoken: 'Settings for ${channel.name}',
+              () => unawaited(
+                showChannelSettings(
+                  context,
+                  session,
+                  channel,
+                  open: ServerNavigation.of(context),
+                ),
               ),
             ),
+          ...arrangers(
+            Place.channel(channel.id),
+            channel.name,
+            hasName: channel.may('manage_channels'),
+            moves: channel.may('arrange_channels'),
           ),
-          ...arrangers(Place.channel(channel.id), channel.name),
-          if (server.groups.isNotEmpty)
+          if (channel.may('arrange_channels') && server.groups.isNotEmpty)
             MenuAction(
               Icons.drive_file_move_outline,
               'Move to a group',
@@ -498,7 +507,7 @@ class _ChannelListState extends State<ChannelList> {
       Place.channel(channel.id),
       groupId: channel.groupId,
       name: channel.name,
-      place: channel.may('manage_channels') && channel.temporary == null
+      place: channel.may('arrange_channels') && channel.temporary == null
           ? Place.channel(channel.id)
           : null,
       isLast: isLast,
@@ -532,7 +541,7 @@ class _ChannelListState extends State<ChannelList> {
                   ? () => widget.onBeside?.call(channel)
                   : null,
               actions: channelActions(channel, group),
-              deleter: channel.may('manage_channels')
+              deleter: channel.may('delete_channels')
                   ? deleter(Place.channel(channel.id), channel.name)
                   : null,
             ),
@@ -599,7 +608,7 @@ class _ChannelListState extends State<ChannelList> {
       final place = SpacerPlace(spacer.id);
       final name = spacerName(spacer);
       final isHeading = spacer.style == SpacerStyle.heading;
-      final deleter = mayMakeIn(group)
+      final deleter = mayArrange(group)
           ? MenuAction(
               Icons.delete_outline,
               'Delete $name',
@@ -607,7 +616,7 @@ class _ChannelListState extends State<ChannelList> {
             )
           : null;
       final actions = [
-        if (mayMakeIn(group)) ...[
+        if (mayArrange(group)) ...[
           // The window changes what it says, and F2 does so in place.
           ...arrangers(place, name, hasName: false),
           MenuAction(
@@ -619,9 +628,7 @@ class _ChannelListState extends State<ChannelList> {
                 session,
                 spacer,
                 mayMoveTo: [
-                  if (server.permissions.contains('manage_channels') ||
-                      group == null)
-                    null,
+                  if (mayArrange(null) || group == null) null,
                   for (final group in server.groups)
                     if (maySpace(group)) group.id,
                 ],
@@ -639,7 +646,7 @@ class _ChannelListState extends State<ChannelList> {
             : spacer.style == SpacerStyle.line
             ? 'Line'
             : 'Gap',
-        place: mayMakeIn(group) ? place : null,
+        place: mayArrange(group) ? place : null,
         isLast: isLast,
         hasName: isHeading,
         child: ActionMenu(
@@ -660,18 +667,23 @@ class _ChannelListState extends State<ChannelList> {
       final all = group == null
           ? server.rowsOf(kind, null)
           : rowsIn(server, group.id);
-      final rows = mayMakeIn(group) ? all : withoutDoubles(all);
+      final rows = mayArrange(group) ? all : withoutDoubles(all);
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
-      final ways = makers(group);
+      final channelWays = makers(group);
+      final ways = [
+        ...channelWays,
+        if (maySpace(group))
+          spacerMaker('Add a spacer in $title', first, group, null),
+      ];
       return [
-        if (ways.isNotEmpty)
+        if (ways.isNotEmpty || mayArrange(group))
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
             isLast: rows.isEmpty,
-            place: group == null || !mayMakeIn(group)
+            place: group == null || !mayArrange(group)
                 ? null
                 : Place.group(group.id),
             child: ActionMenu(
@@ -682,23 +694,26 @@ class _ChannelListState extends State<ChannelList> {
               builder: (_) => Row(
                 children: [
                   Expanded(child: heading(title, first, group)),
-                  Padding(
-                    padding: EdgeInsets.only(top: palette.headingTop - 6),
-                    child: IconButton(
-                      tooltip: group == null
-                          ? maker('', kind, null).text
-                          : 'Make a channel in $title',
-                      color: palette.listText,
-                      style: isTouch ? null : flatIconButton,
-                      focusNode: group == null
-                          ? null
-                          : _focusOf(Place.group(group.id)),
-                      onPressed: mayMakeIn(group)
-                          ? maker('', kind, group).onPressed
-                          : ways.single.onPressed,
-                      icon: const Icon(Icons.add, size: 20),
+                  if (ways.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.only(top: palette.headingTop - 6),
+                      child: IconButton(
+                        tooltip: channelWays.isEmpty
+                            ? ways.first.text
+                            : group == null
+                            ? maker('', kind, null).text
+                            : 'Make a channel in $title',
+                        color: palette.listText,
+                        style: isTouch ? null : flatIconButton,
+                        focusNode: group == null
+                            ? null
+                            : _focusOf(Place.group(group.id)),
+                        onPressed: mayMakeIn(group)
+                            ? maker('', kind, group).onPressed
+                            : ways.first.onPressed,
+                        icon: const Icon(Icons.add, size: 20),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -792,10 +807,7 @@ class _ChannelListState extends State<ChannelList> {
             colour: palette.listMuted,
             onTap: widget.onSettings,
           ),
-        if (server.permissions.contains('manage_channels') ||
-            server.groups.any(
-              (group) => group.permissions.contains('manage_channels'),
-            ))
+        if (mayMakeIn(null) || server.groups.any(mayMakeIn))
           ListButton(
             icon: Icons.add,
             text: 'Make a channel',
