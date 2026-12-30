@@ -7,6 +7,7 @@ use unicode_properties::{UnicodeEmoji, emoji::is_regional_indicator};
 use crate::error::{Error, Result, invalid};
 
 pub const MESSAGE_CHARS: usize = 8_000;
+pub const QUOTE_CHARS: usize = 300;
 
 /// A one-line name: trimmed, not empty, and free of invisible control characters
 /// that could make it look like another name.
@@ -30,15 +31,29 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
 
 /// What someone says about themselves: a few lines, or nothing.
 pub fn about(value: &str) -> Result<String> {
-    const FIELD: &str = "The text about you";
+    lines("The text about you", value, 300)
+}
+
+/// What someone said, typed by hand.
+pub fn quote(value: &str) -> Result<String> {
+    const FIELD: &str = "The quote";
+    let value = lines(FIELD, value, QUOTE_CHARS)?;
+    if value.is_empty() {
+        return invalid(format!("{FIELD} is empty."));
+    }
+    Ok(value)
+}
+
+/// A few lines, or nothing.
+fn lines(field: &str, value: &str, max: usize) -> Result<String> {
     let lines: Vec<&str> = value.trim().lines().map(str::trim_end).collect();
     if lines.iter().any(|line| hides_something(line)) {
-        return invalid(format!("{FIELD} contains characters that are not allowed."));
+        return invalid(format!("{field} contains characters that are not allowed."));
     }
     let value = lines.join("\n");
-    at_most(FIELD, value.chars().count(), 300)?;
+    at_most(field, value.chars().count(), max)?;
     if lines.len() > 10 {
-        return invalid(format!("{FIELD} has more than 10 lines."));
+        return invalid(format!("{field} has more than 10 lines."));
     }
     Ok(value)
 }

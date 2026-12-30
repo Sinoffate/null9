@@ -53,6 +53,12 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("quote_questions.asked_by", "goes with the row"),
+    ("quote_questions.body", "goes with the row"),
+    ("quote_questions.user_id", "goes with the row"),
+    ("quotes.body", "goes with the row, when it is about them"),
+    ("quotes.saved_by", "emptied"),
+    ("quotes.user_id", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
@@ -101,14 +107,17 @@ const OTHERS: &str = "
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify join_sound_off
+    members: server_id joined_at joined_seq notify join_sound_off quotable
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
+    quote_questions: id server_id said_at asked_at
+    quotes: id server_id message_id said_at saved_at seen
     reactions: message_id emoji created_at
     read_markers: channel_id seq
     recovery_codes: code_hash
+    refused_quotes: message_id
     removed_files: id
     roles: id server_id name position permissions color limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
@@ -221,6 +230,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
     }
+    // What they said, by hand and from a message, and what they saved about someone else.
+    let quotes = format!("/servers/{id}/quotes");
+    let typed = json!({ "user_id": zan.id, "body": "I am Zanzibar" });
+    zan.post(&quotes, typed.clone()).await.ok(201);
+    ann.post(&quotes, typed).await.ok(201);
+    ann.put(&format!("/messages/{root}/quote"), Value::Null).await.ok(200);
+    zan.put(&format!("/messages/{theirs}/quote"), Value::Null).await.ok(200);
+    let typed = json!({ "user_id": ann.id, "body": "typed" });
+    let question = zan.post(&quotes, typed.clone()).await.ok(201)["question_id"].clone();
+    zan.post(&quotes, typed).await.ok(201);
+    sqlx::query("UPDATE quote_questions SET asked_at = asked_at - interval '10 seconds'")
+        .execute(&server.db)
+        .await
+        .unwrap();
+    ann.put(&format!("/quotes/{}/answer", text(&question)), json!({ "yes": true })).await.ok(204);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -310,6 +334,14 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .unwrap();
     assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
     wait_until_empty(&server.files).await;
+    let page = ann.get(&format!("/servers/{id}/quotes")).await.ok(200);
+    let quotes = page["quotes"].as_array().unwrap();
+    let left: Vec<&Value> = quotes.iter().map(|quote| &quote["body"]).collect();
+    assert_eq!(left, ["typed", "a thread"]);
+    for quote in quotes {
+        assert_eq!(quote["saved_by"], json!(Uuid::nil()));
+        assert_eq!(quote["saved_by_name"], "Deleted account");
+    }
 
     // What they did to others still holds, and the log keeps both.
     let limits: i64 =

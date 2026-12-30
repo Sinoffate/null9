@@ -16,6 +16,7 @@ use crate::{
     extract::{Json, Path, present},
     log::Entry,
     permissions::Permissions,
+    quotes,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -112,6 +113,8 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// Missing on servers without a quote book.
+    quotes: quotes::Summary,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -225,6 +228,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     });
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
+    let quotes = quotes::summary(&mut db, &access, &visible).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -237,6 +241,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        quotes,
         away,
     })
 }

@@ -64,6 +64,7 @@ pub struct Limits {
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
+    quotes: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
@@ -105,6 +106,7 @@ impl Default for Limits {
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
+            quotes: Bucket::new(10.0, 1.0 / 20.0),
             typing: Bucket::new(10.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -204,6 +206,11 @@ impl Limits {
 
     pub fn reaction(&self, user: Uuid) -> Result<()> {
         self.reactions.take(user)
+    }
+
+    /// The person quoted is told each time.
+    pub fn quote(&self, user: Uuid) -> Result<()> {
+        self.quotes.take(user)
     }
 
     pub fn typing(&self, session: Uuid) -> Result<()> {

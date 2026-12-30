@@ -82,6 +82,21 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// Someone else saved something that the person said.
+    Quoted {
+        server_id: Uuid,
+        quote_id: Uuid,
+    },
+    /// Someone typed what the person said, and asks whether it may go into the quote book.
+    QuoteQuestion {
+        server_id: Uuid,
+        question_id: Uuid,
+    },
+    /// The person has seen the new quotes about them, answered a question about one, or changed
+    /// whether others may quote them.
+    QuotesChanged {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -250,6 +265,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        "DELETE FROM quote_questions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM quote_questions WHERE asked_at < now() - interval '30 days'
+             LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.

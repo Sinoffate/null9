@@ -309,7 +309,8 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, picture, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
-- The server then erases messages, files and reactions, a few hundred at a time. A deleted
+- What others typed that the person said, and what they asked others about, goes from the [quote book](#quotes) at the same time.
+- The server then erases messages, files, reactions and quotes from messages, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -349,7 +350,8 @@ see it, in the account, the profile and the list of members:
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
-[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. `away` is the [away channel](#away-channel).
+[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
+[`quotes`](#quotes), on servers without a quote book. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -461,6 +463,7 @@ or name of a person.
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `quote_removed` | `message_id`, if it was from a message. `user_id` is who was quoted. Only when a moderator removes it |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
@@ -895,12 +898,68 @@ time, because saying it only sometimes would give a hidden channel away.
   Taking back a reaction needs only `view_channel`. To remove someone else's, send their
   `user_id` with `reacted` set to false. A reaction arrives live as `message_updated`
   and leaves `edited_at` alone.
-- **Deleting** erases the text, files and reactions at once. A deleted message that still has replies
+- **Quotes.** `quote_id` is set while the message is in the [quote book](#quotes). `quotable` is
+  `false` once its author has taken it out of there.
+- **Deleting** erases the text, files, reactions and quote at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+
+### Quotes
+
+Each server has a quote book, for things that its members said.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/quotes?before=&before_id=&limit=` | | Membership |
+| `GET /servers/{server}/quotes/random?except=` | | Membership |
+| `PUT /messages/{message}/quote` | | `send_messages` in its channel |
+| `POST /servers/{server}/quotes` | `user_id`, `body`, `said_at`? | `send_messages` for the server |
+| `GET /servers/{server}/quotes/questions` | | Membership |
+| `PUT /quotes/{question}/answer` | `yes` | Being the one who is asked |
+| `DELETE /quotes/{quote}` | | Being quoted, having saved it, or `manage_messages`. For a question, having asked it |
+| `PUT /servers/{server}/quotes/seen` | | Membership |
+| `PUT /servers/{server}/quotes/about-me` | `allowed` | Membership |
+
+- **From a message.** `PUT` saves a message with 1 to 300 characters. The book only points to it,
+  so an edit changes the quote, and deleting the message removes it. Only people who can see
+  its channel see the quote. Repeating `PUT` gives the same quote. It arrives live as
+  `message_updated`, for the change in `quote_id`.
+- **Typed.** `POST` takes what someone said out loud, up to 300 characters in up to 10 lines. `user_id`
+  must be a member, because nobody else could be asked. `said_at` can't be in the future, and is now if
+  it is left out. The caller's own words are in the book at once, for all members, and come back as `quote`.
+- **Questions.** What someone else said waits for that person's yes. The answer then has a `question_id`
+  instead of a `quote`. Only the person asked gets the question, in `questions`, with `id`, `body`, `said_at`,
+  `asked_at`, `asked_by`, `username` and `asked_by_name`. A yes puts the quote into the book, with the same id.
+  - After a no, the server deletes the words. It never tells whoever asked: taking the question back
+    with `DELETE` answers `204` in the same way as before.
+  - A question ends after 30 days, when one of the two leaves the server, and when the person turns off being quoted.
+  - Nobody can ask the same person more than three times in 24 hours, in all servers together, whatever the
+    answers were. The next one answers `409`. One that is taken back within 10 seconds does not count.
+- **A quote** has `id`, `server_id`, `message_id` and `channel_id` (`null` for a typed one), `user_id`,
+  `username` and `user_name` of who said it, `body`, `said_at`, `saved_by`, `saved_by_name`, `saved_at` and
+  `is_new`. If whoever saved it deleted their account, `saved_by` is
+  `00000000-0000-0000-0000-000000000000`.
+- **The list** has `quotes` and `has_more`. What was said last comes first. For the next ones, pass the
+  `said_at` and `id` of the last one as `before` and `before_id`. Nothing in it says that there are quotes
+  from channels that the caller can't see.
+- **A random one** comes as `quote`, which is `null` if there is none. `except` leaves out the one that is
+  showing.
+- **The person quoted is told** with `quoted` or `quote_question`, 10 seconds after someone else saved
+  or typed it, so that a slip can be undone first. For someone who was away, `quotes` in
+  `GET /servers/{server}` has the number of `questions`, and as `new` how many quotes from their messages
+  they have not seen. In the list those have `is_new`. `seen` clears both, for all their devices.
+- **Taking it out.** If the person quoted removes it, that message can't be saved again by anyone, and
+  `PUT` answers `409`. If someone else does, it can. A typed quote can be typed again, because the
+  server keeps nothing of it.
+- **Not wanting to be quoted.** With `allowed` set to `false`, others can't save quotes of this person in
+  that server, and get `409`. Those that are there stay until someone removes them.
+  `quotes.others_may_quote_me` says how it is set.
+- **Leaving the server** removes what others typed about the person, because they could no longer take it
+  out. Quotes from their messages stay, like the messages, but nobody can save new ones.
+- A server holds 5,000 quotes. Another one answers `409`.
 
 ## Files
 
@@ -1312,6 +1371,9 @@ start from now. The server then sends:
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `quoted` | Someone else saved the quote `quote_id`, about this person, in `server_id` | Tell them. See [Quotes](#quotes) |
+| `quote_question` | Someone typed what this person said in `server_id`. The question has the id `question_id` | Ask them. See [Quotes](#quotes) |
+| `quotes_changed` | Another device showed the new quotes in `server_id`, answered a question about one, or changed whether others may quote the person. Or a question was taken back | Load the server again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |
@@ -1555,6 +1617,7 @@ nobody else, not even the person themselves:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
+| Quotes saved or typed by one person, together | 10, then 1 every 20 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | News about typing from one device | 10, then 1 a second |

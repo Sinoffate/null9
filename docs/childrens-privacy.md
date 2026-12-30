@@ -26,8 +26,12 @@ before opening a server to the public.
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
+| What others typed that they said, for the [quote book](server-api.md#quotes). It shows there only after their yes, and they can turn it off for a server | They, whoever typed it or a moderator take it out, they leave the server, or their account is deleted. Without a yes, the words go once they say no, and after 30 days at the latest |
+| Whom they asked about a quote, and when, so that nobody is asked too often | 30 days, or one of the two accounts is deleted |
+| Which quotes they saved, and when. A quote from a message keeps no copy of it | The quote is taken out, its message is deleted, or their account is deleted. A quote of someone else then stays without their name |
+| Which of their messages they took out of the quote book, so that nobody saves them again | The message or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
-| Memberships, roles and notification settings | Leaving that server |
+| Memberships, roles, notification settings and whether others may quote them | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |

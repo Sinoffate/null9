@@ -60,6 +60,7 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
+mod quotes;
 mod reactions;
 mod role_limits;
 mod roles;
@@ -337,6 +338,14 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/messages/{message}/quote", put(quotes::save))
+        .route("/servers/{server}/quotes", get(quotes::list).post(quotes::create))
+        .route("/servers/{server}/quotes/random", get(quotes::random))
+        .route("/servers/{server}/quotes/seen", put(quotes::mark_seen))
+        .route("/servers/{server}/quotes/about-me", put(quotes::set_about_me))
+        .route("/servers/{server}/quotes/questions", get(quotes::questions))
+        .route("/quotes/{quote}", delete(quotes::remove))
+        .route("/quotes/{quote}/answer", put(quotes::answer))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
