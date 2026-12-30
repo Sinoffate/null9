@@ -1,0 +1,43 @@
+name: Stream buffer
+
+on:
+  pull_request:
+    paths: ["app/native/stream_buffer/**", ".github/workflows/stream-buffer.yml"]
+  push:
+    branches: [main]
+    paths: ["app/native/stream_buffer/**", ".github/workflows/stream-buffer.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Stream buffer (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, memory
+            os: ubuntu-24.04
+            sanitize: address,undefined
+          - name: Linux, threads
+            os: ubuntu-24.04
+            sanitize: thread
+          - name: Windows
+            os: windows-2022
+            sanitize: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        env:
+          SANITIZE: ${{ matrix.sanitize }}
+        shell: bash
+        run: |
+          cmake -S app/native/stream_buffer -B out "-DSANITIZE=$SANITIZE" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build out --config RelWithDebInfo
+      - name: Test
+        run: ctest --test-dir out -C RelWithDebInfo --output-on-failure
