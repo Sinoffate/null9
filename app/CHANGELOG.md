@@ -28,7 +28,7 @@ The first version of the app, for testing calls between a few people.
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
   your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
-  games to show. Discord may miss a game's details while this is on.
+  games to show, one by one or all at once. Discord may miss a game's details while this is on.
 - Poke someone who is online, with a few words if you like: right-click them in the list of
   people or in a call. Null9 opens a window for them and flashes on their taskbar. You can turn
   pokes to you off in Null9 settings, under Notifications, or block one person. Roles decide who
@@ -76,6 +76,8 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- See what is being built, what is planned and new ideas: "Open the feature list" on the
+  Updates page opens it in your browser.
 - Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread

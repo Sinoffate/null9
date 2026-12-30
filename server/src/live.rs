@@ -26,15 +26,16 @@ use crate::{
     activity,
     auth::Caller,
     batches::Batch,
+    counters,
     direct::{self, News},
     error::{Error, Result},
-    events::{self, Wake},
-    keys,
+    events::{self, Personal, Wake},
+    health, keys,
     messages::Message,
-    pokes,
+    planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    reactions, statuses,
+    reactions, statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -87,6 +88,8 @@ enum ToApp {
         message: Option<Arc<Message>>,
         #[serde(flatten)]
         task: Option<ChangedTask>,
+        #[serde(flatten)]
+        tournament: Option<ChangedTournament>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -109,11 +112,27 @@ enum ToApp {
         #[serde(flatten)]
         news: typing::News,
     },
+    /// All counters of a channel, replacing what was sent before.
+    Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
+    /// What the people who run this machine should know, replacing what was sent before.
+    Health { warnings: Arc<Vec<health::Warning>> },
     /// Someone wants this person's attention.
     Poke {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+    /// Something about an event that this person comes to.
+    EventNotice {
+        #[serde(flatten)]
+        notice: planned::Notice,
+    },
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedTournament {
+    channel_id: Uuid,
+    tournament_id: Uuid,
 }
 
 /// The app loads it again if it shows it.
@@ -218,6 +237,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut tables = app.tables.subscribe();
+    let mut counters = app.counters.subscribe();
+    let mut warnings = app.health.warnings.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -231,6 +253,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         present: HashMap::new(),
         talkers: HashMap::new(),
         qualities: HashMap::new(),
+        warnings: Arc::default(),
     };
     let Some(FromApp::Resume { cursors }) = hello else {
         feed.wire.close(BAD_HELLO).await;
@@ -257,7 +280,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                     Ok(Wake::Personal(id, change)) => {
                         if id == feed.wire.caller.user_id {
-                            feed.wire.send(&change).await?;
+                            feed.tell(change).await?;
                         }
                     }
                     Ok(Wake::Direct(id, news)) => {
@@ -266,13 +289,20 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         }
                     }
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
+                    // These come by themselves, below.
+                    Ok(Wake::Counters(..)) => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
-                    Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
+                    Ok(Wake::User(_)) => feed.update_all().await?,
+                    Ok(Wake::Everyone) => {
+                        feed.update_all().await?;
+                        feed.tell_devices().await?;
+                    }
                     // Events are still in the database. What only this person's devices
                     // hear is not, so have the app load that again.
                     Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
                         feed.resync_all().await?;
+                        feed.tell_devices().await?;
                         feed.show_standing().await?;
                     }
                 },
@@ -284,6 +314,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 Ok(()) = qualities.changed() => {
                     feed.update_qualities().await?;
+                }
+                Ok(()) = warnings.changed() => {
+                    feed.update_warnings().await?;
                 }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
@@ -301,6 +334,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         }
                     }
                 },
+                news = counters.recv() => match news {
+                    Ok(news) => feed.show_counters(news).await?,
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
                 // Whoever is too slow for some of these misses nothing that lasts.
                 Ok(news) = typing.recv() => feed.show_typing(news).await?,
                 Ok(poke) = pokes.recv() => {
@@ -308,6 +346,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
                     }
                 }
+                Ok(news) = tables.recv() => feed.show_table(news).await?,
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -348,6 +387,8 @@ struct Feed {
     talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
     /// The same for how the connections of people in calls do.
     qualities: HashMap<Uuid, (Arc<Qualities>, Arc<Qualities>)>,
+    /// Only for people who run this machine.
+    warnings: Arc<Vec<health::Warning>>,
 }
 
 /// What an app was last told about who is present in a server.
@@ -390,7 +431,31 @@ impl Feed {
         self.update_presence().await?;
         self.update_talkers().await?;
         self.update_qualities().await?;
-        self.show_standing().await
+        self.show_standing().await?;
+        self.update_warnings().await?;
+        self.tell_devices().await
+    }
+
+    /// Passes on something that is only for this person.
+    async fn tell(&mut self, change: Personal) -> Result<(), End> {
+        match change {
+            Personal::EventNews => self.tell_devices().await,
+            Personal::EventNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = planned::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::EventNotice { notice }).await?;
+                }
+                Ok(())
+            }
+            change => self.wire.send(&change).await,
+        }
+    }
+
+    async fn tell_devices(&self) -> Result<(), End> {
+        Ok(planned::tell_devices(&self.app.db, &self.app.wakes, self.wire.caller.user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.
@@ -412,6 +477,15 @@ impl Feed {
             Some(message) => self.wire.send(&message).await,
             None => Ok(()),
         }
+    }
+
+    async fn update_warnings(&mut self) -> Result<(), End> {
+        let warnings = health::warnings_for(&self.app, self.wire.caller.user_id).await?;
+        if warnings != self.warnings {
+            self.wire.send(&ToApp::Health { warnings: Arc::clone(&warnings) }).await?;
+            self.warnings = warnings;
+        }
+        Ok(())
     }
 
     /// Tells the app who is present, in each server where that changed.
@@ -514,6 +588,15 @@ impl Feed {
         self.wire.send(&ToApp::Talking { server_id, channels: seen }).await
     }
 
+    /// Only for a device in that call.
+    async fn show_table(&mut self, news: table::News) -> Result<(), End> {
+        let device = (self.wire.caller.user_id, self.wire.caller.session_id);
+        if news.is_for(device.0) && self.app.keys.is_in_call(device, news.channel_id) {
+            self.wire.send(&*news.change).await?;
+        }
+        Ok(())
+    }
+
     /// Goes to whoever would get the message, apart from the person's own devices.
     async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
         let Typing { server_id, user_id, news } = typing;
@@ -523,6 +606,28 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Typing { user_id, news }).await
+    }
+
+    async fn show_counters(&mut self, news: counters::News) -> Result<(), End> {
+        let counters::News { server_id, channel_id, counters } = news;
+        if !self.cursors.contains_key(&server_id) {
+            return Ok(());
+        }
+        let Some(access) = self.current_access(server_id).await? else { return Ok(()) };
+        if !access.can_view(channel_id) {
+            return Ok(());
+        }
+        // What closed a channel to someone goes with the channel. So if it is still there now,
+        // that counted above.
+        let is_there: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM channels WHERE id = $1)")
+                .bind(channel_id)
+                .fetch_one(&self.app.db)
+                .await?;
+        if !is_there {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::Counters { server_id, channel_id, counters }).await
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.
@@ -626,6 +731,14 @@ impl Feed {
                     .zip(row.subject_id)
                     .filter(|_| row.kind == events::TASK_CHANGED)
                     .map(|(channel_id, task_id)| ChangedTask { channel_id, task_id });
+                let tournament = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::TOURNAMENT_CHANGED)
+                    .map(|(channel_id, tournament_id)| ChangedTournament {
+                        channel_id,
+                        tournament_id,
+                    });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
@@ -643,6 +756,7 @@ impl Feed {
                         user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
                         task,
+                        tournament,
                     })
                     .await?;
             }

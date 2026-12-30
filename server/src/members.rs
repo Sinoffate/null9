@@ -12,6 +12,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, Query},
     log::Entry,
+    looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
     role_limits::Limit,
@@ -31,6 +32,12 @@ pub struct Member {
     username: String,
     display_name: String,
     picture: Option<Uuid>,
+    name_effect: Option<NameEffect>,
+    frame: Option<Frame>,
+    /// None too while a moderator has turned it off.
+    banner: Option<Uuid>,
+    /// Only told to the person and to those who could change it.
+    banner_off: bool,
     /// None too while a moderator has turned it off.
     join_sound: Option<Uuid>,
     /// Only told to the person and to those who could change it.
@@ -78,6 +85,8 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let members = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
+             u.name_effect, u.frame, CASE WHEN NOT m.banner_off THEN b.id END AS banner,
+             m.banner_off AND ($6 OR m.user_id = $5) AS banner_off,
              CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
                  THEN s.id END AS join_sound,
              m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off, st.status,
@@ -85,6 +94,7 @@ pub async fn list(
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
          LEFT JOIN pictures p ON p.user_id = m.user_id
+         LEFT JOIN banners b ON b.user_id = m.user_id
          LEFT JOIN join_sounds s ON s.user_id = m.user_id
          LEFT JOIN shown_statuses st ON st.user_id = m.user_id
          WHERE m.server_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2)
@@ -95,6 +105,7 @@ pub async fn list(
     .bind(PAGE)
     .bind(access.require(Permissions::TURN_OFF_JOIN_SOUNDS).is_ok())
     .bind(caller.user_id)
+    .bind(access.require(Permissions::TURN_OFF_BANNERS).is_ok())
     .fetch_all(&mut *db)
     .await?;
     Ok(Json(members))
