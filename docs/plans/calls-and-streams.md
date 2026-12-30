@@ -305,8 +305,8 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
   [passes on the one that fits each viewer's connection](https://docs.livekit.io/transport/media/advanced),
   which needs only the amount of data and not what is in it. [Cameras](https://github.com/Sinoffate/null9/pull/535) are built
   this way.
-- **Two sizes at first,** the one that the host chose and one of 540 or 720 lines. The trial picks it.
-- **What the host pays:** the upload of the second size on top, probably 1 to 2 Mbps, and a second
+- **Two sizes at first,** the one that the host chose and one of 540 lines.
+- **What the host pays:** the upload of the second size on top, about 1.2 Mbps all the time, and a second
   picture to encode. So the check that [recommends settings](../roadmap.md) decides whether the computer and the upload can carry it.
   If not, there is one size, as today. The sharp picture never gets worse for the light one.
 - **Today a share must have one size only.** The app and the share part both check that and end a share that has more.
@@ -318,12 +318,15 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
   [pauses the picture](../watch-keys.md#the-connection), which stays as the next step.
 - **What the server learns:** which viewer gets which size, and so whose connection is slow. It can see how much
   data each one gets already.
-- **The trial has to show:** what the second size costs a game's frame rate, on each kind of graphics card. How long a
-  change takes, because it needs a key frame, and whether other viewers notice it. That H.264 works, and then H.265 and AV1.
+- **The [trial](https://github.com/Sinoffate/null9/issues/627#issuecomment-8221201611) of 30 December 2026 recommends it**
+  for shares that a graphics card encodes. The other viewers noticed nothing. The slowed one had one stop of about 2 seconds
+  when the size changed, where one size left them without a picture for at least 18 seconds. Going back to the sharp picture took 15 to 33
+  seconds. Nobody has measured a real graphics card, H.265 or AV1 yet.
 - **It touches rewind and casting:** the buffer must cope with a change of size. For a first Chromecast, the
   light picture may be the one that it can play.
-- **Done when:** with one of three viewers slowed down to 3 Mbps, that one watches without stops, and the
-  other two get the same picture as before.
+- **Done when:** with one of three viewers slowed down to 3 Mbps, the other two get the same picture as before, and
+  that one watches without stops. The trial did not fully reach that, so building it has to shorten the stop at the change, or
+  say what is left.
 - **Left out:** streams from OBS, which sends one size, and a size of its own for every viewer.
 
 ## Phone and couch
@@ -439,7 +442,8 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
 server ([#624](https://github.com/Sinoffate/null9/issues/624)), telling followers about a stream ([#625](https://github.com/Sinoffate/null9/issues/625)), the trials of voices ([#626](https://github.com/Sinoffate/null9/issues/626)) and of two sizes
 ([#627](https://github.com/Sinoffate/null9/issues/627)), starting on Android TV ([#628](https://github.com/Sinoffate/null9/issues/628)), and the test that the pause card never leaks ([#629](https://github.com/Sinoffate/null9/issues/629)). These wait for
 something that they name: even voices and microphone alerts ([#630](https://github.com/Sinoffate/null9/issues/630)), hands, breaks and knocks in the app ([#631](https://github.com/Sinoffate/null9/issues/631)), the pause
-card ([#632](https://github.com/Sinoffate/null9/issues/632)), reactions ([#633](https://github.com/Sinoffate/null9/issues/633)) and stepping aside ([#634](https://github.com/Sinoffate/null9/issues/634)). The rest get an issue when their turn comes.
+card ([#632](https://github.com/Sinoffate/null9/issues/632)), reactions ([#633](https://github.com/Sinoffate/null9/issues/633)) and stepping aside ([#634](https://github.com/Sinoffate/null9/issues/634)). After its trial, sending two sizes has one
+too ([#712](https://github.com/Sinoffate/null9/issues/712)). The rest get an issue when their turn comes.
 
 ## What needs an answer first
 
