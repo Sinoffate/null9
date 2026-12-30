@@ -63,6 +63,7 @@ wording:
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
+| `GET /health`, `GET /health/history` | | [How the machine does](#health-of-the-machine), now and in the last 7 days. Need `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
@@ -104,6 +105,43 @@ helper that installs them runs. Older servers leave it out.
   [two-factor sign-in](#two-factor-sign-in), and `409` if updates are off or one is on its way.
 - `204` only means that the helper was asked. Read `GET /version` every few seconds to follow
   it, and expect the server to be away for some minutes.
+
+### Health of the machine
+
+The server looks at the machine it runs on once a minute. `GET /health` answers what it found last:
+
+| Part | Meaning |
+| --- | --- |
+| `at` | When it looked |
+| `files`, `database` | The disk with shared files, and the one with the database: `used`, `free` and `state` |
+| `same_disk` | Whether both are the same disk |
+| `memory` | The same three as for a disk. `free` is what programs can still get, as "available" in `free` |
+| `processor` | `used`, in percent since the last look, and `state` |
+| `network` | `sent` and `received` in bytes a second since the last look, `most` that the host said the line can send, and `state` |
+| `calls` | How many `people` are in calls, and how many `streams` run, with shared screens |
+| `warnings` | See below |
+
+- `state` is `fine`, `watch` or `act`. Without `most`, the network is always `fine`.
+- A part is `null` where the server can't tell. `processor` and `network` need a second look,
+  so they are missing in the first minute. Until the first look, the answer is `503`.
+- Disks are counted like `df` does. The network is the machine's connection to the internet,
+  with everything else that uses it. It is `null` on a machine that reaches the internet only over IPv6.
+- `GET /health/history` is a list, oldest first, with a row for every 10 minutes: `at`,
+  `files_free`, `database_free`, `memory_free`, `processor_used`, `sent`, `received`, `people` and
+  `streams`. The disks and the memory are as they were at that moment, the processor and the network the average, and
+  the last two the most at once. It never says who was in a call.
+
+| `about` | `watch` | `act` | Over again |
+| --- | --- | --- | --- |
+| `files`, `database` | 15% free or less | 5% or less | 17% or more |
+| `memory` | 10% free or less for 10 minutes | 5% or less for 10 minutes | 15% or more for 10 minutes |
+| `upload` | 85% of `most` or more for 10 minutes | 95% or more for 10 minutes | 75% or less for 10 minutes |
+
+Each warning has `about`, `id`, `level`, which is `watch` or `act`, and `at`. It keeps its `id`, also after a
+restart, until it is over or gets worse. So an app shows each `id` once. If both disks are the same one, only
+`database` comes. Devices of accounts with `is_admin` hear of warnings at once, over `/live` and the
+[quiet connection](#the-quiet-connection-for-phones). If no `health` message follows `ready`, there are no
+warnings, so forget the ones from before.
 
 ### Two-factor sign-in
 
@@ -1154,6 +1192,8 @@ kind of message, at the start and whenever it changes:
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
   drops an app that is silent for two and a half times as long, and the app should do the
   same.
+- For accounts with `is_admin`, `warnings` comes too while there are any about the
+  [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
   nothing about the notifications.
 - The close codes are those of `/live`. This connection does not make someone online.
@@ -1450,6 +1490,7 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
@@ -1747,6 +1788,8 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `NULL9_MAX_EMOJI_MB` | Space for the [emoji](#emoji) of each server, in MB. 50 unless set |
+| `NULL9_DATABASE_DISK` | A folder on the disk that holds the database, to [warn](#health-of-the-machine) before that is full. The server only asks how full it is |
+| `NULL9_UPLOAD_MBPS` | How much the line can send, in Mbit/s, to warn before it is full. Without it, there is no such warning |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |

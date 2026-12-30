@@ -17,7 +17,10 @@ You need Flutter 3.50.4, its
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
 `libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
-Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`. OpenSSL is built along
+with the library, which needs Perl. On Windows, install [Strawberry Perl](https://strawberryperl.com) to
+its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
+repository in a folder with a short path there, because OpenSSL's own paths are long.
 
 ```sh
 flutter run
@@ -62,6 +65,9 @@ lifts, the call reconnects, or anything else takes its place.
 | Keyboard key | Works | Works | GNOME and KDE, with the limits below |
 | Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
+
+`lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
+has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
 
 What does not work, and what to do instead:
 
@@ -225,6 +231,9 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has no voice
+  yet.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.

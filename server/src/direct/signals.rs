@@ -42,8 +42,8 @@ pub struct Send {
 }
 
 /// To any other device in the conversation, also one of the same person: a message goes directly
-/// only if it reaches all of them. Answers the same whether or not it was passed on. Otherwise it would say who has blocked
-/// someone, and who is there.
+/// only if it reaches all of them. Answers the same whether or not it was passed on. Otherwise
+/// it would say who has blocked someone, and who is there.
 pub async fn send(
     app: State,
     caller: Caller,
