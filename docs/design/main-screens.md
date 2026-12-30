@@ -835,8 +835,24 @@ people.
   silent, change nothing in Null9 or the call, and nobody else sees them. "Bat text" turns the
   messages upside down, never what you write.
 - **The sending machine** starts its show after a message has left, and holds nothing up.
+- **Breakdowns:** five toys break now and then: the organ, the wheel of the rite, the
+  sending machine, the gauges and the switches. The first goes after about three minutes, then
+  one every five, and never more than three by themselves. "Sabotage" breaks one at once, and
+  "Blessing" stops the wear. Nothing breaks while the window is not in use or something else
+  is open in front of it.
+- **Never broken:** the people, the messages, the signs, the plain buttons and every warning.
+  With the wheel seized, "Just join" works. With the cannon full of rats, messages leave as
+  always.
+- **Repairs:** a broken toy has a button that opens a hatch over the messages, with a small
+  game behind it: repeat a tune, connect pipes, bonk rats, turn a valve in time or match
+  cords. None has a time limit or can be lost, and all work with the keyboard. "Let the duck
+  fix it" skips the game, and Escape closes the hatch.
+- **Messages behind the hatch** are not marked as read, and the hatch says how many are new.
+  It falls shut by itself when someone starts to record, the encryption has a problem, or a
+  moderator mutes the person.
 - **Under the grate** is a button that leads back to the normal view after five seconds.
-- With reduced motion in the system, nothing swings, flies or drifts. Without a call and
+- With reduced motion in the system, nothing swings, flies or drifts, the rats sit still and
+  the needle waits on the green. Without a call and
   without a toy in use, everything stands still, as it does while the window is not in use.
 - What stands still is kept as a picture, and a computer that draws slowly gets fewer
   movements, so that it takes little from a game beside it.
