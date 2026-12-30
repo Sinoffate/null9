@@ -1,10 +1,38 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../emoji/emoji_picture.dart';
 import '../theme/palette.dart';
 
 /// Adds or takes back the person's own reaction.
-typedef React = void Function(String emoji, {required bool reacted});
+typedef React = void Function(
+  String emoji, {
+  required bool reacted,
+  String? customId,
+});
+
+/// What [reaction] shows: the picture if it is one of [own], the emoji of the server that
+/// are still there. Otherwise its text, which is the name for one that is gone.
+class ReactionPicture extends StatelessWidget {
+  const ReactionPicture(
+    this.reaction, {
+    super.key,
+    required this.own,
+    required this.size,
+  });
+
+  final Reaction reaction;
+  final EmojiList? own;
+
+  /// Of the text.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => switch (own?.byId[reaction.customId]) {
+    final emoji? => EmojiPicture(emoji, size: size * 1.35),
+    null => Text(reaction.emoji, style: TextStyle(fontSize: size)),
+  };
+}
 
 /// Who reacted, as in "You, Ben and 3 others".
 String whoReacted(Reaction reaction, String ownId) {
@@ -32,9 +60,13 @@ class ReactionRow extends StatelessWidget {
     required this.onReact,
     required this.onAdd,
     required this.onShowPeople,
+    this.own,
   });
 
   final List<Reaction> reactions;
+
+  /// The emoji of the server. Null where they are not shown.
+  final EmojiList? own;
   final String ownId;
 
   /// Whether the person may add reactions here. They can always take back their own.
@@ -42,6 +74,11 @@ class ReactionRow extends StatelessWidget {
   final React onReact;
   final VoidCallback onAdd;
   final VoidCallback onShowPeople;
+
+  /// Whether someone removed the emoji from the server, so that nobody can join in.
+  bool _isGone(Reaction reaction) =>
+      reaction.customId != null &&
+      (own?.byId.containsKey(reaction.customId) == false);
 
   @override
   Widget build(BuildContext context) {
@@ -59,8 +96,9 @@ class ReactionRow extends StatelessWidget {
       children: [
         for (final reaction in reactions)
           _Reaction(
-            key: ValueKey(reaction.emoji),
+            key: ValueKey(reaction.customId ?? reaction.emoji),
             reaction: reaction,
+            own: own,
             who: whoReacted(reaction, ownId),
             style: reaction.mine
                 ? style.copyWith(
@@ -69,8 +107,12 @@ class ReactionRow extends StatelessWidget {
                     ),
                   )
                 : style,
-            onPressed: mayReact || reaction.mine
-                ? () => onReact(reaction.emoji, reacted: !reaction.mine)
+            onPressed: reaction.mine || mayReact && !_isGone(reaction)
+                ? () => onReact(
+                    reaction.emoji,
+                    reacted: !reaction.mine,
+                    customId: reaction.customId,
+                  )
                 : null,
             onShowPeople: onShowPeople,
           ),
@@ -94,6 +136,7 @@ class _Reaction extends StatelessWidget {
   const _Reaction({
     super.key,
     required this.reaction,
+    required this.own,
     required this.who,
     required this.style,
     required this.onPressed,
@@ -101,10 +144,37 @@ class _Reaction extends StatelessWidget {
   });
 
   final Reaction reaction;
+  final EmojiList? own;
   final String who;
   final ButtonStyle style;
   final VoidCallback? onPressed;
   final VoidCallback onShowPeople;
+
+  Widget _content() {
+    const style = TextStyle(fontSize: 15);
+    final Reaction(:emoji, :count) = reaction;
+    final custom = own?.byId[reaction.customId];
+    if (custom == null) {
+      return Text(
+        '$emoji $count',
+        semanticsLabel: '$emoji $count, from $who',
+        style: style,
+      );
+    }
+    return Semantics(
+      label: '${custom.name} $count, from $who',
+      child: ExcludeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            ReactionPicture(reaction, own: own, size: 15),
+            Text('$count', style: style),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -119,11 +189,7 @@ class _Reaction extends StatelessWidget {
           style: style,
           onPressed: onPressed,
           onLongPress: onShowPeople,
-          child: Text(
-            '${reaction.emoji} ${reaction.count}',
-            semanticsLabel: '${reaction.emoji} ${reaction.count}, from $who',
-            style: const TextStyle(fontSize: 15),
-          ),
+          child: _content(),
         ),
       ),
     ),

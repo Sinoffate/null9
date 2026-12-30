@@ -61,6 +61,7 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    emoji: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
@@ -102,6 +103,8 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            // A new server may get many at once.
+            emoji: Bucket::new(50.0, 0.1),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
@@ -192,6 +195,10 @@ impl Limits {
 
     pub fn theme(&self, user: Uuid) -> Result<()> {
         self.themes.take(user)
+    }
+
+    pub fn emoji(&self, user: Uuid) -> Result<()> {
+        self.emoji.take(user)
     }
 
     pub fn request(&self, user: Uuid) -> Result<()> {
