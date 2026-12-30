@@ -5,6 +5,8 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../cameras/camera_signs.dart';
+import '../cameras/camera_window.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -201,6 +203,22 @@ class CallActions {
       ? () => pickShare(_context, _session, _settings)
       : null;
 
+  Future<void> Function()? get stopCamera => _session.isCameraOn
+      ? () => attemptCall(_context, _calls.cameras.turnOff)
+      : null;
+
+  /// Shows the person their own picture. Nothing is sent before they say so there.
+  Future<void> Function()? get camera =>
+      _state.phase == CallPhase.inCall &&
+          _session.callCameraLimits != null &&
+          !_session.isCameraOn &&
+          _session.cameraRefusal == null
+      ? changeCamera
+      : null;
+
+  Future<void> changeCamera() =>
+      showCameraWindow(_context, _session, _settings);
+
   /// Turns "priority speaker" on or off. Leaving the call turns it off too.
   Future<void> Function()? get priority =>
       _hasSound && (_priority.isAllowed || _priority.isOn)
@@ -265,12 +283,14 @@ typedef CallControl = ({
   VoidCallback? onTap,
 });
 
-/// The buttons that every call has in every interface: mute, deafen, share and leave.
+/// The buttons that every call has in every interface: mute, deafen, camera, share and
+/// leave.
 List<CallControl> callControls(
   CallActions actions,
   Session session,
   Channel channel, {
   bool hasShare = true,
+  bool hasCamera = true,
 }) {
   final calls = session.calls;
   final state = calls.state.value;
@@ -311,6 +331,29 @@ List<CallControl> callControls(
       isTaken: false,
       onTap: actions.deafen,
     ),
+    if (hasCamera && session.callCameraLimits != null)
+      if (actions.stopCamera case final stop?)
+        (
+          icon: Icons.videocam_off_outlined,
+          text: 'Stop camera',
+          command: 'camera off',
+          label: 'Stop camera, so that nobody sees you',
+          isOn: true,
+          isLeave: false,
+          isTaken: false,
+          onTap: stop,
+        )
+      else
+        (
+          icon: Icons.videocam_outlined,
+          text: 'Camera',
+          command: 'camera',
+          label: session.cameraRefusal ?? 'Turn on your camera',
+          isOn: false,
+          isLeave: false,
+          isTaken: channel.isCameraStoppedHere,
+          onTap: actions.camera,
+        ),
     if (hasShare && canShare(calls))
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
@@ -464,14 +507,27 @@ class CallBar extends StatelessWidget {
           CallPhase.inCall => 'In ${channel.name}',
           _ => 'Joining ${channel.name}',
         };
+        final isSeen = session.isCameraOn;
+        final controls = hasButtons
+            ? callControls(
+                actions,
+                session,
+                channel,
+                hasShare: !isPhone,
+                // A phone has it on the page of the call, and a line that ends it.
+                hasCamera: !isPhone || isSeen && (isTyping || isLow),
+              )
+            : const <CallControl>[];
+        // With a camera there are too many for one row. What sends a picture stands above.
+        final sends = controls.length > 4 && !isPhone && !palette.hasLines
+            ? [
+                for (final control in controls)
+                  if (_sendsPicture(control)) CallButton(control, isLine: true),
+              ]
+            : const <Widget>[];
         final buttons = [
-          if (hasButtons)
-            for (final control in callControls(
-              actions,
-              session,
-              channel,
-              hasShare: !isPhone,
-            ))
+          for (final control in controls)
+            if (sends.isEmpty || !_sendsPicture(control))
               CallButton(control, isIconOnly: isTyping || isLow),
         ];
 
@@ -487,8 +543,10 @@ class CallBar extends StatelessWidget {
         final mayAskToRecord =
             isIn && calls.canRecord && recordings.own == null;
         final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
+        final openCamera = isPhone && !isCallOpen ? actions.camera : null;
         final more =
-            togglePriority == null &&
+            openCamera == null &&
+                togglePriority == null &&
                 openSoundboard == null &&
                 !mayAskToRecord &&
                 !hasWhispers
@@ -501,6 +559,7 @@ class CallBar extends StatelessWidget {
                 openWhispers: hasWhispers ? () => showWhoHears(context) : null,
                 offersRecording: mayAskToRecord,
                 record: actions.recordWith(recordings),
+                openCamera: openCamera,
               );
         final isShort = isIn && !isPhone;
         final name = InkWell(
@@ -567,6 +626,9 @@ class CallBar extends StatelessWidget {
                 colour: palette.listAccent,
               )
             : null;
+        final cameraProblems = CameraProblems(session: session);
+        // A phone has a line of its own for it.
+        final seen = isSeen && !isPhone ? opens(const SeenSign()) : null;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -596,6 +658,7 @@ class CallBar extends StatelessWidget {
                   children: [name, if (isPhone) ?more],
                 ),
               ),
+            cameraProblems,
             Wrap(
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -615,6 +678,7 @@ class CallBar extends StatelessWidget {
               ],
             ),
             if (isIn) microphone,
+            ?seen,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             ?whisperReady,
@@ -693,6 +757,8 @@ class CallBar extends StatelessWidget {
                     ],
                   ),
                 WhoSign(checks: session.codeChecks),
+                cameraProblems,
+                if (isSeen && !hasButtons) const SeenSign(),
                 if (isIn &&
                     isTyping &&
                     (!maySpeak ||
@@ -711,6 +777,9 @@ class CallBar extends StatelessWidget {
           );
         }
         final perRow = palette.hasLines ? 2 : buttons.length;
+        final seenLine = isSeen && isPhone
+            ? SeenLine(onStop: actions.stopCamera)
+            : null;
         return _CallPanel(
           padding: const EdgeInsets.all(14),
           // Beside the buttons, large text would get one word to a line.
@@ -721,6 +790,7 @@ class CallBar extends StatelessWidget {
                   children: [
                     ?recorded,
                     ...shares,
+                    ?seenLine,
                     Column(
                       children: [
                         Row(
@@ -765,6 +835,14 @@ class CallBar extends StatelessWidget {
                       WhisperPanel(whispers: whispers, session: session),
                     ?recorded,
                     ...shares,
+                    ?seenLine,
+                    if (sends.isNotEmpty)
+                      Row(
+                        spacing: 6,
+                        children: [
+                          for (final button in sends) Expanded(child: button),
+                        ],
+                      ),
                     // Two in a row leave room for the words of commands.
                     for (var at = 0; at < buttons.length; at += perRow)
                       Row(
@@ -781,6 +859,11 @@ class CallBar extends StatelessWidget {
     );
   }
 }
+
+/// Whether [control] begins or ends sending a picture.
+bool _sendsPicture(CallControl control) =>
+    !control.isLeave &&
+    const {'camera', 'camera off', 'share', 'stop'}.contains(control.command);
 
 class _CallPanel extends StatelessWidget {
   const _CallPanel({required this.padding, required this.child});
@@ -810,6 +893,7 @@ class _MoreButton extends StatelessWidget {
     required this.openWhispers,
     required this.offersRecording,
     required this.record,
+    required this.openCamera,
   });
 
   final bool isPriority;
@@ -821,6 +905,7 @@ class _MoreButton extends StatelessWidget {
 
   /// Null where the server asks people not to.
   final VoidCallback? record;
+  final VoidCallback? openCamera;
 
   @override
   Widget build(BuildContext context) {
@@ -829,6 +914,12 @@ class _MoreButton extends StatelessWidget {
       // Beside the button, so that it does not cover the one to leave.
       style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
+        if (openCamera case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.videocam_outlined),
+            onPressed: open,
+            child: const Text('Camera'),
+          ),
         if (openSoundboard case final open?)
           MenuItemButton(
             leadingIcon: const Icon(Icons.play_circle_outline),
@@ -973,12 +1064,20 @@ class MicrophoneSign extends StatelessWidget {
 
 /// One of [callControls] as the normal view draws it.
 class CallButton extends StatelessWidget {
-  const CallButton(this.control, {super.key, this.isIconOnly = false});
+  const CallButton(
+    this.control, {
+    super.key,
+    this.isIconOnly = false,
+    this.isLine = false,
+  });
 
   final CallControl control;
 
   /// The words then show on hover.
   final bool isIconOnly;
+
+  /// Whether the words stand beside the icon, unless large text needs all the width.
+  final bool isLine;
 
   @override
   Widget build(BuildContext context) {
@@ -1000,34 +1099,45 @@ class CallButton extends StatelessWidget {
             : palette.listMuted,
         side: onTap == null ? BorderSide(color: palette.selection) : null,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        minimumSize: isIconOnly ? const Size(44, 44) : const Size(48, 52),
+        minimumSize: isIconOnly
+            ? const Size(44, 44)
+            : Size(48, isLine ? 36 : 52),
       ),
       onPressed: onTap,
       child: isIconOnly
           ? Icon(icon, size: 24, semanticLabel: label ?? text)
-          : Column(
+          : Flex(
+              direction: isLine && !hasLargeText(context)
+                  ? Axis.horizontal
+                  : Axis.vertical,
+              mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
+              spacing: isLine ? 4 : 0,
               children: [
                 if (!palette.hasLines) Icon(icon, size: 20),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    // As it is typed.
-                    palette.hasLines ? '/$command' : text,
-                    semanticsLabel: label ?? text,
-                    maxLines: 1,
-                    style: palette.hasLines
-                        ? const TextStyle(fontSize: 15)
-                        : const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.normal,
-                          ),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      // As it is typed.
+                      palette.hasLines ? '/$command' : text,
+                      semanticsLabel: label ?? text,
+                      maxLines: 1,
+                      style: palette.hasLines
+                          ? const TextStyle(fontSize: 15)
+                          : const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.normal,
+                            ),
+                    ),
                   ),
                 ),
               ],
             ),
     );
-    if (!isIconOnly) return button;
+    // Whoever can't press it wants to know why.
+    final isRefused = onTap == null && isLine && label != null;
+    if (!isIconOnly && !isRefused) return button;
     return Tooltip(
       message: label ?? text,
       excludeFromSemantics: true,

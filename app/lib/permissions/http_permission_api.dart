@@ -33,6 +33,7 @@ class HttpPermissionApi implements PermissionApi {
     bool? isRecordingAllowed,
     (Away?,)? away,
     int? maxViewers,
+    CameraLimits? cameraLimits,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -42,6 +43,7 @@ class HttpPermissionApi implements PermissionApi {
       'recording_allowed': ?isRecordingAllowed,
       if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
+      'camera_limits': ?cameraLimits?.toJson(),
     },
   );
 
@@ -362,7 +364,12 @@ class HttpPermissionApi implements PermissionApi {
 
   @override
   Future<List<CallLimit>> callLimits(String channelId) => readAnswers(
-    _ask('GET', '/channels/$channelId/call/limits'),
+    _ask(
+      'GET',
+      '/channels/$channelId/call/limits',
+      // An older server knows nothing of them, and ignores this.
+      query: {'cameras': 'true'},
+    ),
     CallLimit.fromJson,
   );
 
@@ -372,6 +379,16 @@ class HttpPermissionApi implements PermissionApi {
     String userId, {
     required bool isMuted,
   }) => _ask(isMuted ? 'PUT' : 'DELETE', '${_inCall(channelId, userId)}/mute');
+
+  @override
+  Future<void> setCameraStopped(
+    String channelId,
+    String userId, {
+    required bool isStopped,
+  }) => _ask(
+    isStopped ? 'PUT' : 'DELETE',
+    '${_inCall(channelId, userId)}/camera-stop',
+  );
 
   @override
   Future<void> setTakenOut(

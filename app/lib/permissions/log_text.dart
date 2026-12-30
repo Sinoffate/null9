@@ -16,6 +16,8 @@ const logActions = {
   'member_unbanned': 'Bans undone',
   'member_muted': 'People muted in calls',
   'member_unmuted': 'Mutes ended',
+  'member_camera_stopped': 'Cameras stopped',
+  'member_camera_allowed': 'Cameras allowed again',
   'member_taken_out': 'People taken out of calls',
   'member_let_in': 'People let back into calls',
   'join_sound_turned_off': 'Join sounds turned off',
@@ -88,6 +90,8 @@ String logText(Session session, LogEntry entry) {
     'member_unbanned' => 'undid the ban of $whom',
     'member_muted' => 'muted $whom in $place',
     'member_unmuted' => 'ended the mute of $whom in $place',
+    'member_camera_stopped' => 'stopped the camera of $whom in $place',
+    'member_camera_allowed' => 'allowed the camera of $whom again in $place',
     'member_taken_out' => 'took $whom out of the call in $place',
     'member_let_in' => 'let $whom back into the call in $place',
     'member_moved_out' => 'moved $whom out of the call in $place',
@@ -294,6 +298,7 @@ String _serverChange(Json details) {
       'renamed the server from $from to $to',
     if (details['screen_limits'] != null)
       'changed the limits for shared screens',
+    if (details['camera_limits'] != null) 'changed the limits for cameras',
     if (details['recording_allowed'] != null)
       'changed whether people may record calls',
     if (details['max_viewers'] != null)

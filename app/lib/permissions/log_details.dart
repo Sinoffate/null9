@@ -44,6 +44,7 @@ const _labels = {
   'text': 'Text',
   'align': 'Alignment',
   'screen_limits': 'Limits for shared screens',
+  'camera_limits': 'Limits for cameras',
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
   'expires_in_hours': 'Lasts',
@@ -191,6 +192,7 @@ String _value(
 }
 
 const _parts = {
+  'max_cameras': 'cameras',
   'max_height': 'height',
   'max_fps': 'frames per second',
   'max_kbps': 'kbps',

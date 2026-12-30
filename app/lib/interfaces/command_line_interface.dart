@@ -106,6 +106,11 @@ class _CommandLineViewState extends State<CommandLineView> {
         close: beside.close,
         mute: call.mute,
         deafen: call.deafen,
+        camera: switch (call.camera) {
+          final camera? => () => _host.pick(camera),
+          null => null,
+        },
+        stopCamera: call.stopCamera,
         share: switch (call.share) {
           final share? => () => _host.pick(share),
           null => null,

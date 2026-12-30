@@ -44,6 +44,9 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../ui/tray.dart';
+import '../call/cameras.dart';
+import '../cameras/camera_choices.dart';
+import '../cameras/camera_signs.dart';
 import '../updates/update_checks.dart';
 import '../voice_input/voice_settings.dart';
 import '../whispers/whisper_parts.dart';
@@ -129,6 +132,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
+  late final CallCameraChoices _cameraChoices;
   late final PrioritySpeakers _priority;
   late final Recordings _recordings;
   late final Beside _beside;
@@ -178,6 +182,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
+    _cameraChoices = CallCameraChoices(_session, widget.settings);
+    _session.addListener(_onSession);
     _priority = PrioritySpeakers(_session, widget.settings);
     _recordings = Recordings(
       _session,
@@ -217,6 +223,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         askStillThere: widget.app.askStillThere,
       )..addListener(_onAway);
     }
+  }
+
+  /// Whether this person's camera was on when we last looked.
+  bool _wasSeen = false;
+
+  void _onSession() {
+    final isSeen = _session.isCameraOn;
+    if (isSeen == _wasSeen) return;
+    _wasSeen = isSeen;
+    _say(isSeen ? 'Your camera is on' : 'Your camera is off');
   }
 
   /// For a screen reader.
@@ -296,6 +312,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pokes.dispose();
     _away?.dispose();
     _volumes.dispose();
+    _session.removeListener(_onSession);
+    _cameraChoices.dispose();
     _priority.dispose();
     _recordings.dispose();
     _whispers?.dispose();
@@ -369,6 +387,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           unawaited(stop());
         } else if (call.share case final share?) {
           unawaited(_pick(share));
+        }
+      case HotkeyAction.camera:
+        if (call.stopCamera case final stop?) {
+          unawaited(stop());
+        } else if (call.camera case final camera?) {
+          unawaited(_pick(camera));
         }
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
@@ -757,6 +781,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   padding: context.palette.notice,
                   child: CallEnded(session: _session, onGoBack: _goBackToCall),
                 ),
+              CameraNote(
+                session: _session,
+                onAgain: () => unawaited(
+                  CallActions(
+                    context,
+                    _session,
+                    widget.settings,
+                    _priority,
+                  ).changeCamera(),
+                ),
+              ),
               MovedAwayNote(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.
@@ -903,6 +938,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onPressed: () => _showPeople(of: channel),
                 icon: const Icon(Icons.people_outline),
               ),
+            if (channel.id == session.callChannel?.id &&
+                session.callCameraLimits != null)
+              _CamerasButton(
+                session: session,
+                settings: widget.settings,
+                onShow: _cameraChoices.show,
+                isPhone: isPhone,
+              ),
             if (channel.kind == ChannelKind.text)
               ChannelLevelPicker(
                 store: widget.notifications.store,
@@ -935,6 +978,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   volumes: _volumes,
                   priority: _priority,
                   recordings: _recordings,
+                  onShowCameras: _cameraChoices.show,
                   isPhone: isPhone,
                 )
               : TimelineView(
@@ -1707,6 +1751,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// Hides the cameras of the others in the call, or shows them again. Nothing while there are
+/// none.
+class _CamerasButton extends StatelessWidget {
+  const _CamerasButton({
+    required this.session,
+    required this.settings,
+    required this.onShow,
+    required this.isPhone,
+  });
+
+  final Session session;
+  final Settings settings;
+  final VoidCallback onShow;
+  final bool isPhone;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session.calls.cameras,
+    builder: (context, _) {
+      final others = session.camerasOfCall.where((camera) => !camera.isMine);
+      if (others.isEmpty) return const SizedBox.shrink();
+      final areAway =
+          settings.hidesCameras ||
+          others.every((camera) => camera.sign == CameraSign.notLoaded);
+      final words = areAway ? 'Show cameras' : 'Hide cameras';
+      final icon = Icon(
+        areAway ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+      );
+      final press = areAway ? onShow : () => settings.hidesCameras = true;
+      return isPhone || hasLargeText(context)
+          ? IconButton(tooltip: words, onPressed: press, icon: icon)
+          : OutlinedButton.icon(
+              onPressed: press,
+              icon: icon,
+              label: Text(words),
+            );
+    },
+  );
 }
 
 class _Header extends StatelessWidget {

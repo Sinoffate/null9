@@ -86,7 +86,9 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  CameraLimits? cameraLimits,
 }) => ServerDetails(
+  cameraLimits: cameraLimits,
   hasPermissionParts: hasParts,
   id: 's1',
   name: name,

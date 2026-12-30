@@ -79,6 +79,7 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   bool get areHidden => _areHidden;
   @override
   set areHidden(bool areHidden) {
+    if (areHidden == _areHidden) return;
     _areHidden = areHidden;
     notifyListeners();
   }
@@ -88,6 +89,7 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   bool get mayLoad => _mayLoad;
   @override
   set mayLoad(bool mayLoad) {
+    if (mayLoad == _mayLoad) return;
     _mayLoad = mayLoad;
     notifyListeners();
   }
