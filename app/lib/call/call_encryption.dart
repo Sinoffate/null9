@@ -35,6 +35,7 @@ class CallEncryption extends E2EEManager {
     encryption.keys = encryption._makeKeys(
       me,
       sound: soundKeyOf(me),
+      camera: cameraKeyOf(me),
       onFailed: () => encryption.onSendingFailed?.call(),
     );
     return encryption;
@@ -44,6 +45,7 @@ class CallEncryption extends E2EEManager {
   MediaKeys _makeKeys(
     String me, {
     String? sound,
+    String? camera,
     required void Function() onFailed,
     void Function(int slot)? onUsing,
   }) {
@@ -51,6 +53,7 @@ class CallEncryption extends E2EEManager {
     return made = MediaKeys(
       me: me,
       sound: sound,
+      camera: camera,
       write: (place, slot, key) async {
         final isSet = await keyProvider.keyProvider.setKey(
           participantId: place,
@@ -85,8 +88,8 @@ class CallEncryption extends E2EEManager {
   /// Whether a track with this name has keys of its own.
   static bool hasOwnKeys(String name) => _ownKeys.any(name.startsWith);
 
-  // The sounds from a soundboard go out at the same time as the voice, so they have a key of
-  // their own too. It comes and goes with the one for the voice.
+  // The sounds from a soundboard and the picture from a camera go out at the same time as
+  // the voice, so each has a key of its own too. They come and go with the one for the voice.
 
   /// What a track with the sounds from a soundboard is called.
   static const soundTrack = 'sound';
@@ -96,6 +99,25 @@ class CallEncryption extends E2EEManager {
   /// What is sent on [track] is encrypted with our key for sounds. Call this before
   /// publishing it.
   void useForSounds(LocalTrack track) => _sounds.add(track);
+
+  /// What the picture from a camera is called.
+  static const cameraTrack = 'camera';
+
+  final _cameras = <LocalTrack>{};
+
+  /// What is sent on [track] is encrypted with our key for the camera. Call this before
+  /// publishing it.
+  ///
+  /// It may go out in several sizes at once under that one key, because one encryptor
+  /// does them all and never repeats a nonce. A second encryptor with this key could. So
+  /// publish a camera only once at a time, with dynacast and backup codecs off: both can
+  /// start a stream again, and a backup codec has an encryptor of its own.
+  void useForCamera(LocalTrack track) {
+    if (track is! LocalVideoTrack || track.source != TrackSource.camera) {
+      throw ArgumentError('Only a camera may use this key.');
+    }
+    _cameras.add(track);
+  }
 
   final _sentWith = <LocalTrack, SentKeys>{};
   final _receivedWith =
@@ -134,6 +156,7 @@ class CallEncryption extends E2EEManager {
   void forgetTrack(LocalTrack track) {
     _sentWith.remove(track);
     _sounds.remove(track);
+    _cameras.remove(track);
   }
 
   /// Lets us open the track [name] when it is a [source] from [sender], who is an
@@ -181,13 +204,8 @@ class CallEncryption extends E2EEManager {
     final name = event.publication.name;
     if (!hasOwnKeys(name)) {
       final call = keys;
-      // The key of the call is only for voices. A share always has keys of its own.
-      return call == null || event.track is! RemoteAudioTrack
-          ? null
-          : (
-              name: name == soundTrack ? soundKeyOf(sender) : sender,
-              keys: call,
-            );
+      final key = _callKeyFor(event);
+      return call == null || key == null ? null : (name: key, keys: call);
     }
     final own = _receivedWith[name];
     final isIt =
@@ -199,6 +217,23 @@ class CallEncryption extends E2EEManager {
     return isIt ? (name: name, keys: own.keys) : null;
   }
 
+  /// The name of the key of the call that something must use, or null if it has none. A
+  /// share always has keys of its own.
+  static String? _callKeyFor(TrackSubscribedEvent event) {
+    final sender = event.participant.identity;
+    final TrackPublication(:name, :source) = event.publication;
+    // Something that claims to be a camera in any way is one in every way.
+    if (name == cameraTrack || source == TrackSource.camera) {
+      return name == cameraTrack &&
+              source == TrackSource.camera &&
+              event.track is RemoteVideoTrack
+          ? cameraKeyOf(sender)
+          : null;
+    }
+    if (event.track is! RemoteAudioTrack) return null;
+    return name == soundTrack ? soundKeyOf(sender) : sender;
+  }
+
   static bool _isSound(TrackSource source) =>
       source == TrackSource.microphone ||
       source == TrackSource.screenShareAudio;
@@ -207,16 +242,23 @@ class CallEncryption extends E2EEManager {
   bool _hasRightKeys(Track track) =>
       track is! LocalTrack ||
       keys == null ||
-      _own[track]?.keys == (_sentWith[track]?.keys ?? _voiceKeys(track)) &&
+      _own[track]?.keys == (_sentWith[track]?.keys ?? _callKeys(track)) &&
           _own[track]?.place == _placeOf(_sentWith[track], track);
 
   /// The name of the key that something we send must use.
   String? _placeOf(SentKeys? own, LocalTrack? track) =>
-      own?.keys.me ?? (_sounds.contains(track) ? keys?.sound : keys?.me);
+      own?.keys.me ??
+      (_sounds.contains(track)
+          ? keys?.sound
+          : _cameras.contains(track)
+          ? keys?.camera
+          : keys?.me);
 
-  /// The keys of the call, if [track] is a microphone. A share always has its own.
-  MediaKeys? _voiceKeys(LocalTrack track) =>
-      track is LocalAudioTrack && track.source == TrackSource.microphone
+  /// The keys of the call, if [track] is a microphone or our camera. A share always has its
+  /// own.
+  MediaKeys? _callKeys(LocalTrack track) =>
+      _cameras.contains(track) ||
+          track is LocalAudioTrack && track.source == TrackSource.microphone
       ? keys
       : null;
 
@@ -266,8 +308,8 @@ class CallEncryption extends E2EEManager {
     null => false,
   };
 
-  /// The person whose keys a received track is decrypted with, or [soundKeyOf] them, or
-  /// the name of the track if it has keys of its own. The media server can
+  /// The person whose keys a received track is decrypted with, or [soundKeyOf] or
+  /// [cameraKeyOf] them, or the name of the track if it has keys of its own. The media server can
   /// change its mind about who sends it, but that does not change this.
   String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
@@ -500,14 +542,18 @@ class CallEncryption extends E2EEManager {
         .where((one) => one.key.mediaStreamTrack.id == track.id)
         .firstOrNull
         ?.value;
-    if (own == null && this.keys != null && track.kind != 'audio') {
+    final known = _sounds
+        .followedBy(_cameras)
+        .where((one) => one.mediaStreamTrack.id == track.id)
+        .firstOrNull;
+    if (own == null &&
+        this.keys != null &&
+        track.kind != 'audio' &&
+        !_cameras.contains(known)) {
       throw StateError('A picture never goes out with the key of the call.');
     }
     final keys = own?.keys ?? this.keys;
-    final place = _placeOf(
-      own,
-      _sounds.where((one) => one.mediaStreamTrack.id == track.id).firstOrNull,
-    );
+    final place = _placeOf(own, known);
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
         // With a test key, everyone uses the same one.
@@ -758,10 +804,12 @@ class _Keys extends BaseKeyProvider {
 
 /// The codec that one track uses, from the media library's reports about it.
 String? codecFromReports(List<rtc.StatsReport> reports) {
-  final stream = reports
+  // A picture in several sizes has a report for each, and one that is not sent has no codec.
+  final id = reports
       .where((r) => r.type == 'outbound-rtp' || r.type == 'inbound-rtp')
+      .map((r) => r.values['codecId'])
+      .nonNulls
       .firstOrNull;
-  final id = stream?.values['codecId'];
   return reports
           .where((r) => r.type == 'codec' && r.id == id)
           .firstOrNull

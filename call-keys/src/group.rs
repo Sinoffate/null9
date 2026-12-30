@@ -19,6 +19,7 @@ use crate::{
 const MEDIA_LABEL: &str = "null9 media v1";
 const SHARE_LABEL: &str = "null9 share v1";
 const SOUND_LABEL: &str = "null9 sound v1";
+const CAMERA_LABEL: &str = "null9 camera v1";
 const CODE_LABEL: &str = "null9 call code v1";
 const PERSON_LABEL: &str = "null9 person code v1";
 
@@ -262,6 +263,12 @@ impl Group {
     /// out at the same time as the voice, and two tracks must never encrypt with one key.
     pub fn sound_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.export_for(SOUND_LABEL, sender)
+    }
+
+    /// The key for the picture from the camera of `sender` in this epoch. It goes out at the
+    /// same time as the voice, and two tracks must never encrypt with one key.
+    pub fn camera_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.export_for(CAMERA_LABEL, sender)
     }
 
     fn export_for(&self, label: &str, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {

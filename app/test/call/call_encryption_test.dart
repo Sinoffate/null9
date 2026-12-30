@@ -68,6 +68,30 @@ class _OwnTrack extends Fake implements LocalAudioTrack {
   TrackSource get source => TrackSource.microphone;
 }
 
+class _OwnPicture extends _OwnSound {
+  _OwnPicture(super.id);
+  @override
+  String get kind => 'video';
+}
+
+class _OwnCamera extends Fake implements LocalVideoTrack {
+  _OwnCamera(this.mediaStreamTrack, {this.source = TrackSource.camera})
+    : sender = _Sender(mediaStreamTrack);
+  @override
+  final MediaStreamTrack mediaStreamTrack;
+  @override
+  final RTCRtpSenderNative sender;
+  @override
+  final TrackSource source;
+}
+
+class _CameraPublication extends Fake
+    implements LocalTrackPublication<LocalVideoTrack> {
+  _CameraPublication(this.track);
+  @override
+  final LocalVideoTrack track;
+}
+
 class _OwnPublication extends Fake
     implements LocalTrackPublication<LocalAudioTrack> {
   _OwnPublication(this.track);
@@ -100,15 +124,18 @@ class _Picture extends Fake implements RemoteVideoTrack {
 }
 
 class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
-  _Publication(this.track, {this.name = 'microphone'});
+  _Publication(this.track, {this.name = 'microphone', TrackSource? source})
+    : source =
+          source ??
+          (track is RemoteVideoTrack
+              ? TrackSource.screenShareVideo
+              : TrackSource.microphone);
   @override
   final RemoteTrack track;
   @override
   final String name;
   @override
-  TrackSource get source => track is RemoteVideoTrack
-      ? TrackSource.screenShareVideo
-      : TrackSource.microphone;
+  final TrackSource source;
   bool isWanted = true;
   @override
   Future<void> unsubscribe() async => isWanted = false;
@@ -126,6 +153,15 @@ void main() {
     final reports = [
       ...codecs,
       StatsReport('s', 'outbound-rtp', 0, {'codecId': 'c2'}),
+    ];
+    expect(codecFromReports(reports), 'video/AV1');
+  });
+
+  test('reads the codec when the first size of a picture is not sent', () {
+    final reports = [
+      ...codecs,
+      StatsReport('small', 'outbound-rtp', 0, {}),
+      StatsReport('large', 'outbound-rtp', 0, {'codecId': 'c2'}),
     ];
     expect(codecFromReports(reports), 'video/AV1');
   });
@@ -211,6 +247,8 @@ void main() {
         if (hasSounds) ...{
           soundKeyOf('me'): _key(11),
           soundKeyOf('ann'): _key(12),
+          cameraKeyOf('me'): _key(21),
+          cameraKeyOf('ann'): _key(22),
         },
       });
       await encryption.decrypt(receiver);
@@ -225,10 +263,12 @@ void main() {
       String person, {
       bool isPicture = false,
       String name = 'microphone',
+      TrackSource? source,
     }) async {
       final publication = _Publication(
         isPicture ? _Picture(receiver) : _Track(receiver),
         name: name,
+        source: source,
       );
       room.events.emit(
         TrackSubscribedEvent(
@@ -452,7 +492,8 @@ void main() {
         await encryption.encrypt(track.sender, track.mediaStreamTrack);
       }
       expect(library.names, ['receiver', 'me', 'sound:me']);
-      expect(library.keys, {('me', 3): _key(1), ('sound:me', 3): _key(11)});
+      expect(library.keys[('me', 3)], _key(1));
+      expect(library.keys[('sound:me', 3)], _key(11));
 
       final sent = [_OwnPublication(voice), _OwnPublication(sound)];
       for (final (index, publication) in sent.indexed) {
@@ -470,6 +511,86 @@ void main() {
       encryption.forgetTrack(sound);
       expect(encryption.isWorkingOn(sent.last), isFalse);
       expect(encryption.isWorkingOn(sent.first), isTrue);
+    }, hasSounds: true);
+
+    testReceiver('opens a camera only with the key for the camera', (
+      tester,
+    ) async {
+      final camera = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'camera',
+        source: TrackSource.camera,
+      );
+      expect(library.keys[('receiver', 3)], _key(22));
+      expect(encryption.ownerOf(camera), cameraKeyOf('ann'));
+      await library.report('ok');
+      expect(encryption.isWorkingOn(camera), isTrue);
+      await stop(tester, camera, 'ann');
+      expect(library.keys[('receiver', 3)], isNot(_key(22)));
+    }, hasSounds: true);
+
+    testReceiver('gives no key to a camera under another name or source', (
+      tester,
+    ) async {
+      for (final (name, source, isPicture) in [
+        ('camera', TrackSource.screenShareVideo, true),
+        ('camera', TrackSource.microphone, false),
+        ('camera', TrackSource.camera, false),
+        ('microphone', TrackSource.camera, false),
+        ('microphone', TrackSource.camera, true),
+        ('cameras', TrackSource.camera, true),
+        ('sound', TrackSource.camera, true),
+        ('sound', TrackSource.camera, false),
+        (cameraKeyOf('ann'), TrackSource.camera, true),
+      ]) {
+        final track = await start(
+          tester,
+          'ann',
+          isPicture: isPicture,
+          name: name,
+          source: source,
+        );
+        expect(library.keys[('receiver', 3)], isNull, reason: '$name $source');
+        await library.report('ok');
+        expect(encryption.isWorkingOn(track), isFalse);
+      }
+    }, hasSounds: true);
+
+    testReceiver('sends a camera with its own key, after a slot without one', (
+      tester,
+    ) async {
+      final camera = _OwnCamera(_OwnPicture('camera'));
+      encryption.useForCamera(camera);
+      await encryption.encrypt(camera.sender, camera.mediaStreamTrack);
+      expect(library.names, ['receiver', 'camera:me']);
+      expect(library.keys[('camera:me', 3)], _key(21));
+      final publication = _CameraPublication(camera);
+      room.events.emit(
+        LocalTrackPublishedEvent(participant: _Me(), publication: publication),
+      );
+      await tester.pump();
+      expect(encryption.isWorkingOn(publication), isFalse);
+      await library.report('ok', from: 2);
+      expect(encryption.isWorkingOn(publication), isTrue);
+      encryption.forgetTrack(camera);
+      expect(encryption.isWorkingOn(publication), isFalse);
+    }, hasSounds: true);
+
+    testReceiver('never sends another picture with a key of the call', (
+      tester,
+    ) async {
+      final unknown = _OwnCamera(_OwnPicture('unknown'));
+      await expectLater(
+        encryption.encrypt(unknown.sender, unknown.mediaStreamTrack),
+        throwsStateError,
+      );
+      final screen = _OwnCamera(
+        _OwnPicture('screen'),
+        source: TrackSource.screenShareVideo,
+      );
+      expect(() => encryption.useForCamera(screen), throwsArgumentError);
     }, hasSounds: true);
 
     testReceiver('gives a share part the key of its group', (tester) async {
