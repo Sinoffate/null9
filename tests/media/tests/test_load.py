@@ -77,6 +77,18 @@ class TargetTest(unittest.TestCase):
 
 
 class SetupTest(unittest.TestCase):
+    def test_a_call_has_one_screen_share_unless_cameras_are_asked_for(self):
+        command = load.people("lk", "192.0.2.7", 60)
+        self.assertIn("--no-simulcast", command)
+        self.assertNotIn("--layout", command)
+        self.assertEqual(load.senders(0), load.TALKERS)
+
+    def test_cameras_go_out_in_several_sizes(self):
+        command = load.people("lk", "192.0.2.7", 60, cameras=10)
+        self.assertEqual(command[command.index("--video-publishers") + 1], "10")
+        self.assertNotIn("--no-simulcast", command)
+        self.assertEqual((load.senders(3), load.senders(10)), (load.TALKERS, 10))
+
     def test_people_on_other_machines_can_reach_the_server(self):
         config = load.config(ConfigShipped, "192.0.2.7", "password")
         self.assertEqual(config["bind_addresses"], ["127.0.0.1", "192.0.2.7"])

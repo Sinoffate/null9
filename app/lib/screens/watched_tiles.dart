@@ -124,10 +124,7 @@ class WatchedTiles extends StatelessWidget {
                 header: true,
                 child: Text(
                   'Shared screens',
-                  style: TextStyle(
-                    fontSize: context.palette.titleSize,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: context.palette.heading(context.palette.titleSize),
                 ),
               ),
             ),

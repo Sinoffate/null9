@@ -123,10 +123,9 @@ class _ProfileWindowState extends State<ProfileWindow> {
                           header: true,
                           child: Text(
                             isMe ? '$name (you)' : name,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: palette.roleOnMain(
+                            style: palette.heading(
+                              20,
+                              colour: palette.roleOnMain(
                                 session.colourRoleOf(userId)?.color,
                               ),
                             ),
