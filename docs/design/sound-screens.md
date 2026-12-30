@@ -40,7 +40,8 @@ For [#592](https://github.com/Sinoffate/null9/issues/592).
 - **Choosing is not using.** After a press on "Robot", the others still hear the normal voice, and the
   menu says so. "Use it" turns the effect on.
 - **"Hear it first"** records 5 seconds and plays them back. During a call it mutes the person, because
-  the test would be heard otherwise. The recording is never written to a file, and is gone with the menu.
+  the test would be heard otherwise. "Use it" leaves them muted, and the call panel shows it. The settings
+  page says so too. The recording is never written to a file, and is gone with the menu.
 - **An effect lasts until the person leaves the call.** So nobody starts the next one as a robot
   without knowing.
 - **"None"** turns it off at once, without a second press.
@@ -116,13 +117,14 @@ For [#596](https://github.com/Sinoffate/null9/issues/596).
 ![The mood in the settings of a voice channel](desktop-mood-settings.png)
 
 - **It stands below the codec and the bitrate,** for those who may change the channel's sound.
+- **The call panel stays bright** beside the window, so muting and leaving always work.
 - **The arrow plays a mood only for this person,** and one at a time. Closing the window stops it.
 - **"Save"** changes it for everyone in the call. The old one fades out and the new one in.
 
 ![The speaker, with how loud the mood and the music are](desktop-speaker-menu.png)
 
 - **"Only for you"** has a slider for what plays now. Without a mood there is no "Mood", and without music
-  no "Music". All the way down turns it off.
+  no "Music". All the way down turns it off. While music plays, "Mood" says "Waits for the music".
 - **One volume counts for every mood** and every server on this device. It is 50% at first.
 - **While someone talks** both get quieter, and the slider doesn't move.
 
@@ -130,6 +132,7 @@ For [#596](https://github.com/Sinoffate/null9/issues/596).
 
 - **The first mood on a device explains itself once,** above the people. Otherwise someone hears rain and
   looks for the reason. It goes away with an answer, or when the person leaves the call.
+  It doesn't promise that others can't hear it through a microphone, because nobody measured that yet.
 - **Music comes before the mood.** The mood fades out when a song starts for this person, and comes back
   when the queue ends. Someone who doesn't listen to the music keeps the mood.
 
@@ -150,8 +153,8 @@ It has no issue yet. It waits for the server's record and the Plex part of
 
 - **The song stands in the row of signs** above the people. A press opens the queue at the side, and on
   Android a page. While a vote runs, the sign has the count.
-- **Everyone who listens** can add songs, move them, pause, and vote. Their own songs have a cross, to take
-  them out.
+- **Everyone who listens** can add songs, move them, pause, and vote. The menu of a song has "Take it out"
+  for whoever added it.
 - **A skip takes more than half** of those who listen. Whoever added a song can skip it alone, and so
   can those who may take people out of the channel.
 - **Moving a song** works by dragging, and with "Move up" and "Move down" in its menu for the keyboard and
@@ -169,7 +172,8 @@ It has no issue yet. It waits for the server's record and the Plex part of
 ![Being asked, empty, signing in, no access, votes, trouble, YouTube, Spotify, and without the permission](desktop-music-states.png)
 
 - **Listening is a choice.** The question stands in the call panel. "Listen" counts from then on for
-  that Plex server. After "Not now" nobody asks again during this queue, and the sign leads there.
+  that Plex server. Until then the queue has a note in the place of each cover, because covers come
+  straight from Plex. After "Not now" nobody asks again during this queue, and the sign leads there.
   Without an answer, the app contacts nobody.
 - **Starting the music** takes the same permission as starting a video to watch together. Afterwards it
   takes none.
