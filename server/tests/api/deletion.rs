@@ -115,6 +115,7 @@ const OTHERS: &str = "
     timeouts: server_id created_at until
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
+        accepts_pokes
 ";
 
 fn others() -> Vec<String> {

@@ -17,6 +17,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
+| Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 
 ## Who we defend against

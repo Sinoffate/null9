@@ -317,6 +317,28 @@ here, so that the colour is never the only sign. The app changes the shade where
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.
 
+A right click on a person, or a long press on a phone, opens the same menu about them as in
+a call.
+
+### Pokes
+
+**Asked for by the project owner, 2026-12-29:** "Add the ability to poke people. When poked a
+user will get a popup and Null9 will flash on the taskbar."
+
+- "Poke" is in the menu about a person and in their profile, while they are online and the role
+  allows it. It asks for a few words first, which can be left empty. Enter sends it.
+- The window that opens for the other person says who it was, when, and what they wrote. A click
+  beside it does not close it, because it can open while someone is clicking.
+- There is one window for all pokes. More from the same person count up in it, with the last
+  five messages.
+- While another app is in front, Null9 flashes on the taskbar until it is opened, and the
+  system shows a notification. That also reaches someone who hid the window in the tray. On
+  Linux the desktop decides how the flashing looks. Wayland has none, so only the notification
+  comes.
+- During do not disturb, the window waits in Null9 and nothing flashes.
+- "Let people poke you" is in the settings, under Notifications. "Block pokes and whispers" in
+  the window stops one person, who is not told. The menu about them undoes it.
+
 ## Text channel
 
 ![Desktop window with channels, chat and an open thread](desktop-chat.png)

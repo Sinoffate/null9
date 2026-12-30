@@ -269,6 +269,7 @@ class Session extends ChangeNotifier {
       false;
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
+  final _pokes = StreamController<LivePoke>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -352,6 +353,17 @@ class Session extends ChangeNotifier {
   /// New messages from others, as they arrive.
   Stream<ArrivedMessage> get arrivals => _arrivals.stream;
   Stream<ReadMark> get reads => _reads.stream;
+
+  /// Others who want this person's attention now.
+  Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// Whether this person can poke someone now, on the server on screen or on [serverId].
+  bool mayPoke(String userId, {String? serverId}) {
+    final id = serverId ?? _serverId;
+    return userId != account.id &&
+        (_details[id]?.permissions.contains('poke') ?? false) &&
+        (_online[id]?.contains(userId) ?? false);
+  }
 
   /// The ids of messages that are deleted.
   Stream<String> get deletions => _deletions.stream;
@@ -891,6 +903,9 @@ class Session extends ChangeNotifier {
         }
       case LiveTyping():
         typing.onNews(update);
+      case LivePoke(:final serverId, :final userId):
+        final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
+        if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2235,6 +2250,7 @@ class Session extends ChangeNotifier {
     }
     for (final stream in [
       _arrivals,
+      _pokes,
       _reads,
       _deletions,
       _lostChannels,
