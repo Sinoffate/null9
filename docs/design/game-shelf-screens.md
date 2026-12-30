@@ -106,8 +106,8 @@ there is something else.
 - **Earlier versions** are for people who may edit the shelf. "Look" shows one with "Use this one again".
 - **Closing a section** closes its earlier versions and files too. People who read it before may have
   copied it, and the question says that.
-- **Taking a game off** says first that the saves of its worlds are deleted for good. Its sections can come back for
-  30 days, and so can a section that was deleted alone.
+- **Taking a game off** says first that the saves of its worlds are deleted for good, and names each world. Its sections can come
+  back for 30 days, and so can a section that was deleted alone.
 
 ![The shelf, one game, writing a section, and who can read it on Android](android-shelf.png)
 
@@ -211,12 +211,13 @@ shows a password.
 These points came up while drawing. `planner` agreed to them on 2026-12-30, and takes them into the plans in
 [pull request 684](https://github.com/Sinoffate/null9/pull/684). `security-engineer` has not answered yet on points 1, 2, 4 and 7.
 
-1. **People who may edit the shelf can read every section of it,** also after roles were picked. Otherwise a section
-   could end up with nobody who can repair it. The number of readers counts them, and the permission says so.
+1. **People who may edit the shelf can read every section and see every shared world,** also after roles were picked.
+   Otherwise a section could end up with nobody who can repair it, and a world would be deleted by someone who doesn't
+   know of it. The numbers of people who can read a section or take a world count them, and the permission says so.
 2. **A text that was not saved** stays on the device, without its password.
 3. **A game or section that was taken off** can come back for 30 days, like earlier versions. The saves of its
    worlds can't, because they are large.
-4. **A world is limited to roles as a whole.** Whoever sees it may take it. The plan has roles for it without
+4. **A world is limited to roles as a whole.** Whoever sees it may take it, and so may people who edit the shelf. The plan has roles for it without
    saying whether seeing and taking are apart.
 5. **The last 5 copies stay,** apart from the last 5 saves. Without a limit they could fill the disk.
 6. **A few words with a save,** and "I didn't play".
