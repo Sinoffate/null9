@@ -194,6 +194,69 @@ For [#584](https://github.com/Sinoffate/null9/issues/584).
 | The app | The stage, from that number. Awake or asleep, from who is in the call |
 | | Whether pets are hidden, as a [setting shared by a person's devices](https://github.com/Sinoffate/null9/pull/556) |
 
+## Game night recap
+
+It has no issue for building yet, because it needs the [events](https://github.com/Sinoffate/null9/issues/552), the
+[photo wall](https://github.com/Sinoffate/null9/issues/577) and the
+[quote book](https://github.com/Sinoffate/null9/issues/579) first.
+
+![A recap in a channel, on the morning after](desktop-recap.png)
+
+- **It comes at 9:00 by the server's clock,** in the channel in which people were told about the event. It is one
+  message, and a normal one for [notifications](main-screens.md): no mention, no sound of its own.
+- **What it shows,** from the start of the event until the recap comes: the games, who was there, pictures and
+  clips that someone put on the photo wall, and quotes that someone saved. So a picture
+  that was only posted in a chat never turns up by surprise.
+- **At most 6 pictures** in the order of the evening, and one quote. "Show more" leads to the wall or the
+  quote book, and is there only if this person can see more.
+- **Clips** are files to download, as on the wall.
+- **"And others"** always follows the names. If it were missing, everyone would know that nobody else
+  was there.
+- **Nothing to show for anyone:** no recap comes. **Nothing that one person may see:** for them there is
+  no message at all, no gap and no unread sign. A card with only a title would say that something is
+  hidden.
+- **Someone who can't see the event's voice channel** gets no recap either, by the rule for
+  [events](game-night-screens.md#events).
+
+![Less to see, no names, only a quote, the menu, a picture, the settings, and planning an event](desktop-recap-states.png)
+
+- **"Include me in recaps"** is one switch for all of a person's servers, off at first. It covers the name, and the
+  game if the person also [shows which one they play](../security-model.md#which-game-someone-plays).
+  Turning it off takes the name out of earlier recaps too.
+- **The offer in a recap** is seen only by someone who said "I'm coming". The server doesn't know whether
+  they came. "Include me" turns the switch on for the next ones. Closing it ends the offer for good.
+- **Taking something out** works at once, for everyone, without a question and without a sign that
+  something was there:
+  - one's own name, and a quote of oneself
+  - one's own picture, which stays in its channel
+  - a picture by someone else, with "It shows me. Take it out". Everyone who sees it has this button, and
+    the app does not ask for proof. The person who posted it is told that it was taken out, and not by
+    whom. The message and the wall stay as they are.
+- **Deleting** a picture, a quote or its message takes it out too. A moderator can delete the whole recap
+  like any message.
+- **"Make a recap the next morning"** stands in the window for planning an event, and is on at first. It can
+  be changed until the recap comes. An event that was called off has none.
+- **A closed channel:** what someone can't open is left out by the server, with no gap and no
+  number. This also holds for the search and for notifications, which have only the title.
+- A picture that can't be loaded shows an empty frame with "Try again".
+- A screen reader reads the card in order, and each picture as "Picture by Tess, 22:14".
+
+![A recap, a picture, the menu and the settings on Android](android-recap.png)
+
+| From | What |
+| --- | --- |
+| The server | A message with the title, the date and what this person may see of it, live |
+| | Names and games only of people who have the switch on. It notes them during the event, and only them |
+| | Whether this person said "I'm coming", for the offer |
+| | Taking out a name, a quote or a picture, and telling the person who posted it |
+| | A line of text for older apps |
+
+## In the other interfaces
+
+Counters and recaps open in the normal view, with the usual way back. The command line gets
+`/counters`, and `/count Deaths` adds one. The pet is only in the normal view at first, because the
+[drawn interfaces](main-screens.md#other-interfaces) have creatures and scenes of their own.
+
 ## Beyond the plan
 
 These points came up while drawing.
@@ -207,3 +270,8 @@ These points came up while drawing.
    push people to come back.
 5. **Temporary channels and the away channel have no pet.** The first are gone after a call, and in the
    second nobody plays.
+6. **A recap takes only pictures from the photo wall and quotes from the quote book,** not everything that was
+   posted that evening.
+7. **Anyone can take out a picture that shows them,** without proof. The worst that can happen is a
+   recap with one picture less.
+8. **"And others" always stands there,** also when it is not true. It gives nothing away then.
