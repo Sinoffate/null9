@@ -45,7 +45,7 @@ is built, apart from [the locked backup](#the-locked-backup) and [calls](#calls)
 | Field | Meaning |
 | --- | --- |
 | `server_key` | The key that the server makes proposals with, the same as for calls |
-| `who_may_write` | `ask` at the start, `everyone` or `nobody` |
+| `who_may_write` | `ask` at the start, `everyone` or `nobody`. Friends can write with each of them |
 | `state` | Of this device: `new`, `waiting` or `approved` |
 | `own_conversation` | An id, or `null` if the person never started |
 | `devices` | The person's devices: `session_id`, `name`, `state` |

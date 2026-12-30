@@ -379,10 +379,14 @@ Both are there from the first version, as [children's privacy](childrens-privacy
 | --- | --- |
 | **People I accept** (at the start) | Others on a server with you can send a request. You see who it is and which servers you share. The text stays covered until you accept or choose to show it. Until you accept, they can send 3 messages, no files, and can't call you. In a group, others may have accepted, so messages and files go on, but you get no notice of them and they stay covered |
 | Everyone who shares a server with me | Their messages arrive at once |
-| Nobody new | Only people you already write with |
+| Nobody new | Only friends, and people you already write with |
 
 - Accepting a request, or answering, lets that person write. Deleting a request ends it for good. **For whoever sent it, that looks
   like a request that nobody has opened,** down to the third message, which the server takes and throws away.
+- **Friends** write to each other without a request, and can add each other to groups, whatever they chose
+  here. Both agreed to be friends, and the app says what that means before they do. Becoming friends also answers a
+  request to write that was waiting or had been deleted. When a friendship ends, a conversation they
+  already have goes on, as with anyone whose request was accepted. A block closes it.
 - No sign of arrival, reading or typing exists in direct messages, because its absence would tell something.
 - Someone can be added to a group only by a person who may write to them. Otherwise it is a request too.
 - A pair needs a server that both are on. When there is none any more, the conversation is closed:

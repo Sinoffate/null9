@@ -1893,7 +1893,9 @@ Two people who both agreed. Only they are told of it, or of a request.
   person who deleted it can still ask or accept later with `PUT`.
 - A friendship that ends is gone from both lists, so the other person can notice that, also when
   the reason is a block.
-- Being friends gives no new access: who is online and what they play still comes with the
+- Friends can write to each other without a request, also when one of them chose "Nobody new". The
+  [private messages](direct-messages.md#who-may-write-to-you) say more.
+- Being friends gives no other access: who is online and what they play still comes with the
   `presence` of a server that both are in.
 - Changes are limited to 30 at once, then one every 5 seconds.
 

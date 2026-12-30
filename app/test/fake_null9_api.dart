@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -1342,6 +1343,23 @@ class FakeNull9Api implements Null9Api {
     String userId, {
     required bool blocked,
   }) async => _check('whispers blocked $userId $blocked');
+
+  /// Null as on a server that is too old for friends.
+  FriendLists? friendLists;
+
+  @override
+  Future<FriendLists> friends() async {
+    _check('friends');
+    return friendLists ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<void> addFriend(String userId) async => _check('add friend $userId');
+
+  @override
+  Future<void> removeFriend(String userId) async =>
+      _check('remove friend $userId');
 
   @override
   Future<WhisperGrant> whisperTo(String channelId) async {

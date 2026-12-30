@@ -17,6 +17,7 @@ import '../direct/direct_list.dart';
 import '../direct/direct_messages.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
+import '../friends/friends_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -104,6 +105,7 @@ enum _Pane {
   server,
   watching,
   direct,
+  friends,
 }
 
 /// Servers, channels and what is open in them.
@@ -635,6 +637,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _newChat() => unawaited(showNewChat(context, _session));
 
+  void _openFriends() => _show(_Pane.friends);
+
+  /// Friends and private conversations, above the channels.
+  Widget? _privateSection() {
+    final friends = _session.friends;
+    final direct = _directSection();
+    if (friends == null) return direct;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FriendsRow(
+          friends: friends,
+          isOpen: _pane == _Pane.friends,
+          onTap: _openFriends,
+        ),
+        ?direct,
+      ],
+    );
+  }
+
   Widget? _directSection() => switch (_session.direct) {
     final direct? => DirectSection(
       session: _session,
@@ -678,6 +700,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onBack: isPhone ? _back : null,
                 onClose: isPhone ? null : _closePane,
                 closeTooltip: 'Close direct messages',
+                actions: [
+                  // The other interfaces have no row for them.
+                  if (_session.friends?.isKnown ?? false)
+                    TextButton(
+                      onPressed: _openFriends,
+                      child: const Text('Friends'),
+                    ),
+                ],
               ),
               Expanded(
                 child: isReady
@@ -1364,6 +1394,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'in $name',
         ThreadsView(session: _session, onOpen: _openThread),
       ),
+      _Pane.friends when _session.friends != null => (
+        'Friends',
+        '',
+        FriendsView(session: _session, friends: _session.friends!),
+      ),
       _Pane.search => (
         'Search',
         'in $name',
@@ -1395,6 +1430,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onBack: isPhone ? _back : null,
           actions: [
             if (_pane == _Pane.streams && _hasWideHeader) _startButton(),
+            if (_pane == _Pane.friends)
+              TextButton.icon(
+                onPressed: () => unawaited(showAddFriends(context, _session)),
+                icon: const Icon(Icons.person_add_alt_outlined),
+                label: const Text('Add a friend'),
+              ),
           ],
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
@@ -1824,8 +1865,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInRequests: _pane == _Pane.requests,
       onSettings: () => _openServerSettings(isPhone: isPhone),
       onPeople: isPhone ? _showPeople : null,
-      above: _directSection(),
-      isElsewhere: _pane == _Pane.direct,
+      above: _privateSection(),
+      isElsewhere: _pane == _Pane.direct || _pane == _Pane.friends,
       showSelection: !isPhone,
     ),
   );
@@ -1855,6 +1896,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             (_shownShare == null || areViewersShown(widget.settings))) &&
         _shownStream == null &&
         _pane != _Pane.direct &&
+        _pane != _Pane.friends &&
         _pane != _Pane.settings &&
         _pane != _Pane.server &&
         peopleRoom >= PeopleSidebar.minWidth;
