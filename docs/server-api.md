@@ -10,7 +10,7 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles) or a [theme](#themes), or [testing the upload](#testing-the-upload).
+  [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -349,7 +349,8 @@ see it, in the account, the profile and the list of members:
 `owner_id`, `seq`, `screen_limits`, `recording_allowed`, `threads`, the caller's `permissions`, [`limits`](#limits-for-roles) and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_permission_parts` is `true` on servers that know the
-[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. `away` is the [away channel](#away-channel).
+[parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
+`has_pins`, for servers with pinned messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
@@ -427,6 +428,33 @@ People share looks for the app with everyone on a server.
   then one a minute.
 - No live event announces a change. Load the list when someone opens it.
 
+### Emoji
+
+A server can have emoji of its own, for messages and reactions there.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/emoji` | | Membership |
+| `POST /servers/{server}/emoji` | `name`, and `image` in base64 | `manage_emoji` |
+| `PATCH /servers/{server}/emoji/{emoji}` | `name` | `manage_emoji` |
+| `DELETE /servers/{server}/emoji/{emoji}` | | `manage_emoji` |
+| `GET /emoji/{emoji}` | | Membership in its server. Answers with the picture |
+
+- `GET` gives `emoji`, by name, and `max_bytes`, the space they can take together. Each has
+  `id`, `name`, `size` in bytes, `added_by` and `created_at`. `POST` answers with the new one.
+- **Names** have 2 to 32 letters from `a` to `z`, digits and `_`, with at least one letter. So
+  the time 10:30:15 never holds one. The server turns capitals into small letters. Two emoji
+  of a server can't have the same name, which answers `409`.
+- **Pictures** are PNGs like the moving kind of [profile picture](#profiles), and still ones
+  have the same 128 pixels on each side. They can have up to 500,000 bytes. The server checks
+  their parts and never decodes them. An app must check them too, because a server may not
+  have. The picture of an id never changes, so apps can keep it.
+- A server can have 1,000 emoji, and the host sets how much space they take. After that,
+  `POST` answers `409`.
+- **Removing** one erases its picture at once. Messages and reactions keep its name.
+- `emoji_changed` announces every change. Load the list again.
+- Servers from before this answer `404`.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
@@ -461,8 +489,11 @@ or name of a person.
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
+| `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `theme_removed` | None. Only when someone takes out another person's theme |
+| `emoji_added`, `emoji_removed` | `name` |
+| `emoji_renamed` | Changed: `name` |
 | `role_created` | `name`, `permissions`, and `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color`, `limits` |
@@ -532,7 +563,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound`, `poke`, `manage_emoji` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -560,12 +591,12 @@ it also covered has names of its own:
 | --- | --- | --- |
 | `manage_channels` | Name, topic, emoji and color | `make_channels`, `delete_channels`, `arrange_channels` (order, groups and spacers), `change_channel_sound` |
 | `manage_roles` | Making, changing and deleting roles | `give_roles`, `change_channel_permissions`, `explain_access` |
-| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites` |
+| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji` |
 | `ban_members` | Banning | `view_bans`, `undo_bans` |
 | `mute_members` | Muting in calls | `turn_off_join_sounds` |
 | `move_members` | Moving to another call | `take_out_members`, `join_full_channels` |
 | `share_screen` | Sharing in a call | `start_streams`, `share_sound` |
-| `manage_messages` | Deleting messages of others | `remove_reactions`, `remove_themes` |
+| `manage_messages` | Deleting messages of others | `remove_reactions`, `remove_themes`, `pin_messages` |
 | `attach_files` | Files in messages | `share_themes` |
 
 - The update to this version gave every part to whoever had the broad name, in roles, channels
@@ -842,7 +873,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
-| `PUT /messages/{message}/reactions` | `emoji`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
+| `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
+| `GET /channels/{channel}/pins` | | `view_channel` |
+| `PUT`, `DELETE /messages/{message}/pin` | | `pin_messages` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -862,6 +895,12 @@ time, because saying it only sometimes would give a hidden channel away.
 - **Text.** Up to 8,000 characters, stored as typed. The app does the formatting and
   must treat the text as untrusted.
 - **Mentions** are written `<@user id>`.
+- **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
+  each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
+  emoji never changes an old message. Only the first 50 different ones count, and a message
+  without any has no `emoji`. After an edit, a name keeps what it stood for as long as that
+  emoji exists. Show the picture outside of code and links, with the name that the emoji has now
+  for screen readers. Show `:name:` if the id is not in the list of the [server](#emoji).
 - **Threads.** A reply names the message that started the thread. Replies are not
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
   `last_reply_by` instead. To open the thread of a reply that search found, ask for the
@@ -891,11 +930,25 @@ time, because saying it only sometimes would give a hidden channel away.
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
   `mine` (whether the caller is one of them) and `people`, the first 10 to react with
   their `user_id` and `name`. `GET` gives the same list with everyone in it.
-  Only a single standard emoji is accepted, and a message holds up to 20 different ones.
+  Only a single standard emoji or one of the server is accepted, and a message holds up to 20
+  different ones.
   Taking back a reaction needs only `view_channel`. To remove someone else's, send their
   `user_id` with `reacted` set to false. A reaction arrives live as `message_updated`
   and leaves `edited_at` alone.
-- **Deleting** erases the text, files and reactions at once. A deleted message that still has replies
+  - For an emoji of the server, send its id as `custom_id`. In the answer, `emoji` is then its
+    name between colons, and `custom_id` says which one it is. An app that knows only
+    `emoji` can show that and send it back.
+  - If a message has reactions with two emoji of the same name, because one was removed, the
+    second is shown as `:name~2:`.
+  - A removed emoji can be taken back, but adding it answers `409`.
+- **Pins.** `PUT` pins a message to its channel and `DELETE` takes that back. Both answer with
+  the message, and repeating them changes nothing. `pinned` in a message says whether it is
+  pinned. `GET` lists the `pins` of a channel, the newest pin first, each with the `message`,
+  `pinned_by`, `pinned_by_name` and `pinned_at`. For a deleted account, the first two are as in
+  a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
+  pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
+  `edited_at` alone and makes nothing unread.
+- **Deleting** erases the text, files, reactions and pin at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1383,6 +1436,7 @@ start from now. The server then sends:
 | `member_joined`, `member_left` | `user_id` | Update the member list |
 | `member_updated` | `user_id` | They have a new display name, picture, join sound, status or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
+| `emoji_changed` | | Load the [emoji](#emoji) of the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
@@ -1617,7 +1671,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
-| Reactions added or removed by one person | 20, then 1 a second |
+| Reactions and pins added or removed by one person, together | 20, then 1 a second |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
@@ -1627,6 +1681,7 @@ nobody else, not even the person themselves:
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
+| Emoji added by one person | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
@@ -1656,6 +1711,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILE_MB` | Largest file, in MB. 100 unless set |
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
+| `NULL9_MAX_EMOJI_MB` | Space for the [emoji](#emoji) of each server, in MB. 50 unless set |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
