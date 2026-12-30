@@ -19,6 +19,7 @@ import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
+import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -33,6 +34,8 @@ class FakeNull9Api implements Null9Api {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+  @override
+  late final FakeGuestApi guests = FakeGuestApi(this);
 
   static const ann = Account(
     id: 'ann',

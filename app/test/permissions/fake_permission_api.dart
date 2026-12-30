@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/guests/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -387,4 +388,49 @@ class FakePermissionApi implements PermissionApi {
     String userId, {
     required String toChannelId,
   }) async => _save('move $userId from $channelId to $toChannelId');
+
+  final Map<String, List<GuestPass>> passes = {};
+
+  /// Whose app shows a guest as "Someone".
+  List<String> olderApps = const [];
+
+  /// When the next pass counts from.
+  DateTime Function() now = DateTime.now;
+
+  static const guestCode = 'AAAAAAAAAAAAAAAAAAAAAA';
+
+  @override
+  Future<List<GuestPass>> guestPasses(String channelId) async {
+    _note('passes $channelId');
+    return [...?passes[channelId]];
+  }
+
+  @override
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  }) async {
+    _save(
+      'make pass $channelId, $minutes minutes, $maxUses, '
+      '${maySpeak ? 'may speak' : 'listens'}',
+    );
+    final all = passes[channelId] ??= [];
+    final pass = GuestPass(
+      id: 'pass${all.length + 1}',
+      madeBy: _server.account.id,
+      expiresAt: now().add(Duration(minutes: minutes)),
+      maxUses: maxUses,
+      maySpeak: maySpeak,
+    );
+    all.add(pass);
+    return NewGuestPass(pass: pass, code: guestCode, olderApps: olderApps);
+  }
+
+  @override
+  Future<void> endGuestPass(String channelId, String passId) async {
+    _save('end pass $channelId $passId');
+    passes[channelId]?.removeWhere((pass) => pass.id == passId);
+  }
 }

@@ -42,6 +42,9 @@ typedef PersonCheck = ({
   String name,
   String username,
   String code,
+
+  /// Whether the app can know them again in later calls, which is not so for a guest.
+  bool canRemember,
 });
 
 /// Which devices in the call this person has compared the call code with, and who
@@ -54,6 +57,8 @@ class CodeChecks extends ChangeNotifier {
     required this.usernameOf,
     required this._known,
     required this._personCodeOf,
+    this._canRemember = _always,
+    this._guestNoteOf = _nothing,
   }) {
     _state.addListener(_onState);
     _known.addListener(notifyListeners);
@@ -66,6 +71,15 @@ class CodeChecks extends ChangeNotifier {
   final String? Function(String userId) usernameOf;
   final KnownDevices _known;
   final String? Function(CallPerson person) _personCodeOf;
+
+  /// Whether someone's device may be noted for later calls.
+  final bool Function(String userId) _canRemember;
+
+  /// What tells a guest apart, such as "guest of Ann". Null for everyone else.
+  final String? Function(String userId) _guestNoteOf;
+
+  static bool _always(String userId) => true;
+  static String? _nothing(String userId) => null;
 
   static const _newsFor = Duration(seconds: 10);
 
@@ -87,8 +101,8 @@ class CodeChecks extends ChangeNotifier {
     final parts = [
       for (final what in _News.values)
         if ([
-              for (final one in _news.values)
-                if (one.what == what) one.name,
+              for (final MapEntry(key: device, value: one) in _news.entries)
+                if (one.what == what) _nameNow(device) ?? one.name,
             ]
             case final names when names.isNotEmpty)
           what.about(names),
@@ -158,10 +172,20 @@ class CodeChecks extends ChangeNotifier {
     final isShared = _people.any(
       (other) => other.userId != person.userId && plain(other) == plain(person),
     );
-    return isShared
-        ? '${person.name.trim()} (@${usernameOf(person.userId) ?? person.userId})'
-        : person.name;
+    if (!isShared) return person.name;
+    final note =
+        _guestNoteOf(person.userId) ??
+        '@${usernameOf(person.userId) ?? person.userId}';
+    return '${person.name.trim()} ($note)';
   }
+
+  /// The name of a device that is still here. The server can say it after the keys did.
+  String? _nameNow(_Device device) => switch (_others
+      .where((person) => _device(person) == device)
+      .firstOrNull) {
+    final person? => personName(person),
+    null => null,
+  };
 
   /// The same, with a number when they have several devices here.
   String nameOf(CallPerson person) {
@@ -233,7 +257,8 @@ class CodeChecks extends ChangeNotifier {
     final now = _others.where((other) => _device(other) == device).firstOrNull;
     if (device == null || now == null || _code == null) return null;
     if (trustOf(now) == DeviceTrust.wrongPerson) return null;
-    final username = usernameOf(now.userId);
+    final canRemember = _canRemember(now.userId);
+    final username = usernameOf(now.userId) ?? (canRemember ? null : '');
     final code = _personCodeOf(now);
     if (username == null || code == null) return null;
     return (
@@ -242,6 +267,7 @@ class CodeChecks extends ChangeNotifier {
       name: now.name,
       username: username,
       code: code,
+      canRemember: canRemember,
     );
   }
 
@@ -251,7 +277,9 @@ class CodeChecks extends ChangeNotifier {
     final person = _others
         .where((other) => _device(other) == (seen.id, seen.deviceKey))
         .firstOrNull;
-    if (person == null || checkOf(person) != seen) return false;
+    if (person == null || !seen.canRemember || checkOf(person) != seen) {
+      return false;
+    }
     await _known.verify(
       userId: person.userId,
       deviceKey: seen.deviceKey,
@@ -372,7 +400,12 @@ class CodeChecks extends ChangeNotifier {
   }
 
   void _noteMet() {
-    unawaited(_known.saw(Set.of(_met)));
+    unawaited(
+      _known.saw({
+        for (final one in _met)
+          if (_canRemember(one.$1)) one,
+      }),
+    );
     _met.clear();
   }
 

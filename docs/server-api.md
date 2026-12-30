@@ -1799,7 +1799,7 @@ token, and these answer no member:
 | `POST /guest/leave` | | Ends their part. The use is not given back |
 
 - `look` answers `server_name`, `channel_name`, `made_by` (a display name), `expires_at`, `may_speak`,
-  `is_recorded` (whether someone [records](#recording) the call now) and what [`about`](#who-runs-the-server) has, without `needs_setup`.
+  `is_recorded` (whether someone [records](#recording) the call now), `is_someone_there` (whether a member is in the call) and what [`about`](#who-runs-the-server) has, without `needs_setup`.
   Ask again while the page is open, and at most every few seconds.
 - A wrong code, one that was used up and one that has ended all answer `403` with `guest_pass_not_valid`.
 - `join` answers `409` with `nobody_there` while no member is in the call, `too_many_guests` when 10

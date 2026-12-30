@@ -1592,4 +1592,118 @@ void main() {
       expect(await api.serverSoundPacks('s1'), isNull);
     });
   });
+
+  group('guests', () {
+    const ends = '2026-12-30T22:20:00Z';
+    final endsAt = DateTime.utc(2026, 12, 30, 22, 20);
+
+    test('makes, lists and ends passes', () async {
+      const pass = {
+        'id': 'p1',
+        'made_by': 'u1',
+        'expires_at': ends,
+        'max_uses': 3,
+        'uses': 1,
+        'may_speak': false,
+        'guests': [
+          {'user_id': 'g1', 'name': 'Gus'},
+        ],
+      };
+      answer = (request, _) => reply(request, 201, {
+        ...pass,
+        'code': 'the-code',
+        'older_apps': ['u2'],
+      });
+      final made = await api.permissions.makeGuestPass(
+        'c1',
+        minutes: 240,
+        maxUses: 3,
+        maySpeak: false,
+      );
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, endsWith('/channels/c1/guest-passes'));
+      expect(requests.last.$3, {
+        'expires_in_minutes': 240,
+        'max_uses': 3,
+        'may_speak': false,
+      });
+      expect(made.code, 'the-code');
+      expect(made.olderApps, ['u2']);
+
+      answer = (request, _) => reply(request, 200, [pass]);
+      final listed = (await api.permissions.guestPasses('c1')).single;
+      expect(listed.expiresAt.toUtc(), endsAt);
+      expect((listed.uses, listed.maxUses, listed.maySpeak), (1, 3, false));
+      expect(listed.guests, [(id: 'g1', name: 'Gus')]);
+
+      answer = (request, _) => reply(request, 204);
+      await api.permissions.endGuestPass('c1', 'p1');
+      expect(requests.last.$1, 'DELETE');
+      expect(requests.last.$2, endsWith('/channels/c1/guest-passes/p1'));
+    });
+
+    test('looks at a pass and joins with it', () async {
+      answer = (request, _) => reply(request, 200, {
+        'server_name': 'nullHybrid',
+        'channel_name': 'Lounge',
+        'made_by': 'Ann',
+        'expires_at': ends,
+        'may_speak': true,
+        'is_recorded': true,
+        'is_someone_there': false,
+        'host_name': 'Jo Example',
+        'youngest_age': 16,
+      });
+      final offer = await api.guests.look('the-code');
+      expect(requests.last.$2, endsWith('/guest/look'));
+      expect(requests.last.$3, {'code': 'the-code'});
+      expect((offer.serverName, offer.channelName), ('nullHybrid', 'Lounge'));
+      expect((offer.isRecorded, offer.isSomeoneThere), (true, false));
+      expect((offer.host.name, offer.host.youngestAge), ('Jo Example', 16));
+
+      answer = (request, _) => reply(request, 201, {
+        'token': 't',
+        'user_id': 'g1',
+        'session_id': 's1',
+        'channel_id': 'c1',
+        'expires_at': ends,
+      });
+      final entry = await api.guests.join('the-code', 'Gus');
+      expect(requests.last.$3, {'code': 'the-code', 'name': 'Gus'});
+      expect((entry.token, entry.userId, entry.sessionId), ('t', 'g1', 's1'));
+      expect(entry.expiresAt.toUtc(), endsAt);
+
+      api.token = entry.token;
+      answer = (request, _) => reply(request, 200, {
+        'url': 'wss://calls',
+        'room': 'c1',
+        'token': 'x',
+      });
+      expect((await api.guests.call()).url, 'wss://calls');
+      expect(requests.last.$4, 'Bearer t');
+      answer = (request, _) => reply(request, 204);
+      await api.guests.leave();
+      expect(requests.last.$2, endsWith('/guest/leave'));
+    });
+
+    test('tells apart why a guest can not come in', () async {
+      for (final (code, problem) in [
+        ('guest_pass_not_valid', ApiProblem.passNotValid),
+        ('guests_off', ApiProblem.guestsOff),
+        ('nobody_there', ApiProblem.nobodyThere),
+        ('too_many_guests', ApiProblem.tooManyGuests),
+        ('name_in_use', ApiProblem.nameInUse),
+      ]) {
+        answer = (request, _) => reply(request, 409, {
+          'error': {'code': code, 'message': 'No.'},
+        });
+        await expectLater(
+          api.guests.join('c', 'Gus'),
+          throwsA(
+            isA<ApiException>().having((e) => e.problem, 'problem', problem),
+          ),
+        );
+      }
+    });
+  });
 }

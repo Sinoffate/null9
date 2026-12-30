@@ -15,6 +15,8 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
+import '../guests/guest_visit.dart';
+import '../guests/models.dart';
 import '../hotkeys/hotkeys.dart';
 import '../plex/plex_account.dart';
 import '../requests/seerr_accounts.dart';
@@ -56,6 +58,9 @@ class AppModel extends ChangeNotifier {
     this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
+    this.connectGuest = _noGuests,
+    this.guestStore,
+    this.now = DateTime.now,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
@@ -120,6 +125,17 @@ class AppModel extends ChangeNotifier {
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
 
+  /// The same for the live connection of a guest.
+  final Future<LiveSocket> Function(ServerAddress address, String token)
+  connectGuest;
+
+  static Future<LiveSocket> _noGuests(ServerAddress address, String token) =>
+      Future.error(ApiException.offline);
+
+  /// Keeps the pass that this person is a guest with. Null keeps it in memory only.
+  final SecretStore? guestStore;
+  final DateTime Function() now;
+
   /// What this device keeps, some of it about people.
   final Settings settings;
 
@@ -142,6 +158,7 @@ class AppModel extends ChangeNotifier {
 
   /// Opens the session from last time, if there is one.
   Future<void> start() async {
+    unawaited(_findVisit());
     try {
       final saved = await store.load();
       if (saved != null) {
@@ -153,6 +170,75 @@ class AppModel extends ChangeNotifier {
       // Signing in explains what is missing.
     }
     isStarting = false;
+    notifyListeners();
+  }
+
+  /// The pass that this person is a guest with, or was until a moment ago.
+  GuestVisit? visit;
+
+  /// A pass that they look at, and have not used yet.
+  GuestVisit? newVisit;
+
+  /// What the page for guests shows. Null if there is nothing.
+  GuestVisit? get shownVisit => newVisit ?? visit;
+
+  late final _visitTools = VisitTools(
+    makeApi: makeApi,
+    connect: connectGuest,
+    voice: voice,
+    store: guestStore,
+    makeRoom: _makeRoom,
+    now: now,
+  );
+
+  /// Shows the pass that [link] is for. The person says whether to contact the server.
+  void openGuestLink(GuestLink link) {
+    for (final open in [?newVisit, ?visit]) {
+      if (open.link == link && !open.isOver) return;
+    }
+    newVisit?.dispose();
+    newVisit = GuestVisit(link, _visitTools)..addListener(_onVisit);
+    notifyListeners();
+  }
+
+  /// Leaves the call of this device, and what it streams, for that of [newVisit].
+  Future<void> _makeRoom() async {
+    if (newVisit case final next? when next.stay != null) {
+      final old = visit;
+      visit = next;
+      newVisit = null;
+      await old?.leave();
+      old?.dispose();
+    }
+    if (voice.calls.streaming.state.value.isOn) {
+      await voice.calls.streaming.stop();
+    }
+    await session?.leaveCall();
+  }
+
+  Future<void> _findVisit() async {
+    final found = await GuestVisit.lastOne(_visitTools);
+    if (found == null || visit != null) return;
+    visit = found..addListener(_onVisit);
+    notifyListeners();
+  }
+
+  bool _wasElsewhere = false;
+
+  void _onVisit() {
+    final isElsewhere = visit?.holdsCall ?? false;
+    // The call of a guest took it.
+    if (_wasElsewhere && !isElsewhere) session?.takeWatching();
+    _wasElsewhere = isElsewhere;
+    notifyListeners();
+  }
+
+  /// Puts away what [shownVisit] shows. Whoever is still a guest leaves.
+  void closeVisit() {
+    final closing = shownVisit;
+    if (closing == null) return;
+    closing == newVisit ? newVisit = null : visit = null;
+    closing.dispose();
     notifyListeners();
   }
 
@@ -255,6 +341,7 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      isCallElsewhere: () => visit?.holdsCall ?? false,
       games: games,
       makeDirect: makeDirect,
       idleness: switch (idleTime) {
@@ -385,6 +472,8 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    newVisit?.dispose();
+    visit?.dispose();
     session?.dispose();
     gameSwitcher?.dispose();
     streamerMode.dispose();

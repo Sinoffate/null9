@@ -41,6 +41,10 @@ class SystemSecret implements SecretStore {
   SystemSecret.seerr(Settings settings)
     : this(settings, const SystemKeyEntry('seerr'), note: 'seerr.saved');
 
+  /// The pass that this person is a guest with, until it ends.
+  SystemSecret.guest(Settings settings)
+    : this(settings, const SystemKeyEntry('guest'), note: 'guest.saved');
+
   final Settings _settings;
   final SystemKeyEntry _entry;
   final String _note;

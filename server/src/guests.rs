@@ -713,6 +713,8 @@ pub struct Offer {
     may_speak: bool,
     /// Whether someone in the call records it at this moment.
     is_recorded: bool,
+    /// Whether a member is in the call. Nobody can join before that.
+    is_someone_there: bool,
     #[serde(flatten)]
     about: About,
 }
@@ -766,6 +768,7 @@ pub async fn look(
     .fetch_optional(&mut *db)
     .await?
     .ok_or(INVALID)?;
+    let is_someone_there = is_someone_there(&app, &mut db, pass.channel_id).await?;
     let recording = app.keys.recordings.people();
     Ok(Json(Offer {
         server_name,
@@ -773,9 +776,16 @@ pub async fn look(
         made_by,
         expires_at: pass.expires_at,
         may_speak: pass.may_speak,
+        is_someone_there,
         is_recorded: recording.iter().any(|(channel_id, _)| *channel_id == pass.channel_id),
         about: app.config.about.clone(),
     }))
+}
+
+/// Whether a member is in the call of a channel.
+async fn is_someone_there(app: &App, db: &mut PgConnection, channel_id: Uuid) -> Result<bool> {
+    let here = app.talking.devices().into_iter().filter(|device| device.0 == channel_id);
+    Ok(!with_members(db, here).await?.is_empty())
 }
 
 #[derive(Deserialize)]
@@ -812,8 +822,7 @@ pub async fn join(
     let pass = find_open(&app, &mut tx, &body.code).await?;
     let name = text::name("The name", &body.name, NAME_CHARS)?;
     require_new_name(&mut tx, server_id, &name).await?;
-    let here = app.talking.devices().into_iter().filter(|device| device.0 == pass.channel_id);
-    if with_members(&mut tx, here).await?.is_empty() {
+    if !is_someone_there(&app, &mut tx, pass.channel_id).await? {
         return Err(Error::Refused(
             StatusCode::CONFLICT,
             "nobody_there",

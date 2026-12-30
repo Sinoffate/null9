@@ -297,7 +297,7 @@ async fn a_guest_sees_where_they_go_before_giving_a_name(db: PgPool) {
         json!({
             "server_name": "Test", "channel_name": offer["channel_name"], "made_by": "ann",
             "expires_at": pass["expires_at"], "may_speak": false,
-            "is_recorded": false, "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16,
+            "is_recorded": false, "is_someone_there": true, "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16,
             "privacy_url": null,
         })
     );
@@ -796,6 +796,8 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     // Nobody new comes in meanwhile.
     let refused = join(&s.server, &later, "Tav").await.ok(409);
     assert_eq!(refused["error"]["code"], "nobody_there");
+    let offer = s.server.anyone().post("/guest/look", json!({ "code": later })).await.ok(200);
+    assert_eq!(offer["is_someone_there"], false);
     // Someone who comes back stops the clock.
     s.room(&[&of_gus]);
     s.look_around().await;
@@ -880,6 +882,7 @@ async fn a_guest_sees_the_recording_sign_before_any_keys(db: PgPool) {
     let code = s.code().await;
     let offer = s.server.anyone().post("/guest/look", json!({ "code": code })).await.ok(200);
     assert_eq!(offer["is_recorded"], true);
+    assert_eq!(offer["is_someone_there"], true);
     let gus = s.guest(&code, "Gus").await;
     s.room(&[&gus.device(microphone())]);
     let mut phone = Phone::on(gus.identity.clone(), gus.live().await, &s.lounge);

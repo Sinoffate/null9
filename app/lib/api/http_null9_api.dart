@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../friends/friends.dart';
+import '../guests/http_guest_api.dart';
+import '../guests/models.dart';
 import '../call/voice_sound.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
@@ -44,6 +46,12 @@ class HttpNull9Api implements Null9Api {
 
   @override
   late final PermissionApi permissions = HttpPermissionApi(_ask);
+
+  @override
+  late final GuestApi guests = HttpGuestApi(
+    _ask,
+    (path) => _readAll(path, maxPictureBytes),
+  );
 
   @override
   void Function()? onSignedOut;
@@ -169,6 +177,11 @@ class HttpNull9Api implements Null9Api {
           'security_key_wrong' => ApiProblem.keyWrong,
           'certificate_wrong' => ApiProblem.cardWrong,
           'unavailable' => ApiProblem.notReady,
+          'guest_pass_not_valid' => ApiProblem.passNotValid,
+          'guests_off' => ApiProblem.guestsOff,
+          'nobody_there' => ApiProblem.nobodyThere,
+          'too_many_guests' => ApiProblem.tooManyGuests,
+          'name_in_use' => ApiProblem.nameInUse,
           _ => ApiProblem.refused,
         },
         message,

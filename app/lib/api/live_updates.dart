@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../guests/models.dart';
 import '../health/machine_health.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
@@ -27,6 +28,10 @@ abstract interface class LiveSocket {
 Future<LiveSocket> connectLive(ServerAddress address, String token) =>
     // Notices a connection that died without a word.
     _connect(address.live, token, pingEvery: const Duration(seconds: 25));
+
+/// The same for a guest, whose connection carries only what is about their call.
+Future<LiveSocket> connectGuest(ServerAddress address, String token) =>
+    _connect(address.liveGuest, token, pingEvery: const Duration(seconds: 25));
 
 /// The same for the connection that only carries notifications. It sends nothing by
 /// itself, because that would keep a phone awake.
@@ -136,6 +141,15 @@ sealed class LiveUpdate {
           userId: GameActivity.fromJson(activity as Json),
       },
       idle: {for (final id in json['idle'] as List? ?? const []) id as String},
+      guests: {
+        for (final MapEntry(key: channelId, value: guests)
+            in (json['guests'] as Json? ?? const {}).entries)
+          channelId: {
+            for (final MapEntry(key: id, value: guest)
+                in (guests as Json).entries)
+              id: Guest.fromJson(guest as Json),
+          },
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -204,6 +218,7 @@ class LivePresence extends LiveUpdate {
     this.streams = const {},
     this.activities = const {},
     this.idle = const {},
+    this.guests = const {},
   });
 
   final String serverId;
@@ -218,6 +233,9 @@ class LivePresence extends LiveUpdate {
 
   /// Those who use none of their devices, and want others to know.
   final Set<String> idle;
+
+  /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
+  final Map<String, Map<String, Guest>> guests;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -467,7 +485,15 @@ class LiveUpdates {
       final socket = await connect();
       if (attempt != _attempt) return socket.close();
       _socket = socket;
-      socket.send(jsonEncode({'type': 'resume', 'cursors': cursors()}));
+      socket.send(
+        jsonEncode({
+          'type': 'resume',
+          'cursors': cursors(),
+          // This app shows whose guest someone is. Whoever makes a pass is told of those that
+          // don't.
+          'knows_guests': true,
+        }),
+      );
       var isBroken = false;
       await for (final text in socket.messages) {
         if (attempt != _attempt) return;

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../files/file_source.dart';
+import '../guests/models.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -22,6 +23,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+
+  /// What a guest may ask, with [token] for the one that they got for their pass.
+  GuestApi get guests;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -398,6 +402,20 @@ enum ApiProblem {
 
   /// The server can't answer yet, such as right after it started.
   notReady,
+  /// The code of a guest pass is wrong, or the pass was used up or has ended.
+  passNotValid,
+
+  /// Whoever runs the server lets no guests in.
+  guestsOff,
+
+  /// A guest can't come in, because no member is in the call.
+  nobodyThere,
+
+  /// The call has as many guests as it can have.
+  tooManyGuests,
+
+  /// The name that a guest typed looks like that of someone there.
+  nameInUse,
 
   /// Anything else that the server refused or could not do.
   refused,
