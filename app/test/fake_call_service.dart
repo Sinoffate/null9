@@ -15,6 +15,8 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 
+import 'fake_cameras.dart';
+
 /// Remembers what the person asked for, and shows what a test says.
 class FakeWatching implements Watching {
   @override
@@ -162,6 +164,8 @@ class FakeCallService implements CallService {
 
   @override
   final FakeStreaming streaming = FakeStreaming();
+  @override
+  final FakeCameras cameras = FakeCameras();
 
   @override
   final FakeViewerVoice viewerVoice = FakeViewerVoice();

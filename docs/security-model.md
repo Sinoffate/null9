@@ -5,17 +5,18 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 
 | Data | Protection | Can the server read it? |
 | --- | --- | --- |
-| Voice, video, screen sharing | End-to-end encrypted | No |
+| Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md), as in [direct messages](direct-messages.md)) | End-to-end encrypted | No, but it knows who writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
 | Public keys of certificates, for [two-factor sign-in](#certificates-on-smart-cards) | As they are. They can only check a signature | Yes |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
-| Who is in a call, who speaks, and when | Encrypted in transit | Yes |
+| Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
@@ -113,6 +114,25 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Emoji of a server
+
+Everyone who reads a channel loads the emoji in it, so they follow the rules for profile
+pictures.
+
+- The app draws the file that someone picks again as a small PNG, still or moving. The server
+  takes only that kind, checks its outline and never decodes it. The app checks what it
+  receives in the same way before decoding it.
+- Only members of a server can load its emoji. A message or a reaction can name only those of
+  its own server, so nobody can learn what another server has.
+- Adding, renaming and removing them takes a permission of its own, and goes in the log.
+- Removing one erases its picture at once. Its name stays in old messages and reactions, and
+  a new emoji with the same name does not take its place there.
+- The host sets how much space they take, so nobody with the permission can fill the disk.
+- Deleting an account erases the emoji that the person added, as it does the themes they
+  shared.
+- They hold still for people who turned off moving pictures, or whose system asks for less
+  motion.
 
 ## Join sounds
 
@@ -238,6 +258,20 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   The key for stable versions is offline. The one for test versions is at GitHub, so breaking
   into our GitHub account would be enough there. A host has to choose test versions on the
   machine, and is told this.
+
+## Cameras
+
+The picture of a camera is encrypted with [a key of its own](call-keys.md#cameras), which only
+the people in the call have. Nobody who runs a server can see it.
+
+- **What the server can see:** who has a camera on and when, in which sizes and how fast it is
+  sent, how much data that takes, and whose app receives it. How much data a picture needs says
+  something about how much moves in it.
+- **Only the person can turn their camera on.** They see their own picture first, and nothing of
+  it is sent until they say so. No server and no moderator can turn it on, or on again. The
+  server can end it, and does when they lose the permission.
+- **Everyone in the call who receives a picture can keep it,** with any program that films a
+  screen. The app promises nothing about that.
 
 ## Choosing what to share
 
