@@ -1,5 +1,7 @@
 # Chat, new people and hosting
 
+Ten later picks are in [a second plan](host-and-tools.md).
+
 Twenty-two features that the project owner picked on 30 December 2026. The owner approved this plan the
 same day. **Nothing of it is built yet.** Work starts on everything that
 doesn't have to wait, as the owner asked, and the order decides what is reviewed and released first. The rest gets its
@@ -67,11 +69,11 @@ opening each channel.
 - **Joining a voice channel** always takes a second press, so that no microphone opens by accident.
 - **On Android** the same box opens from the search button.
 - **Only the app changes.** The names are on the device already, so nothing is sent while typing.
-- **Left out:** running commands from the box, and searching messages. The search does that.
+- **Left out:** running commands from the box, and searching messages in the box itself. Its last line opens the search with the same words.
 
 ### Times in everyone's own time zone
 
-- **What it does:** a clock button in the message box, or `/time`, picks a day and a time. Everyone reads it in
+- **What it does:** "Add a time" in the plus menu of the message box, or `/time`, picks a day and a time. Everyone reads it in
   their own time zone, with "in 3 hours" beside it. Hovering or holding shows the full date.
 - **How it is sent:** as text that says the time with its zone, plus the exact moment for the app. So an
   older app still shows "30 December, 18:00 UTC". The exact form is chosen in the issue, with a test in the
@@ -98,7 +100,7 @@ opening each channel.
   as seen. "All seen" clears the page.
 - **Newest first, grouped by channel.** It never sorts by importance.
 - **Muted channels** still list mentions of you, but nothing else.
-- **Ticking off here** marks only that entry. The channel stays unread until it is opened.
+- **Ticking off here** marks only that entry. The channel stays unread until it is opened. An entry also goes once its message was read in the channel.
 - **Unread private messages** are a line of their own, filled in by the app.
 - **What the server keeps:** which entries someone ticked off, until the message is deleted or 30 days have passed. The page goes back 30 days.
 - **Later:** tasks given to you, and events you have not answered.
@@ -116,7 +118,7 @@ opening each channel.
 
 ### Spoilers
 
-- **What it does:** a button hides selected text, or a picture before it is sent. Others see a gray bar or a gray picture, and press it to look.
+- **What it does:** "Spoiler" in the plus menu hides selected text, or a picture before it is sent. Others see a gray bar or a gray picture, and press it to look.
   It hides again when they leave the channel.
 - **In text** it is written `||like this||`, which many people know from Discord.
 - **It stays hidden everywhere else too:** in notifications, search results, pins, replies, Catch up and Read messages to me. A hidden picture
@@ -222,7 +224,7 @@ opening each channel.
 | From | How | What the person does |
 | --- | --- | --- |
 | **Discord** | A [server template](https://docs.discord.com/developers/resources/guild-template), which Discord makes itself. It holds roles, channels, topics and permissions, and no people or messages | Someone who manages the server makes the template in Discord, and pastes its link |
-| **TeamSpeak** | Its query interface. Servers [from 3.13 on](https://cp.nas.segfault.party/sam/server/opt/teamspeak/doc/webquery.md) have it over HTTP unless turned off, and [TeamSpeak 6](https://www.mintlify.com/teamspeak/teamspeak6-server/server-query/overview) over HTTP, HTTPS and SSH | Someone who runs the server enters its address and a key. The app warns before sending a key without encryption to another network |
+| **TeamSpeak** | Its query interface. Servers [from 3.13 on](https://cp.nas.segfault.party/sam/server/opt/teamspeak/doc/webquery.md) have it over HTTP unless turned off, and [TeamSpeak 6](https://www.mintlify.com/teamspeak/teamspeak6-server/server-query/overview) over HTTP, HTTPS and SSH | Someone who runs the server enters its address and a key. Without encryption, the app sends the key only within the home network. It keeps the key in no log, and forgets it once the preview is there |
 
 - **TeamSpeak's deeper trees** have no match, because Null9 has one level of groups. The preview shows how they are flattened. Its spacers become Null9's
   spacers.
@@ -309,6 +311,7 @@ opening each channel.
 - **The message stays,** and says "This file was cleared to save space". Pinned files are left out unless you tick them.
 - **Each clearing is in the log,** with who did it, how many files and how much space, without their names.
 - **Files in private messages** only count in the total. They [leave the server by themselves](https://github.com/Sinoffate/null9/pull/516).
+- **Reported files:** the copy that a [report](https://github.com/Sinoffate/null9/pull/533) holds stays. The page doesn't tell moderators that there is one, and only the host's total counts it.
 - **It never clears by itself.** A [limit on how long things are kept](https://github.com/Sinoffate/null9/issues/172) does that, if the host sets one.
 
 ### A spare server
