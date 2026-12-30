@@ -37,6 +37,8 @@ pub struct News {
     /// Who did it.
     user_id: Uuid,
     user_name: String,
+    /// Nobody else can take this one, unlike the name.
+    username: String,
     /// May be empty.
     message: String,
 }
@@ -67,10 +69,10 @@ pub async fn send(
     // Fails with "not found" for someone who is not in this server.
     Access::load(&mut db, server_id, user_id).await?;
     app.limits.poke(caller.user_id, user_id)?;
-    let (accepts, is_blocked, user_name): (bool, bool, String) = sqlx::query_as(
+    let (accepts, is_blocked, user_name, username): (bool, bool, String, String) = sqlx::query_as(
         "SELECT target.accepts_pokes, EXISTS (
              SELECT FROM whisper_blocks WHERE user_id = $1 AND blocked_id = $2),
-             caller.display_name
+             caller.display_name, caller.username
          FROM users target, users caller WHERE target.id = $1 AND caller.id = $2",
     )
     .bind(user_id)
@@ -86,7 +88,8 @@ pub async fn send(
     }
     // Nobody is told that they are blocked.
     if !is_blocked {
-        let news = Arc::new(News { server_id, user_id: caller.user_id, user_name, message });
+        let news =
+            Arc::new(News { server_id, user_id: caller.user_id, user_name, username, message });
         // Fails only when nobody is connected any more.
         let _ = app.pokes.send(Poke { to: user_id, news });
     }

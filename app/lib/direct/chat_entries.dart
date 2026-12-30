@@ -279,13 +279,18 @@ class _ChatMessageState extends State<ChatMessage> {
     super.dispose();
   }
 
-  void _react(String emoji, {required bool reacted}) => unawaited(
-    tryDirect(context, () => _chat.react(_message, emoji, reacted: reacted)),
-  );
+  /// The emoji of a server mean nothing here, so there is never a [customId].
+  void _react(String emoji, {required bool reacted, String? customId}) =>
+      unawaited(
+        tryDirect(
+          context,
+          () => _chat.react(_message, emoji, reacted: reacted),
+        ),
+      );
 
   Future<void> _addReaction() async {
-    final emoji = await chooseEmoji(context);
-    if (emoji != null && mounted) _react(emoji, reacted: true);
+    final chosen = await chooseEmoji(context);
+    if (chosen != null && mounted) _react(chosen.emoji, reacted: true);
   }
 
   void _showReactions() => unawaited(
