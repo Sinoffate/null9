@@ -14,7 +14,7 @@ use crate::{
 #[sqlx::test(migrations = false)]
 async fn the_update_follows_who_may_share_a_screen(db: PgPool) {
     let (before, after): (Vec<_>, Vec<_>) =
-        null9_server::MIGRATOR.iter().filter(|m| m.version <= 32).partition(|m| m.version < 32);
+        null9_server::MIGRATOR.iter().filter(|m| m.version <= 35).partition(|m| m.version < 35);
     for migration in before {
         raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
     }
@@ -47,7 +47,7 @@ async fn the_update_follows_who_may_share_a_screen(db: PgPool) {
     .fetch_all(&db)
     .await
     .unwrap();
-    let camera = 1 << 45;
+    let camera = 1 << 47;
     let expected = [
         ("shares".into(), 4096 | 1024 | camera, 2048, 4096 | camera),
         ("talks".into(), 2048, 4096 | camera, 2048),

@@ -1,10 +1,10 @@
--- Cameras (45) are a new permission. At first it goes to whoever may share a screen (12), so a
+-- Cameras (47) are a new permission. At first it goes to whoever may share a screen (12), so a
 -- channel that lets nobody show pictures stays that way.
-UPDATE roles SET permissions = permissions | (1::bigint << 45)
+UPDATE roles SET permissions = permissions | (1::bigint << 47)
     WHERE permissions & (1::bigint << 12) <> 0;
 UPDATE overrides SET
-    allow = allow | CASE WHEN allow & (1::bigint << 12) <> 0 THEN 1::bigint << 45 ELSE 0 END,
-    deny = deny | CASE WHEN deny & (1::bigint << 12) <> 0 THEN 1::bigint << 45 ELSE 0 END
+    allow = allow | CASE WHEN allow & (1::bigint << 12) <> 0 THEN 1::bigint << 47 ELSE 0 END,
+    deny = deny | CASE WHEN deny & (1::bigint << 12) <> 0 THEN 1::bigint << 47 ELSE 0 END
     WHERE (allow | deny) & (1::bigint << 12) <> 0;
 
 -- How many cameras may be on in one call, and the height of their pictures. The media server
