@@ -44,4 +44,6 @@ For the decoder:
   `depot_tools`, which is always the newest.
 - Since 2026-12-29 the build also puts in a newer Opus than WebRTC's, from Chromium's own copy.
   When Opus fixes a security hole, we have to notice it ourselves until WebRTC catches up.
+- Since 2026-12-30 a patch also puts two steps of ours around the encryption, because encrypted
+  AV1 gives no picture without them. They know no key and leave the encryption itself as it is.
 - If `libwebrtc` gets an opening like this one, we can go back to its ready-made files.

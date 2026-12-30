@@ -114,10 +114,12 @@ class Session extends ChangeNotifier {
     this.asksAboutLists = false,
     bool Function()? sharesTyping,
     bool Function()? triesNext,
+    bool Function()? triesLater,
     this.games,
     Idleness? idleness,
     SecretStore? deviceKey,
-  }) : _triesNext = triesNext ?? (() => false) {
+  }) : _triesNext = triesNext ?? (() => false),
+       _triesLater = triesLater ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
         for (final members in _members.values)
@@ -191,6 +193,11 @@ class Session extends ChangeNotifier {
 
   /// Whether the person sees what is coming in the next release. See `Settings.triesNext`.
   bool get triesNext => _triesNext();
+
+  final bool Function() _triesLater;
+
+  /// Whether the person sees what comes after that. See `Settings.triesLater`.
+  bool get triesLater => _triesLater();
 
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
@@ -1142,6 +1149,9 @@ class Session extends ChangeNotifier {
 
   /// What someone on the server on screen plays, if they want others to know.
   GameActivity? activityOf(String userId) => _activities[_serverId]?[userId];
+
+  /// The Seerr of the server on screen, once the person sees what comes with 0.5.0.
+  String? get seerrAddress => triesNext ? server?.seerrAddress : null;
 
   /// Whether the person sees and sets statuses. The server may be too old for them.
   bool get showsStatuses => triesNext && account.hasStatuses;

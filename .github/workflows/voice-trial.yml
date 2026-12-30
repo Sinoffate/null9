@@ -1,0 +1,68 @@
+name: Voice trial
+
+on:
+  pull_request:
+    paths: ["tests/voices/**", ".github/workflows/voice-trial.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/voices/**", ".github/workflows/voice-trial.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    # On Linux the comparison itself is run by hand, so this checks the tool only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tests/voices
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.txt
+      - name: Run the unit tests
+        run: .venv/bin/python -m unittest
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: tests/voices
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv\Scripts\pip install --require-hashes -r requirements.txt
+          if ($LASTEXITCODE) { exit 1 }
+          .venv\Scripts\python -m voicebench --download
+      # The firewall refuses every connection of the program that makes the speech. Blocking
+      # the whole machine would cut off GitHub's own runner. Each voice first checks that it
+      # really can't get out.
+      - name: Compare the voices without a network
+        timeout-minutes: 12
+        run: |
+          $programs = @((Resolve-Path .venv\Scripts\python.exe).Path, (.venv\Scripts\python -c "import sys; print(sys._base_executable)"))
+          Set-NetFirewallProfile -All -Enabled True
+          foreach ($program in $programs) {
+            New-NetFirewallRule -DisplayName "Voice trial" -Direction Outbound -Program $program -Action Block | Out-Null
+          }
+          .venv\Scripts\python -u -m voicebench
+          if ($LASTEXITCODE) { exit 1 }
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voice-samples-windows
+          path: tests/voices/samples/*.wav
+          if-no-files-found: error
+          retention-days: 90

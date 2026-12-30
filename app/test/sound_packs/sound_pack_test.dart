@@ -36,8 +36,8 @@ List<int> withSound(String name, Object? sound) =>
 
 Matcher refuses([String words = '']) => throwsA(
   isA<SoundPackException>().having(
-    (e) => e.message,
-    'message',
+    (e) => '${e.title} ${e.message}',
+    'words',
     contains(words),
   ),
 );
@@ -94,6 +94,17 @@ void main() {
     expect(strengthOf(pack.sounds[Tone.mute]!), closeTo(0.2, 0.01));
     expect(pack.sounds[Tone.unmute], soft);
 
+    // Reading it again changes nothing more, or nobody could tell that they use it already.
+    expect(pack.quieted, {Tone.mute});
+    for (var pitch = 200; pitch < 2000; pitch += 37) {
+      final once = SoundPack('x', {
+        Tone.mute: beep(pitch: pitch.toDouble(), loudness: 0.9),
+      });
+      final twice = SoundPack('x', once.sounds);
+      expect(twice.quieted, isEmpty);
+      expect(twice.ids, once.ids);
+    }
+
     // Also when it comes from someone whose app did not do that.
     final bytes = ByteData(loud.lengthInBytes);
     for (final (i, sample) in loud.indexed) {
@@ -119,6 +130,11 @@ void main() {
         expect(() => SoundPack('x', {tone: nothing}), refuses('too quiet'));
       }
     }
+    // It would come after the next sound, or after someone spoke.
+    final late = Int16List.fromList([...Int16List(toneRate ~/ 2), ...beep()]);
+    expect(() => SoundPack('x', {Tone.mute: late}), refuses('too quiet'));
+    final soon = Int16List.fromList([...Int16List(toneRate ~/ 5), ...beep()]);
+    expect(SoundPack('x', {Tone.mute: soon}).sounds, hasLength(1));
     // Someone can turn these off anyway.
     expect(SoundPack('x', {Tone.join: still}).sounds, hasLength(1));
   });
@@ -136,7 +152,10 @@ void main() {
     final pack = SoundPack('x', {
       for (final tone in Tone.values) tone: beep(seconds: 3),
     });
-    expect(() => writeSoundPack(pack), refuses('too long together'));
+    expect(
+      () => writeSoundPack(pack),
+      refuses('about 7 seconds Yours last 24. '),
+    );
     expect(() => SoundPack('x', {Tone.join: beep(seconds: 3.1)}), refuses());
   });
 
@@ -145,7 +164,8 @@ void main() {
     expect(mayBeSoundPack(name: 'a.null9theme', size: 10), isFalse);
     expect(mayBeSoundPack(name: 'a.null9sounds', size: 1000001), isFalse);
     final attached = soundPackAttachment(
-      SoundPack('Zoë’s bells', {Tone.mute: beep()}),
+      'Zoë’s bells',
+      writeSoundPack(SoundPack('Zoë’s bells', {Tone.mute: beep()})),
     );
     expect(attached.name, 'zo-s-bells.null9sounds');
   });
@@ -173,6 +193,18 @@ void main() {
       expect(after[Tone.arrive], const ToneChoice());
     });
 
+    test('says when there is no room for the sounds', () async {
+      final folder = Directory.systemTemp.createTempSync('null9_packs');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      // Nothing can be written below a file.
+      final file = File('${folder.path}/file')..createSync();
+      final full = OwnSounds(() async => Directory(file.path));
+      await expectLater(
+        choicesFor(SoundPack('Frogs', {Tone.mute: beep()}), {}, full),
+        refuses('disk may be full'),
+      );
+    });
+
     test('undo has the files from before', () async {
       final mine = await own.keep(beep(pitch: 700), 'Mine.wav');
       final before = {Tone.mute: ToneChoice(file: mine)};
@@ -182,11 +214,13 @@ void main() {
 
     test('shares what differs from the original sounds', () async {
       final mine = await own.keep(beep(), 'Mine.wav');
-      final pack = await packOf('Mix', {
+      final file = await packOf('Mix', {
         Tone.mute: ToneChoice(file: mine, volume: 0.1),
         Tone.unmute: const ToneChoice(style: ToneStyle.bells),
         Tone.join: const ToneChoice(volume: 1),
       }, own);
+      final pack = readSoundPackHere(file);
+      expect(pack.name, 'Mix');
       expect(pack.sounds.keys, [Tone.mute, Tone.unmute]);
       expect(pack.sounds[Tone.mute], beep());
     });

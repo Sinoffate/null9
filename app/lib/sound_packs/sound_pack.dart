@@ -3,8 +3,8 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../files/outgoing_file.dart';
 import '../sounds/join_sounds.dart';
+import '../sounds/own_sounds.dart';
 import '../sounds/tones.dart';
 import '../sounds/wav_reader.dart';
 import '../theme/theme_file.dart';
@@ -17,11 +17,14 @@ const soundPackEnding = 'null9sounds';
 
 const _maxSamples = maxSoundSeconds * toneRate;
 
-/// Why a sound pack was refused. [message] is for the person.
+/// Why a sound pack was refused, in words for the person.
 class SoundPackException implements Exception {
-  const SoundPackException(this.message);
+  const SoundPackException(this.message, {this.title});
 
   final String message;
+
+  /// The most important part, in front of [message], if that is long.
+  final String? title;
 
   @override
   String toString() => message;
@@ -48,7 +51,7 @@ const _names = {
 /// A set of the app's own sounds, which can come from a stranger. Every sound in it is safe
 /// to play: none is too loud, and none that has to be heard is silent.
 class SoundPack {
-  const SoundPack._(this.name, this.sounds);
+  const SoundPack._(this.name, this.sounds, this.ids, this.quieted);
 
   /// The only way to make one. Makes sounds quieter that are too loud, and throws a
   /// [SoundPackException] if something else is wrong.
@@ -59,16 +62,35 @@ class SoundPack {
     if (sounds.isEmpty) {
       throw const SoundPackException('A sound pack needs at least one sound.');
     }
-    return SoundPack._(name, {
+    final checked = {
       for (final MapEntry(key: tone, value: samples) in sounds.entries)
         tone: _checked(tone, samples),
-    });
+    };
+    return SoundPack._(
+      name,
+      checked,
+      {
+        for (final MapEntry(key: tone, value: samples) in checked.entries)
+          tone: OwnSounds.idOf(samples),
+      },
+      {
+        for (final tone in sounds.keys)
+          if (OwnSounds.idOf(sounds[tone]!) != OwnSounds.idOf(checked[tone]!))
+            tone,
+      },
+    );
   }
 
   final String name;
 
   /// Null9 plays its own for those that are not here.
   final Map<Tone, Int16List> sounds;
+
+  /// Under what [OwnSounds] keeps each of [sounds]. Equal sounds have the same one.
+  final Map<Tone, String> ids;
+
+  /// The sounds that were too loud.
+  final Set<Tone> quieted;
 
   static Int16List _checked(Tone tone, Int16List samples) {
     if (samples.isEmpty || samples.length > _maxSamples) {
@@ -81,7 +103,9 @@ class SoundPack {
     // Afterwards, because something too loud that nobody can hear would hide the rest.
     if (tone.minVolume > 0 && !_canBeHeard(quieter)) {
       throw SoundPackException(
-        'The sound for "${tone.title}" is too quiet. People have to hear it.',
+        'People could miss it, or hear it too late. It has to be loud enough from the '
+        'start.',
+        title: '"${tone.title}" is too quiet',
       );
     }
     return quieter.asUnmodifiableView();
@@ -94,10 +118,10 @@ const _faintest = 0.03;
 
 /// Whether small speakers and most ears would get something of [samples]. Counts only what
 /// lies between very low and very high, so that a hum or a whistle that nobody hears does
-/// not pass for a sound.
+/// not pass for a sound. It also has to begin soon, or it could come after the next sound.
 bool _canBeHeard(Int16List samples) {
   final kept = Float64List.fromList([
-    for (final value in samples) value / 32768,
+    for (final value in samples.take(toneRate ~/ 2)) value / 32768,
   ]);
   // Each round takes away more of what is outside.
   for (var round = 0; round < 3; round++) {
@@ -142,11 +166,23 @@ Uint8List writeSoundPack(SoundPack pack) {
     }),
   );
   if (bytes.length > largestSoundPack) {
-    throw const SoundPackException(
-      'These sounds are too long together. All of them can have about 7 seconds.',
-    );
+    throw _tooLong(pack.sounds);
   }
   return bytes;
+}
+
+SoundPackException _tooLong(Map<Tone, Int16List> sounds) {
+  String seconds(int samples) =>
+      (samples / toneRate).toStringAsFixed(1).replaceFirst('.0', '');
+  final all = sounds.values.fold(0, (sum, samples) => sum + samples.length);
+  final [first, second, ...] = sounds.entries.toList()
+    ..sort((a, b) => b.value.length - a.value.length);
+  return SoundPackException(
+    'Yours last ${seconds(all)}. The longest are "${first.key.title}" with '
+    '${seconds(first.value.length)} and "${second.key.title}" with '
+    '${seconds(second.value.length)}.',
+    title: 'All sounds together can last about 7 seconds',
+  );
 }
 
 /// Reads a sound pack that may come from a stranger, on a thread of its own. Throws a
@@ -206,13 +242,3 @@ Int16List _samples(Object? text) {
 bool mayBeSoundPack({required String name, required int size}) =>
     size <= largestSoundPack &&
     name.toLowerCase().endsWith('.$soundPackEnding');
-
-/// [pack] as a file to send with a message.
-OutgoingFile soundPackAttachment(SoundPack pack) {
-  final bytes = writeSoundPack(pack);
-  return OutgoingFile(
-    name: '${plainFileName(pack.name, ifEmpty: 'sounds')}.$soundPackEnding',
-    size: bytes.length,
-    open: () => Stream.value(bytes),
-  );
-}

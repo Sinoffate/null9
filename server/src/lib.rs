@@ -24,6 +24,7 @@ pub mod accounts;
 mod activity;
 pub mod auth;
 mod away;
+mod badges;
 mod batches;
 mod calls;
 mod cameras;
@@ -33,12 +34,14 @@ mod channels;
 mod color;
 pub mod config;
 pub mod deletion;
+mod direct;
 mod emoji;
 pub mod error;
 pub mod events;
 mod extract;
 mod files;
 mod friends;
+pub mod health;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -69,6 +72,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
@@ -126,6 +130,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    health: health::Health,
     started: Instant,
 }
 
@@ -157,6 +162,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -199,12 +205,15 @@ pub async fn serve(
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
+        tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
     }
+    // After the folder for files is there.
+    background.push(tokio::spawn(health::watch(app.clone())));
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, service)
@@ -224,6 +233,8 @@ fn router(app: App) -> Router {
         .route("/about", get(about::show))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
+        .route("/health", get(health::show))
+        .route("/health/history", get(health::history))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -252,10 +263,14 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
+        // From before there was one list for everything. Older apps still use it.
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
+        .route("/me/blocks", get(whispers::blocks))
+        .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
         .route(
@@ -264,6 +279,7 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/owner", put(servers::change_owner))
         .route("/servers/{server}/notifications", put(notifications::set_server))
+        .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
@@ -272,6 +288,14 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
         )
+        .route("/servers/{server}/members/{user}/badges", get(badges::of_member))
+        .route(
+            "/servers/{server}/members/{user}/badges/{badge}",
+            put(badges::give).delete(badges::take),
+        )
+        .route("/servers/{server}/badges", get(badges::list).post(badges::create))
+        .route("/servers/{server}/badges/{badge}", patch(badges::update).delete(badges::delete))
+        .route("/servers/{server}/badges/{badge}/people", get(badges::holders))
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
@@ -320,6 +344,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
+        .route("/channels/{channel}/notifications/mute", put(notifications::mute_channel))
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/share", post(calls::share))
@@ -356,7 +381,29 @@ fn router(app: App) -> Router {
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
-        .route("/live", get(live::connect));
+        .route("/live", get(live::connect))
+        .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
+        .route("/me/key-packages", put(direct::store_key_packages))
+        .route("/me/direct/ask", post(direct::ask))
+        .route("/me/direct/start", post(direct::start).layer(large()))
+        .route("/me/direct/devices/{session}/approve", post(direct::approve))
+        .route("/conversations", get(direct::list).post(direct::create).layer(large()))
+        .route("/conversations/key-packages", post(direct::key_packages_for_new))
+        .route("/conversations/{conversation}", get(direct::show))
+        .route("/conversations/{conversation}/key-packages", post(direct::key_packages))
+        .route("/conversations/{conversation}/group", post(direct::start_group).layer(large()))
+        .route("/conversations/{conversation}/accept", post(direct::accept))
+        .route("/conversations/{conversation}/decline", post(direct::decline))
+        .route("/conversations/{conversation}/leave", post(direct::leave))
+        .route("/conversations/{conversation}/read", put(direct::mark_read))
+        .route("/conversations/{conversation}/notifications", put(direct::set_level))
+        .route("/conversations/{conversation}/entries", get(direct::entries))
+        .route("/conversations/{conversation}/welcome", get(direct::welcome))
+        .route("/conversations/{conversation}/messages", post(direct::send))
+        .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
+        .route("/conversations/{conversation}/have", post(direct::have))
+        .route("/conversations/{conversation}/put-back", post(direct::put_back))
+        .route("/conversations/{conversation}/files", post(direct::announce_file));
     Router::new()
         .route("/healthz", get(health))
         .nest("/api/v1", api)
@@ -384,6 +431,11 @@ fn router(app: App) -> Router {
         ))
         .layer(middleware::from_fn(log_request))
         .with_state(app)
+}
+
+/// For the requests that bring a commit and a welcome.
+fn large() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(direct::LARGEST_BODY)
 }
 
 async fn health(State(app): State<App>) -> error::Result<&'static str> {
