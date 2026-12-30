@@ -1,0 +1,21 @@
+name: Terminal trace (temporary)
+on:
+  push:
+    branches: [claude/project-thread-rqmeaj]
+permissions:
+  contents: read
+jobs:
+  trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && cargo run --example trace && cmd /c ver
+        shell: bash
+        working-directory: app/terminal_part
