@@ -76,7 +76,8 @@ class _Desktop {
   /// How long after a press no other program can take the front, in milliseconds. This is
   /// what Windows has at first, and test machines turn it off.
   static int keepTheFront() {
-    const (read, write) = (0x2000, 0x2001);
+    const read = 0x2000;
+    const write = 0x2001;
     _setting(write, 0, Pointer.fromAddress(200000), 0);
     final place = calloc<Uint32>();
     try {
