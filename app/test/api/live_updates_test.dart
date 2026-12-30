@@ -142,10 +142,16 @@ void main() {
           'm1': {'user_id': 'cleo', 'watch_group': 'i'},
         },
       },
+      'boards': {
+        'c': {'id': 'b1', 'name': 'Raid plan'},
+      },
     });
     await tester.pump();
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
+    });
+    expect((updates.last as LivePresence).boards, {
+      'c': (id: 'b1', name: 'Raid plan'),
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);

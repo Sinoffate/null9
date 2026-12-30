@@ -328,6 +328,29 @@ abstract interface class Null9Api {
     required Future<void> stopped,
   });
 
+  /// The whiteboards of a voice channel: the open one first, then those that were kept.
+  Future<List<BoardDetails>> boards(String channelId);
+
+  /// A whiteboard and what is drawn on it, as the server sent that.
+  Future<(BoardDetails, List<Json>)> board(String boardId);
+
+  /// Opens an empty one. Fails with [ApiProblem.conflict] while another is open there.
+  Future<BoardDetails> makeBoard(String channelId, String name);
+  Future<void> changeBoard(String boardId, {String? name, bool? hasGrid});
+
+  /// So that it is still there after it was closed. Nothing takes that back.
+  Future<void> keepBoard(String boardId);
+
+  /// Puts a picture under it, which was uploaded to its channel, or none.
+  Future<void> setBoardBackground(String boardId, String? fileId);
+
+  /// Opens one that was kept.
+  Future<BoardDetails> openBoard(String boardId);
+
+  /// Closes it for everyone, and deletes it unless it was kept.
+  Future<void> closeBoard(String boardId);
+  Future<void> deleteBoard(String boardId);
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);

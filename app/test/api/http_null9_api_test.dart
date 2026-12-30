@@ -1212,6 +1212,67 @@ void main() {
     );
   });
 
+  test('opens, changes and deletes whiteboards', () async {
+    const board = {
+      'id': 'b1',
+      'channel_id': 'c1',
+      'name': 'Raid plan',
+      'opened_by': null,
+      'grid': true,
+      'kept': false,
+      'is_open': true,
+      'background': 'f1',
+    };
+    answer = (request, _) => switch ((request.method, request.uri.path)) {
+      ('GET', '/api/v1/channels/c1/boards') => reply(request, 200, [board]),
+      ('GET', _) => reply(request, 200, {
+        'board': board,
+        'shapes': [
+          {'id': 's1'},
+        ],
+      }),
+      ('DELETE', '/api/v1/boards/b1') => reply(request, 204, null),
+      (_, '/api/v1/boards/b1/close') => reply(request, 204, null),
+      _ => reply(request, 200, board),
+    };
+    final listed = (await api.boards('c1')).single;
+    expect(
+      (listed.id, listed.name, listed.openedBy),
+      ('b1', 'Raid plan', null),
+    );
+    expect((listed.hasGrid, listed.isKept, listed.isOpen), (true, false, true));
+    expect(listed.background, 'f1');
+    final (whole, shapes) = await api.board('b1');
+    expect(whole.id, 'b1');
+    expect(shapes, [
+      {'id': 's1'},
+    ]);
+    requests.clear();
+    expect((await api.makeBoard('c1', 'Raid plan')).id, 'b1');
+    await api.changeBoard('b1', name: 'Boss');
+    await api.changeBoard('b1', hasGrid: false);
+    await api.keepBoard('b1');
+    await api.setBoardBackground('b1', 'f1');
+    await api.setBoardBackground('b1', null);
+    await api.openBoard('b1');
+    await api.closeBoard('b1');
+    await api.deleteBoard('b1');
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('POST', '/api/v1/channels/c1/boards', '{name: Raid plan}'),
+        ('PATCH', '/api/v1/boards/b1', '{name: Boss}'),
+        ('PATCH', '/api/v1/boards/b1', '{grid: false}'),
+        ('PATCH', '/api/v1/boards/b1', '{kept: true}'),
+        ('PUT', '/api/v1/boards/b1/background', '{file_id: f1}'),
+        ('DELETE', '/api/v1/boards/b1/background', 'null'),
+        ('POST', '/api/v1/boards/b1/open', 'null'),
+        ('POST', '/api/v1/boards/b1/close', 'null'),
+        ('DELETE', '/api/v1/boards/b1', 'null'),
+      ],
+    );
+  });
+
   test('makes, renames and limits a temporary channel', () async {
     answer = (request, _) => request.method == 'POST'
         ? reply(request, 201, {'id': 'c9', 'name': 'Match 3'})

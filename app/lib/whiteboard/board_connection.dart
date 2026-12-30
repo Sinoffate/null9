@@ -12,44 +12,6 @@ import '../api/null9_api.dart';
 import 'board.dart';
 import 'board_controller.dart';
 
-/// What the server says about a board, apart from what is drawn on it.
-@immutable
-class BoardDetails {
-  const BoardDetails({
-    required this.id,
-    required this.channelId,
-    required this.name,
-    required this.openedBy,
-    required this.hasGrid,
-    required this.isKept,
-    required this.isOpen,
-    required this.background,
-  });
-
-  BoardDetails.fromJson(Json json)
-    : id = json['id'] as String,
-      channelId = json['channel_id'] as String,
-      name = json['name'] as String,
-      openedBy = json['opened_by'] as String?,
-      hasGrid = json['grid'] as bool,
-      isKept = json['kept'] as bool,
-      isOpen = json['is_open'] as bool,
-      background = json['background'] as String?;
-
-  final String id;
-  final String channelId;
-  final String name;
-
-  /// Null once that person has deleted their account.
-  final String? openedBy;
-  final bool hasGrid;
-  final bool isKept;
-  final bool isOpen;
-
-  /// The file that lies under it.
-  final String? background;
-}
-
 /// Why the server did not take a change.
 enum BoardRefusal { tooMuch, full, notAllowed, gone, invalid }
 

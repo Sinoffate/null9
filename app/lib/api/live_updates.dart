@@ -157,6 +157,14 @@ sealed class LiveUpdate {
               ),
           },
       },
+      boards: {
+        for (final MapEntry(key: channelId, value: board)
+            in (json['boards'] as Json? ?? const {}).entries)
+          channelId: (
+            id: (board as Json)['id'] as String,
+            name: board['name'] as String,
+          ),
+      },
       activities: {
         for (final MapEntry(key: userId, value: activity)
             in (json['activities'] as Json? ?? const {}).entries)
@@ -218,6 +226,8 @@ sealed class LiveUpdate {
 /// A stream that others can ask to watch, in the call or not.
 typedef LiveStream = ({String userId, String watchGroup});
 
+typedef OpenBoard = ({String id, String name});
+
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
   const LivePresence(
@@ -225,6 +235,7 @@ class LivePresence extends LiveUpdate {
     required this.online,
     required this.calls,
     this.streams = const {},
+    this.boards = const {},
     this.activities = const {},
     this.idle = const {},
   });
@@ -235,6 +246,9 @@ class LivePresence extends LiveUpdate {
 
   /// By channel, and then by the id of the stream.
   final Map<String, Map<String, LiveStream>> streams;
+
+  /// The open whiteboard of each channel that has one.
+  final Map<String, OpenBoard> boards;
 
   /// Which game people play, of those who want others to know.
   final Map<String, GameActivity> activities;
