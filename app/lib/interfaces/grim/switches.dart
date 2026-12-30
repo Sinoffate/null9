@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'breakable.dart';
 import 'grim_colours.dart';
 import 'grim_state.dart';
 import 'overflowing.dart';
@@ -19,51 +20,57 @@ class SwitchBoard extends StatelessWidget {
     builder: (context, box) {
       // The buttons that just work can take all of the room.
       if (box.maxHeight < 110) return const SizedBox.shrink();
-      return GrimPanel(
-        colour: const Color(0xFF121113),
-        label: 'Sixty holy switches',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 5,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(left: 14),
-              child: PlateTitle('Sixty holy switches'),
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final across = max(
-                    3,
-                    (box.maxWidth + _gap) ~/ (_width + _gap),
-                  );
-                  final down = (grimSwitches.length / across).ceil();
-                  // Whole rows, also when they don't all fit.
-                  final room = box.maxHeight + _gap;
-                  final fits = down * (_least + _gap) <= room;
-                  final under = fits ? room : room - Overflowing.lineHeight;
-                  final rows = fits ? down : max(1, under ~/ (_least + _gap));
-                  return Overflowing(
-                    count: grimSwitches.length,
-                    across: across,
-                    gap: _gap,
-                    builder: (controller) => GridView.builder(
-                      controller: controller,
-                      padding: EdgeInsets.zero,
-                      itemCount: grimSwitches.length,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: across,
-                        mainAxisSpacing: _gap,
-                        crossAxisSpacing: _gap,
-                        mainAxisExtent: (under / rows - _gap).clamp(20, _most),
-                      ),
-                      itemBuilder: (context, n) => _Switch(n),
-                    ),
-                  );
-                },
+      return Breakable(
+        GrimModule.switches,
+        child: GrimPanel(
+          colour: const Color(0xFF121113),
+          label: 'Sixty holy switches',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 5,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(left: 14),
+                child: PlateTitle('Sixty holy switches'),
               ),
-            ),
-          ],
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final across = max(
+                      3,
+                      (box.maxWidth + _gap) ~/ (_width + _gap),
+                    );
+                    final down = (grimSwitches.length / across).ceil();
+                    // Whole rows, also when they don't all fit.
+                    final room = box.maxHeight + _gap;
+                    final fits = down * (_least + _gap) <= room;
+                    final under = fits ? room : room - Overflowing.lineHeight;
+                    final rows = fits ? down : max(1, under ~/ (_least + _gap));
+                    return Overflowing(
+                      count: grimSwitches.length,
+                      across: across,
+                      gap: _gap,
+                      builder: (controller) => GridView.builder(
+                        controller: controller,
+                        padding: EdgeInsets.zero,
+                        itemCount: grimSwitches.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: across,
+                          mainAxisSpacing: _gap,
+                          crossAxisSpacing: _gap,
+                          mainAxisExtent: (under / rows - _gap).clamp(
+                            20,
+                            _most,
+                          ),
+                        ),
+                        itemBuilder: (context, n) => _Switch(n),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       );
     },

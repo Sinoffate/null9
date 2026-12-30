@@ -77,12 +77,16 @@ class GrimScope extends InheritedWidget {
     required this.host,
     required this.state,
     required this.clock,
+    required this.onRepair,
     required super.child,
   });
 
   final InterfaceHost host;
   final GrimState state;
   final EngineClock clock;
+
+  /// Opens the hatch to a broken part.
+  final ValueChanged<GrimModule> onRepair;
 
   static GrimScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<GrimScope>()!;
@@ -283,7 +287,7 @@ class GrimTap extends StatefulWidget {
     this.label,
     this.isOn,
     this.tooltip,
-    this.autofocus = false,
+    this.focusNode,
   });
 
   final VoidCallback? onTap;
@@ -292,7 +296,7 @@ class GrimTap extends StatefulWidget {
   /// For what can be on or off.
   final bool? isOn;
   final String? tooltip;
-  final bool autofocus;
+  final FocusNode? focusNode;
   final Widget child;
 
   @override
@@ -307,7 +311,7 @@ class _GrimTapState extends State<GrimTap> {
     final label = widget.label;
     final tap = InkWell(
       onTap: widget.onTap,
-      autofocus: widget.autofocus,
+      focusNode: widget.focusNode,
       mouseCursor: widget.onTap == null
           ? SystemMouseCursors.basic
           : SystemMouseCursors.click,
