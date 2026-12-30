@@ -473,3 +473,49 @@ async fn the_history_keeps_the_newest_changes(db: PgPool) {
     assert_eq!(history.len(), 100);
     assert_eq!(history[99]["what"], "title");
 }
+
+#[sqlx::test]
+async fn tasks_of_a_deleted_hidden_channel_stay_hidden(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    except(&ann, &channel, &bob, json!(["view_channel"])).await;
+    make(&ann, &channel, json!({ "title": "x" })).await.ok(201);
+    ann.delete(&format!("/channels/{channel}")).await.ok(204);
+    ann.patch(&format!("/servers/{id}"), json!({ "name": "Later" })).await.ok(204);
+    // As an app that comes back with the last event it saw.
+    let mut live = bob.live(json!({ (id.as_str()): 0 })).await;
+    live.next_of("ready").await;
+    loop {
+        let event = live.next_of("event").await;
+        assert_ne!(event["kind"], "task_changed", "{event}");
+        if event["kind"] == "server_updated" {
+            break;
+        }
+    }
+}
+
+#[sqlx::test]
+async fn newer_hidden_tasks_do_not_keep_one_off_the_phone(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    make(&ann, &channel, json!({ "title": "seen", "assigned_to": bob.id })).await.ok(201);
+    let body = json!({ "name": "hidden", "kind": "text" });
+    let hidden = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
+    make(&ann, &hidden, json!({ "title": "x", "assigned_to": bob.id })).await.ok(201);
+    raw_sql(
+        "INSERT INTO tasks (id, server_id, channel_id, title, assigned_to, given_at)
+             SELECT gen_random_uuid(), server_id, channel_id, title, assigned_to, now()
+             FROM tasks, generate_series(1, 20) WHERE title = 'x'",
+    )
+    .execute(&server.db)
+    .await
+    .unwrap();
+    except(&ann, &hidden, &bob, json!(["view_channel"])).await;
+    let tasks = bob.quiet().await.next().await["tasks"].clone();
+    assert_eq!(tasks.as_array().map(Vec::len), Some(1), "{tasks}");
+    assert_eq!(tasks[0]["title"], "seen");
+}

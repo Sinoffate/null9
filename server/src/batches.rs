@@ -31,6 +31,12 @@ pub struct Row {
     pub subject_id: Option<Uuid>,
 }
 
+impl Row {
+    pub fn is_message(&self) -> bool {
+        self.channel_id.is_some() && self.kind.starts_with("message_")
+    }
+}
+
 pub struct Batch {
     /// In order, without gaps.
     pub rows: Vec<Row>,
@@ -54,11 +60,8 @@ impl Batch {
         .bind(SIZE)
         .fetch_all(&mut *db)
         .await?;
-        let ids: Vec<Uuid> = rows
-            .iter()
-            .filter(|row| row.channel_id.is_some())
-            .filter_map(|row| row.subject_id)
-            .collect();
+        let ids: Vec<Uuid> =
+            rows.iter().filter(|row| row.is_message()).filter_map(|row| row.subject_id).collect();
         let messages =
             if ids.is_empty() { vec![] } else { messages::by_ids(&mut db, &ids, None).await? };
         db.commit().await?;

@@ -31,7 +31,7 @@ const CHANGES_PER_TASK: i64 = 100;
 /// This many letters in a row, without spaces and punctuation, make a title a copy.
 const COPIED_LETTERS: usize = 10;
 /// The most tasks to notify a phone about.
-const MOST_NOTICES: i64 = 20;
+const MOST_NOTICES: usize = 20;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Task {
@@ -499,15 +499,15 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
          LEFT JOIN users g ON g.id = t.given_by
          WHERE t.assigned_to = $1 AND t.done_at IS NULL AND t.given_at > now() - interval '1 day'
              AND coalesce(n.level, m.notify) <> 'nothing'
-         ORDER BY t.given_at DESC, t.id LIMIT $2",
+         ORDER BY t.given_at DESC, t.id",
     )
     .bind(user_id)
-    .bind(MOST_NOTICES)
     .fetch_all(&mut *db)
     .await?;
     let places: Vec<_> = notices.iter().map(|n| (n.server_id, n.channel_id)).collect();
     let mut visible = which_visible(db, user_id, &places).await?.into_iter();
     notices.retain(|_| visible.next() == Some(true));
+    notices.truncate(MOST_NOTICES);
     Ok(notices)
 }
 

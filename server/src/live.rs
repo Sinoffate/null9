@@ -563,8 +563,28 @@ impl Feed {
                 self.cursors.insert(server_id, last.seq);
             }
 
+            // The rules for who sees a channel go with it. Asked after `access`, so that no
+            // channel goes in between. The messages of a deleted channel are gone as well.
+            let places: Vec<Uuid> = batch
+                .rows
+                .iter()
+                .filter(|row| !row.is_message())
+                .filter_map(|row| row.channel_id)
+                .collect();
+            let still_there: Vec<Uuid> = if places.is_empty() {
+                vec![]
+            } else {
+                sqlx::query_scalar("SELECT id FROM channels WHERE id = ANY($1)")
+                    .bind(places)
+                    .fetch_all(&self.app.db)
+                    .await?
+            };
+
             for row in &batch.rows {
-                if row.channel_id.is_some_and(|id| !access.can_view(id)) {
+                let is_message = row.is_message();
+                if row.channel_id.is_some_and(|id| {
+                    !access.can_view(id) || !is_message && !still_there.contains(&id)
+                }) {
                     continue;
                 }
                 if row.kind == events::ACCOUNT_DELETED {
@@ -577,7 +597,6 @@ impl Feed {
                     .zip(row.subject_id)
                     .filter(|_| row.kind == events::TASK_CHANGED)
                     .map(|(channel_id, task_id)| ChangedTask { channel_id, task_id });
-                let is_message = row.channel_id.is_some() && task.is_none();
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
