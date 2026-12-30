@@ -1,8 +1,8 @@
 # Better calls and streams
 
 Seventeen features that the project owner asked for on 30 December 2026, in four groups. They picked
-sixteen from a list, and casting is their own idea. **Nothing of
-it is built, and the owner has not approved this plan yet.** It says what each feature does, what it
+sixteen from a list, and casting is their own idea. **The owner agreed to this plan on 30 December
+2026. Nothing of it is built yet.** It says what each feature does, what it
 needs, and what we left out. Where these groups go among the other plans is not decided here.
 
 Small means about one pull request. Medium is two or three, often for the server and the app. Large
@@ -422,6 +422,12 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
   Casting to a TV comes after rewind, because both need the same opening in the media library.
 - **Trials can run early,** next to other work: echo, voices on Linux, the camera's cost for a
   game, a second size of a stream, key frames, the Steam Deck, and casting to a real device.
+
+**Open issues.** These can start at once: the screens ([#622](https://github.com/Sinoffate/null9/issues/622), [#623](https://github.com/Sinoffate/null9/issues/623)), hands, breaks and knocks on the
+server ([#624](https://github.com/Sinoffate/null9/issues/624)), telling followers about a stream ([#625](https://github.com/Sinoffate/null9/issues/625)), the trials of voices ([#626](https://github.com/Sinoffate/null9/issues/626)) and of two sizes
+([#627](https://github.com/Sinoffate/null9/issues/627)), starting on Android TV ([#628](https://github.com/Sinoffate/null9/issues/628)), and the test that the pause card never leaks ([#629](https://github.com/Sinoffate/null9/issues/629)). These wait for
+something that they name: even voices and microphone alerts ([#630](https://github.com/Sinoffate/null9/issues/630)), hands, breaks and knocks in the app ([#631](https://github.com/Sinoffate/null9/issues/631)), the pause
+card ([#632](https://github.com/Sinoffate/null9/issues/632)), reactions ([#633](https://github.com/Sinoffate/null9/issues/633)) and stepping aside ([#634](https://github.com/Sinoffate/null9/issues/634)). The rest get an issue when their turn comes.
 
 ## What needs an answer first
 
