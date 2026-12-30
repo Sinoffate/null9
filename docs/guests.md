@@ -2,7 +2,7 @@
 
 How someone without an account can join one call for one evening, and reach nothing else. This is the
 security design for "Guest pass" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**Nothing of it is built.** [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
+**The server part is built, the app is not.** The [server interface](server-api.md#guests) has the addresses and messages. [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
 and [linked servers](linked-servers.md) builds on it. Read [call keys](call-keys.md) first.
 
 ## What people get
@@ -109,7 +109,7 @@ Most of [call keys](call-keys.md) applies unchanged. A guest's name in the group
 | Internet address | Log files of the server's parts | As for [everyone](childrens-privacy.md#the-main-things-a-server-holds-about-a-person) |
 | That a pass was made and used | Log of the server | 90 days |
 
-These go into the table in [children's privacy](childrens-privacy.md) when it is built.
+They are in the table in [children's privacy](childrens-privacy.md) too.
 
 **Staying:** a guest who gets a normal invite makes a normal account, with a new id and a new key. Nothing ties it to the guest.
 
@@ -140,5 +140,5 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 
 ## For whoever builds it
 
-`qc-reviewer` gives out the numbers for the permission and the database change. The security review looks first at the test that goes through all addresses, the
+The permission is bit 56, and the database change is 0078. The security review looks first at the test that goes through all addresses, the
 separate live connection, and the end of a pass during a call.

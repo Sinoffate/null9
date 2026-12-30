@@ -7,6 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
@@ -203,6 +204,22 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Sound packs
+
+A sound pack holds the app's own sounds, such as those for muting and joining. People use packs
+from others, so a pack must not be able to run anything, hurt anyone's ears or hide what the app
+has to say.
+
+- A pack holds only bare samples under fixed names, at most 3 seconds each. There is no audio
+  format to decode. The server and the app both refuse a file with any part they do not know.
+- The sound that says someone records and those of whispers can't be in a pack.
+- The app makes a sound quieter if it is louder than speech in a call. It does that itself,
+  whatever the server or the app that made the pack did.
+- The app refuses a pack if its sound for muting, unmuting, deafening, undeafening or "Still
+  there?" is almost silent, or so low or high that hardly anyone would hear it. It can't tell
+  whether a sound suits its name, so people should listen to a pack before they use it.
+- Only members of a server can load its packs, and a browser would save one and not open it.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
@@ -341,8 +358,7 @@ window closes. It is not saved, logged or sent anywhere.
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
-loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
-in the app uses it yet.
+loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messages in calls.
 
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
@@ -358,11 +374,23 @@ in the app uses it yet.
   has it open, and is gone when the phone is done.
 - **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
 
+`app/lib/read_aloud/` reads new messages to a person who turned that on, in the channels that they
+picked:
+
+- **Only they hear it.** The sound goes to their speaker, like the app's other sounds, and never to
+  a microphone track, share, stream or recording. `app/integration_test/read_aloud_test.dart`
+  checks that in a real call. With loudspeakers, their microphone can still pick it up, and the
+  settings say so.
+- **Left out:** what is between `||` and `||`, which is how a spoiler will be written, code and
+  addresses.
+- **Private messages are never read.** They need a choice of their own first, and must stay silent
+  in [streamer mode](#streamer-mode).
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages and no pokes. A person can also keep this
-on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages, no pokes and no warnings about the
+[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -385,6 +413,8 @@ before something runs full. Only accounts that can host see them, and they go no
 - One of them is how many people were in calls, every 10 minutes. It never says who or in which channel. On a small server
   it still shows when calls took place. The host can also find that in the [logs](childrens-privacy.md) of
   the server's parts.
+- The app keeps the ids of the warnings that it showed, so that none comes twice. They say nothing about the
+  machine.
 - The server reads only what any program on the machine can. It has no control over Docker.
 
 ## Which game someone plays
@@ -472,9 +502,9 @@ No other company passes notifications on, so none can see them, or that there ar
 
 ## Planned, not built
 
-These have a security design. Nothing of them is built yet:
+These have a security design. Nothing of them is built yet, except where it says so:
 
-- [Guests](guests.md), who join one call for one evening without an account
+- [Guests](guests.md), who join one call for one evening without an account. The server part is built, the app is not
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into

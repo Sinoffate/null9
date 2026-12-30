@@ -65,6 +65,7 @@ pub struct Limits {
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
+    tasks: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     plans: Bucket<Uuid>,
@@ -123,6 +124,7 @@ impl Default for Limits {
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
+            tasks: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
@@ -186,6 +188,11 @@ impl Limits {
         self.register.take(network(address))
     }
 
+    /// For the code of a guest pass that was right. Only wrong ones count.
+    pub fn code_was_right(&self, address: IpAddr) {
+        self.register.give_back(&network(address));
+    }
+
     /// For reading what is open to everyone.
     pub fn stranger(&self, address: IpAddr) -> Result<()> {
         self.strangers.take(network(address))
@@ -223,6 +230,7 @@ impl Limits {
         self.profiles.take(user)
     }
 
+    /// For a theme or a sound pack.
     pub fn theme(&self, user: Uuid) -> Result<()> {
         self.themes.take(user)
     }
@@ -241,6 +249,11 @@ impl Limits {
 
     pub fn reaction(&self, user: Uuid) -> Result<()> {
         self.reactions.take(user)
+    }
+
+    /// Making or changing one, which can notify someone.
+    pub fn task(&self, user: Uuid) -> Result<()> {
+        self.tasks.take(user)
     }
 
     /// Every app that can see the channel hears of each change.

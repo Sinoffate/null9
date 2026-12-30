@@ -23,7 +23,7 @@ use crate::{
     permissions::Permissions,
     pins, polls,
     reactions::{self, Reaction},
-    slow_mode, streams, text, threads,
+    slow_mode, streams, tasks, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -486,8 +486,8 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files, reactions, pin and poll at once. An empty record stays so that threads
-/// hold together and apps that were offline learn of it.
+/// Erases the text, files, reactions, pin and poll at once, and what tasks copied from it. An
+/// empty record stays so that threads hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -520,6 +520,9 @@ pub async fn delete(
             .await?;
         pins::remove(&mut tx, message_id).await?;
         polls::remove(&mut tx, message_id).await?;
+        for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
+            events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
+        }
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if message.author_id != caller.user_id {
