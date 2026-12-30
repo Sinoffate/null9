@@ -64,6 +64,7 @@ permissions! {
     SHARE_THEMES = 42, "share_themes";
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
+    USE_CAMERA = 45, "use_camera";
 }
 
 impl Permissions {
@@ -111,6 +112,7 @@ impl Permissions {
             | Self::CONNECT.0
             | Self::SPEAK.0
             | Self::WHISPER.0
+            | Self::USE_CAMERA.0
             | Self::SHARE_SCREEN.0
             | Self::START_STREAMS.0
             | Self::SHARE_SOUND.0
@@ -148,6 +150,7 @@ impl Permissions {
             | Self::WHISPER.0
             | Self::PRIORITY_SPEAKER.0
             | Self::RECORD_CALLS.0
+            | Self::USE_CAMERA.0
             | Self::SHARE_SCREEN.0
             | Self::START_STREAMS.0
             | Self::SHARE_SOUND.0
@@ -293,8 +296,10 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 45);
-        let everyone = Permissions::RECORD_CALLS | Permissions::USE_JOIN_SOUND;
+        assert_eq!(Permissions::ALL.each().count(), 46);
+        // Cameras are new, and were never part of anything.
+        let everyone =
+            Permissions::RECORD_CALLS | Permissions::USE_JOIN_SOUND | Permissions::USE_CAMERA;
         for (permission, name) in Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22) {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();

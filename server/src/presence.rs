@@ -40,6 +40,8 @@ pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    has_camera_on: bool,
     /// By a moderator.
     muted: bool,
     /// By themselves, on every device that they are in the call with. Their apps say so.
@@ -243,6 +245,7 @@ fn list(
                 ..InCall::default()
             });
             person.sharing_screen |= device.sharing_screen;
+            person.has_camera_on |= device.has_camera_on;
             person.self_muted &= closed.muted;
             person.deafened &= closed.deafened;
         }

@@ -84,7 +84,7 @@ async fn a_mute_is_kept_by_the_server_until_a_moderator_ends_it(db: PgPool) {
     let news = live.next_of("call_muted").await;
     assert_eq!((&news["channel_id"], &news["by"]), (&json!(s.lounge), &json!(s.ann.id)));
     // Not even screen sound, which could carry a microphone.
-    s.media.wait_for_permission(&s.lounge, &may_send(json!(["SCREEN_SHARE"]))).await;
+    s.media.wait_for_permission(&s.lounge, &may_send(json!(["CAMERA", "SCREEN_SHARE"]))).await;
     let calls = json!({ (s.lounge.as_str()): {
         (s.bob.id.as_str()): { "sharing_screen": false, "muted": true, "being_removed": false, "priority": false, "recording": false } } });
     live.wait_for_presence(&s.id, &[&s.bob], calls).await;

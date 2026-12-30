@@ -301,7 +301,7 @@ call. Like a picture, the server can read it.
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `recording_allowed`?, `away`? | `manage_server` for the name, `limit_shares` for the limits and viewers, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`? | `manage_server` for the name, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -426,7 +426,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `spacer_updated` | Changed: `style`, `text`, `align`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`. `user_id` is who made it |
-| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `recording_allowed` |
+| `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed` |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
@@ -466,7 +466,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `use_join_sound` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
 
 A few reach further than their name says:
 
@@ -510,8 +510,9 @@ it also covered has names of its own:
 - **Older apps** leave it out, and send back the names they don't know. So the server ignores
   the parts in such a request. If a broad name changed, its parts change with it. If it did
   not, they stay as they were.
-- `record_calls` and `use_join_sound` belong to no broad name, so an older app can't change
-  them.
+- `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
+  can't change them. The update that brought `use_camera` gave it to whoever could share a
+  screen, and denied it wherever `share_screen` was denied.
 
 ## Channels
 
@@ -883,8 +884,8 @@ kind of message, at the start and whenever it changes:
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
-person can join from two devices. `speak` allows a microphone, and `share_screen` a
-screen. The sound of a screen needs both and `share_sound`, because nobody can check what is
+person can join from two devices. `speak` allows a microphone, `use_camera` a
+camera, and `share_screen` a screen. The sound of a screen needs both and `share_sound`, because nobody can check what is
 in it. LiveKit's own data messages are off for everyone. The Null9
 server never sees call keys.
 
@@ -893,6 +894,20 @@ sharing a screen. `null` means no limit, and all three start that way. The app m
 apply them before a share starts, and again when `server_updated` arrives. They spare
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
+
+**Cameras.** `camera_limits` of a server holds `max_cameras`, how many may be on in one call,
+from 0 to 25, and `max_height`, the most lines of a picture, from 180 to 2160 or `null` for no
+limit. It starts with 10 cameras of any height. Setting `camera_limits` replaces both. A server
+without it is an older one that knows no cameras.
+
+- Each device with a camera on counts once, also while it is paused. When one too many is
+  turned on, it loses the right to send a camera within about a second, though the person still
+  has `use_camera`. The right comes back when there is room. The ones that came first stay on,
+  also when the limit goes down.
+- The app must keep to `max_height` by itself, as with `screen_limits`.
+- Someone with a camera on has `has_camera_on` set to `true` in `presence`. Otherwise it is left
+  out.
+- The connections for shares, whispers and watching never may send a camera.
 
 `POST /channels/{channel}/share` lets the device send its screen from a separate program,
 as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
@@ -946,7 +961,8 @@ call with what they may do now:
 - Someone who was kicked, banned, timed out or signed out, or who lost `connect` or
   `view_channel`, also through a group, is disconnected. So is everyone in a deleted
   channel. Coming back with an old token does not last.
-- Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
+- Someone who lost `speak`, `use_camera` or `share_screen` stays, but their microphone, camera
+  or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - A share from a separate program ends with its device's place in the call, whatever the
   reason, or with the watch group of its stream if that needs no call. After a restart of
@@ -1161,6 +1177,8 @@ start from now. The server then sends:
   can take 75 seconds to end.
 - `sharing_screen` is true if any of the person's devices is sharing, also while nobody
   watches and so nothing is sent.
+- `has_camera_on` is true if any of the person's devices has a [camera](#calls) on. It is left
+  out otherwise. People outside the call can't get the picture.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
 - `streams` has the streams that others can ask to watch, whether the person is in the call or
