@@ -8,9 +8,21 @@ import 'package:null9/call/call_key_link.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/random_id.dart';
+import 'package:null9/voice_messages/voice_draft.dart';
 
 import 'synced_app.dart';
 import 'fake_direct_server.dart';
+
+/// A recording that can't be ended.
+class _StuckDraft extends Fake implements VoiceDraft {
+  bool wasStopped = false;
+
+  @override
+  void stop() {
+    wasStopped = true;
+    throw StateError('stuck');
+  }
+}
 
 void main() {
   setUpAll(loadLibrary);
@@ -288,6 +300,20 @@ void main() {
     expect(there.message('').voiceLength, const Duration(seconds: 14));
     expect(there.message('With words').voiceLength, isNull);
   });
+
+  test(
+    'signing out throws a recording away, and erases even if that fails',
+    () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, _) = await talk(a, t);
+      final recording = _StuckDraft();
+      chat.voiceDraft.value = recording;
+      await a.direct.close(erases: true);
+      expect(recording.wasStopped, isTrue);
+      expect(chat.voiceDraft.value, isNull);
+      expect(Directory('${a.disk.folder.path}/direct').listSync(), isEmpty);
+    },
+  );
 
   test('a file can be the first message', () async {
     final a = signIn(ann), t = signIn(tess);
