@@ -158,6 +158,9 @@ For [#586](https://github.com/Sinoffate/null9/issues/586).
 
 - **It waits** until 3 seconds after the last key, and until no menu or window is open and nothing is
   dragged. No message says that it changed.
+- **Turning it on** gives the ready-made theme in the other place the layout of the theme in use.
+  Turning it off brings back the one theme from before, and the two are kept for the next time.
+- **Front page and Power lines** hide their own button for day and night while this is on.
 
 ![A sound pack, and themes for day and night on Android](android-packs-daynight.png)
 
@@ -186,6 +189,9 @@ For [#591](https://github.com/Sinoffate/null9/issues/591).
   muted. Afterwards the call panel says why, until they unmute. The usual sound for muting plays, and
   nothing covers the game.
 - **This line stands where "You are muted" does,** so "Encrypted" and the buttons keep their place.
+- **A change by hand on "Voice and sound"** counts at once and stays after the game, because it is the
+  person's usual setting.
+- **"People"** is one volume for everyone. It scales the volume that each person already has.
 - **On Android** there is none of this, because Null9 can't see there which game runs.
 
 | From | What |
