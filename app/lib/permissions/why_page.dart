@@ -118,7 +118,7 @@ class WhyPage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final permission in permissionsFor(kind))
+        for (final permission in session.permissionRows.forPlace(kind).each)
           if (byName[permission.name] case final reason?)
             row(permission, reason),
         const SizedBox(height: 18),
@@ -135,7 +135,7 @@ class WhyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final server = session.server!;
     final channels = [
-      for (final place in session.manageablePlaces)
+      for (final place in session.explainablePlaces)
         if (!place.isGroup) session.channelOf(place.id)!,
     ];
     if (channels.isEmpty) {
@@ -198,7 +198,7 @@ class WhyPage extends StatelessWidget {
             ),
             if (person != null &&
                 session.outranks(Subject.person(person.id)) &&
-                server.permissions.contains('manage_roles'))
+                server.permissions.contains('explain_access'))
               OutlinedButton(
                 onPressed: () => ServerNavigation.of(context)(
                   PreviewPlace(Subject.person(person.id)),

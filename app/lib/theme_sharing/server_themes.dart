@@ -83,7 +83,7 @@ class _ServerThemesState extends State<_ServerThemes> {
     }
   }
 
-  bool get _mayShare => _may('send_messages') && _may('attach_files');
+  bool get _mayShare => _may('send_messages') && _may('share_themes');
 
   bool _may(String permission) =>
       widget.server.permissions.contains(permission);
@@ -140,7 +140,7 @@ class _ServerThemesState extends State<_ServerThemes> {
         ? 'Shared by you'
         : 'Shared by ${_session.nameOf(theme.sharedBy, serverId: _serverId)}';
     final actions = [
-      if (isOwn || _may('manage_messages'))
+      if (isOwn || _may('remove_themes'))
         IconButton(
           onPressed: () => unawaited(_remove(theme)),
           tooltip: 'Take ${theme.name} out of the list',

@@ -3,6 +3,7 @@
 mod accounts;
 mod activity;
 mod away;
+mod cameras;
 mod certificates;
 mod common;
 mod deletion;
@@ -32,6 +33,7 @@ mod setup;
 mod shares;
 mod sound;
 mod spacers;
+mod statuses;
 mod streams;
 mod talking;
 mod temporary;
