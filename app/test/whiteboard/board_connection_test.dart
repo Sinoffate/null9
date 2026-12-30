@@ -390,4 +390,82 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(server.sockets, hasLength(2));
   });
+
+  group('takes nothing from a server that no board can hold:', () {
+    Map<String, Object?> dot(List<int> points, {String id = '1'}) => {
+      ..._dot(id, 'mako'),
+      'points': points,
+    };
+    List<int> line(int points) => [
+      for (var i = 0; i < points; i++) ...[i, i],
+    ];
+    Map<String, Object?> added(Map<String, Object?> shape) => {
+      'type': 'added',
+      'id': 'c',
+      'shapes': [shape],
+    };
+    Map<String, Object?> draft(int from, List<int> points) => {
+      'type': 'draft',
+      'user_id': 'mako',
+      'from': from,
+      'shape': dot(points),
+    };
+
+    void refuses(String what, List<Map<String, Object?>> messages) =>
+        check(what, (tester) async {
+          await open(tester);
+          for (final message in messages.take(messages.length - 1)) {
+            server.push(message);
+          }
+          await tester.pump();
+          expect(board().canDraw, isTrue);
+          server.push(messages.last);
+          await tester.pump();
+          expect(board().canDraw, isFalse);
+          expect(tester.takeException(), isNull);
+        });
+
+    refuses('a line without points', [added(dot([]))]);
+    refuses('half a place', [
+      added(dot([1, 2, 3])),
+    ]);
+    refuses('a place off the board', [
+      added(dot([16001, 0])),
+    ]);
+    refuses('a place above the board', [
+      added(dot([0, -1])),
+    ]);
+    refuses('a line that is too long', [
+      added(dot(line(1000))),
+      added(dot(line(1001), id: '2')),
+    ]);
+    refuses('too many words', [
+      added({
+        ...dot([0, 0]),
+        'kind': 'text',
+        'words': 'a' * 201,
+      }),
+    ]);
+    refuses('a draft without points', [draft(0, [])]);
+    refuses('a draft that grows too long', [
+      draft(0, line(900)),
+      draft(900, line(100)),
+      draft(1000, line(1)),
+    ]);
+    refuses('more points than a board has room for', [
+      for (var i = 0; i <= 100; i++) added(dot(line(1000), id: '$i')),
+    ]);
+    refuses('more shapes than a board has room for', [
+      for (var i = 0; i <= 3000; i++) added(dot([0, 0], id: '$i')),
+    ]);
+    refuses('a whole board that is too large', [
+      {'type': 'reset', 'board': _details},
+      {
+        'type': 'shapes',
+        'shapes': [
+          for (var i = 0; i <= 3000; i++) dot([0, 0], id: '$i'),
+        ],
+      },
+    ]);
+  });
 }

@@ -108,6 +108,9 @@ class BoardController extends ChangeNotifier {
 
   bool get isFull => _all.isFull;
 
+  /// Whether the server let more onto it than any board may hold.
+  bool get isTooLarge => _board.isTooLarge;
+
   /// Tells about [drafts] and [trails], which change many times a second.
   Listenable get live => _live;
   final _live = _News();

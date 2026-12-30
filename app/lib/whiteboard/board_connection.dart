@@ -102,7 +102,7 @@ class BoardConnection {
   int _attempt = 0;
 
   /// What has arrived of the whole board. Null when nothing is on its way.
-  List<BoardShape>? _arriving;
+  Board? _arriving;
 
   void start() => unawaited(_run(++_attempt));
 
@@ -186,13 +186,14 @@ class BoardConnection {
     switch (json['type']) {
       case 'reset':
         details.value = BoardDetails.fromJson(json['board'] as Json);
-        _arriving = [];
+        _arriving = Board();
       case 'shapes':
-        _arriving!.addAll(_shapes(json));
+        _arriving!.apply(AddShapes('', _shapes(json)));
+        if (_arriving!.isTooLarge) throw const FormatException('Too much');
       case 'ready':
         _failures = 0;
         board
-          ..reset(_arriving!)
+          ..reset(_arriving!.shapes)
           ..isConnected = true;
         _arriving = null;
         // The server knows which of these it has done already.
@@ -201,8 +202,10 @@ class BoardConnection {
         details.value = BoardDetails.fromJson(json['board'] as Json);
       case 'added':
         board.receive(AddShapes(id(), _shapes(json)));
+        if (board.isTooLarge) throw const FormatException('Too much');
       case 'restored':
         board.receive(RestoreShapes(id(), _shapes(json)));
+        if (board.isTooLarge) throw const FormatException('Too much');
       case 'removed':
         final ids = (json['shape_ids'] as List).cast<String>().toList();
         board.receive(RemoveShapes(id(), ids));
@@ -251,6 +254,9 @@ class BoardConnection {
         before.id != shape.id ||
         before.points.length < from) {
       return;
+    }
+    if (from + shape.points.length > maxStrokePoints) {
+      throw const FormatException('Too long');
     }
     board.showDraft(
       author,
@@ -357,7 +363,8 @@ Json shapeToJson(BoardShape shape) {
   };
 }
 
-/// Null for something that this version of the app does not know.
+/// Null for something that this version of the app does not know. Throws for something that no
+/// board can hold, because the server is not trusted to have checked it.
 BoardShape? shapeFromJson(Json json) {
   final colour = BoardColour.values.asNameMap()[json['color']];
   final width = BoardWidth.values.asNameMap()[json['width']];
@@ -365,10 +372,18 @@ BoardShape? shapeFromJson(Json json) {
   final id = json['id'] as String;
   final author = json['user_id'] as String;
   final numbers = (json['points'] as List).cast<int>();
+  if (numbers.isEmpty ||
+      numbers.length.isOdd ||
+      numbers.length > maxStrokePoints * 2) {
+    throw const FormatException('Not a line');
+  }
   final points = [
-    for (var i = 0; i + 1 < numbers.length; i += 2)
+    for (var i = 0; i < numbers.length; i += 2)
       Offset(numbers[i].toDouble(), numbers[i + 1].toDouble()),
   ];
+  if (points.any((place) => onBoard(place) != place)) {
+    throw const FormatException('Off the board');
+  }
   switch (json['kind']) {
     case 'stroke':
       return BoardStroke(
@@ -379,13 +394,17 @@ BoardShape? shapeFromJson(Json json) {
         points: points,
       );
     case 'text':
+      final words = json['words'] as String;
+      if (words.length > maxTextCharacters) {
+        throw const FormatException('Too many words');
+      }
       return BoardText(
         id: id,
         author: author,
         colour: colour,
         width: width,
         start: points.single,
-        words: json['words'] as String,
+        words: words,
       );
     case final kind:
       final figure = BoardFigureKind.values.asNameMap()[kind];

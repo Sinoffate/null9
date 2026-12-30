@@ -368,6 +368,9 @@ class Board {
   bool get isFull =>
       _shapes.length >= maxShapes || _points + maxStrokePoints > maxBoardPoints;
 
+  /// Whether it holds more than any board may.
+  bool get isTooLarge => _shapes.length > maxShapes || _points > maxBoardPoints;
+
   void apply(BoardChange change) {
     switch (change) {
       case AddShapes(:final shapes) || RestoreShapes(:final shapes):
