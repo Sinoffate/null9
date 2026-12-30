@@ -1052,8 +1052,8 @@ time, because saying it only sometimes would give a hidden channel away.
   the message, and repeating them changes nothing. `pinned` in a message says whether it is
   pinned. `GET` lists the `pins` of a channel, the newest pin first, each with the `message`,
   `pinned_by`, `pinned_by_name` and `pinned_at`. For a deleted account, the first two are as in
-  a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
-  pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
+  a message. A reply can be pinned too, but nothing in a voice channel, no answer of the AI
+  and no line of the server. A channel holds 100 pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
 - **Deleting** erases the text, files, reactions and pin at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message

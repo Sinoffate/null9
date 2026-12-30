@@ -496,6 +496,19 @@ async fn no_member_can_write_or_change_an_answer(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn only_what_a_person_wrote_can_be_pinned(db: PgPool) {
+    let h = home(db, Model::start().await).await;
+    let asked = ask(&h.bob, &h.channel, "@ai hello?").await;
+    let answer = answer_to(&h.bob, &asked).await;
+    let page = h.ann.get(&format!("/channels/{}/messages", h.channel)).await.ok(200);
+    let line = page["messages"].as_array().unwrap().iter().find(|m| m["kind"] == "ai_allowed");
+    for message in [&answer, line.unwrap()] {
+        h.ann.put(&format!("{}/pin", path(message)), Value::Null).await.ok(409);
+    }
+    h.ann.put(&format!("{}/pin", path(&asked)), Value::Null).await.ok(200);
+}
+
+#[sqlx::test]
 async fn an_answer_is_only_cleaned_text(db: PgPool) {
     let h = home(db, Model::start().await).await;
     let asked = async |says: &str| {
