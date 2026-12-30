@@ -147,6 +147,10 @@ def join(main, spare):
     check("both machines show the same fingerprint", fingerprint_of(waiting) == shown)
     so_far = (spare.folder / "spare/joining/answer").read_text()
     check("nothing goes out before a yes", not so_far.replace("wait\n", ""), so_far)
+    joined = spare.folder / "spare/joining"
+    old = run("openssl", "s_client", "-connect", f"{ADDRESS}:7887", "-tls1_2", "-cert", joined / "certificate",
+              "-key", joined / "key", ok=False, timeout=10, input="").stderr
+    check("TLS 1.2 is refused on port 7887", "alert protocol version" in old, old)
     answer(waiting, "yes")
     (result, said), (copied, more) = ended(waiting), ended(joining)
     check("a spare joins", (result, copied) == (0, 0) and "follows the main one" in more, said + more)
@@ -233,7 +237,8 @@ def attack(main, spare, work):
             ("with TLS 1.2", ("-tls1_2", *good)),
         ):
             said = tls(*arguments, port=port)
-            check(f"[6] nobody comes in {what} on port {port}", "alert" in said and "HTTP/" not in said, said)
+            reason = "alert protocol version" if "1.2" in what else "alert"
+            check(f"[6] nobody comes in {what} on port {port}", reason in said and "HTTP/" not in said, said)
 
     password = (spare.folder / "spare/password").read_text()
     network = f"{SPARE}_copying"
