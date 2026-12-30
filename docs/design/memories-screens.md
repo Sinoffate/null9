@@ -11,8 +11,8 @@ too.
 
 ## Rules for these screens
 
-- **Whoever it is about has the last word.** They are told, and one press takes it out. The app asks
-  for no reason, and does not tell others who did it.
+- **Whoever it is about has the last word.** They are told or asked, and one press takes it out or says
+  no. The app asks for no reason, and does not tell others who did it.
 - **Hidden things leave no trace.** Someone who can't see a channel gets no gap, no number and no
   "hidden" for what comes from it. The server checks this, not the app.
 - **Nothing is ranked.** No page compares people with each other.
@@ -119,8 +119,11 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
 
 - **"Add a quote"** is for something that was said out loud. It takes up to 300 characters, a member of this
   server, and a day that is not in the future. It starts with today.
-- **Only members** can be named, because only they are told and can take it out.
-- **All members read it,** and the window says so before it is sent.
+- **Only members** can be named, because only they can be asked.
+- **The person quoted is asked first.** Until they say yes, the quote is not in the book, and nothing there
+  shows that one is waiting. After a yes, all members read it. The window says both before it is sent.
+- **One's own words** need no yes and show at once.
+- **"Undo"** is there for 10 seconds and takes the question back.
 - What was typed stays until it is sent or thrown away.
 
 ![A random quote](desktop-quote-random.png)
@@ -130,14 +133,19 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
 
 ![Being told, taking it out, the menus, not wanting to be quoted, empty, not loaded, and a name that is not here](desktop-quote-states.png)
 
-- **The person quoted** is told once for each quote, in the app and as a notification. Nobody is told about their
-  own words that they saved themselves.
+- **From a message,** the quote shows at once, and the person quoted is told once, in the app and as a
+  notification. Nobody is told about their own words that they saved themselves.
+- **Typed by someone else,** the person is asked in the same way, with "No, thanks" and "Yes, add it". Whoever
+  typed it is not told about a no. It looks the same as no answer yet.
+- **A question without an answer** ends after 30 days.
+- **Three a day.** Nobody can ask the same person more often, whatever the answers were, so that a limit never
+  gives away a no. Then the window says "You can ask Tess again tomorrow."
 - **"Take it out"** is the one place that asks first, because it can't be undone. After it, the same message
   can't be saved again by anyone, and the line is gone from its menu. Others are not told.
-- **A typed quote** that was taken out can be typed again, because the server keeps nothing to compare it
-  with. The person is told again, and can turn off "Others may quote me".
+- **A typed quote** that was refused or taken out can be typed again, because the server keeps nothing to
+  compare it with. The person is asked again, and can turn off "Others may quote me".
 - **"Others may quote me"** is one switch for each server, on the page "Profile" in the settings. It is
-  on at first.
+  on at first, and counts for both kinds of quotes. Turning it off also ends the questions that wait.
 - **Whoever saved it,** and those who may manage messages, can remove a quote. That is not for good.
 - **If the person leaves the server,** quotes that others typed are removed, because the person could no
   longer see them. Those from messages stay, as the messages do.
@@ -151,6 +159,7 @@ For [#579](https://github.com/Sinoffate/null9/issues/579).
 | | One of them at random |
 | | For each message, whether it is in the book, and whether this person may save it |
 | | Telling the person quoted, and remembering which messages were taken out for good |
+| | Asking the person about a typed quote, which nobody else gets before the yes |
 | | Whether someone may be quoted. It refuses a quote if not |
 
 ## Badges
@@ -274,13 +283,16 @@ of the year, without asking for a birthday, keeps to the rules on
 - **"Most played"** shows up to 5 games. The bars all have one color, and each has its number.
 - **"Longest calls"** shows up to 10, with the month and the pictures of those who joined in. A press on
   the pictures opens the names.
-- **The arrows** go through the months, back to the first one counted. The longest calls stay the same.
+- **The arrows** go through the months, back to the first one counted, and at most a year. The longest calls
+  stay the same.
+- **After a year,** the totals of a month are deleted, and so is a call in the list.
 - **The next month** starts at midnight by the server's clock.
 
 ![Nobody else yet, a month without calls, games not counted, the menu, leaving, and not loaded](desktop-stats-states.png)
 
 - **"Leave and delete"** works at once. The person sees the page from before joining again, and a new start
-  counts from zero. A long call in which fewer than two names are left goes off the list.
+  counts from zero. A long call in which fewer than two names are left goes off the list. The totals of games
+  stay until their year is over, because they hold no names.
 - **Games** count only for people who show which one they play. "Change this…" opens that setting.
 - A screen reader reads a game as "Deep Rock Galactic, 21 hours".
 
@@ -300,15 +312,15 @@ random one.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
+These points came up while drawing. `planner` agreed to 1 to 9 on 2026-12-30, and the plan now says the same.
+Point 10 is newer. `security-engineer` has not agreed to any of them yet.
 
 1. **A picture that its poster took off** can only be put back by them. Without this, someone else
    could put it up again at once.
 2. **"It shows me. Take it off"** is there for everyone who can see a picture. The app can't know who is in
    it, so anyone can take one down. We think that is better than a page that someone can't get off.
-3. **"Others may quote me"** is a switch that the plan does not have. A typed quote can be false or mean,
-   and every member reads it until the person takes it out. It is on at first, because the person is
-   told each time.
+3. **A typed quote waits for a yes,** because it can be false or mean. One from a message shows at once. The
+   switch "Others may quote me" covers both, and is on at first, because the person is told or asked each time.
 4. **Quotes that others typed go away** when the person leaves the server.
 5. **Up to 300 characters.** A quote book of long messages is hard to read.
 6. **A badge shows only after the person agreed.** The plan says that a person can hide or refuse it, but
@@ -316,4 +328,6 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 7. **A badge that was given** keeps its name and emoji, and nobody gets the same one twice.
 8. **The group's hours show from three people on,** and nobody sees the hours of another person.
 9. **The hours of games stay** when someone leaves the stats, because the server keeps them without names
-   and can't tell whose they were. The app says so before.
+   and can't tell whose they were. The app says so before. They go after a year, like the rest.
+10. **A question about a typed quote** ends after 30 days, and nobody can ask the same person more than
+    three times a day.
