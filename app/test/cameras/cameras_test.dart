@@ -159,6 +159,42 @@ void main() {
       }
     });
 
+    testDesktop('goes off again when the window closes before it is on', (
+      tester,
+    ) async {
+      await join(tester);
+      cameras().sending = const Duration(seconds: 3);
+      for (final leave in [
+        () => tester.tap(button('Cancel')),
+        () => tester.tap(find.byTooltip('Close').last),
+        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        () => tester.tapAt(const Offset(5, 5)),
+      ]) {
+        cameras().done.clear();
+        await tapOn(tester, button('Camera'));
+        await tester.tap(button('Turn on camera'));
+        await tester.pump();
+        expect(cameras().isOn, isTrue);
+        await leave();
+        await tester.pump();
+        // At once, not after the window has faded.
+        expect(cameras().isOn, isFalse);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(window, findsNothing);
+        expect(cameras().done, ['open one normal', 'on', 'off']);
+      }
+      // Whoever waits keeps it on.
+      cameras().done.clear();
+      await tapOn(tester, button('Camera'));
+      await tester.tap(button('Turn on camera'));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(window, findsNothing);
+      expect(cameras().done, ['open one normal', 'on']);
+      expect(cameras().isOn, isTrue);
+    });
+
     testDesktop('is not turned on for another call', (tester) async {
       await join(tester);
       await tapOn(tester, button('Camera'));
@@ -632,6 +668,30 @@ void main() {
       expect(window, findsNothing);
       expect(cameras().done.last, 'close');
       semantics.dispose();
+    });
+
+    testWidgets('going back stops a camera that is being turned on', (
+      tester,
+    ) async {
+      await join(tester, size: phone);
+      cameras().sending = const Duration(seconds: 3);
+      for (final leave in [
+        () => tester.binding.handlePopRoute(),
+        () => tester.tapAt(const Offset(195, 20)),
+        () => tester.tap(button('Cancel')),
+      ]) {
+        cameras().done.clear();
+        await tapOn(tester, button('Camera'));
+        await tester.tap(button('Turn on camera'));
+        await tester.pump();
+        expect(cameras().isOn, isTrue);
+        await leave();
+        await tester.pump();
+        expect(window, findsNothing);
+        expect(cameras().isOn, isFalse);
+        await tester.pump(const Duration(seconds: 4));
+        expect(cameras().done, ['open null normal', 'on', 'off']);
+      }
     });
 
     testWidgets('tiles stand in two columns', (tester) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
@@ -83,6 +85,8 @@ class _CameraWindowState extends State<CameraWindow> {
   void dispose() {
     widget.session.removeListener(_onSession);
     _own.dispose();
+    // Whoever listens can't change while the tree is taken down.
+    if (_isTurningOn) scheduleMicrotask(_cameras.turnOff);
     super.dispose();
   }
 
@@ -94,7 +98,15 @@ class _CameraWindowState extends State<CameraWindow> {
     }
   }
 
+  /// Closing the window before the camera is on means that it stays off.
+  void _giveUp() {
+    if (!_isTurningOn) return;
+    _isTurningOn = false;
+    unawaited(_cameras.turnOff());
+  }
+
   void _close() {
+    _giveUp();
     if (widget.onClose case final close?) return close();
     final route = ModalRoute.of(context);
     if (route?.isActive ?? false) Navigator.of(context).removeRoute(route!);
@@ -124,7 +136,7 @@ class _CameraWindowState extends State<CameraWindow> {
     try {
       await _cameras.turnOn(preview);
     } on CallException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_isTurningOn) return;
       setState(() {
         _isTurningOn = false;
         _problem = error.message;
@@ -132,12 +144,21 @@ class _CameraWindowState extends State<CameraWindow> {
       _own.open();
       return;
     }
-    if (mounted) _close();
+    if (!mounted || !_isTurningOn) return;
+    _isTurningOn = false;
+    _close();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      LayoutBuilder(builder: (context, box) => _build(context, box.maxHeight));
+  Widget build(BuildContext context) => PopScope(
+    // A window fades before it is gone. The camera doesn't wait for that.
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) _giveUp();
+    },
+    child: LayoutBuilder(
+      builder: (context, box) => _build(context, box.maxHeight),
+    ),
+  );
 
   /// What the sheet holds besides the picture, with text of the usual size.
   static const _restOfSheet = 390.0;

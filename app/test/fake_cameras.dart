@@ -47,6 +47,9 @@ class FakeCameras extends ChangeNotifier implements Cameras {
   bool isBlank = false;
   FakePreview? last;
 
+  /// How long the media server takes to accept a camera that is being turned on.
+  Duration sending = Duration.zero;
+
   @override
   Future<CameraPreview> open({
     CameraDevice? device,
@@ -66,6 +69,7 @@ class FakeCameras extends ChangeNotifier implements Cameras {
       const CallCamera(personId: 'me', isMine: true, sign: CameraSign.shown),
       ..._all.where((camera) => !camera.isMine),
     ];
+    if (sending > Duration.zero) await Future<void>.delayed(sending);
   }
 
   @override
