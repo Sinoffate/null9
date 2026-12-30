@@ -15,6 +15,7 @@ use crate::{
     order,
     overrides::{self, Override, Place},
     permissions::Permissions,
+    pets::{self, Pet},
     previews::{self, Trial},
     sound::Sound,
     spacers::{self, Spacer},
@@ -88,6 +89,9 @@ pub struct Channel {
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
     temporary: Option<Temporary>,
+    /// Only a voice channel can have one.
+    #[sqlx(skip)]
+    pet: Option<Pet>,
 }
 
 #[derive(Deserialize)]
@@ -198,7 +202,9 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
+    let mut pets = pets::among(&mut *db, &ids).await?;
     for channel in &mut channels {
+        channel.pet = pets.remove(&channel.id);
         channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
@@ -381,6 +387,7 @@ pub async fn create(
         camera_stopped: false,
         removed: false,
         temporary,
+        pet: None,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }

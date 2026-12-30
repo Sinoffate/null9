@@ -21,6 +21,7 @@ mod order;
 mod overrides;
 mod parts;
 mod permissions;
+mod pets;
 mod phones;
 mod pokes;
 mod presence;

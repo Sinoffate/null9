@@ -90,6 +90,7 @@ const OTHERS: &str = "
     certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
+    channel_pets: channel_id name kind game_nights last_counted_at
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps
     events: server_id seq kind channel_id created_at

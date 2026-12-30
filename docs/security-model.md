@@ -16,6 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
+| How many game nights a voice channel with a [pet](server-api.md#pets) had, and when the last one counted | Encrypted in transit, stored on your server without who was there. Apps get only the number | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |

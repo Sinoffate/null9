@@ -52,6 +52,7 @@ mod notifications;
 mod order;
 mod overrides;
 mod permissions;
+mod pets;
 mod phones;
 mod png;
 mod pokes;
@@ -294,6 +295,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route("/channels/{channel}/pet", put(pets::set).delete(pets::remove))
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))

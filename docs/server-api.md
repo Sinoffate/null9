@@ -473,6 +473,9 @@ or name of a person.
 | `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
+| `pet_added` | `name`, `kind` |
+| `pet_updated` | Changed: `name`, `kind` |
+| `pet_removed` | `name`, `kind`, `game_nights` |
 | `group_created`, `group_deleted` | `name` |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
 | `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
@@ -719,6 +722,33 @@ the 5 minutes start again.
   more, and gets the `409`. Lowering the limit takes nobody out.
 - `channels_changed` arrives when one is made, changed or deleted.
 - A server holds up to 50 at once.
+
+### Pets
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/pet` | `name`, `kind` | `manage_channels` in the channel |
+| `DELETE /channels/{channel}/pet` | | `manage_channels` in the channel |
+
+A pet is a small creature in a voice channel that grows with every game night. A voice
+channel has none until someone adds one, and text channels and temporary channels can't have
+one.
+
+- A channel has `pet` with `name`, `kind` and `game_nights`, or `null`. Everyone who sees the
+  channel gets it.
+- `name` has up to 30 characters. `kind` says which drawing to use: up to 20 lower-case letters
+  or underscores. The server takes any, so an app needs a drawing for a kind it does not know.
+- Sending another name or kind keeps the game nights. Deleting the pet deletes them, and
+  answers `404` if there is none.
+- `game_nights` goes up by one when at least 3 people have been in the call together for 30
+  minutes. A break counts for nothing, and one of 5 minutes or more starts the time again, as
+  does a restart of the server. The next game night can count 20 hours later, because
+  the server doesn't know when a group's day ends.
+- The [away channel](#away-channel) has no game nights.
+- The server keeps when it last counted one, to count each day once, and never who was there.
+  Apps don't get that time, and the log doesn't mention game nights as they are counted.
+- How the pet looks and what it does is up to the app, which knows who is in the call.
+- `channels_changed` arrives when any of this changes.
 
 ### Permissions in a channel or group
 
