@@ -164,7 +164,9 @@ int Decode(const std::vector<Frame>& frames, Format format, size_t size,
   // The rate itself doesn't matter. Without one, older versions of ffmpeg work it out wrongly, and
   // leave out or repeat pictures.
   const std::string command = std::string("ffmpeg -v error -xerror -r 30 -f ") +
-                              (format == Format::kH265 ? "hevc" : "h264") + " -i " + path +
+                              (format == Format::kAv1    ? "obu"
+                               : format == Format::kH265 ? "hevc"
+                                                         : "h264") + " -i " + path +
                               " -f rawvideo -pix_fmt nv12 -";
   FILE* const pipe = popen(command.c_str(), "r");
   int count = 0;
@@ -218,7 +220,10 @@ void CheckPictures(const Open& open, const Wanted& wanted, double least_at_first
   }
   Expect(is_in_order, "frames have to come out in order");
   Expect(keys == " 0 45 46", "key frames have to come when asked for only");
-  if (wanted.format == Format::kH265) hw_share::PrintParts(frames, wanted.format);
+  if (wanted.format != Format::kH264) hw_share::PrintParts(frames, wanted.format);
+  if (wanted.format == Format::kAv1) {
+    Expect(hw_share::HaveAv1Headers(frames), "each key frame has to have the sequence header");
+  }
 
   const size_t light = static_cast<size_t>(wanted.width) * wanted.height;
   double worst_at_first = 99;
@@ -372,8 +377,19 @@ int TestMadeUp() {
   Try("other sizes", [&] { CheckPictures(open, {322, 182, 30, 8000}, 99, 99); });
   Failure failure = {};
   Expect(!open({8192, 4320, 60, 8000}, &failure), "a picture can be too large");
-  Expect(!open({320, 192, 60, 8000, Format::kH265}, &failure) && failure.where,
-         "VA-API only makes H.264 so far");
+  for (const Format format : {Format::kH265, Format::kAv1}) {
+    Expect(!open({320, 192, 60, 8000, format}, &failure) && failure.where,
+           "VA-API only makes H.264 so far");
+  }
+  // A key frame of AV1: a delimiter, the header of the video and a picture of 200 bytes.
+  std::vector<uint8_t> av1 = {0x12, 0, 0x0a, 1, 0, 0x32, 0xc8, 1};
+  av1.resize(av1.size() + 200);
+  const auto parts = hw_share::Av1Parts(av1);
+  Expect(parts.size() == 3 && parts[1].kind == hw_share::kAv1SequenceHeader &&
+             parts[1].start == 2 && parts[1].end == 5 && parts[2].end == av1.size(),
+         "the parts of AV1 have to be found");
+  av1.pop_back();
+  Expect(hw_share::Av1Parts(av1).size() == 2, "a part that is cut off is none");
   Expect(!hw_share::OpenVaapiOn("/dev/none", {320, 192, 60, 8000}, &failure) && failure.where,
          "a card can be missing");
   std::printf(problems ? "%d things are wrong.\n" : "Everything is right.\n", problems);
@@ -392,10 +408,12 @@ int TestCards() {
     for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
       TestCard(nvenc(preset), preset == hw_share::kBestPreset);
     }
-    if (IsThere("NVENC with H.265", nvenc(hw_share::kBestPreset), Format::kH265)) {
-      std::printf("H.265\n");
+    for (const Format format : {Format::kH265, Format::kAv1}) {
+      const std::string name = hw_share::NameOf(format);
+      if (!IsThere(("NVENC with " + name).c_str(), nvenc(hw_share::kBestPreset), format)) continue;
+      std::printf("%s\n", name.c_str());
       for (const int preset : {hw_share::kFastestPreset, hw_share::kBestPreset}) {
-        TestCard(nvenc(preset), preset == hw_share::kBestPreset, Format::kH265);
+        TestCard(nvenc(preset), preset == hw_share::kBestPreset, format);
       }
     }
   }

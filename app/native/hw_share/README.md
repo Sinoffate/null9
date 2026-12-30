@@ -1,13 +1,15 @@
 # Encoding shares on the graphics card
 
-Encodes H.264 or H.265 with the graphics card, so that a share leaves the processor to the game or work
-that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
+Encodes H.264, H.265 or AV1 with the graphics card, so that a share leaves the processor to the
+game or work that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
 [share part](../../share_part/README.md) uses it, on Linux only under Wayland so far. Under
 X11, shares are encoded as VP8 on the processor.
 
-**Nothing asks for H.265 yet.** Not every viewer can play it, so the rest of
-[#508](https://github.com/Sinoffate/null9/issues/508) comes first. NVENC and Media Foundation can
-make it. VA-API can't yet, because we have no card of AMD or Intel to try it on.
+**Nothing asks for H.265 or AV1 yet.** Not every viewer can play them, so the rest of
+[#508](https://github.com/Sinoffate/null9/issues/508) and
+[#536](https://github.com/Sinoffate/null9/issues/536) comes first. NVENC and Media Foundation can
+make both, if the card can: AV1 takes a GeForce RTX 40, a Radeon RX 7000, an Intel Arc, or newer.
+VA-API can't yet, because we have no card of AMD or Intel to try it on under Linux.
 
 ## On Windows
 
@@ -93,9 +95,9 @@ the processor time for 1080p and 4K at 60 frames a second, and for the same 1080
 the processor. It also prints how good text and a moving landscape look at the same bitrate, for every
 preset of NVENC that we offer.
 
-It does the same with H.265, for the fastest and the best preset, and prints which parts the
-frames have. To look at the pictures it needs Microsoft's HEVC Video Extensions. Without them it
-says that nobody looked, and checks the rest.
+It does the same with H.265 and AV1, for the fastest and the best preset, and prints which parts the
+frames have. To look at the pictures it needs Microsoft's HEVC Video Extensions and AV1 Video
+Extension. Without them it says that nobody looked, and checks the rest.
 
 ### Linux
 
