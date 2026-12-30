@@ -263,6 +263,11 @@ A friend watches a stream, and their gamepad works in the game of the person who
 - **A small program without keys** makes the gamepad for the game. It takes only messages of one
   fixed size and form, checks every value in them, and limits how many it takes in a second. If
   nothing arrives for a moment, it lets go of all buttons.
+- **Only while the game is in front.** The person who streams chooses the game's window. The app passes
+  presses on only while it is sure that this window is in front, and pauses in every other case, also when it
+  can't tell. KDE and Steam can turn any gamepad into a mouse and keyboard while no game uses it, and
+  the app warns about that.
+- **It pauses by itself** when the screen locks or nobody presses anything for a while.
 - **If the two never compared codes,** the app says so clearly at the moment of handing over, and
   asks. It does not forbid it.
 
@@ -277,8 +282,11 @@ found on 30 December 2026:
 | [LizardByte's new driver](https://github.com/LizardByte/libvirtualhid) | Each person who streams needs a paid licence, and [the driver checks it online](https://app.lizardbyte.dev/2026-08-16-introducing-libvirtualhid-and-virtual-hid-driver/) |
 | [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) | Signs its driver on the computer, with a certificate that it makes the computer trust. It needs administrator rights |
 | A driver of our own | Has to be signed the way Microsoft asks, and maintained by us |
-| Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click, and a [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026. So only the small program may use it, and it needs libinput 1.31.2 or newer |
+| Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click. So the system opens it and hands it to the small program, which then locks itself in. A [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026. The hosting guide asks for a system with that fix. No single version number fits, because each system repairs its own |
 
+- **A [trial on Linux](https://github.com/Sinoffate/null9/pull/682) worked:** games see an ordinary gamepad, and
+  a press takes less than 1 ms on the computer. Not tried yet is whether the app can know which window
+  is in front under Wayland. Without that, the feature can't be built for it.
 - **Works today:** Steam's own
   [Remote Play Together](https://store.steampowered.com/remoteplay) does this for local multiplayer
   games from Steam, for free.
@@ -292,6 +300,6 @@ build of the media library and the playing of clips each need a full review when
 
 Not known yet:
 
-- **Nothing was tried.** What this page says about drivers and Steam comes from their own pages and
+- **Only the made-up gamepad was tried.** What this page says about drivers and Steam comes from their own pages and
   one news article, some of them read as stored copies.
 - **How much upload** the extra full pictures for clips cost.
