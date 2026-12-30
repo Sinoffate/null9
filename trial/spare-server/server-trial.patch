@@ -1,0 +1,125 @@
+diff --git a/server/src/main.rs b/server/src/main.rs
+index 163f186..beedd08 100644
+--- a/server/src/main.rs
++++ b/server/src/main.rs
+@@ -129,7 +129,9 @@ async fn database() -> Result<PgPool, String> {
+     let unreachable = |e| format!("Cannot connect to the database: {e}");
+     // Updating the tables may take a while, so it gets no time limit.
+     let mut setup = options.connect().await.map_err(unreachable)?;
+-    MIGRATOR.run(&mut setup).await.map_err(|e| format!("Cannot update the database: {e}"))?;
++    if std::env::var_os("NULL9_TRIAL_READ_ONLY").is_none() {
++        MIGRATOR.run(&mut setup).await.map_err(|e| format!("Cannot update the database: {e}"))?;
++    }
+     setup.close().await.map_err(unreachable)?;
+     PgPoolOptions::new()
+         .max_connections(20)
+diff --git a/server/tests/api/common.rs b/server/tests/api/common.rs
+index 995f0c0..8025f89 100644
+--- a/server/tests/api/common.rs
++++ b/server/tests/api/common.rs
+@@ -209,6 +209,15 @@ impl Reply {
+ }
+ 
+ impl Client {
++    pub fn at(address: SocketAddr) -> Self {
++        Self { address, token: None, id: String::new() }
++    }
++    pub fn address(&self) -> SocketAddr {
++        self.address
++    }
++    pub fn moved(&self, address: SocketAddr) -> Self {
++        Self { address, ..self.clone() }
++    }
+     /// The same signed-in device, after the server came back at another address.
+     pub fn on(&self, server: &TestServer) -> Self {
+         Self { address: server.address, ..self.clone() }
+diff --git a/server/tests/api/keys.rs b/server/tests/api/keys.rs
+index 3e2feee..8e9ae1c 100644
+--- a/server/tests/api/keys.rs
++++ b/server/tests/api/keys.rs
+@@ -65,7 +65,7 @@ impl Phone {
+     }
+ 
+     /// The next message about a call's keys, and not about what a moderator did.
+-    async fn hear(&mut self) -> Value {
++    pub async fn hear(&mut self) -> Value {
+         loop {
+             let message = self.live.next().await;
+             let others = ["call_removed", "call_let_in", "call_recordings"];
+diff --git a/server/tests/api/main.rs b/server/tests/api/main.rs
+index 7590ccc..686728a 100644
+--- a/server/tests/api/main.rs
++++ b/server/tests/api/main.rs
+@@ -13,6 +13,7 @@ mod friends;
+ mod invites;
+ mod join_sounds;
+ mod keys;
++mod spare;
+ mod limits;
+ mod live;
+ mod log;
+diff --git a/server/tests/api/spare.rs b/server/tests/api/spare.rs
+new file mode 100644
+index 0000000..0974c7a
+--- /dev/null
++++ b/server/tests/api/spare.rs
+@@ -0,0 +1,59 @@
++//! Trial: a call on one machine, then the spare takes over. Not to be merged.
++use crate::{common::{Client, PASSWORD, text}, keys::{Phone, base64}};
++use serde_json::json;
++use std::process::Command;
++
++fn run(command: &str) {
++    let done = Command::new("bash").arg("-c").arg(command).output().unwrap();
++    println!("  $ {command}\n{}", String::from_utf8_lossy(&done.stdout).trim_end());
++}
++
++/// MAIN, SPARE: addresses. CUT: cuts the line. TAKE: takes over.
++#[tokio::test]
++async fn call_on_a_spare() {
++    let get = |name: &str| std::env::var(name).unwrap();
++    let at = |name: &str| Client::at(get(name).parse().unwrap());
++    let sign_in = async |who: &Client, name: &str| {
++        let body = json!({ "username": name, "password": PASSWORD, "device_name": "call" });
++        let reply = who.post("/sign-in", body).await.ok(200);
++        let mut c = who.clone();
++        c.token = Some(text(&reply["token"]));
++        c.id = text(&reply["account"]["id"]);
++        c
++    };
++    let main = at("MAIN");
++    let (ann, bob) = (sign_in(&main, "ann").await, sign_in(&main, "bob").await);
++    let server = text(&ann.get("/servers").await.ok(200)[0]["id"]);
++    let channel = ann.voice_channel(&server).await;
++    let (mut anns, mut bobs) = (Phone::new(&ann, &channel).await, Phone::new(&bob, &channel).await);
++    anns.join().await;
++    anns.create_group().await;
++    bobs.join().await;
++    anns.commit().await;
++    bobs.wait_for_welcome().await;
++    println!("call on the main: epoch 1, both in");
++    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
++    run(&get("CUT"));
++    if std::env::var("REMOVE").is_ok() {
++        ann.put(&format!("/channels/{channel}/call/members/{}/removal", bob.id), json!(null)).await.ok(204);
++        println!("bob was taken out of the call on the main, after the line was cut");
++    }
++    run(&get("TAKE"));
++    let there = at("SPARE").address();
++    let (ann, bob) = (ann.moved(there), bob.moved(there));
++    for (name, person, phone) in [("ann", &ann, &mut anns), ("bob", &bob, &mut bobs)] {
++        phone.live = person.live(json!({})).await;
++        phone.resume().await;
++        let answer = tokio::time::timeout(std::time::Duration::from_secs(5), phone.hear()).await;
++        println!("{name} resumes on the spare: {}", answer.map(|m| m.to_string().chars().take(230).collect::<String>()).unwrap_or("silence for 5 s".into()));
++    }
++    let key = anns.app.package();
++    let _ = base64(key);
++    anns.join().await;
++    for _ in 0..3 {
++        let next = tokio::time::timeout(std::time::Duration::from_secs(12), anns.hear()).await;
++        let Ok(next) = next else { println!("then silence"); break };
++        println!("ann presses join: {}", next.to_string().chars().take(230).collect::<String>());
++        if next["type"] == "call_create_group" { break }
++    }
++}
