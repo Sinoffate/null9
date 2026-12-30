@@ -10,6 +10,7 @@ enum SceneFont {
   limelight('Limelight', 'Limelight'),
   josefinSans('Josefin Sans', 'JosefinSans'),
   baloo2('Baloo 2', 'Baloo2'),
+  grandstander('Grandstander', 'Grandstander'),
   pixelifySans('Pixelify Sans', 'PixelifySans'),
   grenze('Grenze', 'Grenze'),
   grenzeGotisch('Grenze Gotisch', 'GrenzeGotisch'),

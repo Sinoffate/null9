@@ -144,6 +144,8 @@ abstract interface class PermissionApi {
     String? action,
     String? actorId,
     String? userId,
+    String? placeId,
+    DateTime? since,
   });
 
   /// Everyone who is muted in a voice channel or was taken out of its call.

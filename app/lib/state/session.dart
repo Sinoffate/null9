@@ -108,9 +108,10 @@ class Session extends ChangeNotifier {
     required this.knownDevices,
     this.asksAboutLists = false,
     bool Function()? sharesTyping,
+    bool Function()? triesNext,
     this.games,
     SecretStore? deviceKey,
-  }) {
+  }) : _triesNext = triesNext ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
         for (final members in _members.values)
@@ -171,6 +172,11 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final Typing typing;
+
+  final bool Function() _triesNext;
+
+  /// Whether the person sees what is coming in the next release. See `Settings.triesNext`.
+  bool get triesNext => _triesNext();
 
   /// The games on this computer. Null on a phone.
   final GameSharing? games;

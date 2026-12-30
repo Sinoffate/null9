@@ -408,6 +408,8 @@ shows a name on a dark and on a light theme. The role that everyone has cannot h
 | --- | --- |
 | Who did what, to whom and when | Entries in pages, newest first |
 | Filters for the kind of change and who made it | The same filters on the server |
+| Filters for one channel or group, and for the last day, week or month | The same filters on the server |
+| All details of one entry, after pressing its arrow: the time to the second, usernames, what each setting was and is, and what someone lost by leaving | Those details in each entry, and the names of people who left |
 | Only entries the viewer may see | Other entries left out by the server before it splits the log into pages, so that a short page gives nothing away |
 
 The log always says that entries about channels the viewer can't see are not listed. It

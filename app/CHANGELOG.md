@@ -40,6 +40,10 @@ The first version of the app, for testing calls between a few people.
   or the permissions of another channel or group. The person who runs the server has to
   update it first. Nobody gains or loses anything with that.
 - Ask why someone can or cannot do something, and see the channel list as they do.
+- Read in the log who changed what on a server, who joined with whose invite and who left.
+  Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
+  the log down to one channel or to the last day, week or month. The person who runs the server
+  has to update it first.
 - Make a channel with the + beside a heading in the list of channels, or with a right click
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
@@ -93,9 +97,13 @@ The first version of the app, for testing calls between a few people.
   view" at the top always leads back.
 - Or turn the app into the sea: voice channels lie deeper and deeper, people are fish, and new
   messages come in bottles. Pick "Dive" in the same place.
+- Or sit around a campfire: the people in your call are around the fire, which leans to whoever
+  talks. Pick "Campfire" in the same place.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings, on
   Windows and Linux: skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.
+- Parts of the Grim Engine now break, and five small games mend them. The duck also does
+  repairs. Messages and the buttons of the call never break.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
   same raised buttons.
 - On a computer, turn the whole app into an old role-playing game, under Look in the settings.
