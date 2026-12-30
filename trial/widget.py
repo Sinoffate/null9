@@ -105,7 +105,7 @@ def main(code):
     sh(f"am start -n {APP}/.MainActivity"); time.sleep(15)
     say("started")
     if find("Check for new versions", 2):
-        tap("No") if find("No", 1) else tap("Not")
+        tap("Don\u2019t check")
     for index, text in enumerate(["http://127.0.0.1:8080", "ann", w.PASSWORD]):
         boxes = all_fields()
         if index >= len(boxes):
@@ -117,6 +117,8 @@ def main(code):
             sh("input keyevent KEYCODE_BACK"); time.sleep(1.5)
     say("filled")
     at = [n for n in nodes() if n[0] == "Sign in"]
+    if not at:
+        sys.exit("no button to sign in")
     a, b, c, d = at[-1][1]
     sh(f"input tap {(a + c) // 2} {(b + d) // 2}"); time.sleep(8)
     check("signed in", any("Workshop" in t for t in say("signed-in")))
