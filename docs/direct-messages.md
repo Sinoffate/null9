@@ -306,10 +306,9 @@ Both are there from the first version, as [children's privacy](childrens-privacy
 
 **Blocking** uses one list for everything: direct messages, pokes and whispers.
 
-- Whispers have a list of their own already, and pokes come with one. When the one list is made, it gets
-  **everyone who is on either**, in the same database change, so nobody loses a block. Someone who was
-  blocked only for whispers is then blocked for all three, and the app says so once. That
-  errs on the safe side, and the person can take someone off.
+- It is the list that whispers have already and pokes use too. Everyone on it stays on it. Someone who was
+  blocked only for whispers or pokes is then blocked for direct messages as well, and the app says so
+  once. That errs on the safe side, and the person can take someone off.
 - **One refusal for everything:** "You can't write to Priya now. People choose who may write to them." It is the same for a
   block, for "Nobody new", for no server in common, and for an account that is gone or never was. The server answers with the same
   bytes and after the same work, before it stores or passes on anything.
