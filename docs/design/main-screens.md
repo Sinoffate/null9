@@ -929,6 +929,44 @@ It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.d
 it does not follow the person's theme. A test checks that its text can be read. All drawings
 are our own.
 
+### Front page
+
+![The front page with a headline, the call and the other channels](desktop-front-page.png)
+
+The server is a newspaper. The newest message of the open channel is the headline, and below it
+is the channel as in the normal view. The other text channels are stories on the right, those
+with unread messages first. The call and the voice channels are on the left.
+
+- **Words.** A headline has the words of a message exactly as they were written, cut after a
+  whole word at about 90 letters. The name of its author and the time are always with it. Null9
+  adds nothing, and never says it in other words.
+- **What is left out.** A channel with notifications off never makes a headline or a story, and
+  is only named under "More channels". Until it is known which channels those are, none does.
+  Direct messages are not on the page.
+- **Reading.** Only the open channel marks messages as read, as everywhere else. A story
+  doesn't. Twelve stories at most are loaded, and the rest are only named.
+- **Picture.** The newest picture of the open channel stands whole below the headline, in
+  black and white, with who sent it. It is left out unless at least three messages still show
+  below it, or if the person turned off that pictures load by themselves.
+- **People.** Their pictures are square, and black and white. The names above messages are in
+  the page's letters, and the messages themselves are as everywhere else.
+- **Call.** The panel is that of the normal view without its four buttons, which are below it
+  in the page's own style. In a crowd, three to six people are listed, those who talk and
+  those with a warning first. The rest are behind "and 19 more", so that the rooms stay in view.
+
+![The morning edition, with dark letters on light paper](desktop-front-page-morning.png)
+
+"Morning edition" and "Evening edition" at the top change between light and dark paper. The
+choice stays on the device. The page has its own colours, all in `paper.dart`, whatever theme
+the person uses.
+
+![Two warnings above the front page in a small window](desktop-front-page-warnings.png)
+
+When warnings above it take the room in a small window, the name of the paper and the headline
+go first. The signs of the call always show whole, so the people move down below them, and the
+buttons stay at the bottom. A list fades out where it goes on. The notices at the top of the
+window, in every view, have a button "More below" while there is more to read.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)

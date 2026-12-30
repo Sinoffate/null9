@@ -39,6 +39,34 @@ WANTED = [
         # Its 5 looks like an S and its 2 like a Z, so numbers show in the app's font.
         "0123456789",
     ),
+    (
+        "old-standard-tt",
+        "6.0.1",
+        "7bda27356463160c2596328b0e9219ce54aa69e51a4754964c21468f60b89132",
+        700,
+        "OldStandardTT.ttf",
+        None,
+        "",
+    ),
+    (
+        "oswald",
+        "6.0.1",
+        "da1638f400b12f844781b14a2dc1d0b1d185c637c8d4c9ca017988eb8be5382f",
+        600,
+        "Oswald.ttf",
+        None,
+        "",
+    ),
+    (
+        "unifrakturcook",
+        "6.0.0",
+        "9af1c3e6e26d7d0cff5c4c2a3385072fea18abc3193c0479d7a5ef320c1fcdae",
+        700,
+        "Null9Masthead.ttf",
+        # UnifrakturCook is a reserved name, and a copy with fewer letters may not have it.
+        "Null9 Masthead",
+        "",
+    ),
 ]
 
 # Fonts with every weight in one file, from Google Fonts: folder, hash of the font, file. Their
