@@ -161,6 +161,8 @@ pub async fn listed(db: &mut PgConnection, access: &Access) -> Result<Listed> {
     // A group without anything to open in it is left out, and so are its spacers.
     spacers.retain(|s| s.group_id.is_none_or(|id| groups.iter().any(|g| g.id == id)));
     order::number(&mut channels, &mut spacers);
+    // Apps show them in this order, and the channels of teams are stored last.
+    channels.sort_by_key(|channel| channel.position);
     Ok(Listed { groups, channels, spacers })
 }
 

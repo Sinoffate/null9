@@ -54,9 +54,8 @@ impl Scene {
 
     async fn channels(&self, who: &Client) -> Vec<Value> {
         let details = who.get(&format!("/servers/{}", self.id)).await.ok(200);
-        let mut channels = details["channels"].as_array().unwrap().clone();
-        channels.sort_by_key(|channel| channel["position"].as_i64());
-        channels
+        // Apps rely on this order too.
+        details["channels"].as_array().unwrap().clone()
     }
 
     async fn everyone(&self) -> String {
@@ -105,6 +104,12 @@ fn result(who: &Client, result: &str) -> Value {
 #[sqlx::test]
 async fn a_call_is_split_and_comes_back_together(db: PgPool) {
     let mut s = Scene::start(db).await;
+    // One more below it.
+    let group =
+        s.channels(&s.ann).await.iter().find(|c| c["id"] == json!(s.lounge)).unwrap()["group_id"]
+            .clone();
+    let den = json!({ "name": "Den", "kind": "voice", "group_id": group });
+    s.ann.post(&format!("/servers/{}/channels", s.id), den).await.ok(201);
     let maxs = device(&s.max, json!([])).await;
     let bobs = device(&s.bob, json!([])).await;
     let cats = device(&s.cat, json!([])).await;
