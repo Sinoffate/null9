@@ -37,6 +37,7 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod friends;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -246,6 +247,8 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/friends", get(friends::list))
+        .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))

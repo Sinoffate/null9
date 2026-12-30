@@ -1178,6 +1178,34 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
 - Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
   it looks as if the person were not there.
 - A whisper connection never shows in `presence`. It does not count as being in the call.
+- Blocking someone also ends a [friendship](#friends) with them.
+
+## Friends
+
+Two people who both agreed. Only they are told of it, or of a request.
+
+| Request | Body |
+| --- | --- |
+| `GET /me/friends` | |
+| `PUT` or `DELETE /me/friends/{user}` | |
+
+- `GET` returns `friends`, `received` and `sent`, the newest first. `received` holds requests that
+  wait for the person's answer. Each entry has the `id`, `username`, `display_name` and `picture`
+  of the other person, `server_ids`, the servers both are in, and `since`, when they became
+  friends or one of them asked. Without a server in common, `picture` is `null`.
+- `PUT` asks someone, or accepts their request. It can be repeated. It answers `404` for someone
+  who shares no server with the person, as for an account that never was, and `409` after the
+  person blocked them, or with 1,000 friends or 100 requests of their own.
+- `DELETE` ends the friendship, deletes the other's request, or takes back the person's own. It
+  answers `204` also if there was none.
+- **Whoever asked is not told that their request was deleted.** It stays in their `sent`, and
+  asking again reaches nobody. The same holds for a request to someone who blocked them. The
+  person who deleted it can still ask or accept later with `PUT`.
+- A friendship that ends is gone from both lists, so the other person can notice that, also when
+  the reason is a block.
+- Being friends gives no new access: who is online and what they play still comes with the
+  `presence` of a server that both are in.
+- Changes are limited to 30 at once, then one every 5 seconds.
 
 ## Live updates
 
@@ -1211,6 +1239,7 @@ start from now. The server then sends:
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |

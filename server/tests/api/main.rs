@@ -8,6 +8,7 @@ mod certificates;
 mod common;
 mod deletion;
 mod files;
+mod friends;
 mod invites;
 mod join_sounds;
 mod keys;
