@@ -82,7 +82,7 @@ impl Poll {
         let mut text = format!("{}\n\n", self.question);
         for answer in &self.answers {
             // Only the question mentions people.
-            let _ = writeln!(text, "- {}", answer.text.replace("<@", "@"));
+            let _ = writeln!(text, "- {}", answer.text.replace("<@", "< @"));
         }
         text + "\nUpdate Null9 to vote."
     }

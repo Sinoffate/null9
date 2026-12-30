@@ -240,9 +240,10 @@ async fn an_older_app_gets_it_as_text(db: PgPool) {
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     // Nobody is mentioned by an answer.
-    let answers = json!(["Friday", format!("<@{}>", bob.id)]);
+    let answers = json!(["Friday", format!("<<@{}>", bob.id)]);
     let message = ann.post_message(&channel, poll(answers, false)).await.ok(201);
-    let expected = format!("When do we play?\n\n- Friday\n- @{}>\n\nUpdate Null9 to vote.", bob.id);
+    let expected =
+        format!("When do we play?\n\n- Friday\n- << @{}>\n\nUpdate Null9 to vote.", bob.id);
     assert_eq!(message["body"], expected);
 
     // Only what the person wrote as the question is searched.
