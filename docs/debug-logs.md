@@ -26,9 +26,16 @@ This holds for the app and the server, at every level of detail:
   messages
 - The text of an error that comes from outside our own code, because it can hold any of these
 
-The server's own log already holds the ids of accounts whose deletion failed, and stays the only
-exception. The media server and Caddy write network addresses, as
-[self-hosting](self-hosting.md) says.
+The server's log differs in two ways, because the person who runs the server can read all of this
+in the database anyway:
+
+- It holds a few random ids: of an account whose deletion failed, and of a shared file that is
+  missing from the disk.
+- It holds the text of errors from its own database, disk and media server. Without that, nobody
+  could tell a full disk from a wrong setting. From the database it takes only the summary, because
+  the details can hold a refused row. From the media server it leaves out the address.
+
+The media server and Caddy write network addresses, as [self-hosting](self-hosting.md) says.
 
 ## How the app keeps to that
 
@@ -101,7 +108,8 @@ It keeps going to the container's log, with the limit of 30 MB that
 Each is a pull request of its own.
 
 1. This design, agreed with `security-engineer`
-2. The server: numbers for requests, the version, live connections, health checks
+2. The server: numbers for requests, the version, live connections, health checks, and no address in
+   errors from the media server
 3. The app: the log, its file, faults, and the page in the settings
 4. The app: requests and the live connection
 5. The app: calls, sharing, sound and updates
