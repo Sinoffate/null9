@@ -55,6 +55,9 @@ The first version of the app, for testing calls between a few people.
 - Find your way in menus faster: they are smaller, say at the top who or what they are about,
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
+- Close a group of channels with a press on its heading, and open it again the same way. Null9
+  remembers it on this device. A closed group still shows the channel you have open and the
+  call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
@@ -251,6 +254,8 @@ The first version of the app, for testing calls between a few people.
   brings you back.
 - Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
   with who is in the call and the call buttons. Not under Wayland.
+- The settings, search, streams and every menu and window now match the interface you chose,
+  with its colors, headings and backdrop.
 
 ### For people who run a server
 

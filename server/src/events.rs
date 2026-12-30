@@ -90,6 +90,11 @@ pub enum Event {
     /// Roles, or who holds them, or channel permissions changed.
     AccessChanged,
     ChannelsChanged,
+    /// Like `ChannelsChanged`, for the pet of one channel. Only those who can see the channel
+    /// hear of it, because this can tell when people meet.
+    PetChanged(Uuid),
+    /// Emoji were added, renamed or removed.
+    EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, picture, join sound, status or text about themselves.
@@ -112,6 +117,8 @@ impl Event {
             Event::ServerUpdated => ("server_updated", None, None),
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
+            Event::EmojiChanged => ("emoji_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -256,6 +263,10 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL
                  AND created_at < now() - interval '1 day' LIMIT 5000))",
+        // Removed ones whose name no reaction needs any more.
+        "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM emoji e WHERE image IS NULL
+                 AND NOT EXISTS (SELECT FROM reactions WHERE custom_id = e.id) LIMIT 5000))",
     ] {
         while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
     }

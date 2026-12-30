@@ -71,9 +71,9 @@ impl Batch {
         self.rows.len() as i64 == SIZE
     }
 
-    /// Whether these are all messages, and go up to event `newest`. Anything else may
-    /// have changed what people can see.
-    pub fn only_messages_up_to(&self, newest: i64) -> bool {
+    /// Whether these are all about one channel, such as messages, and go up to event `newest`.
+    /// Anything else may have changed what people can see.
+    pub fn only_in_channels_up_to(&self, newest: i64) -> bool {
         self.rows.last().is_some_and(|row| row.seq >= newest)
             && self.rows.iter().all(|row| row.channel_id.is_some())
     }

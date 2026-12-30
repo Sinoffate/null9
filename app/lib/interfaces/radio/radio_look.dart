@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../page_look.dart';
 
 /// Every colour and font of the old radio.
 ///
@@ -65,5 +67,18 @@ abstract final class RadioLook {
     fontFamilyFallback: _others,
     fontVariations: [FontVariation.weight(600)],
     height: 1.25,
+  );
+
+  /// The app's own pages.
+  static final pages = PageLook(
+    look: (_) => const Look(
+      name: 'Radio pages',
+      list: hollow,
+      background: Color(0xFFF4ECD6),
+      text: Color(0xFF1C1713),
+      accent: Color(0xFFD9A441),
+      corners: Corners.square,
+    ),
+    lettering: const Lettering(title: title, label: label),
   );
 }

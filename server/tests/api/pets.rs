@@ -31,13 +31,14 @@ async fn it_comes_only_when_someone_who_can_change_the_channel_adds_it(db: PgPoo
     let new = json!({ "name": "Rusty", "kind": "fox", "game_nights": 0 });
     assert_eq!(pet_in(&bob, &id, &lounge).await, new);
 
-    // Another name or kind is still the same pet.
+    // Another name is still the same pet.
     sqlx::query("UPDATE channel_pets SET game_nights = 7").execute(&db).await.unwrap();
-    ann.put(&path, json!({ "name": "Rust", "kind": "red_panda" })).await.ok(204);
-    let renamed = json!({ "name": "Rust", "kind": "red_panda", "game_nights": 7 });
+    ann.put(&path, json!({ "name": "Rust", "kind": "fox" })).await.ok(204);
+    let renamed = json!({ "name": "Rust", "kind": "fox", "game_nights": 7 });
     assert_eq!(pet_in(&bob, &id, &lounge).await, renamed);
+    ann.put(&path, json!({ "name": "Rust", "kind": "red_panda" })).await.ok(409);
     // Saving the same again adds nothing to the log.
-    ann.put(&path, json!({ "name": "Rust", "kind": "red_panda" })).await.ok(204);
+    ann.put(&path, json!({ "name": "Rust", "kind": "fox" })).await.ok(204);
 
     ann.delete(&path).await.ok(204);
     assert_eq!(pet_in(&bob, &id, &lounge).await, Value::Null);
@@ -55,10 +56,8 @@ async fn it_comes_only_when_someone_who_can_change_the_channel_adds_it(db: PgPoo
         })
         .collect();
     let added = json!(["pet_added", { "name": "Rusty", "kind": "fox" }]);
-    let changed = json!(["pet_updated", {
-        "name": { "from": "Rusty", "to": "Rust" }, "kind": { "from": "fox", "to": "red_panda" },
-    }]);
-    let removed = json!(["pet_removed", { "name": "Rust", "kind": "red_panda", "game_nights": 7 }]);
+    let changed = json!(["pet_updated", { "name": { "from": "Rusty", "to": "Rust" } }]);
+    let removed = json!(["pet_removed", { "name": "Rust", "kind": "fox", "game_nights": 7 }]);
     assert_eq!(logged, [added.clone(), changed, removed, added]);
 
     // A channel that has one can still be deleted.
@@ -82,6 +81,11 @@ async fn it_is_refused_where_it_makes_no_sense(db: PgPool) {
     ann.put(&format!("/channels/{}/pet", text(&made["id"])), fox).await.ok(409);
 
     let path = format!("/channels/{lounge}/pet");
+    // It would never grow in the away channel.
+    let away = json!({ "away": { "channel_id": lounge, "minutes": 15 } });
+    ann.patch(&format!("/servers/{id}"), away).await.ok(204);
+    ann.put(&path, json!({ "name": "Rusty", "kind": "fox" })).await.ok(409);
+    ann.patch(&format!("/servers/{id}"), json!({ "away": null })).await.ok(204);
     for name in ["", " ", "a\u{202e}b", &"x".repeat(31)] {
         ann.put(&path, json!({ "name": name, "kind": "fox" })).await.ok(400);
     }
@@ -105,7 +109,13 @@ async fn nobody_learns_of_one_in_a_hidden_channel(db: PgPool) {
     let hidden = json!({ "name": "Secret", "kind": "voice", "overrides": deny });
     let hidden = ann.post(&format!("/servers/{id}/channels"), hidden).await.ok(201);
     let path = format!("/channels/{}/pet", text(&hidden["id"]));
+    let mut live = bob.live(json!({})).await;
+    live.next_of("ready").await;
     ann.put(&path, json!({ "name": "Rusty", "kind": "fox" })).await.ok(204);
+
+    // Not even that something changed.
+    ann.patch(&format!("/servers/{id}"), json!({ "name": "New" })).await.ok(204);
+    live.next_of("server_updated").await;
 
     bob.put(&path, json!({ "name": "Mine", "kind": "fox" })).await.ok(404);
     bob.delete(&path).await.ok(404);

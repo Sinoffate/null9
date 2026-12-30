@@ -204,7 +204,7 @@ impl Phone {
         let cursor = std::mem::replace(cursor, newest);
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
-            || !batch.only_messages_up_to(newest)
+            || !batch.only_in_channels_up_to(newest)
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 

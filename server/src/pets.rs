@@ -109,7 +109,7 @@ async fn lock(db: &mut PgConnection, channel_id: Uuid, caller: Caller) -> Result
     Ok(access)
 }
 
-/// Adds a pet, or changes the name and kind of the one that is there.
+/// Adds a pet, or changes the name of the one that is there.
 pub async fn set(
     app: State,
     caller: Caller,
@@ -121,10 +121,13 @@ pub async fn set(
     check_kind(&kind)?;
     let mut tx = app.db.begin().await?;
     let access = lock(&mut tx, channel_id, caller).await?;
-    let channel_kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (channel_kind, is_away): (Kind, bool) = sqlx::query_as(
+        "SELECT c.kind, s.away_channel_id IS NOT DISTINCT FROM c.id
+         FROM channels c JOIN servers s ON s.id = c.server_id WHERE c.id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *tx)
+    .await?;
     if channel_kind != Kind::Voice {
         return invalid("Only voice channels can have a pet.");
     }
@@ -132,15 +135,19 @@ pub async fn set(
         return Err(Error::Conflict("A temporary channel cannot have a pet."));
     }
     let entry = match find(&mut tx, channel_id).await? {
-        Some(old) if old.name == name && old.kind == kind => return Ok(StatusCode::NO_CONTENT),
-        Some(old) => Entry::new("pet_updated")
-            .change("name", old.name, &name)
-            .change("kind", old.kind, &kind),
+        Some(old) if old.kind != kind => {
+            return Err(Error::Conflict("The kind of a pet cannot be changed."));
+        }
+        Some(old) if old.name == name => return Ok(StatusCode::NO_CONTENT),
+        Some(old) => Entry::new("pet_updated").change("name", old.name, &name),
+        None if is_away => {
+            return Err(Error::Conflict("The away channel cannot have a pet."));
+        }
         None => Entry::new("pet_added").detail("name", &name).detail("kind", &kind),
     };
     sqlx::query(
         "INSERT INTO channel_pets (channel_id, name, kind) VALUES ($1, $2, $3)
-         ON CONFLICT (channel_id) DO UPDATE SET name = $2, kind = $3",
+         ON CONFLICT (channel_id) DO UPDATE SET name = $2",
     )
     .bind(channel_id)
     .bind(name)
@@ -148,7 +155,7 @@ pub async fn set(
     .execute(&mut *tx)
     .await?;
     entry.place(Place::Channel(channel_id)).add(&mut tx, &access).await?;
-    events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
+    events::emit(&mut tx, access.server_id, Event::PetChanged(channel_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -173,7 +180,7 @@ pub async fn remove(
         .detail("game_nights", pet.game_nights)
         .add(&mut tx, &access)
         .await?;
-    events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
+    events::emit(&mut tx, access.server_id, Event::PetChanged(channel_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -236,6 +243,18 @@ pub async fn count_nights(
     nights: &mut Nights,
     now: Instant,
     people: impl IntoIterator<Item = (Uuid, Uuid)>,
+) {
+    // It tries again after `ASK_AGAIN`.
+    if let Err(error) = try_count(app, nights, now, people).await {
+        tracing::warn!(?error, "could not count a game night");
+    }
+}
+
+async fn try_count(
+    app: &App,
+    nights: &mut Nights,
+    now: Instant,
+    people: impl IntoIterator<Item = (Uuid, Uuid)>,
 ) -> Result<()> {
     let found = nights.update(now, people);
     if found.is_empty() {
@@ -261,7 +280,7 @@ pub async fn count_nights(
         .await?;
         // It may have been removed since. No log entry, which would tell when people meet.
         if grown.rows_affected() > 0 {
-            events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
+            events::emit(&mut tx, server_id, Event::PetChanged(channel_id)).await?;
             tx.commit().await?;
         }
     }
@@ -363,6 +382,7 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            max_emoji_bytes: 0,
         };
         let app = App::new(db.clone(), config);
         let who: Vec<_> =
@@ -372,7 +392,7 @@ mod tests {
         look(&mut nights, start, 0..1800, &who);
         for second in 1800..1920 {
             let now = start + Duration::from_secs(second);
-            count_nights(&app, &mut nights, now, who.iter().copied()).await.unwrap();
+            count_nights(&app, &mut nights, now, who.iter().copied()).await;
         }
 
         let grown: Vec<(String, i32)> =

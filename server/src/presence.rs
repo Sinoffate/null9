@@ -238,8 +238,8 @@ async fn correct(
     let tidied = tidied.await;
     let in_calls = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
     let staying = in_calls.filter(|person| !removing.contains(person));
-    let counted = pets::count_nights(app, nights, Instant::now(), staying).await;
-    enforced.and(whispers).and(watching).and(tidied).and(counted)
+    pets::count_nights(app, nights, Instant::now(), staying).await;
+    enforced.and(whispers).and(watching).and(tidied)
 }
 
 /// Everyone in a call. Those in `removing` have to go and are still on the media server.
