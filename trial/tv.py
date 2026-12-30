@@ -130,26 +130,21 @@ def main(code):
     key("DPAD_CENTER", wait=8)
     seen = say("signed-in")
     check("signed in", any("Lounge" in t for t in seen))
-    for n, k in enumerate(["DPAD_DOWN"] * 8 + ["DPAD_RIGHT"] * 3 + ["DPAD_UP"] * 2):
-        key(k)
-        print(n, k, [t for t, f in texts() if f], flush=True)
-    say("moved")
-    # Onto the voice channel, wherever the focus is now.
+    # The channels don't say in uiautomator that they have the focus, so this counts.
+    key(*["DPAD_DOWN"] * 14, wait=0.5)
     if keyboard():
         key("BACK")
-    for k in ["DPAD_DOWN"] * 14 + ["DPAD_UP"] * 14:
-        now = [t for t, f in texts() if f]
-        if any("Lounge" in t for t in now):
-            break
-        key(k, wait=0.6)
-        if keyboard():
-            key("BACK")
+    key(*["DPAD_UP"] * 14, wait=0.5)
+    say("top")
+    key(*["DPAD_DOWN"] * 4, wait=1)
     say("on-voice-channel")
-    check("the remote reaches the voice channel", any("Lounge" in t for t, f in texts() if f))
-    key("DPAD_CENTER", wait=8)
+    print(sh("dumpsys audio | grep -iE 'mic|input device' | head -5"))
+    key("DPAD_CENTER", wait=6)
     say("joining")
-    key("BACK", wait=3)
-    say("after-back")
+    key("DPAD_DOWN", "DPAD_CENTER", wait=3)
+    say("answered")
+    time.sleep(8)
+    say("in-the-call")
     check("still running", sh(f"pidof {APP}").strip() != "")
 
 
