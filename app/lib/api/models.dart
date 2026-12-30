@@ -805,6 +805,54 @@ class EmojiList {
   late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
 }
 
+/// A moving picture that a server keeps for everyone there to send.
+@immutable
+class ServerGif {
+  const ServerGif({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+  });
+
+  ServerGif.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  /// Its content never changes.
+  final String id;
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+}
+
+/// All GIFs of a server.
+@immutable
+class GifList {
+  GifList(this.all, {required this.maxBytes});
+
+  GifList.fromJson(Json json)
+    : all = listOf(json['gifs'], ServerGif.fromJson),
+      maxBytes = json['max_bytes'] as int;
+
+  /// The newest first.
+  final List<ServerGif> all;
+
+  /// How much room they can take together.
+  final int maxBytes;
+
+  late final int usedBytes = all.fold(0, (sum, one) => sum + one.size);
+}
+
 /// A look for the app that someone shared with everyone on a server.
 @immutable
 class ServerTheme {

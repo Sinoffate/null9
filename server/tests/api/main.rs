@@ -9,6 +9,7 @@ mod common;
 mod deletion;
 mod emoji;
 mod files;
+mod gifs;
 mod invites;
 mod join_sounds;
 mod keys;

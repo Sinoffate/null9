@@ -41,7 +41,9 @@ type State = axum::extract::State<App>;
 
 pub const FILES_PER_MESSAGE: usize = 10;
 /// Files one person may have announced or uploaded without sending them yet.
-const WAITING_PER_PERSON: i64 = 20;
+pub const WAITING_PER_PERSON: i64 = 20;
+pub const TOO_MANY_WAITING: Error =
+    Error::Conflict("Send or cancel the files you already added first.");
 const UPLOADS_PER_PERSON: usize = 5;
 const STALLED: Duration = Duration::from_secs(30);
 
@@ -109,14 +111,49 @@ impl Store {
         arriving.iter().map(|(id, upload)| (*id, upload.size)).unzip()
     }
 
+    async fn place(&self, id: Uuid, partial: &Partial) -> Result<()> {
+        let path = self.path(id);
+        if let Some(folder) = path.parent() {
+            private_folder(folder).await.map_err(disk_error)?;
+        }
+        fs::rename(&partial.0, &path).await.map_err(disk_error)
+    }
+
+    /// Keeps content that is here already. Its row must be there before the transaction ends,
+    /// or nothing would ever remove it.
+    pub async fn write(&self, id: Uuid, content: &[u8]) -> Result<()> {
+        let partial = Partial(self.partial().join(id.to_string()));
+        receive(&partial.0, Body::from(content.to_vec()), content.len() as i64).await?;
+        self.place(id, &partial).await
+    }
+
     /// Spread over 256 folders. The path never holds anything a person typed.
     fn path(&self, id: Uuid) -> PathBuf {
         self.config.dir.join(format!("{:02x}", id.as_bytes()[15])).join(id.to_string())
     }
 }
 
-fn store(app: &App) -> Result<&Arc<Store>> {
+pub fn store(app: &App) -> Result<&Arc<Store>> {
     app.files.as_ref().ok_or(Error::Unavailable("File sharing is not set up on this server."))
+}
+
+/// Checks that someone can add a file to a message in this channel now. Returns the server.
+pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -> Result<Uuid> {
+    deletion::hold_off(db, user_id).await?;
+    let access = access::for_channel(db, channel_id, user_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
+    // `messages::create` checks that it goes into the chat of a stream.
+    let holds_messages: bool = sqlx::query_scalar(
+        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
+         FROM channels WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(db)
+    .await?;
+    if !holds_messages {
+        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
+    }
+    Ok(access.server_id)
 }
 
 /// Reserves space for a file, so that a full disk shows up before the upload.
@@ -135,34 +172,22 @@ pub async fn announce(
     }
     text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
     let mut tx = app.db.begin().await?;
-    deletion::hold_off(&mut tx, caller.user_id).await?;
-    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
-    // `messages::create` checks that it goes into the chat of a stream.
-    let holds_messages: bool = sqlx::query_scalar(
-        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
-         FROM channels WHERE id = $1",
-    )
-    .bind(channel_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !holds_messages {
-        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
-    }
+    may_share(&mut tx, channel_id, caller.user_id).await?;
     // One reservation at a time, or two could both take the last of the space.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
         .execute(&mut *tx)
         .await?;
     let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
-        "SELECT coalesce(sum(size), 0)::bigint,
-             coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
-             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL) FROM files",
+        "SELECT coalesce(sum(size) FILTER (WHERE gif_id IS NULL), 0)::bigint,
+             coalesce(sum(size) FILTER (WHERE uploader_id = $1 AND gif_id IS NULL), 0)::bigint,
+             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL)
+         FROM files",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *tx)
     .await?;
     if waiting >= WAITING_PER_PERSON {
-        return Err(Error::Conflict("Send or cancel the files you already added first."));
+        return Err(TOO_MANY_WAITING);
     }
     if own.saturating_add(body.size) > config.max_person_bytes {
         return Err(Error::Conflict("You have used all the space you have for files here."));
@@ -245,11 +270,7 @@ async fn keep(db: &PgPool, store: &Store, id: Uuid, partial: &Partial) -> Result
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    let path = store.path(id);
-    if let Some(folder) = path.parent() {
-        private_folder(folder).await.map_err(disk_error)?;
-    }
-    fs::rename(&partial.0, &path).await.map_err(disk_error)?;
+    store.place(id, partial).await?;
     sqlx::query("UPDATE files SET uploaded = true WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -321,19 +342,24 @@ pub async fn download(
 ) -> Result<Response> {
     let store = store(&app)?;
     let mut db = app.db.acquire().await?;
-    let (channel_id, name, sent, uploader_id): (Uuid, String, bool, Uuid) = sqlx::query_as(
-        "SELECT channel_id, name, message_id IS NOT NULL, uploader_id FROM files
-         WHERE id = $1 AND uploaded",
-    )
-    .bind(id)
-    .fetch_one(&mut *db)
-    .await?;
+    let (channel_id, name, sent, uploader_id, content): (Uuid, String, bool, Uuid, Uuid) =
+        sqlx::query_as(
+            "SELECT channel_id, name, message_id IS NOT NULL, uploader_id, coalesce(gif_id, id)
+             FROM files WHERE id = $1 AND uploaded",
+        )
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await?;
     if !sent && uploader_id != caller.user_id {
         return Err(Error::NotFound);
     }
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
     drop(db);
+    serve(store, content, &name, request).await
+}
 
+/// Sends what is on the disk under this id, to be saved as `name`.
+pub async fn serve(store: &Store, id: Uuid, name: &str, request: Request) -> Result<Response> {
     // Handles requests for part of a file, so that a download can resume.
     let served = ServeFile::new(store.path(id)).try_call(request).await;
     let mut response = served
@@ -341,14 +367,15 @@ pub async fn download(
             if error.kind() != std::io::ErrorKind::NotFound {
                 return disk_error(error);
             }
-            // For example, after restoring a backup whose files and database do not match.
+            // A GIF that was removed since, or a restored backup whose files and database do
+            // not match.
             tracing::warn!(%id, "a shared file is missing from the disk");
             Error::Gone("The server no longer has this file.")
         })?
         .into_response();
     let headers = response.headers_mut();
     only_save(headers);
-    let disposition = format!("attachment; filename*=UTF-8''{}", percent_encode(&name));
+    let disposition = format!("attachment; filename*=UTF-8''{}", percent_encode(name));
     headers.insert(
         CONTENT_DISPOSITION,
         HeaderValue::from_str(&disposition).map_err(|e| Error::Internal(e.to_string()))?,
@@ -450,7 +477,7 @@ fn disk_error(error: std::io::Error) -> Error {
 }
 
 /// Refuses names that could point outside the folder where someone saves the file.
-fn file_name(name: &str) -> Result<String> {
+pub fn file_name(name: &str) -> Result<String> {
     let name = text::name("The file name", name, 200)?;
     if name.contains(['/', '\\']) || name.chars().all(|c| c == '.') {
         return invalid("That file name is not allowed.");

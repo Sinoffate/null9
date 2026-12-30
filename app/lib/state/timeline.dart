@@ -308,6 +308,10 @@ class Timeline extends ChangeNotifier {
     final all = message.files.fold(0, (sum, file) => sum + file.size);
     var done = 0;
     for (final file in message.files) {
+      if (file.gifId case final gif? when !file.isUploaded) {
+        file.id = await _api.shareGif(channelId, gif);
+        file.isUploaded = true;
+      }
       if (!file.isUploaded) {
         // An upload that broke off starts over as a new file, because the server may
         // still be waiting for the rest of the old one.

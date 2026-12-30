@@ -312,6 +312,11 @@ leftover=files/ff/00000000-0000-4000-8000-0000000000ff
 stray=files/zz/$file
 mkdir -p files/ff files/zz files/partial
 echo stray > "$stray"
+gif=files/aa/00000000-0000-4000-8000-0000000000aa
+mkdir -p files/aa
+echo gif > "$gif"
+docker compose exec -T database psql -q -U null9 -d null9 -v ON_ERROR_STOP=1 -c "INSERT INTO gifs
+    (id, server_id, name, added_by, size) SELECT '${gif##*/}', id, 'Dance', owner_id, 4 FROM servers LIMIT 1"
 echo left > "$leftover"
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
@@ -330,7 +335,7 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e "$gif" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi

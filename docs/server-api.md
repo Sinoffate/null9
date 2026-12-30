@@ -10,7 +10,7 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles), a [theme](#themes) or an [emoji](#emoji), or [testing the upload](#testing-the-upload).
+  [picture](#profiles), a [theme](#themes), an [emoji](#emoji) or a [GIF](#gifs), or [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -444,6 +444,37 @@ A server can have emoji of its own, for messages and reactions there.
 - `emoji_changed` announces every change. Load the list again.
 - Servers from before this answer `404`.
 
+### GIFs
+
+A server can keep GIFs that everyone there may send. People can also attach a GIF of their own,
+like any other [file](#files).
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/gifs` | | Membership |
+| `POST /servers/{server}/gifs` | `name`, and `file` in base64 | `manage_emoji` |
+| `PATCH /servers/{server}/gifs/{gif}` | `name` | `manage_emoji` |
+| `DELETE /servers/{server}/gifs/{gif}` | | `manage_emoji` |
+| `GET /gifs/{gif}` | | Membership in its server. Answers with the GIF |
+| `POST /channels/{channel}/gifs` | `gif_id` | `send_messages` and `attach_files` |
+
+- `GET` gives `gifs`, the newest first, and `max_bytes`, the space they can take together. Each
+  has `id`, `name`, `size` in bytes, `added_by` and `created_at`. `POST` answers with the new one.
+- **Names** have up to 60 characters and can't hold what a file name can't. Two can be the same.
+- **GIFs** can have up to 8,000,000 bytes, 2,100,000 pixels and 1,000 frames. The server checks
+  their parts and never decodes them. Notes and anything after the end are refused, so an app
+  takes those out first. What an id stands for never changes, so apps can keep it.
+- **To send one**, ask with its `gif_id`. The answer is a file that needs no upload, with its own
+  `id` for `file_ids` of a message. In the message it is a file like any other, so every app can
+  show it. It takes no space of the person or of the server's files.
+- **Removing** one erases it at once, also from messages. Those still list the file, and loading
+  it answers `410`. Deleting the account that added one does the same.
+- A server can have 1,000 GIFs, and the host sets how much space they take. After that, `POST`
+  answers `409`.
+- No live event announces a change. Load the list when someone opens it.
+- Without file sharing there are no GIFs, and these requests answer as those for
+  [files](#files) do. Servers from before this answer `404`.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
@@ -483,6 +514,7 @@ or name of a person.
 | `theme_removed` | None. Only when someone takes out another person's theme |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
+| `gif_added`, `gif_renamed`, `gif_removed` | None |
 | `role_created` | `name`, `permissions`, and `color` if it has one |
 | `role_deleted` | The same, and `position` and `people` (how many had it) |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
@@ -544,6 +576,7 @@ Permissions are lists of names:
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
+- `manage_emoji` also covers the [GIFs](#gifs) of the server.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
@@ -1469,9 +1502,9 @@ The server tells everyone who can see the channel, in the call or not:
 | News about games from one device | 5, then 1 every 4 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
-| Emoji added by one person | 50, then 1 every 10 seconds |
+| Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
-| Files announced by one person | 50, then 1 a second |
+| Files announced and GIFs sent by one person, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
@@ -1500,6 +1533,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `NULL9_MAX_EMOJI_MB` | Space for the [emoji](#emoji) of each server, in MB. 50 unless set |
+| `NULL9_MAX_GIFS_MB` | Space for the [GIFs](#gifs) of each server, in MB. 500 unless set. It comes on top of the space for files |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |

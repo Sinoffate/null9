@@ -12,6 +12,7 @@ use crate::{
     common::{Client, PASSWORD, TestServer, text},
     emoji,
     files::wait_until_empty,
+    gifs,
     profiles::picture,
     security_keys::add_with_code,
     themes::{share, theme},
@@ -52,6 +53,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
+    ("gifs.added_by", "goes with the row, and the picture with it"),
+    ("gifs.name", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
@@ -92,7 +95,7 @@ const OTHERS: &str = "
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps
     events: server_id seq kind channel_id created_at
-    files: id channel_id message_id position size uploaded created_at
+    files: id channel_id message_id position size uploaded created_at gif_id
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     log: id server_id created_at action role_id channel_id group_id was_open by_server
@@ -105,6 +108,7 @@ const OTHERS: &str = "
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
     emoji: id server_id name image created_at
+    gifs: id server_id size created_at
     pins: message_id channel_id seq pinned_at
     reactions: message_id emoji created_at custom_id
     read_markers: channel_id seq
@@ -206,6 +210,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
+    gifs::add(zan, id, "Zanzibar waves").await;
     let voice = ann.voice_channel(id).await;
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);

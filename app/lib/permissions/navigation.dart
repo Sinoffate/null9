@@ -51,6 +51,10 @@ class EmojiPlace extends ServerPlace {
   const EmojiPlace();
 }
 
+class GifsPlace extends ServerPlace {
+  const GifsPlace();
+}
+
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
@@ -130,6 +134,7 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
+    GifsPlace() => triesNext && _mayAny(const {'manage_emoji'}),
     InvitesPlace() => _mayAny(const {'create_invites'}),
     LogPlace() => _mayAny(const {'view_log'}),
     // No role gives this: it is about the installation and every server on it.
@@ -146,6 +151,7 @@ extension Openable on Session {
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
     EmojiPlace() => 'Emoji',
+    GifsPlace() => 'GIFs',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
     UpdatesPlace() => 'Updates',
@@ -164,6 +170,9 @@ extension Openable on Session {
     EmojiPlace() =>
       'Pictures for messages and reactions on this server. The limit is about '
           'space on its disk, and whoever runs the server can change it.',
+    GifsPlace() =>
+      'Moving pictures for everyone on this server to send. The limit is about space '
+          'on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>

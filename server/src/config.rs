@@ -12,6 +12,8 @@ pub struct Config {
     pub files: Option<FileConfig>,
     /// For the emoji of each server together.
     pub max_emoji_bytes: i64,
+    /// The same for GIFs.
+    pub max_gif_bytes: i64,
     pub about: About,
     /// Lets its owner make the first account in the app.
     pub setup_code: Option<Code>,
@@ -91,6 +93,7 @@ impl Config {
             None => None,
         };
         let max_emoji_bytes = amount("NULL9_MAX_EMOJI_MB", 50)? * 1_000_000;
+        let max_gif_bytes = amount("NULL9_MAX_GIFS_MB", 500)? * 1_000_000;
         let setup_code = setting("NULL9_SETUP_CODE")?
             .map(|code| {
                 Code::choose(&code).ok_or("NULL9_SETUP_CODE must be at least 16 characters")
@@ -106,6 +109,7 @@ impl Config {
             calls,
             files,
             max_emoji_bytes,
+            max_gif_bytes,
             about,
             setup_code,
             two_factor_key,

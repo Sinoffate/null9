@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../message_body/message_copying.dart';
+import '../gifs/gif_chooser.dart';
+import '../gifs/gif_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
 import '../permissions/navigation.dart';
@@ -821,6 +823,7 @@ class _Composer extends StatelessWidget {
       title: 'Add an emoji',
       own: own,
       serverName: session.server?.name,
+      onGifs: maxFileBytes == null ? null : () => unawaited(_sendGif(context)),
     );
     if (chosen == null || !context.mounted) return;
     final TextEditingValue(:text, :selection) = controller.value;
@@ -836,9 +839,19 @@ class _Composer extends StatelessWidget {
     focusNode.requestFocus();
   }
 
+  /// It goes at once and by itself. What someone has written stays in the box.
+  Future<void> _sendGif(BuildContext context) async {
+    final gif = await chooseGif(context, session);
+    if (gif == null) return;
+    unawaited(timeline.send('', files: [gifToSend(session.api, gif)]));
+    if (context.mounted) focusNode.requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    // On a phone, the window with the emoji has the button.
+    final hasRoom = MediaQuery.sizeOf(context).width >= 700;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     final files = timeline.draftFiles;
     return ListenableBuilder(
@@ -896,6 +909,15 @@ class _Composer extends StatelessWidget {
                               color: palette.text,
                               icon: const Icon(Icons.emoji_emotions_outlined),
                               onPressed: () => _addEmoji(context, own),
+                            ),
+                          if (hasRoom &&
+                              maxFileBytes != null &&
+                              session.triesNext)
+                            IconButton(
+                              tooltip: 'Send a GIF',
+                              color: palette.text,
+                              icon: const Icon(Icons.gif_box_outlined),
+                              onPressed: () => unawaited(_sendGif(context)),
                             ),
                           if (maxFileBytes case final max?)
                             RecordVoiceButton(

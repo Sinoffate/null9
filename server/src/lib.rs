@@ -38,6 +38,8 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod gif;
+mod gifs;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -270,6 +272,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
+        .route("/servers/{server}/gifs/{gif}", patch(gifs::rename).delete(gifs::remove))
+        .route("/gifs/{gif}", get(gifs::content))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -339,6 +343,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
+        .route("/channels/{channel}/gifs", post(gifs::choose))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect));
     Router::new()
@@ -355,6 +360,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
+        .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))

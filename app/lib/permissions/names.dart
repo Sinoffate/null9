@@ -528,9 +528,9 @@ const _groups = [
     PermissionInfo._(
       'manage_emoji',
       _Reach.serverOnly,
-      "The server's own emoji",
+      "The server's own emoji and GIFs",
       detail: 'Add, rename and remove them',
-      alsoFor: 'emoji custom pictures manage',
+      alsoFor: 'emoji gif custom pictures manage',
     ),
   ]),
   PermissionGroup._(

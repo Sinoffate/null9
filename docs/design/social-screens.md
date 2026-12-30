@@ -409,6 +409,17 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 | | The space used and allowed, a permission, and a reason when one is refused |
 | | Reactions with an emoji of the server, which apps from 0.4 can pass over |
 
+### GIFs of a server
+
+- **"Send a GIF"** in the message box opens a window with the GIFs of the server and a field to
+  search their names. Pressing one sends it at once, and leaves what was being written. On a phone
+  the message box has no room, so the window for emoji has a button "GIFs".
+- "GIFs" is a page in the settings of the server, with the same rules as "Emoji". The name comes from
+  the file's name. **Removing** asks first and says that it also goes from messages.
+- **In a message** a GIF moves. A button on it holds it still or lets it move. All hold still while
+  the person is in another app, and start still for people who want less motion.
+- **Pictures don't load by themselves** if the person chose that. The window then shows names.
+
 ## Voice messages
 
 For [#479](https://github.com/Sinoffate/null9/issues/479).

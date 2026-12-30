@@ -12,6 +12,7 @@ class OutgoingFile {
     required this.size,
     required this.open,
     this.isCleaned = false,
+    this.gifId,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
 
@@ -29,6 +30,9 @@ class OutgoingFile {
 
   /// Whether place, time and camera were taken out of it.
   final bool isCleaned;
+
+  /// Set for a GIF that the server keeps. It has the content already.
+  final String? gifId;
 
   /// What the server calls it, once it was announced.
   String? id;
