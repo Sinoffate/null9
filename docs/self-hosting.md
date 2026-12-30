@@ -404,6 +404,26 @@ join calls. `docker compose logs --tail 5 livekit` says why. "Address already in
 that another program has the port in that line. In versions from before 27 December 2026, it
 can also mean that "Host access to custom networks" is on in Unraid. Update, or turn it off.
 
+### Before the machine runs full
+
+The server looks once a minute at how full its disks and memory are, how busy the processor and the
+network are, and how many people are in calls. It warns accounts that can create servers when a disk has 15%
+left, and again at 5%, and when memory stays short. **The app part is not built yet.** Until then, `docker compose logs
+server | grep "running short"` shows the warnings.
+
+To be warned before the upload is full too, say in `deploy/settings.env` how much your line can send, in Mbit/s,
+then run `docker compose up -d`:
+
+```sh
+NULL9_UPLOAD_MBPS=40
+```
+
+- It counts everything that the machine sends, also to other devices at home and from other programs.
+- The numbers stay in the database for 7 days. They never say who was in a call, and nothing leaves the machine.
+- If the whole machine is off, it can't warn you.
+- The disk of the database is measured where Docker keeps its volumes. If you moved the `database` volume alone to
+  another disk, set `NULL9_DATABASE_DISK` to a folder that the server can see on that disk.
+
 ### Say who runs it
 
 Before people make an account, the app shows who runs the server, how to reach them and the

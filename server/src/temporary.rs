@@ -389,6 +389,8 @@ mod tests {
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            database_disk: None,
+            upload_mbps: None,
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

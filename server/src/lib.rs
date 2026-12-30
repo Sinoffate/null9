@@ -38,6 +38,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+mod health;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -123,6 +124,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    health: health::Health,
     started: Instant,
 }
 
@@ -154,6 +156,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -197,6 +200,7 @@ pub async fn serve(
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(health::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -221,6 +225,8 @@ fn router(app: App) -> Router {
         .route("/about", get(about::show))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
+        .route("/health", get(health::show))
+        .route("/health/history", get(health::history))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
