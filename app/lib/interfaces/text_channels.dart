@@ -54,10 +54,12 @@ List<Channel> firstChannels(List<Channel> all, int most, String? openId) {
 /// The name of [channel], and its unread messages. Where there is no room, the name is cut
 /// before its end, because names such as raid-1 and raid-2 differ there.
 class ChannelName extends StatelessWidget {
-  const ChannelName(this.channel, {super.key, this.style});
+  const ChannelName(this.channel, {super.key, required this.style});
 
   final Channel channel;
-  final TextStyle? style;
+
+  /// With a size and a colour.
+  final TextStyle style;
 
   static const _end = 3;
 
@@ -65,7 +67,7 @@ class ChannelName extends StatelessWidget {
   static double widthOf(
     BuildContext context,
     Channel channel,
-    TextStyle? style,
+    TextStyle style,
   ) {
     final words = TextPainter(
       text: TextSpan(
@@ -78,8 +80,8 @@ class ChannelName extends StatelessWidget {
     )..layout();
     final width = words.width;
     words.dispose();
-    // The gap before the number is a little wider than a space.
-    return width + 3;
+    // The badge around the number.
+    return width + (channel.unread > 0 ? 14 : 0);
   }
 
   @override
@@ -118,9 +120,19 @@ class ChannelName extends StatelessWidget {
               ),
             ),
             if (channel.unread > 0)
-              Text(
-                channel.unread > 99 ? '99+' : '${channel.unread}',
-                style: style,
+              // In a badge, so that it does not read as the end of the name.
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: style.color!, width: 1.5),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Text(
+                    channel.unread > 99 ? '99+' : '${channel.unread}',
+                    style: style.copyWith(fontSize: style.fontSize! - 2),
+                  ),
+                ),
               ),
           ],
         ),
