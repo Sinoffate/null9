@@ -162,18 +162,18 @@ object VoiceWidgets {
 
     /** Whether Android has the widget in its list. Without it, those in use go away too. */
     fun offer(context: Context, isOffered: Boolean) {
-        val wanted = if (isOffered) {
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        } else {
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        }
         val apps = context.packageManager
-        if (apps.getComponentEnabledSetting(provider(context)) == wanted) return
         // The manifest has it turned off.
-        if (!isOffered && !apps.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS)) return
+        val isOn = apps.getComponentEnabledSetting(provider(context)) ==
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        if (isOn == isOffered) return
         apps.setComponentEnabledSetting(
             provider(context),
-            wanted,
+            if (isOffered) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            },
             PackageManager.DONT_KILL_APP,
         )
         if (!isOffered) {
