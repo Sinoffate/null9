@@ -24,7 +24,12 @@ too. The app parts are [#631](https://github.com/Sinoffate/null9/issues/631) (ha
 - **The microphone never opens by itself.** Every way back from a break leaves it closed until the
   person opens it.
 - **Every sign has words,** in the tooltip, for screen readers and below the name in the call.
-- **On an older server,** none of these buttons are there.
+- **On an older server,** what needs the server isn't there: hands, breaks, knocking, live alerts, the line on a channel
+  and the widget. The sleep timer, even voices and microphone alerts work with any server.
+- **On a locked phone,** a notification has no names and no text, as the [security model](../security-model.md#notifications)
+  says. It has only "Open", which asks to unlock the phone. The last minute of the sleep timer has "Stay" and "Leave now". Someone who turned on "Show names on the lock screen" reads the same as in
+  the notification of an unlocked phone.
+- **On a phone, too,** mute, deafen and leave stay in view on every page opened from the call, and above the keyboard.
 
 ## Where to find them
 
@@ -129,7 +134,8 @@ of the screen are not touched.
 ![Knocking on a channel that the person can't join](desktop-knock.png)
 
 - **The page of the channel** says why the person can't join and offers "Knock". A press on the channel
-  opens it, as today. The words are optional, up to 100 characters.
+  opens it, as today. The words are optional, up to 100 characters. Below them it says that
+  whoever runs the server can read them too.
 - **Who is in there** is what the channel list shows already. The page says nothing more.
 
 ![Full, waiting, let in, no answer, empty, not allowed, reconnecting, after leaving, and too late](desktop-knock-states.png)
@@ -164,10 +170,11 @@ of the screen are not touched.
 
 - **In a game** a notification has both buttons. It leaves out the words, because others may see
   the screen. With "Do not disturb" no notification comes. The sound does, because it belongs to the call.
-- **On a locked phone,** "Let in" asks to unlock it first. Otherwise anyone who holds the phone could let
-  someone in.
-- **In [streamer mode](main-screens.md#streamer-mode)** the notification says "Someone knocks" without a
-  name.
+- **On a locked phone** it says "Someone knocks on your call". Nobody can be let in without unlocking it, also if names are shown.
+  Otherwise anyone who holds the phone could do it.
+- **In [streamer mode](main-screens.md#streamer-mode)** the notification says "Someone knocks", without a
+  name and without "Let in", because nobody should let in someone they can't see. [`security-engineer` has to agree](#beyond-the-plan)
+  that it comes at all.
 - **"Here for this visit, let in by Mako"** stands below the person for everyone in the call. "Take out
   of the call" works as for anyone.
 - A screen reader says "Dax knocks", and the words when the card has the focus.
@@ -188,7 +195,7 @@ of the screen are not touched.
 | The server | Whether this person can knock here, and if not, a reason that gives nothing away |
 | | Knocks for the people inside, without those of people they blocked, with an end |
 | | The first "Let in" wins, and the others hear who it was |
-| | The end of being let in, and a lost connection of up to 30 seconds that doesn't count as leaving |
+| | The end of being let in. Whether a short lost connection ends it is for `security-engineer` to say |
 | | Who is there only for this visit, and who let them in |
 
 ## Trouble with the microphone
@@ -243,8 +250,10 @@ of the screen are not touched.
 - **"Watch"** opens the stream. It joins no call, and leaves none.
 - **While Null9 is in front,** it stands at the top right for 15 seconds. Otherwise the system shows it. If the
   person watches this stream already, nothing comes.
-- **On a locked phone** it has the name and the channel, without the title.
-- **In streamer mode** it says "Someone you follow is live".
+- **On a locked phone** it says "Someone you follow is live". With names turned on, it has the name and the channel, without
+  the title.
+- **In streamer mode** it says "Someone you follow is live" too, if [`security-engineer` agrees](#beyond-the-plan). If not,
+  nothing comes.
 - **It has no sound of its own,** and uses the one for notifications.
 - **If the stream has ended,** "Watch" opens the page that a stream has then.
 - A screen reader says "Mako is live. The last boss, third try".
@@ -305,11 +314,13 @@ of the screen are not touched.
 
 - **The last minute** makes no sound, doesn't light up a dark screen, and shows a silent notification if
   Null9 is not in front. "Stay" is a press. With an open microphone, a word is enough.
+  Someone who is muted can only press, and so the notification has "Stay" too, also on a locked phone.
 - **"Stay"** turns a set time off. When waiting for quiet, the count starts again.
 - **Afterwards** the call panel says when and why the person left, with "Join again". Null9 joins nothing by
   itself.
 - **Others see an ordinary leaving.** Nothing about the timer is sent.
-- **Moving to another call** keeps the timer. Leaving ends it.
+- **It holds for one call.** Leaving ends it, and so does moving to another call or being moved. The call panel then says
+  "The sleep timer is off", with "Set it again", for a minute.
 - A screen reader says "Leaving in one minute. Press Stay to stay in the call", once. That is the only
   sound it can make.
 
@@ -329,8 +340,8 @@ It needs nothing from the server.
 - **Names or numbers:** the switch is right where the widget is added, because others can see a home screen. It is
   also in the settings, under "Notifications". In streamer mode, there are always numbers.
 - **It shows no more than names.** Not who talks, is muted or shares, because that is old by the time it arrives.
-- **When it can't be right,** it says so. After 2 minutes without news there is "As of 14:02", and everything is dimmed. After 30 minutes
-  the names are gone. If the quiet connection is turned off, it says "Turn on the quiet connection" with "Open".
+- **When it can't be right,** it says so. After 2 minutes without a connection there is "As of 14:02", and everything is dimmed. After 30 minutes
+  the names are gone. A channel where nothing happens is not out of date. If the quiet connection is turned off, it says "Turn on the quiet connection" with "Open".
 - **A channel that the person can't see any more** goes away without a word. If none is left, it says "Choose
   channels".
 - **Large text** makes the rows higher and shows fewer channels. A row is at least 48 high, and a screen reader
@@ -352,7 +363,7 @@ channel. The command line gets `/hand`, `/brb`, `/knock`, `/doing last round` an
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` and `security-engineer` have not agreed to them yet.
+These points came up while drawing. `planner` has agreed to 1, 2, 3, 7 and 8. `security-engineer` has not answered yet.
 
 1. **"I'm back"** ends a break without opening the microphone. Someone muted by a moderator needs it.
 2. **A whisper key ends a break too,** because the person can then be heard.
@@ -360,7 +371,10 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 4. **The person who was let in is marked** in the call, with who let them in.
 5. **Null9 asks about a camera or a share** that is still on during a break.
 6. **Whoever streams never learns whether anyone follows them.**
-7. **A lost connection of up to 30 seconds** keeps the hand, the break and the visit.
+7. **A lost connection of up to 30 seconds** keeps the hand and the break. For a visit to a private channel it is open.
 8. **While someone is muted, the sleep timer takes that as quiet.** The other way would be to listen to a closed
    microphone.
-9. **The names on the widget go away** after 30 minutes without news, and streamer mode shows numbers.
+9. **The names on the widget go away** after 30 minutes without a connection, and streamer mode shows numbers.
+10. **Knocks and live alerts still come in streamer mode,** without a name. The
+    [security model](../security-model.md#streamer-mode) names two notifications that do, and these would be the third and fourth.
+    Until `security-engineer` has agreed, neither comes there.
