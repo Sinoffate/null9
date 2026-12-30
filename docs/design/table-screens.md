@@ -113,9 +113,10 @@ the server stores boards, so that part can change.
 - **One finger draws, two fingers move and enlarge.** A pen draws while fingers move the board.
 - **The board opens as its own page.** Like every page opened from a call, it has the call panel below, so that
   "Mute", "Deafen" and "Leave" stay in reach.
-  "Turn and fill the screen" uses the phone sideways, with the tools in a row that can be hidden. "Back" goes
-  to the call and closes nothing.
-- "Keep" is in the menu there.
+- **"Turn and fill the screen"** uses the phone sideways, with the tools in a row that can be hidden. "Mute", "Deafen",
+  "Leave" and the state of the microphone stay in view at the side, and so does the line about who can read the
+  board, also with the tools hidden. "Back" goes to the call and closes nothing.
+- On Android "Keep" is in the menu of the board.
 - A screen reader can't read a drawing. It reads the name, who draws, and every text on the board
   as a list.
 
@@ -129,7 +130,8 @@ the server stores boards, so that part can change.
 
 ## Dice and turns
 
-For [#587](https://github.com/Sinoffate/null9/issues/587).
+For [#587](https://github.com/Sinoffate/null9/issues/587). The server part is in
+[pull request 688](https://github.com/Sinoffate/null9/pull/688).
 
 ![Dice and the list of turns beside a call](desktop-dice.png)
 
@@ -157,6 +159,8 @@ For [#587](https://github.com/Sinoffate/null9/issues/587).
 - **"Everyone here"** fills the list with the people in the call. "Add" takes a person or any name,
   such as "Cave troll". Up to 50 entries.
 - **Who changes the list:** the game master. Without one, everyone in the call who may write.
+- **While the game master is away** and still has the part, only whoever's turn it is can go on, with "Done". For
+  anyone else's turn the call waits, or someone who may move members ends the part.
 - **"Next"** goes to the next entry, and after the last one a new round starts. Whoever's turn it is has "Done",
   which does the same.
 - **Changing the order** works by dragging, with Alt and the arrow keys, or by "Shuffle".
@@ -181,10 +185,13 @@ For [#587](https://github.com/Sinoffate/null9/issues/587).
 - **One's own turn** turns the sign yellow, plays a short sound, and puts "It is your turn" with "Done" in the
   call panel, on every page. If Null9 is not in front, a notification comes. "Do not disturb" holds it
   back.
+- **In the call panel,** where one question stands at a time, "It is your turn" comes after a ready check and
+  before "Lower your hand?". The order is on the page of [pull request 663](https://github.com/Sinoffate/null9/pull/663).
+- **On a locked phone** it says only "It is your turn", without names. "Done" asks to unlock the phone.
 
 ![Mistakes, empty lists, no game master, without the permission, and reconnecting](desktop-dice-states.png)
 
-- **The number of dice and sides** in the message comes from the server, so the drawing's 100 is only an example.
+- **The number of dice and sides** in the message comes from the server: 100 dice with 2 to 1,000 sides.
 - **When everyone has left the call,** the list and the rolls are deleted after 10 minutes, as a board
   is.
 
@@ -206,7 +213,7 @@ For [#587](https://github.com/Sinoffate/null9/issues/587).
 | The server | Every die of a roll, what was added, the sum, who rolled and what for, live. A refusal with its reason and its limit |
 | | Hidden rolls to the game master's devices only, not even as an empty entry for others |
 | | Who the game master is, and whether this person may roll, change the list and end the game master's part |
-| | The list in its order, the round, and whose turn it is. A press on "Next" names the turn it saw, so that two presses at once count once |
+| | The list in its order, the round, and whose turn it is. A press on "Next" names the list it saw, so that two presses at once count once. If someone changed the list meanwhile, the app loads it again |
 | | A message with a roll that nobody can edit, with a text for older apps |
 
 ### Tokens on a map
@@ -280,8 +287,12 @@ For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
 - **Two results at once:** the second person reads what the first one entered.
 - **"You play Vee now"** comes once for each match, when both sides are known. "Show" opens the
   bracket. In a table, where many matches can be played at any time, it comes only for the first one.
-- **The message in the channel** changes with the tournament, and isn't posted again. An older app shows
-  "Rocket League cup has started. Update Null9 to see it".
+- **On a locked phone** it says only "Your match can be played", without names, unless the person turned on "Show
+  names on the lock screen".
+- **In [streamer mode](main-screens.md#streamer-mode)** both this and "It is your turn" are held back as
+  notifications. The sign in the call, the call panel and the bracket still show them.
+- **The message in the channel** changes with the tournament later on. At first it is a plain message with a
+  link, "Rocket League cup has started", and older apps show that too.
 
 ### Everyone plays everyone
 
@@ -302,12 +313,9 @@ For [#589](https://github.com/Sinoffate/null9/issues/589). The server part is in
 | --- | --- |
 | The server, there already | One tournament with its entries, matches and results, live, and who may do what |
 | | A refusal when the result has changed since, or the next match has one |
-| The server, still missing | One list for all channels of a server that the person can see, with who won, how many matches were played, and the person's own next match |
-| | A message in the channel that follows the tournament |
-| | The notification for a match also for phones that only have the quiet connection |
-
-Without the first of them, the app asks each channel. Without the second, it posts a plain message with a
-link. So neither has to be there from the start.
+| | One list for all channels of a server that the person can see, with who won, how many matches were played, and the person's own next match |
+| Later | A message in the channel that follows the tournament. Until then the app posts a plain message with a link when one starts |
+| | The notification for a match on phones that only have the quiet connection. Reminders for [events](https://github.com/Sinoffate/null9/issues/552) need the same, so it is built once for both |
 
 ## In the other interfaces
 
