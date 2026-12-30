@@ -173,9 +173,10 @@ the bottom of the screen are not touched.
   the screen. With "Do not disturb" no notification comes. The sound does, because it belongs to the call.
 - **On a locked phone** it says "Someone knocks on your call". Nobody can be let in without unlocking it, also if names are shown.
   Otherwise anyone who holds the phone could do it.
-- **In [streamer mode](main-screens.md#streamer-mode)** the notification says "Someone knocks", without a
-  name and without "Let in", because nobody should let in someone they can't see. [`security-engineer` has to agree](#beyond-the-plan)
-  that it comes at all.
+- **In [streamer mode](main-screens.md#streamer-mode)** a knock is held back at first, also the card in the call panel. The others
+  in the call can still let the person in. The page about streamer mode has a switch, "Still tell me about knocks and
+  people going live". With it, "Someone knocks" comes, always without a name, a channel or "Let in", also for someone who
+  shows names on the lock screen. Only the page of the call says who it is, once the person opens it.
 - **"Here for this visit, let in by Mako"** stands below the person for everyone in the call. "Take out
   of the call" works as for anyone.
 - A screen reader says "Dax knocks", and the words when the card has the focus.
@@ -186,8 +187,9 @@ the bottom of the screen are not touched.
 
 - **"People inside can let others in"** is in the settings of a voice channel, for whoever may manage it.
   It starts off. For a temporary channel that is full, it isn't needed.
-- **It is not built before `security-engineer` has answered** the plan's first question. Without it, the rest of
-  knocking still works for full channels.
+- **A visit ends** when the person leaves or is taken out, when the switch goes off, and 30 seconds after the last person has left who
+  may be there by their own roles. A lost connection of at most 30 seconds doesn't end it, unless one of these happens meanwhile.
+  `security-engineer` has agreed to this, and reviews the server part and the call keys when it is built.
 
 ![Knocking, waiting, inside the call, and the locked screen on Android](android-knock.png)
 
@@ -196,7 +198,7 @@ the bottom of the screen are not touched.
 | The server | Whether this person can knock here, and if not, a reason that gives nothing away |
 | | Knocks for the people inside, without those of people they blocked, with an end |
 | | The first "Let in" wins, and the others hear who it was |
-| | The end of being let in. Whether a short lost connection ends it is for `security-engineer` to say |
+| | The end of being let in, also if it comes during a lost connection |
 | | Who is there only for this visit, and who let them in |
 
 ## Trouble with the microphone
@@ -253,8 +255,8 @@ the bottom of the screen are not touched.
   person watches this stream already, nothing comes.
 - **On a locked phone** it says "Someone you follow is live". With names turned on, it has the name and the channel, without
   the title.
-- **In streamer mode** it says "Someone you follow is live" too, if [`security-engineer` agrees](#beyond-the-plan). If not,
-  nothing comes.
+- **In streamer mode** nothing comes, also not at the top right. With the switch on the page about streamer mode it says "Someone you
+  follow is live", always without the name, the channel and the title.
 - **It has no sound of its own,** and uses the one for notifications.
 - **If the stream has ended,** "Watch" opens the page that a stream has then.
 - A screen reader says "Mako is live. The last boss, third try".
@@ -364,7 +366,7 @@ channel. The command line gets `/hand`, `/brb`, `/knock`, `/doing last round` an
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` has agreed to 1, 2, 3, 7 and 8. `security-engineer` has not answered yet.
+These points came up while drawing. `planner` has agreed to 1 to 9, and `security-engineer` to the visit in 7 and to 10.
 
 1. **"I'm back"** ends a break without opening the microphone. Someone muted by a moderator needs it.
 2. **A whisper key ends a break too,** because the person can then be heard.
@@ -372,10 +374,10 @@ These points came up while drawing. `planner` has agreed to 1, 2, 3, 7 and 8. `s
 4. **The person who was let in is marked** in the call, with who let them in.
 5. **Null9 asks about a camera or a share** that is still on during a break.
 6. **Whoever streams never learns whether anyone follows them.**
-7. **A lost connection of up to 30 seconds** keeps the hand and the break. For a visit to a private channel it is open.
+7. **A lost connection of up to 30 seconds** keeps the hand and the break. It keeps a visit to a private channel too, but
+   no longer than that.
 8. **While someone is muted, the sleep timer takes that as quiet.** The other way would be to listen to a closed
    microphone.
 9. **The names on the widget go away** after 30 minutes without a connection, and streamer mode shows numbers.
-10. **Knocks and live alerts still come in streamer mode,** without a name. The
-    [security model](../security-model.md#streamer-mode) names two notifications that do, and these would be the third and fourth.
-    Until `security-engineer` has agreed, neither comes there.
+10. **Streamer mode holds back knocks and live alerts,** unless the person turned them on. They never name anyone there. The
+    [security model](../security-model.md#streamer-mode) says so once it is built.

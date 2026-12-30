@@ -26,9 +26,11 @@ permission to reuse it beyond what GitHub's terms allow.
 | How children's privacy is handled, and what hosts must do | [Children's privacy](docs/childrens-privacy.md) |
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
+| How cameras are sent, and what they cost | [Cameras](docs/cameras.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
+| How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
@@ -41,6 +43,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
+| How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |
