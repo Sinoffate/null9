@@ -144,6 +144,9 @@ one state of it.
 
 - **"What goes to the server"** gives the size and the number of files, and "Look" lists them. It is
   everything in the folder, so someone sees it if they picked a wrong one.
+- **Links in the folder** are not followed. If one leads out of it, Null9 sends nothing and names the link.
+- **Who gets the save** stands in the window each time, and when a world or a copy is added: how many people can take
+  and download all of it, with those who may edit the shelf.
 - **"I didn't play"** gives the world back and keeps the newest save as it was.
 - **"What happened, if you like"** has up to 100 characters. The next person reads it below the world.
 
@@ -209,12 +212,14 @@ shows a password.
 ## Beyond the plan
 
 These points came up while drawing. `planner` agreed to them on 2026-12-30, and takes them into the plans in
-[pull request 684](https://github.com/Sinoffate/null9/pull/684). `security-engineer` has not answered yet on points 1, 2, 4 and 7.
+[pull request 684](https://github.com/Sinoffate/null9/pull/684). `security-engineer` agreed to points 1, 2, 4 and
+7 the same day. The conditions are in the text above and at the points.
 
 1. **People who may edit the shelf can read every section and see every shared world,** also after roles were picked.
    Otherwise a section could end up with nobody who can repair it, and a world would be deleted by someone who doesn't
    know of it. The numbers of people who can read a section or take a world count them, and the permission says so.
-2. **A text that was not saved** stays on the device, without its password.
+2. **A text that was not saved** stays on the device, without its password. It is kept in the app's protected storage,
+   and signing out deletes it.
 3. **A game or section that was taken off** can come back for 30 days, like earlier versions. The saves of its
    worlds can't, because they are large.
 4. **A world is limited to roles as a whole.** Whoever sees it may take it, and so may people who edit the shelf. The plan has roles for it without
@@ -222,5 +227,5 @@ These points came up while drawing. `planner` agreed to them on 2026-12-30, and 
 5. **The last 5 copies stay,** apart from the last 5 saves. Without a limit they could fill the disk.
 6. **A few words with a save,** and "I didn't play".
 7. **Whole drives, home folders and folders of the system** can't be picked, because everything in the folder goes to the
-   server.
+   server. Null9 checks this again each time before it sends a save, also for where links lead.
 8. **Null9 keeps the last 3 folders that it put aside.** Otherwise they fill the drive over time.

@@ -87,12 +87,16 @@ pub(crate) struct Kept<'a> {
     kind: &'static str,
     about: Option<Uuid>,
     content: Option<&'a [u8]>,
+    /// The session that a copy of the history is for.
+    is_for: Option<Uuid>,
 }
 
 impl<'a> Kept<'a> {
-    pub const ERASED: Self = Self { id: None, kind: "erased", about: None, content: None };
+    pub const ERASED: Self =
+        Self { id: None, kind: "erased", about: None, content: None, is_for: None };
     /// Its id is there already, so only its number is kept.
-    pub const TWICE: Self = Self { id: None, kind: "other", about: None, content: None };
+    pub const TWICE: Self =
+        Self { id: None, kind: "other", about: None, content: None, is_for: None };
 
     pub fn new(text: &'a [u8], opened: &Opened) -> Self {
         let (kind, about) = match &opened.content {
@@ -101,7 +105,17 @@ impl<'a> Kept<'a> {
             None if opened.quiet => ("other", None),
             None => ("newer", None),
         };
-        Self { id: opened.id, kind, about, content: Some(text) }
+        let is_for = match &opened.content {
+            Some(Content::History { session_id, .. }) => Some(*session_id),
+            _ => None,
+        };
+        Self { id: opened.id, kind, about, content: Some(text), is_for }
+    }
+
+    /// Whether it belongs into a copy for another device: what people see, and what changes
+    /// that. Not what is about devices.
+    pub fn goes_along(&self) -> bool {
+        !matches!(self.kind, "other" | "history")
     }
 }
 
@@ -151,16 +165,43 @@ impl Change<'_> {
         from: Option<&Person>,
         kept: &Kept,
     ) -> Result<()> {
-        // Only a group has a name.
-        let kind = match kept.kind {
-            "name" if conversation.kind != Kind::Group => "other",
-            kind => kind,
-        };
-        let changes_others = kept.about.is_some() || kind == "name";
+        // What is there already came with a copy. The line counts for more.
+        self.db
+            .prepare_cached(
+                "DELETE FROM word WHERE rowid IN
+                    (SELECT seq FROM message WHERE conversation = ?1 AND number = ?2)",
+            )?
+            .execute(params![conversation.id, entry.number])?;
+        self.db
+            .prepare_cached("DELETE FROM message WHERE conversation = ?1 AND number = ?2")?
+            .execute(params![conversation.id, entry.number])?;
+        let changes_others = kept.about.is_some() || kept.kind == "name";
         let doubtful = match from {
             Some(from) if changes_others => self.standing(conversation.id, from)?.holds_back(),
             _ => false,
         };
+        self.put(conversation, entry.number, entry.sent_at, from, kept, doubtful)
+    }
+
+    /// Puts it where nothing is yet.
+    pub fn put(
+        &self,
+        conversation: &Conversation,
+        number: u64,
+        sent_at: i64,
+        from: Option<&Person>,
+        kept: &Kept,
+        doubtful: bool,
+    ) -> Result<()> {
+        let kind = match (kept.kind, conversation.kind) {
+            // Only a group has a name, and copies come only from the person's own devices.
+            ("name", Kind::Own(_) | Kind::Pair(..)) => "other",
+            ("history", Kind::Pair(..) | Kind::Group) => "other",
+            (kind, _) => kind,
+        };
+        // The key of a copy is only of use to the device that it is for.
+        let is_for_another = kept.is_for.is_some_and(|one| one != self.me.identity.session);
+        let content = kept.content.filter(|_| !is_for_another);
         self.db
             .prepare_cached(
                 "INSERT INTO message (conversation, number, sent_at, user, session, key, id,
@@ -169,8 +210,8 @@ impl Change<'_> {
             )?
             .execute(params![
                 conversation.id,
-                entry.number,
-                entry.sent_at,
+                number,
+                sent_at,
                 from.map(|from| from.identity.user),
                 from.map(|from| from.identity.session),
                 from.map(|from| &from.device_key),
@@ -178,12 +219,12 @@ impl Change<'_> {
                 kind,
                 kept.about,
                 doubtful,
-                kept.content,
+                content,
             ])?;
         match (kind, kept.id, kept.about) {
             ("text", None, _) => {
                 let seq = self.db.last_insert_rowid();
-                self.set_words(seq, kept.content.map(content::open).as_ref())
+                self.set_words(seq, content.map(content::open).as_ref())
             }
             ("text", Some(id), _) | ("edit" | "delete", _, Some(id)) => {
                 self.refresh(conversation.id, id)
