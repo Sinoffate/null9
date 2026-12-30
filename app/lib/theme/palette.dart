@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'lettering.dart';
 import 'look.dart';
 import 'raised_border.dart';
 
@@ -16,6 +17,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.showsRoleColours,
     required this.showsChannelLooks,
     required this.hasLines,
+    required this.lettering,
     required this.main,
     required this.panel,
     required this.code,
@@ -43,6 +45,8 @@ class Palette extends ThemeExtension<Palette> {
     bool showsRoleColours = true,
     bool showsChannelLooks = true,
     bool hasLines = false,
+    Lettering? lettering,
+    double sceneStrength = 1,
     Color? bar,
     Color? listAccent,
     Color listDanger = leaveColour,
@@ -55,10 +59,10 @@ class Palette extends ThemeExtension<Palette> {
     final strength = look.picture == null ? 0.0 : _strengthOn(main, text);
     // A picture can hold any color, and all that it makes lie between these two.
     final art = hasScene
-        ? _artOn(main, look.sceneColour, text)
+        ? _mix(main, _artOn(main, look.sceneColour, text), sceneStrength)
         : _mix(main, _white, strength);
     final artAccent = hasScene
-        ? _artOn(main, look.accent, text)
+        ? _mix(main, _artOn(main, look.accent, text), sceneStrength)
         : _mix(main, _black, strength);
     final backs = [main, panel, art, artAccent];
     final list = look.list;
@@ -70,6 +74,7 @@ class Palette extends ThemeExtension<Palette> {
       showsRoleColours: showsRoleColours,
       showsChannelLooks: showsChannelLooks,
       hasLines: hasLines,
+      lettering: lettering,
       main: main,
       panel: panel,
       code: code,
@@ -105,6 +110,29 @@ class Palette extends ThemeExtension<Palette> {
   /// Whether everything is lines of text, all letters of the same width, as in the command
   /// line interface.
   final bool hasLines;
+
+  /// The fonts of headings and buttons, if they are not [font].
+  final Lettering? lettering;
+
+  /// For the heading of a page, a part of one or a window. Without a [colour], it has that of
+  /// the text around it.
+  TextStyle heading(double size, {Color? colour}) => _letters(
+    lettering?.title ?? const TextStyle(fontWeight: FontWeight.bold),
+    size,
+    colour,
+  );
+
+  /// [style] with another size and colour. A copy could not go without the colour.
+  static TextStyle _letters(TextStyle style, double size, Color? colour) =>
+      TextStyle(
+        fontFamily: style.fontFamily,
+        fontFamilyFallback: style.fontFamilyFallback,
+        fontWeight: style.fontWeight,
+        fontVariations: style.fontVariations,
+        height: style.height,
+        fontSize: size,
+        color: colour,
+      );
 
   /// The font of everything but code.
   String get font => hasLines ? codeFont : textFont;
@@ -201,6 +229,7 @@ class Palette extends ThemeExtension<Palette> {
   };
 
   ThemeData get theme {
+    final hasLettering = lettering != null;
     final scheme =
         ColorScheme.fromSeed(
           seedColor: accent,
@@ -214,6 +243,9 @@ class Palette extends ThemeExtension<Palette> {
           outline: muted,
           outlineVariant: line,
           error: danger,
+          // Otherwise these are a tint of their own, such as green for black and white.
+          secondaryContainer: hasLettering ? _mix(panel, accent, 0.18) : null,
+          onSecondaryContainer: hasLettering ? text : null,
         );
     final isRaised = look.corners == Corners.raised;
     final shape = isRaised
@@ -223,27 +255,34 @@ class Palette extends ThemeExtension<Palette> {
       borderRadius: corners,
       borderSide: BorderSide(color: muted),
     );
-    final buttonText = TextStyle(
-      fontFamily: font,
-      fontSize: 16,
-      fontWeight: FontWeight.bold,
-      letterSpacing: 0,
-    );
     const even = TextStyle(letterSpacing: 0);
+    TextStyle label(double size, FontWeight weight) => _letters(
+      lettering?.label ?? TextStyle(fontFamily: font, fontWeight: weight),
+      size,
+      null,
+    ).merge(even);
+    final buttonText = label(16, FontWeight.bold);
     final isTouch = defaultTargetPlatform == TargetPlatform.android;
     return ThemeData(
       colorScheme: scheme,
       fontFamily: font,
-      textTheme: const TextTheme(
+      textTheme: TextTheme(
         bodyLarge: even,
         bodyMedium: even,
         bodySmall: even,
         labelLarge: even,
-        titleMedium: even,
+        titleLarge: hasLettering ? heading(22, colour: text) : null,
+        // Also what is chosen in a list that folds out.
+        titleMedium: hasLettering ? label(17, FontWeight.bold) : even,
+        titleSmall: hasLettering ? label(15, FontWeight.bold) : null,
       ),
       scaffoldBackgroundColor: main,
       dividerColor: line,
-      dialogTheme: DialogThemeData(backgroundColor: panel, shape: shape),
+      dialogTheme: DialogThemeData(
+        backgroundColor: panel,
+        shape: shape,
+        titleTextStyle: hasLettering ? heading(24, colour: text) : null,
+      ),
       popupMenuTheme: PopupMenuThemeData(
         color: panel,
         surfaceTintColor: Colors.transparent,
@@ -272,12 +311,7 @@ class Palette extends ThemeExtension<Palette> {
           foregroundColor: text,
           iconColor: muted,
           iconSize: isTouch ? 20 : 18,
-          textStyle: TextStyle(
-            fontFamily: font,
-            fontSize: 15,
-            fontWeight: FontWeight.normal,
-            letterSpacing: 0,
-          ),
+          textStyle: label(15, FontWeight.normal),
           minimumSize: Size(200, isTouch ? 48 : 34),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           // Inside the corners of the menu.
@@ -310,9 +344,13 @@ class Palette extends ThemeExtension<Palette> {
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: text, shape: shape),
+        style: TextButton.styleFrom(
+          foregroundColor: text,
+          shape: shape,
+          textStyle: hasLettering ? label(15, FontWeight.normal) : null,
+        ),
       ),
-      extensions: [this],
+      extensions: [this, ?lettering?.people],
     );
   }
 

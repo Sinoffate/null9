@@ -3,6 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart' show Alignment;
+
 import '../files/image_check.dart';
 import 'picture_format.dart';
 
@@ -31,13 +33,28 @@ const _maxPickedFrames = 600;
 /// Only the pixels go in, so nothing else that was in the file comes along.
 ///
 /// Throws a [PictureProblem] if that can't be done.
-Future<Uint8List> makePicture(Uint8List file) async {
+Future<Uint8List> makePicture(Uint8List file) =>
+    _make(file, stillSide, _square, maxPictureBytes);
+
+/// The same for an emoji, which shows the whole picture. What is left of the square stays
+/// see-through.
+Future<Uint8List> makeEmoji(Uint8List file) =>
+    _make(file, movingSide, _whole, maxEmojiBytes);
+
+typedef _Place = (ui.Rect from, ui.Rect to);
+
+Future<Uint8List> _make(
+  Uint8List file,
+  int side,
+  _Place Function(ui.Size size, double side) place,
+  int maxBytes,
+) async {
   final facts = readImageFacts(file);
   if (facts == null) throw PictureProblem.unknown;
   if (!isSafeToDecode(facts)) throw PictureProblem.tooLarge;
   final List<Frame> frames;
   try {
-    frames = await _read(file, facts.format);
+    frames = await _read(file, facts.format, side, place);
   } on PictureProblem {
     rethrow;
   } on Exception {
@@ -46,17 +63,21 @@ Future<Uint8List> makePicture(Uint8List file) async {
   final isMoving = frames.length > 1;
   // Packing takes a while, so the app must not wait for it.
   final made = await Isolate.run(
-    () => isMoving ? writeMoving(frames) : writeStill(frames.single.pixels),
+    () => isMoving
+        ? writeMoving(frames, maxBytes: maxBytes)
+        : writeStill(frames.single.pixels, side: side),
   );
   if (made != null) return made;
   // It has several frames, but they all look the same.
-  final still = await _read(file, facts.format, onlyFirst: true);
-  return Isolate.run(() => writeStill(still.single.pixels));
+  final still = await _read(file, facts.format, side, place, onlyFirst: true);
+  return Isolate.run(() => writeStill(still.single.pixels, side: side));
 }
 
 Future<List<Frame>> _read(
   Uint8List file,
-  ImageFormat format, {
+  ImageFormat format,
+  int stillSide,
+  _Place Function(ui.Size size, double side) place, {
   bool onlyFirst = false,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(file);
@@ -88,28 +109,47 @@ Future<List<Frame>> _read(
     final side = count > 1 ? movingSide : stillSide;
     return [
       for (var i = 0; i < count; i++)
-        await _square(await codec.getNextFrame(), side),
+        await _draw(await codec.getNextFrame(), side, place),
     ];
   } finally {
     codec.dispose();
   }
 }
 
-/// The middle of a frame, [side] pixels wide and high.
-Future<Frame> _square(ui.FrameInfo frame, int side) async {
+/// The middle of a picture fills the square.
+_Place _square(ui.Size size, double side) => (
+  Alignment.center.inscribe(
+    ui.Size.square(size.shortestSide),
+    ui.Offset.zero & size,
+  ),
+  ui.Rect.fromLTWH(0, 0, side, side),
+);
+
+/// The whole picture lies in the middle of the square.
+_Place _whole(ui.Size size, double side) => (
+  ui.Offset.zero & size,
+  Alignment.center.inscribe(
+    size * (side / size.longestSide),
+    ui.Rect.fromLTWH(0, 0, side, side),
+  ),
+);
+
+/// A frame, drawn [side] pixels wide and high.
+Future<Frame> _draw(
+  ui.FrameInfo frame,
+  int side,
+  _Place Function(ui.Size size, double side) place,
+) async {
   final source = frame.image;
-  final from = min(source.width, source.height).toDouble();
-  final to = side.toDouble();
+  final (from, to) = place(
+    ui.Size(source.width.toDouble(), source.height.toDouble()),
+    side.toDouble(),
+  );
   final recorder = ui.PictureRecorder();
   ui.Canvas(recorder).drawImageRect(
     source,
-    ui.Rect.fromLTWH(
-      (source.width - from) / 2,
-      (source.height - from) / 2,
-      from,
-      from,
-    ),
-    ui.Rect.fromLTWH(0, 0, to, to),
+    from,
+    to,
     ui.Paint()..filterQuality = ui.FilterQuality.medium,
   );
   final drawing = recorder.endRecording();

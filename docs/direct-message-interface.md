@@ -4,7 +4,7 @@ The exact messages behind [direct-messages.md](direct-messages.md), which explai
 exists and what must be checked. If the two disagree, `direct-messages.md` wins. Planned for
 release 0.5.0, for the server ([#481](https://github.com/Sinoffate/null9/issues/481)) and the
 app ([#482](https://github.com/Sinoffate/null9/issues/482)) to be built side by side. Nothing of
-it is built yet.
+it is built yet. [Direct connections](direct-connections.md#messages-between-app-and-server) adds a few requests.
 
 ## Basics
 

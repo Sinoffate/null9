@@ -68,6 +68,20 @@ class TestCall {
     return TestCall._(token, id, (channel as Map)['id'] as String);
   }
 
+  /// The same call in another program. See [toJson].
+  TestCall.from(Map<String, Object?> json)
+    : this._(
+        json['ann']! as String,
+        json['server']! as String,
+        json['channel']! as String,
+      );
+
+  Map<String, Object?> toJson() => {
+    'ann': _ann,
+    'server': _server,
+    'channel': channel,
+  };
+
   static int _names = 0;
   final String _ann;
   final String _server;
