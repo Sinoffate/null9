@@ -44,6 +44,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("files.name", "goes with the row"),
     ("certificates.name", "goes with the row"),
     ("certificates.user_id", "goes with the row"),
+    ("given_badges.given_by", "emptied"),
+    ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
+    ("given_badges.user_id", "goes with the row"),
     ("friend_requests.from_id", "goes with the row"),
     ("friend_requests.to_id", "goes with the row"),
     ("friends.high", "goes with the row"),
@@ -96,12 +99,14 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 /// packages of private messages, in `direct.rs`. `servers.owner_id` is never
 /// theirs, because someone who owns a server cannot go.
 const OTHERS: &str = "
+    badges: id server_id emoji custom_id name created_at
+    given_badges: server_id badge_id state given_at
     bans: server_id created_at until
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
     certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position
-    channel_notify: channel_id server_id level
+    channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps
     conversation_people: conversation_id place accepted declined sent_unasked read level
@@ -126,7 +131,7 @@ const OTHERS: &str = "
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify join_sound_off
+    members: server_id joined_at joined_seq notify notify_muted join_sound_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
@@ -281,6 +286,13 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
     let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);
     zan.put(&mute, Value::Null).await.ok(204);
+    // Before they block each other, because a badge then counts as refused.
+    let badge = json!({ "emoji": "🧭", "name": "Lost again" });
+    let badge = text(&ann.post(&format!("/servers/{id}/badges"), badge).await.ok(201)["id"]);
+    for (from, to, reason) in [(ann, zan, "zanzibar got lost"), (zan, ann, "for the map")] {
+        let path = format!("/servers/{id}/members/{}/badges/{badge}", to.id);
+        from.put(&path, json!({ "reason": reason })).await.ok(204);
+    }
     for (person, blocked) in [(zan, ann), (ann, zan)] {
         let block = format!("/me/whispers/blocked/{}", blocked.id);
         person.put(&block, Value::Null).await.ok(204);

@@ -1371,5 +1371,17 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<void> muteServer(String serverId, bool on) async {
+    _check('mute $serverId $on');
+    notifications = notifications.withServerMuted(serverId, on);
+  }
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) async {
+    _check('mute $channelId $on');
+    notifications = notifications.withChannelMuted(channelId, on);
+  }
+
+  @override
   void close() => log.add('close');
 }

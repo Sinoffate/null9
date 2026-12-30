@@ -24,6 +24,7 @@ pub mod accounts;
 mod activity;
 pub mod auth;
 mod away;
+mod badges;
 mod batches;
 mod calls;
 mod cameras;
@@ -255,6 +256,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
@@ -270,6 +272,7 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/owner", put(servers::change_owner))
         .route("/servers/{server}/notifications", put(notifications::set_server))
+        .route("/servers/{server}/notifications/mute", put(notifications::mute_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
@@ -278,6 +281,14 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
         )
+        .route("/servers/{server}/members/{user}/badges", get(badges::of_member))
+        .route(
+            "/servers/{server}/members/{user}/badges/{badge}",
+            put(badges::give).delete(badges::take),
+        )
+        .route("/servers/{server}/badges", get(badges::list).post(badges::create))
+        .route("/servers/{server}/badges/{badge}", patch(badges::update).delete(badges::delete))
+        .route("/servers/{server}/badges/{badge}/people", get(badges::holders))
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
@@ -322,6 +333,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
+        .route("/channels/{channel}/notifications/mute", put(notifications::mute_channel))
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/share", post(calls::share))
