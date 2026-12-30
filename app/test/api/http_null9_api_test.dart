@@ -1012,6 +1012,28 @@ void main() {
     await expectLater(api.servers(), offline);
   });
 
+  test('the page of invites is found, without a token', () async {
+    api.token = 'secret';
+    for (final (status, type, isPage) in [
+      (200, ContentType.html, true),
+      (200, ContentType.json, false),
+      (404, ContentType.html, false),
+      (302, ContentType.html, false),
+    ]) {
+      answer = (request, _) {
+        request.response
+          ..statusCode = status
+          ..headers.contentType = type
+          ..write('<!doctype html>');
+        return request.response.close();
+      };
+      expect(await api.hasInvitePage(), isPage, reason: '$status $type');
+      expect(requests.last, ('GET', '/invite', null, null));
+    }
+    await server.close(force: true);
+    expect(await api.hasInvitePage(), isFalse);
+  });
+
   group('about a server', () {
     test('needs no account and gives what the host wrote', () async {
       api.token = null;

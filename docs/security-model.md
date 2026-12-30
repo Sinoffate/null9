@@ -233,6 +233,16 @@ picture code holds the same link.
 - **The browser may remember the link** in its history, and share that between a person's devices. A code
   that was used up or has ended lets nobody in.
 - **Whoever runs the server** can change the page, like everything else on it.
+- **The page opens the app** with a link of its own, `null9://voice.example.org/invite#code`. Any page or
+  program can open such a link, so the app ignores everything that is not exactly one. It then shows
+  the server's address, or in streamer mode that it is another one, and contacts nobody before the
+  person says yes.
+- **On a computer,** the system starts the app with the link, so for a moment other programs of
+  the same computer can see it in the list of running programs. A copy that runs already gets it
+  over the session's own bus on Linux. On Windows, it goes only to a window of the same program file.
+- **On Android,** another app can say that it opens these links too. Android then asks which one to use.
+- **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
+  used up or has ended, and streamer mode covers it.
 
 ## What the app contacts
 

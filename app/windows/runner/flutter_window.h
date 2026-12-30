@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "edge_window.h"
+#include "links.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "win32_window.h"
@@ -45,6 +46,7 @@ class FlutterWindow : public Win32Window {
   WindowMemory memory_;
   EdgeWindow edge_{memory_};
   Tray tray_;
+  Links links_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
