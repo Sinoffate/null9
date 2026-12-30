@@ -51,7 +51,8 @@ channels.
   of new reports then stands beside the heading. It is open at first.
 - On Android, a page takes the whole screen, and Back leads to the list.
 - The part has no place in the order of channels, so [arranging them](main-screens.md) doesn't
-  move it. The heading reads "Moderation, open" or "Moderation, closed, 2 new reports".
+  move it. It works like a group of channels that can be closed. A screen reader hears
+  "Moderation, 2 new reports", and whether it is expanded.
 
 ## Lockdown
 
@@ -236,18 +237,32 @@ everyone, also during a timeout or a lockdown.
 | --- | --- |
 | Most reasons | "Moderators of nullHybrid", and that they don't see who sent it |
 | Someone who is a moderator | "People who rank above Mako". If there are none, the owner |
-| Harm to a child, or an intimate image shared without consent | The owner of the server, by name, and not the moderators. The owner sees who sent it, and the window says so |
-| The owner | Nobody in the app. The window gives the contact of whoever runs the server instead |
+| Harm to a child, or an intimate image shared without consent | Only whoever runs the server, and that moderators and the owner don't see it in the app |
+| The owner | The same |
 
-The page for the host ([#521](https://github.com/Sinoffate/null9/issues/521)) will take over the
-last two rows, and these words change with it.
+![A reason that goes only to whoever runs the server](desktop-report-host.png)
 
-![A reason that goes to the owner of the server](desktop-report-host.png)
+**Reports that go only to whoever runs the server** are read with commands on the machine, until
+there is a page for the host ([#521](https://github.com/Sinoffate/null9/issues/521)). Nobody is
+notified, so the window is honest about it. Before "Send report", it says:
 
-- For these two reasons, the window never shows the picture and never lets anyone add one. It gives
-  the contact of [whoever runs the server](../self-hosting.md#say-who-runs-it) as well.
-- If nobody has filled those in, it says "This server doesn't say who runs it", and the
-  report can still be sent.
+- that they will see who sent it. "Cancel" stands beside the button.
+- in a report about the owner: "On many servers, the owner also runs it. If you think so, don't send
+  this." The app can't know whether they are the same person.
+- "It can take days until someone reads this."
+- their name and [contact](../self-hosting.md#say-who-runs-it). If nobody has filled those in, it says
+  "This server doesn't say who runs it", and the report can still be sent.
+- **where to get help outside,** above the rest:
+
+| Reason | Where |
+| --- | --- |
+| Harm to a child, also by the owner | The police, the [CyberTipline](https://report.cybertip.org/) in the United States, and the hotlines listed by [INHOPE](https://inhope.org/) elsewhere |
+| Intimate image | The police, [StopNCII](https://stopncii.org/) for adults, and [Take It Down](https://takeitdown.ncmec.org/) for pictures from before someone was 18 |
+| Anything else about the owner | Only the contact above |
+
+- The app opens these pages only when someone presses them, in the browser, and tells them nothing.
+- For the two reasons, the window never shows the picture and never lets anyone add one. Once one is
+  chosen, the list closes to that line, with "Change", so that everything fits.
 - A report hides nothing by itself. After sending, the app offers what helps at once: muting the
   person, or blocking them.
 - Reporting the same thing twice says "You already reported this", with its state.
@@ -281,7 +296,8 @@ without a name or a reason.
 - **The copy** of a channel message is from the moment of the report, so its words stay when the author
   deletes or changes it. Of a file, moderators see only the original, and "The author deleted this
   file" once it is gone. "Go to it" opens the place, if it is still there and the viewer can see the channel.
-- **"Hide"** takes it away from everyone at once, its author too, and can be taken back until the
+- **"Hide"** goes in the log like deleting a message, with who did it. The log never says that there was
+  a report. It takes it away from everyone at once, its author too, and can be taken back until the
   report is closed. For others it looks like a deleted message.
 - **The other actions** open the same windows as elsewhere. Those the viewer may not use are left
   out. The reason stays empty, so that nobody writes "reported by" into the log by habit.
@@ -307,30 +323,18 @@ without a name or a reason.
   them for proof.
 - **A reported picture or video is always covered,** also after opening it once before. It plays or
   shows only after a press.
-- **"Pass it on to the host"** is for a picture that turns out to be one of the two severe reasons.
-  The report then leaves the list of every moderator, and the picture is hidden at once. The app
-  asks first, because the moderator can't get it back. Until the page for the host exists, it
-  goes to the owner, and the button says "Pass it on to the owner".
-
-### Reports for the owner
-
-![The page that only the owner sees](desktop-reports-owner.png)
-
-The two severe reasons have a page of their own, which only the owner of the server sees. "Handle
-reports" doesn't open it, and nothing on other pages hints at it.
-
-- The app never shows or plays what was reported here, also not after a press. The protected copy is
-  on the server, and [the self-hosting guide](../self-hosting.md) says how to reach it.
-- "Read what to do" opens the part of that guide about the law and where to get local advice. It
-  stands above the actions, because deleting first can be the wrong order.
-- Hiding something, or banning the person, never touches the protected copy.
-- These reports aren't deleted after 90 days. How long they stay is up to whoever runs the server
-  and the law there.
+- **"Pass it on to whoever runs the server"** is for a picture that turns out to be one of the two
+  severe reasons. The report then leaves the list of every moderator, and the picture is hidden at
+  once. The app asks first, because the moderator can't get it back. The person who reported it
+  sees "Sent" again.
+- **Nobody in the app learns of the reports that go to the host,** the owner included. The page "Server"
+  always has one line for the owner, whether there is such a report or not: "Whoever runs this
+  server should look for reports regularly", with a link to [the guide](../self-hosting.md).
 
 | Needs | From the server |
 | --- | --- |
 | Sending a report | The id of the message, file or person, the reason and the words. The server makes the copy itself |
-| Who would read it, before it is sent | "Moderators", "above them", the owner, or nobody in the app, and never a list of names |
+| Who would read it, before it is sent | "Moderators", "above them", the owner or whoever runs the server, and never a list of names |
 | The list, live | Only what this viewer may see, so that a count or an empty page gives nothing away |
 | Taking, hiding, closing, passing on | One request each, refused with the newer state if someone was faster |
 | Whoever reported it | Its state in one word. Who it was is never sent to moderators, not even as an id |
