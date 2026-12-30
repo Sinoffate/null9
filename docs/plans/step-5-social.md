@@ -56,8 +56,16 @@ work for 0.5 merges like any other, under these rules:
   can't turn it on. [#475](https://github.com/Sinoffate/null9/issues/475) brings the switch.
 - **The server has no such switch.** Each server part has to be complete and safe on its own,
   and apps of 0.4 have to keep working with it.
-- **Patch notes** for this step go under a heading for 0.5.0.
-- Once 0.4.0 is tagged, one pull request removes the switch.
+- **The switch hides things and is no protection.** What is behind it gets the full review.
+  What 0.4 has already is tested with the switch off and on.
+- **When someone else uses something new,** an app of 0.4, or one with the switch off, shows
+  something readable or leaves it out. It never shows something wrong: a camera is not taken
+  for a shared screen, and a poll or a voice message appears as a plain message. Each pull
+  request has a test for that.
+- **Patch notes** for this step go in [a file of their own](step-5-patch-notes.md), not in
+  `app/CHANGELOG.md`, because the app shows everything in there.
+- Once 0.4.0 is tagged, one pull request removes the switch and moves the patch notes to
+  `app/CHANGELOG.md`.
 
 ## Out of scope
 
