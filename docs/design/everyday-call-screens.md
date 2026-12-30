@@ -3,19 +3,23 @@
 **Status:** Proposals for [#622](https://github.com/Sinoffate/null9/issues/622). The project owner
 has not seen the drawings yet. What each part does comes from the plan in
 [pull request 561](https://github.com/Sinoffate/null9/pull/561), which the project owner agreed to.
-What the screens added to it is listed under [beyond the plan](#beyond-the-plan).
+The same pull request has the second plan, "More for calls and streams", for the line on a channel, the
+sleep timer and the widget. What the screens added is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [gaming voice](gaming-voice-screens.md) hold here
 too. The app parts are [#631](https://github.com/Sinoffate/null9/issues/631) (hands, breaks, knocks),
 [#630](https://github.com/Sinoffate/null9/issues/630) (voices and the microphone) and
-[#625](https://github.com/Sinoffate/null9/issues/625) (live alerts).
+[#625](https://github.com/Sinoffate/null9/issues/625) (live alerts). The line on a channel is
+[#647](https://github.com/Sinoffate/null9/issues/647), the sleep timer
+[#648](https://github.com/Sinoffate/null9/issues/648) and the widget
+[#653](https://github.com/Sinoffate/null9/issues/653).
 
 ## Rules for these screens
 
 - **Nothing covers the call buttons, "Encrypted" or a warning.** Questions stand in the call panel,
   between the signs and the buttons, and push the panel upwards. So mute, deafen and leave never move.
-- **One question at a time** in the panel, in this order: anything about encryption or being moved, a
-  knock, a ready check, "Lower your hand?", the camera during a break, the microphone. The next one waits.
+- **One question at a time** in the panel, in this order: anything about encryption or being moved, the
+  last minute of the sleep timer, a knock, a ready check, "Lower your hand?", the camera during a break, the microphone. The next one waits.
 - **Nothing takes the keyboard focus,** so that no Enter meant for something else lets a person in.
 - **The microphone never opens by itself.** Every way back from a break leaves it closed until the
   person opens it.
@@ -31,6 +35,9 @@ too. The app parts are [#631](https://github.com/Sinoffate/null9/issues/631) (ha
 | Let someone in | Above the people in the call, and in the call panel on other pages | The same, and in the notification |
 | Even voices, microphone alerts, sounds | Settings, "Voice and sound" | The same |
 | Tell me when they go live | The menu of a person | The same, by a long press |
+| What is going on in a channel | Below the title of the call's page | The same |
+| Sleep timer | "More" in the call panel | "More" on the page of the call |
+| Channels on the home screen | Not there | Android's own list of widgets |
 
 Neither hotkey is set at first, because either could already mean something in a game. Pressing
 one again undoes it.
@@ -240,12 +247,97 @@ of the screen are not touched.
 | | "Someone went live" with the name, title and channel, only to followers who can see that channel then |
 | | Whether to tell followers, sent with the start of the stream |
 
+## What is going on in a channel
+
+![A line on two voice channels](desktop-channel-line.png)
+
+- **The line stands below the channel's name,** also if a group of channels or its people are folded in. A
+  channel without one takes no more room than today.
+- **In the call** it stands below the title, with who wrote it. "Say what is going on" is there until
+  someone does.
+- **Anyone in the call who may speak** can change what someone else wrote. The newest counts, and if two people
+  write at once, neither is asked.
+
+![Nothing written, writing, not saved, for a manager, for others, and a long one](desktop-channel-line-states.png)
+
+- **An empty line** takes it away. Someone who may manage channels has a cross for that, also from
+  outside the call.
+- **It is plain text,** without links or formatting, on one line.
+- **It is not a message.** Nothing becomes unread, and no notification or sound comes.
+- A screen reader reads it with the channel, "Workshop, 3 people, last round, then food", and doesn't
+  announce changes.
+
+![The channel list, and writing the line on Android](android-channel-line.png)
+
+| From | What |
+| --- | --- |
+| The server | The line and who wrote it, live, for everyone who sees the channel |
+| | Whether this person may write or remove it |
+
+## Sleep timer
+
+![The sleep timer in the menu of the call panel](desktop-sleep-menu.png)
+
+![Setting it](desktop-sleep-set.png)
+
+- **One of two:** a set time, or being quiet for a while. It starts at one hour, then at what was
+  used last.
+- **"Mute me now"** is offered while the microphone is open, and starts off.
+
+![Waiting for quiet while sharing, and changing a timer](desktop-sleep-windows.png)
+
+- **While someone is muted, that counts as quiet,** because the app must not listen to a closed microphone.
+  The window says so. Holding the talk key and talking counts as a word.
+- **A share or stream of one's own** ends with the call. The window says so, and so does the call panel if the
+  person starts one later. A stream that needs no call ends too, because its host is asleep.
+
+![Set, waiting for quiet, the last minute, staying, afterwards, and after the computer slept](desktop-sleep-states.png)
+
+- **The last minute** makes no sound, doesn't light up a dark screen, and shows a silent notification if
+  Null9 is not in front. "Stay" is a press. With an open microphone, a word is enough.
+- **"Stay"** turns a set time off. When waiting for quiet, the count starts again.
+- **Afterwards** the call panel says when and why the person left, with "Join again". Null9 joins nothing by
+  itself.
+- **Others see an ordinary leaving.** Nothing about the timer is sent.
+- **Moving to another call** keeps the timer. Leaving ends it.
+- A screen reader says "Leaving in one minute. Press Stay to stay in the call", once. That is the only
+  sound it can make.
+
+![Setting it, in the call, a minute before, and the next morning on Android](android-sleep.png)
+
+It needs nothing from the server.
+
+## Channels on the Android home screen
+
+![The widget in two sizes, with numbers, out of date, and choosing the channels](android-widget.png)
+
+- **Up to 4 voice channels** of one server, in the order of the channel list. More servers take more widgets. It
+  shows as many as fit its size.
+- **A press on a channel** opens Null9 and joins, by the same rules as [a press in the
+  app](main-screens.md#joining-a-voice-channel). So it asks first if the person shares something. A press
+  beside the channels only opens Null9.
+- **Names or numbers:** the switch is right where the widget is added, because others can see a home screen. It is
+  also in the settings, under "Notifications". In streamer mode, there are always numbers.
+- **It shows no more than names.** Not who talks, is muted or shares, because that is old by the time it arrives.
+- **When it can't be right,** it says so. After 2 minutes without news there is "As of 14:02", and everything is dimmed. After 30 minutes
+  the names are gone. If the quiet connection is turned off, it says "Turn on the quiet connection" with "Open".
+- **A channel that the person can't see any more** goes away without a word. If none is left, it says "Choose
+  channels".
+- **Large text** makes the rows higher and shows fewer channels. A row is at least 48 high, and a screen reader
+  reads it as "Join Workshop, 5 people, Mako, Tess, Orrin and 2 more".
+- **It waits for `security-engineer`,** who has to agree that the quiet connection may carry who is in the channels.
+
+| From | What |
+| --- | --- |
+| The server | Who is in the chosen channels, at most once a minute, checked each time |
+
 ## In the other interfaces
 
 They need a way in, and nothing new to look at. "Raise hand" and "Be right back" join the menu "More" of a
 call. An interface shows the hand and the cup where it shows that someone is muted. Questions from the call panel stand
 where an interface shows the state of the call, and "Let in" is one press away in each. The page for knocking
-opens in the normal view. The command line gets `/hand`, `/brb` and `/knock`. `/hand` and
+opens in the normal view, and so does the window of the sleep timer. Interfaces that have room show the line of a
+channel. The command line gets `/hand`, `/brb`, `/knock`, `/doing last round` and `/sleep 60`. `/hand` and
 `/brb` work at once, and again to undo.
 
 ## Beyond the plan
@@ -259,3 +351,6 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 5. **Null9 asks about a camera or a share** that is still on during a break.
 6. **Whoever streams never learns whether anyone follows them.**
 7. **A lost connection of up to 15 seconds** keeps the hand, the break and the visit.
+8. **While someone is muted, the sleep timer takes that as quiet.** The other way would be to listen to a closed
+   microphone.
+9. **The names on the widget go away** after 30 minutes without news, and streamer mode shows numbers.
