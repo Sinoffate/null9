@@ -41,6 +41,7 @@ mod spacers;
 mod statuses;
 mod streams;
 mod talking;
+mod teams;
 mod temporary;
 mod themes;
 mod timeouts;

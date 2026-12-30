@@ -74,6 +74,7 @@ mod spacers;
 mod statuses;
 mod streams;
 mod talking;
+mod teams;
 mod temporary;
 pub mod text;
 mod themes;
@@ -112,6 +113,7 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
+    shown_teams: teams::AllShown,
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
@@ -152,6 +154,7 @@ impl App {
             said_qualities: quality::Said::default(),
             qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
+            shown_teams: teams::AllShown::default(),
             cameras: cameras::Cameras::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
@@ -335,6 +338,10 @@ fn router(app: App) -> Router {
             put(voice::take_out).delete(voice::let_in),
         )
         .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
+        .route("/channels/{channel}/teams", post(teams::split))
+        .route("/channels/{channel}/teams/end", post(teams::end))
+        .route("/channels/{channel}/teams/answer", post(teams::answer))
+        .route("/channels/{channel}/teams/shown", put(teams::show).delete(teams::hide))
         .route(
             "/messages/{message}",
             get(messages::show).patch(messages::update).delete(messages::delete),

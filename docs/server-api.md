@@ -742,7 +742,8 @@ the 5 minutes start again.
   `after` or another group answers `409`. If its group is deleted, it keeps the permissions it had.
 - Making one gives no permission in it. The maker can only use the second request above.
 - A channel has `temporary` with `made_by` and `max_people`, or `null` for one that stays.
-  `made_by` is `null` once that person has deleted their account.
+  `made_by` is `null` once that person has deleted their account, and for the channel of a
+  [team](#teams). That one also has `split_from`, the channel that it was split from.
 - `max_people` is from 1 to 100, and `null` means no limit. A person counts once, however
   many devices they use. When it is full, joining and moving someone in answer `409`, except
   for people with `join_full_channels` there. If two people join at the same moment, the server
@@ -1218,6 +1219,60 @@ them on**.
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
 
+### Teams
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /channels/{channel}/teams` | `teams`, each with `people` and either `name` or `channel_id` | `move_members` there and in the channels of its teams |
+| `POST /channels/{channel}/teams/end` | | The same |
+| `POST /channels/{channel}/teams/answer` | `go` | Having been asked |
+| `PUT /channels/{channel}/teams/shown` | `teams`, each with `name` and `people` | This device in the call |
+| `DELETE /channels/{channel}/teams/shown` | | Having shown them, or `move_members` |
+
+The answer to [joining a call](#calls) has `has_teams` set to `true`. Older servers leave it out,
+and the app then offers none of this. `{channel}` is always the one that was split.
+
+**Splitting** moves people out of the call, each to the channel of their team.
+
+- A team with a `name` gets a new [temporary channel](#temporary-channels). One with a
+  `channel_id` exists already, so the same request shuffles again, or moves someone later who
+  stayed at first. There can be from 2 to 8 teams in all, and 100 people. People who are not
+  named stay where they are.
+- **A team's channel opens nothing for anyone.** It follows the same group as the first channel, or
+  starts with a copy of its overrides, and of its mutes, stopped cameras and removals. A later
+  change to the overrides of the first channel does not reach it. It has the same sound, and
+  stands right below the first one in the list.
+- The answer has `teams`, the channel of each in the order of the request, and `people`, each with
+  `user_id` and `result`:
+
+  | `result` | Meaning |
+  | --- | --- |
+  | `moved` | They are out, and their app was told to join the other call, with `call_moved` |
+  | `asked` | They share a screen, stream, or don't rank below the caller. They have a minute to answer |
+  | `there` | They were in that call already |
+  | `elsewhere` | They are in neither the call nor a team's |
+  | `refused` | They may not join that channel, or could not be disconnected |
+
+- If nobody could be disconnected, it answers `503` and nothing changed.
+- The caller can be in a team too. That is not logged. Every other move is, as
+  `member_moved_out` and `member_moved_in`.
+
+**Bringing back** moves everyone who is in a team's channel at that moment, also someone who
+walked in. It answers with the same `people`. `elsewhere` are those who were in a team and have
+left. The channels then go about 5 seconds after they are empty. Without it, they go 5 minutes
+after the last one got empty. The first channel stays for as long as it has teams, also if it is a
+temporary one itself. If a moderator deletes it, those of the teams become ordinary temporary
+channels.
+
+**Being asked.** `presence` has the question, so it is there again after a lost connection or a
+restart. With `go` set to `true`, the server moves the person as above, and that ends what
+they share. A stream that needs no call goes on. Whoever says `false`, or nothing for a
+minute, stays. An answer that comes too late gets `409`.
+
+**Showing teams** moves nobody. Only people in the call see them, in `presence`. They are in memory
+only, and go when the person who shows them leaves the call, or when the call is split.
+Someone else can only replace or take them away with `move_members`.
+
 ### Priority speakers
 
 While a priority speaker talks, each app plays the others more quietly for its own person.
@@ -1396,7 +1451,9 @@ start from now. The server then sends:
   "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": ["<group id>"] } } },
   "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
   "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } },
-  "idle": ["<user id>"]
+  "idle": ["<user id>"],
+  "splits": { "<channel id>": { "teams": ["<channel id>"], "is_ending": false, "waiting": ["<user id>"], "question": { "to_channel_id": "<channel id>", "by": "<user id>" } } },
+  "shown_teams": { "<channel id>": { "by": "<user id>", "teams": [{ "name": "Team 1", "people": ["<user id>"] }] } }
 }
 ```
 
@@ -1416,6 +1473,11 @@ start from now. The server then sends:
   left out when there is none.
 - `idle` has those who [use none of their devices](#using-no-device), if they want others to know.
   It is left out when there is nobody.
+- `splits` has the voice channels that are split into [teams](#teams). `is_ending` is true once
+  everyone was brought back. `waiting` has those who were asked and have not answered, and only
+  people with `move_members` get it. `question` is what this person is asked. Both are left out
+  when there is nothing in them, and so is `splits`.
+- `shown_teams` has [teams that someone shows](#teams), only for people in that call.
 - `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
@@ -1620,6 +1682,8 @@ nobody else, not even the person themselves:
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
+| Splitting a call or bringing everyone back, by one person | 10, then 1 every 20 seconds |
+| Teams shown by one person | 20, then 1 every 2 seconds |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |

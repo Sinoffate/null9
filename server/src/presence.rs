@@ -22,6 +22,7 @@ use crate::{
     media::{Media, Rooms},
     priority,
     talking::Talkers,
+    teams::{self, Shown, SplitNow},
     temporary, voice_state,
 };
 
@@ -90,12 +91,25 @@ pub struct Present {
     /// Those online who use none of their devices, if they want others to know.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     idle: BTreeSet<Uuid>,
+    /// The voice channels that are split into teams.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    splits: BTreeMap<Uuid, SplitNow>,
+    /// Teams that someone shows without moving anyone. Only to those in the same call.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    shown_teams: BTreeMap<Uuid, Shown>,
 }
 
 impl Present {
     /// Without the channels that this person cannot see.
     pub fn seen_by(&self, access: &Access) -> Self {
+        let splits = self.splits.iter().filter(|(id, _)| access.can_view(**id));
+        let is_in_call =
+            |id: &Uuid| self.calls.get(id).is_some_and(|c| c.contains_key(&access.user_id));
+        let mut shown_teams = visible(&self.shown_teams, access);
+        shown_teams.retain(|id, _| is_in_call(id));
         Self {
+            splits: splits.map(|(id, split)| (*id, split.seen_by(*id, access))).collect(),
+            shown_teams,
             online: self.online.clone(),
             calls: visible(&self.calls, access),
             streams: visible(&self.streams, access),
@@ -307,6 +321,12 @@ async fn find(
             present.idle.insert(user);
         }
     }
+    for (server, channel, split) in teams::find(&mut *app.db.acquire().await?).await? {
+        found.entry(server).or_default().splits.insert(channel, split);
+    }
+    let mut shown_teams = app
+        .shown_teams
+        .now(|channel, user| calls.get(&channel).is_some_and(|people| people.contains_key(&user)));
     if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =
             sqlx::query_as("SELECT server_id, id FROM channels WHERE id = ANY($1)")
@@ -336,6 +356,10 @@ async fn find(
                 in_call.camera_stopped = has("camera_stopped");
                 in_call.priority = priority.contains(&(channel, *user));
                 in_call.recording = recording.contains(&(channel, *user));
+            }
+            if let Some(mut shown) = shown_teams.remove(&channel) {
+                shown.keep_only(|user| people.contains_key(&user));
+                present.shown_teams.insert(channel, shown);
             }
             present.calls.insert(channel, people);
         }

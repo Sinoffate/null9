@@ -87,7 +87,7 @@ pub struct Channel {
     removed: bool,
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
-    temporary: Option<Temporary>,
+    pub temporary: Option<Temporary>,
 }
 
 #[derive(Deserialize)]
@@ -306,13 +306,7 @@ pub async fn create(
     {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
-        .bind(server_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= CHANNELS_PER_SERVER {
-        return Err(Error::Conflict("This server has too many channels."));
-    }
+    require_room(&mut tx, server_id).await?;
     if let Some(temporary) = &body.temporary {
         temporary.check(&app, &mut tx, &access).await?;
     }
@@ -573,6 +567,41 @@ pub async fn remove(
     log::before_deleting(db, server_id, place).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
     events::emit(db, server_id, Event::ChannelsChanged).await?;
+    Ok(())
+}
+
+/// Fails when the server can't hold another channel.
+pub async fn require_room(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    if count >= CHANNELS_PER_SERVER {
+        return Err(Error::Conflict("This server has too many channels."));
+    }
+    Ok(())
+}
+
+/// Makes a temporary channel in the same group as another one, with the same sound. It
+/// belongs to nobody. Whoever calls this copies the overrides that the other one has.
+pub async fn insert_like(db: &mut PgConnection, id: Uuid, other: Uuid, name: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO channels
+             (id, server_id, group_id, name, topic, position, kind, follows_group,
+              sound_mode, sound_kbps)
+         SELECT $1, server_id, group_id, $3, '', $4, kind, follows_group, sound_mode, sound_kbps
+         FROM channels WHERE id = $2",
+    )
+    .bind(id)
+    .bind(other)
+    .bind(name)
+    .bind(i32::MAX)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("INSERT INTO temporary_channels (channel_id) VALUES ($1)")
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

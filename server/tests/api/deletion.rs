@@ -65,6 +65,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sessions.user_id", "goes with the row"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
+    ("team_people.asked_by", "emptied"),
+    ("team_people.user_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
     ("themes.file", "goes with the row"),
     ("themes.name", "goes with the row"),
@@ -127,6 +129,8 @@ const OTHERS: &str = "
     spacers: id server_id group_id position kind style text align
     statuses: availability emoji ends_at
     streams: message_id channel_id session_id ended_at
+    team_people: team_id asked_until
+    teams: channel_id split_from is_ending
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
     thread_follows: root_id seq
@@ -273,6 +277,17 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let group = ann.post(&format!("/servers/{id}/groups"), json!({ "name": "g" })).await.ok(201);
     let made = json!({ "name": "x", "kind": "voice", "group_id": group["id"], "temporary": {} });
     zan.post(&format!("/servers/{id}/channels"), made).await.ok(201);
+    // They are in a team, and asked someone else to join it.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO teams (channel_id, split_from)
+             SELECT t.channel_id, '{voice}' FROM temporary_channels t;
+         INSERT INTO team_people (team_id, user_id) SELECT channel_id, '{0}' FROM teams;
+         INSERT INTO team_people SELECT channel_id, '{1}', '{0}', now() FROM teams",
+        zan.id, eve.id
+    )))
+    .execute(&server.db)
+    .await
+    .unwrap();
     let cat = server.join(ann, id, "cat").await;
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
 

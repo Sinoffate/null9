@@ -76,6 +76,8 @@ pub struct Limits {
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
+    teams: Bucket<Uuid>,
+    teams_shown: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
     whisper_messages: Bucket<Uuid>,
@@ -118,6 +120,8 @@ impl Default for Limits {
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
+            teams: Bucket::new(10.0, 1.0 / 20.0),
+            teams_shown: Bucket::new(20.0, 0.5),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
             // Someone may have to set up 10 groups at once, or answer 50 invites.
@@ -252,6 +256,16 @@ impl Limits {
     /// For making or changing one. Every app in the server then loads its channels again.
     pub fn temporary_channel(&self, user: Uuid) -> Result<()> {
         self.temporary_channels.take(user)
+    }
+
+    /// For splitting a call into teams or bringing everyone back. Every app in the server may
+    /// load its channels again after it.
+    pub fn teams(&self, user: Uuid) -> Result<()> {
+        self.teams.take(user)
+    }
+
+    pub fn teams_shown(&self, user: Uuid) -> Result<()> {
+        self.teams_shown.take(user)
     }
 
     pub fn call_message(&self, session: Uuid) -> Result<()> {

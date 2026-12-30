@@ -23,6 +23,7 @@ const TOKEN_SECONDS: u64 = 60;
 const ANSWER_BYTES: usize = 16 * 1024 * 1024;
 
 /// One device in a room named after a voice channel.
+#[derive(Clone)]
 pub struct Device {
     pub channel_id: Uuid,
     pub identity: String,
@@ -109,6 +110,11 @@ impl Device {
         } else {
             Purpose::Whisper
         }
+    }
+
+    /// Whether it is a device in the call itself.
+    pub fn is_in_call(&self) -> bool {
+        self.purpose() == Purpose::Call
     }
 
     /// Whether it belongs to something that a device shares, and is not a device itself.
@@ -265,7 +271,7 @@ impl Media {
     }
 
     /// Every connection to one channel's room.
-    async fn devices_in(&self, channel_id: Uuid) -> Result<Vec<Device>> {
+    pub async fn devices_in(&self, channel_id: Uuid) -> Result<Vec<Device>> {
         let grant = json!({ "roomAdmin": true, "room": channel_id });
         let found: Option<Participants> =
             self.ask("ListParticipants", grant, json!({ "room": channel_id })).await?;
@@ -280,21 +286,30 @@ impl Media {
         user_id: Uuid,
         goes_on: impl Fn((Uuid, Uuid)) -> bool,
     ) -> Result<bool> {
-        let mut devices = self.devices_in(channel_id).await?;
-        devices.retain(|device| {
-            device.owner().is_some_and(|owner| {
-                owner.0 == user_id
-                    && match device.purpose() {
-                        Purpose::Call => true,
-                        Purpose::Share | Purpose::ShareVoice => !goes_on(owner),
-                        Purpose::Whisper | Purpose::Watch => false,
-                    }
-            })
-        });
-        for device in &devices {
-            self.remove(device).await?;
+        self.remove_devices(&self.devices_in(channel_id).await?, user_id, goes_on).await
+    }
+
+    /// The same for someone's devices among these, which are all in one channel.
+    pub async fn remove_devices(
+        &self,
+        devices: impl IntoIterator<Item = &Device>,
+        user_id: Uuid,
+        goes_on: impl Fn((Uuid, Uuid)) -> bool,
+    ) -> Result<bool> {
+        let mut was_in_call = false;
+        for device in devices {
+            let Some(owner) = device.owner().filter(|owner| owner.0 == user_id) else { continue };
+            let goes = match device.purpose() {
+                Purpose::Call => true,
+                Purpose::Share | Purpose::ShareVoice => !goes_on(owner),
+                Purpose::Whisper | Purpose::Watch => false,
+            };
+            if goes {
+                self.remove(device).await?;
+                was_in_call |= device.is_in_call();
+            }
         }
-        Ok(devices.iter().any(|device| device.purpose() == Purpose::Call))
+        Ok(was_in_call)
     }
 
     /// Disconnects a device's whisper connection to a channel, if it has one at this moment.
