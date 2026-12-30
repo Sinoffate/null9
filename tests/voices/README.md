@@ -40,14 +40,15 @@ The voices it had are David, Mark and Zira, all for American English.
 
 - **Windows: use its own voices.** They are quick, Whisper understood every word, and nothing has to be
   downloaded or shipped.
-- **Linux: ship Flite, and offer Kokoro as a download.** Flite is 3 MB, starts at once and works on
-  every system, but it sounds like a machine and only speaks English. Kokoro was the only one
-  that Whisper understood without a mistake on Linux. It should load when someone opens the line to type,
-  because loading takes longer than the 2 seconds, and leave the memory again after a while.
+- **Linux: ship Flite.** The project owner chose it on 2026-12-30, without a voice to download. It is 3 MB,
+  starts at once and works on every system, but it sounds like a machine and only speaks English.
+- **Kokoro was the best on Linux**, and the only one there that Whisper understood without a mistake. We
+  suggested it as an extra download. If it comes back, it should load when someone opens the line to type, because loading
+  takes longer than the 2 seconds, and leave the memory again after a while.
 - **eSpeak NG can stay an extra** for people who have it and need another language. The app would start it
   as a program of its own, and never ship it. Ubuntu suggests its library with the desktop but not
   this program, so many people don't have it.
-- **Supertonic 3 is the runner-up.** It is smaller and speaks 31 languages, but its licence binds everyone
+- **Supertonic 3** is smaller than Kokoro and speaks 31 languages, but its licence binds everyone
   who uses it to a list of rules. We would have to put those into our own terms.
 - **Pocket TTS is out.** It put words such as "and" and "you" in front of lines, which nobody typed. It also
   copies any voice from a recording, which the plan rules out.
