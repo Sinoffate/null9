@@ -170,6 +170,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         setup_code: None,
         two_factor_key: None,
         update_dir: None,
+        games_dir: None,
         domain: None,
     };
     let app = null9_server::App::new(db.clone(), config);

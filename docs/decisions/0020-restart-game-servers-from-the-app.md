@@ -28,6 +28,7 @@ The host writes `deploy/game-servers.conf` on the machine:
 ```ini
 [friends-world]
 name = Friends' world
+game = Minecraft
 ask = minecraft this-machine:25565
 join = play.example.org:25565
 container = minecraft
@@ -36,7 +37,8 @@ show-names = yes
 
 - The word in brackets is the game server's **id**: up to 32 lower-case letters, digits and hyphens.
 - `ask` is a protocol, `minecraft` or `valve`, and one address. `join` is the address that members see.
-  `container` lets the app restart that container. Each of these is optional.
+  `container` lets the app restart that container. Each of these is optional, but one of `ask` and
+  `container` has to be there.
 - `deploy/game-servers.sh on` checks the list, says which containers people will be able to
   restart, and starts the programs. `on` starts the one that restarts only if a `container` is listed.
   A change counts after running `on` again. `off` removes both.
@@ -55,7 +57,7 @@ show-names = yes
 
 - They are containers of a project of their own, with a read-only system. Neither gets a secret,
   `deploy/secrets/` or the database.
-- The one that asks runs without any rights. It reads at most 64 KB from a game server, takes only
+- The one that asks runs without any rights. It reads at most 160 KB from a game server, takes only
   the fields it knows, cuts long texts, and drops control characters. The
   Null9 server checks its file in the same way, because this program is the one that reads what strangers send.
 - It asks every 30 seconds and keeps no history.

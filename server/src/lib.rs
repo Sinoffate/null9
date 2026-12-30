@@ -38,6 +38,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+pub mod games;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -282,6 +283,8 @@ fn router(app: App) -> Router {
         .route("/ready-made-roles", get(roles::ready_made))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
+        .route("/servers/{server}/game-servers", get(games::show))
+        .route("/servers/{server}/game-servers/choices", get(games::choices).put(games::choose))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
         .route("/servers/{server}/invites/{invite}", delete(invites::delete))
         .route("/servers/{server}/groups", post(channels::create_group))

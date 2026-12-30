@@ -479,6 +479,7 @@ or name of a person.
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `seerr_address` |
+| `game_servers_chosen` | `game_servers`, the ids that the server shows |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 
@@ -503,6 +504,34 @@ It starts as `null`, and older servers leave it out. Every member can read it.
   compare it with the address that the person agreed to.
 - **The server never contacts it.** An app checks the address again itself before it sends
   anything there.
+
+### Game servers
+
+The host can list the group's game servers [on the machine](self-hosting.md#show-your-game-servers).
+Where that is off, `on` is false, `asked_at` is `null` and the lists are empty.
+
+- `GET /servers/{server}/game-servers` gives members `on`, `asked_at` and `game_servers`, in the
+  host's order. The answers are up to 30 seconds old, and there is no live update about them. So ask again every 30
+  seconds, and only while they are on the screen.
+- `GET /servers/{server}/game-servers/choices` gives `on` and everything in the host's list as `id`,
+  `name` and `chosen`.
+- `PUT /servers/{server}/game-servers/choices` with `{ "ids": ["friends-world"] }` replaces what the
+  server shows. `409` where this is off. Both take `manage_server` and an account that can create servers.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Up to 32 small letters, digits and hyphens. The host chose it |
+| `name` | Up to 60 characters |
+| `game` | Which game it is in the host's words, up to 60 characters, or `null` |
+| `protocol` | `minecraft` (Java) or `valve`. More can come |
+| `join` | A name or numeric address with a port, or `null` |
+| `state` | `up`, `down` if it gave no answer, or `unknown` when nobody has asked for 2 minutes. More can come |
+| `last_answer_at` | When it last answered, or `null` if not since the program that asks started |
+| `players`, `most_players` | Numbers, or `null` if it is not up, the game does not say, or the host hides them |
+| `map` | Up to 60 characters, or `null` |
+| `player_names` | `null` unless the host shows them. Can be shorter than `players` says, and at most 100 |
+
+The game server itself chose `map` and `player_names`. Show them as plain text.
 
 ## Roles and permissions
 
@@ -1594,6 +1623,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
+| `NULL9_GAMES_DIR` | Folder shared with the program for [game servers](self-hosting.md#show-your-game-servers). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
@@ -1623,6 +1653,7 @@ null9-server create-admin ann
 null9-server reset-password ann
 null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
+null9-server check-game-servers game-servers.conf
 null9-server healthcheck
 ```
 
@@ -1632,5 +1663,8 @@ their authenticator app or security keys, and their recovery codes.
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a
 member of all of them.
+
+`check-game-servers` asks the game servers in that list once. `ask-game-servers` with the list and a folder
+goes on asking them, and leaves the answers in that folder. Neither needs the database.
 
 `GET /healthz` answers `200` when the server and its database work.

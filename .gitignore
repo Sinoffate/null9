@@ -33,6 +33,8 @@ deploy/compose.override.*
 deploy/files/
 deploy/backups/
 deploy/update/
+deploy/game-servers.conf
+deploy/games/
 deploy/updater/test-keys/
 *.backup
 null9-files.tar

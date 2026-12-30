@@ -28,6 +28,7 @@ services:
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       NULL9_FILES_DIR: /files
       NULL9_UPDATE_DIR: /update
+      NULL9_GAMES_DIR: /games
     volumes:
       - database-socket:/run/postgresql
       # A folder made by setup.sh, because a volume would not belong to this user.
@@ -35,6 +36,8 @@ services:
       # How it asks the helper of app-updates.sh for an update, and sees how that goes.
       - {type: bind, source: ./update/request, target: /update/request, bind: *existing}
       - {type: bind, source: ./update/status, target: /update/status, read_only: true, bind: *existing}
+      # What the program of game-servers.sh found out. This server asks no game server itself.
+      - {type: bind, source: ./games/players, target: /games/players, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}

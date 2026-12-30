@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ] || [ -e game-servers.conf ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -16,7 +16,7 @@ if [ -n "$(docker ps -q --filter label=com.docker.compose.project=null9)" ]; the
     exit 1
 fi
 # A name of its own, so that cleaning up can never touch a real server.
-export COMPOSE_PROJECT_NAME=null9-test
+export COMPOSE_PROJECT_NAME=null9-test NULL9_PROJECT=null9-test
 # Other programs often hold 80 and 443, as they do on some GitHub runners.
 export NULL9_HTTP_PORT=18080 NULL9_HTTPS_PORT=18443
 proxy_port=18480
@@ -34,9 +34,11 @@ work=$(mktemp -d)
 passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
+    ./game-servers.sh off >/dev/null 2>&1 || true
+    [ -z "${games:-}" ] || kill "$games" || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
-    rm -rf .env secrets files settings.env "$work"
+    rm -rf .env secrets files settings.env games game-servers.conf "$work"
 }
 # Two network interfaces with one address, which nothing else uses.
 twins() {
@@ -307,6 +309,56 @@ expect_name "a backup can be restored" Test
 restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")
 [ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
 echo "ok: shared files are restored too"
+
+# Two that answer like Minecraft. One of them listens only for this machine itself.
+python3 -Ic '
+import socket, threading
+said = b"{\"players\": {\"online\": 3, \"max\": 20, \"sample\": [{\"name\": \"Ann\"}]}}"
+def listen(address):
+    server = socket.create_server(address)
+    while True:
+        caller = server.accept()[0]
+        caller.recv(300)
+        caller.sendall(bytes([len(said) + 2, 0, len(said)]) + said)
+        caller.close()
+threading.Thread(target=listen, args=(("127.0.0.1", 18566),), daemon=True).start()
+listen(("0.0.0.0", 18565))
+' &
+games=$!
+if ./game-servers.sh on >/dev/null 2>&1 || ! grep -q '^# ask = ' game-servers.conf; then
+    echo "FAIL: game-servers.sh should start with an example of a list" >&2
+    exit 1
+fi
+printf '[ours]\nname = Ours\nask = quake this-machine:18565\n' > game-servers.conf
+if ./game-servers.sh on > "$work/games" 2>&1 || ! grep -q '^Line 3: ' "$work/games"; then
+    echo "FAIL: game-servers.sh did not say which line is wrong" >&2
+    exit 1
+fi
+printf '[%s]\nname = %s\nask = minecraft this-machine:%s\n' ours Ours 18565 inside Inside 18566 > game-servers.conf
+./game-servers.sh on > "$work/games" 2>&1 || { cat "$work/games" >&2; exit 1; }
+if ! grep -qx 'Ours \[ours\]: answers, 3 playing of 20' "$work/games" ||
+    ! grep -qx 'Inside \[inside\]: no answer' "$work/games"; then
+    echo "FAIL: game-servers.sh reached the wrong game servers:" >&2
+    cat "$work/games" >&2
+    exit 1
+fi
+if docker inspect null9-test-game-servers-ask-1 | grep -Eq 'docker.sock|secrets|postgresql'; then
+    echo "FAIL: the program that asks game servers gets more than it needs" >&2
+    exit 1
+fi
+api PUT "/servers/$server/game-servers/choices" id '{"ids":["ours"]}' >/dev/null
+tries=0
+until [ "$(api GET "/servers/$server/game-servers" state '')" = up ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || { echo "FAIL: the server does not show the game server" >&2; exit 1; }
+    sleep 1
+done
+./game-servers.sh off >/dev/null 2>&1
+if [ -n "$(api GET "/servers/$server/game-servers" state '')" ]; then
+    echo "FAIL: game servers still show after turning them off" >&2
+    exit 1
+fi
+echo "ok: members see the game servers in the host's list, while that is on"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
 stray=files/zz/$file

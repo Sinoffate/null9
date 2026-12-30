@@ -34,7 +34,7 @@ GOOD = "0.3.0-test.7"
 BAD = "0.3.0-test.8"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "update", "backups", ".env", "settings.env", "compose.override.yaml")
+LEFT = ("secrets", "files", "update", "games", "backups", ".env", "settings.env", "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 

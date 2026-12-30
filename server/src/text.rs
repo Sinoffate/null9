@@ -28,6 +28,28 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     Ok(value.to_owned())
 }
 
+/// Words from a program that anyone may have written, such as a game server. Cuts them
+/// instead of refusing them. `None` if nothing is left to see.
+pub fn from_stranger(value: &str, max: usize) -> Option<String> {
+    // Minecraft's colors are this sign and one more character.
+    let mut chars = value.chars();
+    let mut plain = String::new();
+    while let Some(c) = chars.next() {
+        if c == '\u{A7}' {
+            chars.next();
+        } else if !c.is_control() && !is_invisible(c) {
+            plain.push(c);
+        }
+        // Trimming below can take a few more away.
+        if plain.len() > max * 8 {
+            break;
+        }
+    }
+    let plain: String = plain.trim().chars().take(max).collect();
+    let plain = plain.trim_end();
+    (!plain.is_empty() && !hides_something(plain)).then(|| plain.to_owned())
+}
+
 /// What someone says about themselves: a few lines, or nothing.
 pub fn about(value: &str) -> Result<String> {
     const FIELD: &str = "The text about you";
@@ -193,6 +215,23 @@ mod tests {
         for bad in ["", "   ", "a\u{202E}b", "a\nb", "a\0b", "12345678901"] {
             assert!(name("Name", bad, 10).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn words_from_strangers_are_cut_and_cleaned() {
+        for (said, shown) in [
+            (" Crossroads ", Some("Crossroads")),
+            ("\u{A7}aGreen\u{A7}r \u{A7}", Some("Green")),
+            ("a\u{202E}b\0c\n", Some("abc")),
+            ("12345678901234", Some("1234567890")),
+            ("123456789 1", Some("123456789")),
+            ("\u{3164}\u{200B}", None),
+            ("a\u{200D}b", None),
+            ("", None),
+        ] {
+            assert_eq!(from_stranger(said, 10).as_deref(), shown, "{said:?}");
+        }
+        assert!(from_stranger(&"\u{A7}a".repeat(100_000), 10).is_none());
     }
 
     #[test]

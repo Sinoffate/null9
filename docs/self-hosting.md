@@ -443,6 +443,56 @@ part is not built yet.** What it will need:
 **If you are a member:** a separate, free Plex account that has only the group's library shared with
 it is safer than your main one. Whoever misuses its token then gets little.
 
+### Show your game servers
+
+If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
+play and which map it is on. **The app part is not built yet.** It is off until you turn it on.
+
+1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
+   example.
+2. Write your game servers into that file, as below.
+3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
+   anything yet.
+4. Choose in the app which of them a server shows. That takes an account that can create servers and
+   may manage that server.
+
+```ini
+[friends-world]
+name = Friends' world
+game = Minecraft
+ask = minecraft this-machine:25565
+join = play.example.org:25565
+
+[island]
+name = The island
+ask = valve this-machine:28017
+show-names = yes
+```
+
+| Line | Meaning |
+| --- | --- |
+| `[friends-world]` | A short name of your choice: small letters, digits and hyphens. Keep it, because Null9 remembers what you chose by this name |
+| `name` | What people see |
+| `game` | Which game it is, for people to see. Can be left out |
+| `ask` | `minecraft` for Minecraft Java, or `valve` for most games on Steam. Then the address and port to ask. `this-machine` stands for the machine that Null9 runs on. `127.0.0.1` does not work |
+| `join` | Where people join. Every member of that Null9 server sees it, so leave it out if they should not |
+| `show-names` | `yes` shows the names of who plays. `no` unless you change it, because some of them may not use Null9 |
+| `show-count` | `no` hides how many play, for a game that always says 0 |
+
+| Game | `ask` | Good to know |
+| --- | --- | --- |
+| Minecraft Java | `minecraft`, port 25565 | Needs `enable-status=true` in `server.properties`, which is normal |
+| Rust | `valve`, the port of `server.queryport` | |
+| Killing Floor 2 | `valve`, the query port, normally 27015 | |
+| Valheim | `valve`, the game's port and 1 more, normally 2457 | Only with `-public 1`, which also puts it in the public list. With crossplay it always says 0 |
+| Factorio, Terraria | | Can't be asked this way |
+
+- **If one does not answer,** check that its container publishes that port. For `valve` that is UDP.
+- `./game-servers.sh check` asks them once and changes nothing.
+- Run `on` again after a change to the file, and after an update of Null9. `off` stops it.
+- A program of its own asks them twice a minute. It has no control over Docker, and nothing about
+  who played is kept. The [security model](security-model.md#game-servers) has more.
+
 ### Delete an account
 
 People can delete their own account. You can do it for them, for example when a parent asks:
@@ -524,7 +574,8 @@ To replace the other keys, delete everything in `deploy/secrets/` but `two-facto
 
 LiveKit has to know the machine's real addresses, so the servers use the machine's
 own network. The database has no network at all: only the Null9 server can reach it,
-through a shared folder. The [update helper](#update-from-the-app) runs only if you turn it on.
+through a shared folder. The [update helper](#update-from-the-app) and
+the program for [game servers](#show-your-game-servers) run only if you turn them on.
 LiveKit's admin API is reachable only from the machine
 itself. Logs leave out access tokens, but they do contain the network addresses of
 callers. Callers can see the server's private network address as well as its public

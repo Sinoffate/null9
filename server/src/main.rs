@@ -1,11 +1,18 @@
 use std::{
     io::{BufRead, IsTerminal, Read},
+    path::Path,
     process::ExitCode,
     time::Duration,
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
+    App, MIGRATOR, accounts, auth, config, deletion,
+    error::Error,
+    games::{
+        ask,
+        list::{self, Listed},
+    },
+    serve, setup, text, two_factor,
 };
 use sqlx::{
     ConnectOptions, Connection, PgPool,
@@ -28,6 +35,10 @@ Usage: null9-server [command]
                               only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
+  check-game-servers <file>   Ask the game servers in the host's list once, and say what
+                              members would see
+  ask-game-servers <file> <folder>
+                              Go on asking them, and leave the answers in the folder
   healthcheck                 Exit with 0 if the server on this machine is healthy
 
 create-admin and reset-password read the password from standard input.
@@ -52,6 +63,8 @@ async fn main() -> ExitCode {
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
         }
+        ["check-game-servers", list] => check_game_servers(list).await,
+        ["ask-game-servers", list, folder] => ask_game_servers(list, folder).await,
         ["healthcheck"] => healthcheck().await,
         _ => Err(USAGE.into()),
     };
@@ -233,6 +246,27 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
         "Deleted {username}. A running server removes the files from the disk within minutes."
     );
     Ok(())
+}
+
+fn game_servers(file: &str) -> Result<Vec<Listed>, String> {
+    let content =
+        std::fs::read_to_string(file).map_err(|error| format!("Cannot read {file}: {error}"))?;
+    list::read(&content)
+}
+
+async fn check_game_servers(file: &str) -> Result<(), String> {
+    for shown in ask::once(&game_servers(file)?).await {
+        println!("{shown}");
+    }
+    Ok(())
+}
+
+async fn ask_game_servers(file: &str, folder: &str) -> Result<(), String> {
+    let list = game_servers(file)?;
+    tokio::select! {
+        result = ask::run(list, Path::new(folder)) => result,
+        () = stop_signal() => Ok(()),
+    }
 }
 
 fn read_password() -> Result<String, String> {
