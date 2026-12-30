@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -33,6 +34,8 @@ void main() {
         home: Scaffold(
           body: BoardView(
             controller: controller,
+            name: 'Raid plan',
+            channel: 'Workshop',
             nameOf: (author) => author.toUpperCase(),
             saver: saver,
           ),
@@ -46,7 +49,11 @@ void main() {
   /// The point of the screen that shows [place] while the whole board is visible.
   Offset at(WidgetTester tester, Offset place) {
     final box = tester.getRect(surface);
-    return box.topLeft + place * (box.width / boardSize.width);
+    final scale = min(
+      box.width / boardSize.width,
+      box.height / boardSize.height,
+    );
+    return box.center + (place - boardSize.center(Offset.zero)) * scale;
   }
 
   Matcher near(Offset place) => isA<Offset>().having(
@@ -69,7 +76,7 @@ void main() {
     expect(stroke.points.first, near(const Offset(1000, 1000)));
     expect(stroke.points.last, near(const Offset(5000, 3000)));
 
-    await tester.tap(find.byTooltip('Rectangle'));
+    await tester.tap(find.byTooltip('Rectangle (S)'));
     await tester.pump();
     await tester.dragFrom(
       at(tester, const Offset(2000, 2000)),
@@ -103,10 +110,12 @@ void main() {
         home: ListView(
           controller: scroll,
           children: [
-            BoardSurface(
-              controller: board,
-              nameOf: (author) => author,
-              onWrite: (_) {},
+            SizedBox(
+              height: 300,
+              child: BoardSurface(
+                controller: board,
+                nameOf: (author) => author,
+              ),
             ),
             const SizedBox(height: 2000),
           ],
@@ -131,7 +140,7 @@ void main() {
     await one.moveBy(const Offset(-30, 0));
     await two.moveBy(const Offset(30, 0));
     await one.up();
-    // The finger that is left does not draw either.
+    // The finger that is left only moves the board.
     await two.moveBy(const Offset(30, 30));
     await two.up();
     await tester.pump();
@@ -147,7 +156,8 @@ void main() {
     );
     final points = (board.shapes.single as BoardStroke).points;
     final width = tester.getSize(surface).width;
-    expect(points.first, near(boardSize.center(Offset.zero)));
+    // The finger that was left moved the board 30 pixels to the right.
+    expect(points.first, near(const Offset(7400, 4500)));
     expect(
       (points.last - points.first).dx,
       closeTo(50 / width * boardSize.width / 2, 60),
@@ -171,33 +181,139 @@ void main() {
     expect((board.shapes.single as BoardStroke).points.single, near(spot));
   });
 
-  testWidgets('writes words where the person tapped', (tester) async {
+  testWidgets('writes and changes words in place', (tester) async {
     final board = alone();
     await show(tester, board);
-    await tester.tap(find.byTooltip('Words'));
+    await tester.tap(find.byTooltip('Text (T)'));
     await tester.pump();
-    await tester.tapAt(at(tester, const Offset(3000, 4000)));
-    await tester.pumpAndSettle();
-    final write = find.widgetWithText(FilledButton, 'Write it');
-    expect(tester.widget<FilledButton>(write).enabled, isFalse);
-    await tester.enterText(find.byType(TextField), 'x' * 301);
+    final place = at(tester, const Offset(3000, 4000));
+    await tester.tapAt(place);
     await tester.pump();
-    expect(find.text('1 characters too many'), findsNothing);
-    expect(find.text('1 character too many'), findsOneWidget);
-    expect(tester.widget<FilledButton>(write).enabled, isFalse);
+    await tester.enterText(find.byType(TextField), 'x' * 300);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      hasLength(maxTextCharacters),
+    );
     await tester.enterText(find.byType(TextField), 'Base here');
+    // The letters of tools are only letters now.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    expect(board.tool, BoardTool.text);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    await tester.tap(write);
-    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
     final text = board.shapes.single as BoardText;
     expect(text.words, 'Base here');
-    expect(text.place, near(const Offset(3000, 4000)));
     expect(
       find.bySemanticsLabel(
-        'Whiteboard with 1 shape. Written on it: Base here',
+        'Whiteboard Raid plan. Drawn by JO. Written on it: Base here',
       ),
       findsOneWidget,
     );
+
+    await tester.tapAt(place);
+    await tester.pump();
+    expect(board.shapes, isEmpty);
+    await tester.enterText(find.byType(TextField), 'Our base');
+    // A press elsewhere finishes, and starts nothing new.
+    await tester.tapAt(at(tester, const Offset(12000, 8000)));
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+    expect((board.shapes.single as BoardText).words, 'Our base');
+
+    await tester.tapAt(place);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Something else');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect((board.shapes.single as BoardText).words, 'Our base');
+    // The keys work again.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    expect(board.tool, BoardTool.eraser);
+  });
+
+  testWidgets('a second press on a tool switches to its other one', (
+    tester,
+  ) async {
+    final board = alone();
+    await show(tester, board);
+    await tester.tap(find.byTooltip('Line (L)'));
+    await tester.pump();
+    expect(board.tool, BoardTool.line);
+    await tester.tap(find.byTooltip('Line (L). Press again for an arrow'));
+    await tester.pump();
+    expect(board.tool, BoardTool.arrow);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    expect(board.tool, BoardTool.arrow);
+  });
+
+  testWidgets('moves the view while the space bar is held', (tester) async {
+    final board = alone();
+    await show(tester, board);
+    await tester.tap(surface);
+    final spot = at(tester, const Offset(4000, 3000));
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)..hover(spot);
+    await tester.sendEventToBinding(wheel.scroll(const Offset(0, -300)));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.dragFrom(
+      spot,
+      const Offset(60, 0),
+      touchSlopX: 0,
+      touchSlopY: 0,
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(board.shapes, hasLength(1));
+    await tester.tapAt(spot + const Offset(60, 0));
+    expect(
+      (board.shapes.last as BoardStroke).points.single,
+      near(const Offset(4000, 3000)),
+    );
+  });
+
+  testWidgets('a finger moves the board for someone who draws with a pen', (
+    tester,
+  ) async {
+    final board = alone();
+    await show(tester, board, size: const Size(400, 800));
+    await tester.tap(surface, kind: PointerDeviceKind.stylus);
+    expect(board.shapes, hasLength(1));
+    await tester.tap(surface);
+    expect(board.shapes, hasLength(1));
+  });
+
+  testWidgets('says what to do on an empty board, and why tools are off', (
+    tester,
+  ) async {
+    final board = alone();
+    const hint = 'Draw something. Everyone in Workshop sees it.';
+    await show(tester, board);
+    expect(find.text(hint), findsOneWidget);
+    board.showDraft('sam', dot('sam', 'a', 0));
+    await tester.pump();
+    expect(find.text(hint), findsNothing);
+    board.isConnected = false;
+    await tester.pump();
+    expect(find.text('Reconnecting'), findsOneWidget);
+    await tester.tap(find.byTooltip('Text (T)'));
+    expect(board.tool, BoardTool.pen);
+    board
+      ..isConnected = true
+      ..forget('sam');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('chooses a color and a width', (tester) async {
+    final board = alone();
+    await show(tester, board, size: const Size(390, 780));
+    await tester.tap(find.text('White, medium'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Yellow'));
+    await tester.tap(find.text('Thick'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Yellow, thick'), findsOneWidget);
+    expect((board.colour, board.width), (BoardColour.yellow, BoardWidth.thick));
   });
 
   testWidgets('the keyboard undoes and does again', (tester) async {
@@ -223,8 +339,16 @@ void main() {
   testWidgets('clears only after a question, and only for some', (
     tester,
   ) async {
+    Future<void> openMenu() async {
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+    }
+
     await show(tester, alone());
-    expect(find.byTooltip('Clear the board'), findsNothing);
+    await openMenu();
+    expect(find.text('Clear the board…'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
 
     final board = BoardController(
       me: 'jo',
@@ -233,12 +357,14 @@ void main() {
       shapes: [dot('sam', 'a', 0)],
     );
     await show(tester, board);
-    await tester.tap(find.byTooltip('Clear the board'));
+    await openMenu();
+    await tester.tap(find.text('Clear the board…'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(board.shapes, hasLength(1));
-    await tester.tap(find.byTooltip('Clear the board'));
+    await openMenu();
+    await tester.tap(find.text('Clear the board…'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear it'));
     await tester.pumpAndSettle();
@@ -248,7 +374,7 @@ void main() {
   testWidgets('says who can see the board, and shows no lock', (tester) async {
     await show(tester, alone());
     expect(
-      find.text('Whoever runs this server can see this board.'),
+      find.text('Whoever runs this server can read this board'),
       findsOneWidget,
     );
     expect(find.textContaining('ncrypted'), findsNothing);
@@ -261,11 +387,8 @@ void main() {
       mayDraw: false,
     );
     await show(tester, board);
-    expect(find.byTooltip('Pen'), findsNothing);
-    expect(
-      find.text('You can watch, but you may not draw here.'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('Pen (P)'), findsNothing);
+    expect(find.text('You can look, but not draw'), findsOneWidget);
     await tester.drag(surface, const Offset(100, 0));
     expect(board.shapes, isEmpty);
   });
@@ -286,8 +409,8 @@ void main() {
     board.point('sam', const Offset(500, 500));
     await tester.pump();
     expect(tester.hasRunningAnimations, isTrue);
-    now = now.add(pointerFade);
-    await tester.pump(pointerFade);
+    now = now.add(nameStays);
+    await tester.pump(nameStays);
     await tester.pump();
     expect(board.trails, isEmpty);
     expect(tester.hasRunningAnimations, isFalse);
@@ -304,10 +427,11 @@ void main() {
         );
         final image = await layer.toImage();
         final pixels = (await image.toByteData())!;
+        final scale = min(image.width / 16000, image.height / 9000);
         return [
           for (final x in [4000, 12000])
             () {
-              final at = image.width * x ~/ 16000;
+              final at = (image.width / 2 + (x - 8000) * scale).round();
               final start = (image.height ~/ 2 * image.width + at) * 4;
               return Color.fromARGB(
                 pixels.getUint8(start + 3),
@@ -362,8 +486,11 @@ void main() {
     );
     final file = File('${folder.path}/board.png');
     await show(tester, board, saver: _Saver(file));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
     await tester.runAsync(() async {
-      await tester.tap(find.byTooltip('Save as a picture'));
+      await tester.tap(find.text('Save as a picture…'));
+      await tester.pump();
       while (!file.existsSync() || file.lengthSync() == 0) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -389,8 +516,11 @@ void main() {
 
   testWidgets('says when a picture could not be saved', (tester) async {
     await show(tester, alone());
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
     await tester.runAsync(() async {
-      await tester.tap(find.byTooltip('Save as a picture'));
+      await tester.tap(find.text('Save as a picture…'));
+      await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     await tester.pump();

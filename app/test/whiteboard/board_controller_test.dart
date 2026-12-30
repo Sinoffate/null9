@@ -88,7 +88,7 @@ void main() {
     test('words are cut between whole characters', () {
       final board = alone()..write(Offset.zero, '  ${'👩‍🚀' * 100}  ');
       final words = (board.shapes.single as BoardText).words;
-      expect(words, '👩‍🚀' * 60);
+      expect(words, '👩‍🚀' * 40);
       board.write(Offset.zero, '  \n ');
       expect(board.shapes, hasLength(1));
     });
@@ -104,6 +104,54 @@ void main() {
         ..write(Offset.zero, 'Hello')
         ..clear();
       expect(board.shapes, isEmpty);
+    });
+
+    test('nobody draws while the connection is lost', () {
+      final board = alone()..begin(Offset.zero);
+      board.isConnected = false;
+      board
+        ..end()
+        ..drag(Offset.zero, const Offset(900, 900));
+      expect(board.shapes, isEmpty);
+      board
+        ..isConnected = true
+        ..drag(Offset.zero, const Offset(900, 900));
+      expect(board.shapes, hasLength(1));
+    });
+
+    test('Shift keeps lines straight and shapes even', () {
+      final board = alone()
+        ..tool = BoardTool.line
+        ..begin(const Offset(1000, 1000))
+        ..move(const Offset(3000, 1100), isEven: true)
+        ..end();
+      expect((board.shapes.single as BoardFigure).to.dy, 1000);
+      board
+        ..tool = BoardTool.rectangle
+        ..begin(const Offset(5000, 5000))
+        ..move(const Offset(4000, 5300), isEven: true)
+        ..end();
+      final box = board.shapes.last as BoardFigure;
+      expect(box.to, const Offset(4000, 6000));
+    });
+
+    test('changed words take the place of the old ones, in one step', () {
+      final room = Room(['jo', 'sam']);
+      final [jo, sam] = room.people;
+      jo.write(const Offset(1000, 1000), 'Base');
+      room.deliverAll();
+      expect(sam.ownTextAt(const Offset(1100, 1200)), isNull);
+      final old = jo.ownTextAt(const Offset(1100, 1200))!;
+      jo.write(Offset.zero, 'Our base', old: old);
+      room.deliverAll();
+      final now = sam.shapes.single as BoardText;
+      expect((now.words, now.place), ('Our base', old.place));
+      jo.undo();
+      room.deliverAll();
+      expect((sam.shapes.single as BoardText).words, 'Base');
+      jo.write(Offset.zero, '', old: old);
+      room.deliverAll();
+      expect(sam.shapes, isEmpty);
     });
 
     test('losing the permission ends a stroke', () {
@@ -188,6 +236,36 @@ void main() {
       expect([for (final shape in board.shapes) shape.id], ['other']);
       board.undo();
       expect({for (final shape in board.shapes) shape.id}, {'own', 'other'});
+    });
+
+    test('says who drew what someone may not erase', () {
+      final board =
+          BoardController(
+              me: 'jo',
+              send: (_) => fail('Nothing to send'),
+              shapes: [dot('sam', 'a', 0)],
+            )
+            ..tool = BoardTool.eraser
+            ..drag(Offset.zero, const Offset(90, 0));
+      expect(board.denied!.author, 'sam');
+      expect(board.canUndo, isFalse);
+    });
+
+    test('of a moderator takes away what others drew, and undo restores', () {
+      final board = BoardController(
+        me: 'jo',
+        send: (_) {},
+        mayClear: true,
+        shapes: [dot('sam', 'a', 0)],
+      );
+      board
+        ..tool = BoardTool.eraser
+        ..drag(Offset.zero, const Offset(90, 0));
+      expect(board.shapes, isEmpty);
+      board.undo();
+      // Never as something new, or people could draw in the name of others.
+      expect(board.pending.last, isA<RestoreShapes>());
+      expect(board.shapes.single.author, 'sam');
     });
 
     test('a quick move misses nothing on its way', () {
@@ -277,7 +355,7 @@ void main() {
           switch (random.nextInt(20)) {
             case < 9:
               person
-                ..tool = BoardTool.values[random.nextInt(5)]
+                ..tool = BoardTool.values[1 + random.nextInt(5)]
                 ..drag(place(), place());
             case < 11:
               person.write(place(), 'Words $step');
@@ -347,10 +425,12 @@ void main() {
       expect(board.strengthOf(trail.first), closeTo(0.5, 0.01));
       expect(board.strengthOf(trail.last), 1);
       now = now.add(pointerFade ~/ 2);
-      expect(board.dropOldTrails(), isTrue);
+      expect(board.dropOld(), isTrue);
       expect(board.trails['sam'], hasLength(1));
-      now = now.add(pointerFade);
-      expect(board.dropOldTrails(), isFalse);
+      expect(board.seen, hasLength(1));
+      now = now.add(nameStays);
+      expect(board.dropOld(), isFalse);
+      expect(board.seen, isEmpty);
       expect(board.trails, isEmpty);
     });
 

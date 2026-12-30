@@ -3,20 +3,24 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'board.dart';
 import 'board_controller.dart';
 
-/// The board itself, to draw on with a mouse, a pen or a finger. Two fingers, or the wheel
-/// of a mouse, zoom in on a part of it.
+/// The board itself, to draw on with a mouse, a pen or a finger. It fills the space it gets.
+/// Two fingers, or the wheel of a mouse, zoom in on a part of the board.
 class BoardSurface extends StatefulWidget {
   const BoardSurface({
     super.key,
     required this.controller,
     required this.nameOf,
-    required this.onWrite,
+    this.label = 'Whiteboard',
+    this.movesView = false,
+    this.onPress,
     this.background,
   });
 
@@ -25,13 +29,22 @@ class BoardSurface extends StatefulWidget {
   /// The name of an account, to show beside what they point at or draw.
   final String Function(String author) nameOf;
 
-  /// The person picked a place for words.
-  final void Function(Offset place) onWrite;
+  /// What a screen reader calls the board.
+  final String label;
+
+  /// Whether the pointer moves the view for now, whatever the tool is.
+  final bool movesView;
+
+  /// The person pressed the board, or is done with writing on it.
+  final VoidCallback? onPress;
   final ui.Image? background;
 
   @override
   State<BoardSurface> createState() => _BoardSurfaceState();
 }
+
+/// What a finger or the mouse does while it is down.
+enum _Use { draw, write, moveView }
 
 class _BoardSurfaceState extends State<BoardSurface>
     with SingleTickerProviderStateMixin {
@@ -42,8 +55,11 @@ class _BoardSurfaceState extends State<BoardSurface>
 
   /// The fingers and the mouse button that are down, by the place they are at.
   final _down = <int, Offset>{};
-  int? _drawing;
-  bool _isPinching = false;
+  int? _first;
+  _Use? _use;
+
+  /// Someone who draws with a pen moves the board with a finger.
+  bool _hasPen = false;
 
   Size _size = Size.zero;
 
@@ -54,12 +70,18 @@ class _BoardSurfaceState extends State<BoardSurface>
   /// The place on the board in the middle of the screen.
   Offset _middle = boardSize.center(Offset.zero);
 
+  /// Where the person writes, and the words that they change, if any.
+  ({Offset place, BoardText? old})? _writing;
+  final _words = TextEditingController();
+  final _field = FocusNode(debugLabel: 'Words on the whiteboard');
+
   BoardController get _controller => widget.controller;
 
   @override
   void initState() {
     super.initState();
     _controller.live.addListener(_onLive);
+    _field.addListener(_onField);
   }
 
   @override
@@ -76,19 +98,27 @@ class _BoardSurfaceState extends State<BoardSurface>
     _ticker.dispose();
     _frame.dispose();
     _finished.dispose();
+    _words.dispose();
+    _field.dispose();
     super.dispose();
   }
 
   void _onLive() {
-    if (_controller.trails.isNotEmpty && !_ticker.isActive) _ticker.start();
+    final isBusy =
+        _controller.trails.isNotEmpty ||
+        _controller.seen.isNotEmpty ||
+        _controller.denied != null;
+    if (isBusy && !_ticker.isActive) _ticker.start();
   }
 
   void _fade() {
-    if (!_controller.dropOldTrails()) _ticker.stop();
+    if (!_controller.dropOld()) _ticker.stop();
     _frame.value++;
   }
 
-  double get _scale => _size.width / boardSize.width * _zoom;
+  double get _scale =>
+      min(_size.width / boardSize.width, _size.height / boardSize.height) *
+      _zoom;
   _Look get _look =>
       _Look(_scale, _size.center(Offset.zero) - _middle * _scale);
 
@@ -98,80 +128,175 @@ class _BoardSurfaceState extends State<BoardSurface>
   void _show(double zoom, Offset place, Offset spot) => setState(() {
     _zoom = zoom.clamp(1, _mostZoom).toDouble();
     final middle = spot + (_size.center(Offset.zero) - place) / _scale;
-    // The edge of the board stays at the edge of the surface.
-    final half = boardSize / 2 / _zoom;
+    // Nobody can lose the board: its edge goes no further than that of the screen.
+    double within(double at, double board, double screen) {
+      final half = screen / _scale / 2;
+      return half * 2 >= board ? board / 2 : at.clamp(half, board - half);
+    }
+
     _middle = Offset(
-      middle.dx.clamp(half.width, boardSize.width - half.width).toDouble(),
-      middle.dy.clamp(half.height, boardSize.height - half.height).toDouble(),
+      within(middle.dx, boardSize.width, _size.width),
+      within(middle.dy, boardSize.height, _size.height),
     );
   });
+
+  _Use _useOf(PointerDownEvent event) {
+    if (widget.movesView ||
+        !_controller.canDraw ||
+        _controller.tool == BoardTool.move ||
+        _hasPen && event.kind == PointerDeviceKind.touch) {
+      return _Use.moveView;
+    }
+    return _controller.tool == BoardTool.text ? _Use.write : _Use.draw;
+  }
 
   void _onDown(PointerDownEvent event) {
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons != kPrimaryButton) {
       return;
     }
+    // This press only finishes the words.
+    if (_writing != null) return _finishWords();
+    widget.onPress?.call();
+    if (event.kind == PointerDeviceKind.stylus) _hasPen = true;
     _down[event.pointer] = event.localPosition;
     if (_down.length == 1) {
-      _drawing = event.pointer;
-      _controller.begin(_toBoard(event.localPosition));
+      _first = event.pointer;
+      _use = _useOf(event);
+      if (_use == _Use.draw) _controller.begin(_toBoard(event.localPosition));
     } else {
       // The first finger was not meant to draw.
-      _drawing = null;
-      _isPinching = true;
-      _controller.cancel();
+      if (_use == _Use.draw) _controller.cancel();
+      _use = _Use.moveView;
     }
   }
 
   void _onMove(PointerMoveEvent event) {
     final before = _down[event.pointer];
     if (before == null) return;
-    if (_isPinching && _down.length == 2) {
+    final now = event.localPosition;
+    if (_use == _Use.moveView && _down.length == 1) {
+      _show(_zoom, now, _toBoard(before));
+    } else if (_use == _Use.moveView && _down.length == 2) {
       final other = _down.entries
           .firstWhere((finger) => finger.key != event.pointer)
           .value;
       final spot = _toBoard((before + other) / 2);
       final apart = max(1.0, (before - other).distance);
-      final now = max(1.0, (event.localPosition - other).distance);
-      _show(_zoom * now / apart, (event.localPosition + other) / 2, spot);
-    } else if (event.pointer == _drawing) {
-      _controller.move(_toBoard(event.localPosition));
+      final wider = max(1.0, (now - other).distance) / apart;
+      _show(_zoom * wider, (now + other) / 2, spot);
+    } else if (_use == _Use.draw && event.pointer == _first) {
+      _controller.move(
+        _toBoard(now),
+        isEven: HardwareKeyboard.instance.isShiftPressed,
+      );
     }
-    _down[event.pointer] = event.localPosition;
+    _down[event.pointer] = now;
   }
 
   void _onUp(PointerUpEvent event) {
-    if (event.pointer == _drawing) {
-      if (_controller.tool == BoardTool.text) {
-        if (_controller.mayDraw && !_controller.isFull) {
-          widget.onWrite(onBoard(_toBoard(event.localPosition)));
-        }
-      } else {
-        _controller.end();
-      }
-    }
-    _lift(event.pointer);
+    if (_down.remove(event.pointer) == null) return;
+    if (event.pointer != _first) return;
+    if (_use == _Use.draw) _controller.end();
+    if (_use == _Use.write) _startWords(_toBoard(event.localPosition));
+    // A finger that is left over after zooming only moves the board.
+    _use = _Use.moveView;
   }
 
   void _onCancel(PointerCancelEvent event) {
-    if (event.pointer == _drawing) _controller.cancel();
-    _lift(event.pointer);
-  }
-
-  void _lift(int pointer) {
-    _down.remove(pointer);
-    if (pointer == _drawing) _drawing = null;
-    // A finger that is left over after zooming does not draw.
-    if (_down.isEmpty) _isPinching = false;
+    _down.remove(event.pointer);
+    if (event.pointer == _first && _use == _Use.draw) _controller.cancel();
   }
 
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      if (_drawing != null) return;
+      if (_down.isNotEmpty) return;
       final zoom = _zoom * exp(-event.scrollDelta.dy / 400);
       _show(zoom, event.localPosition, _toBoard(event.localPosition));
     });
+  }
+
+  void _startWords(Offset place) {
+    final old = _controller.ownTextAt(place);
+    if (old == null && _controller.isFull) return;
+    // The letters stand around the place, and not below it.
+    final up = Offset(0, _controller.width.text * 0.6);
+    setState(() {
+      _writing = (place: old?.place ?? onBoard(place - up), old: old);
+      _words.text = old?.words ?? '';
+    });
+    _controller.rewritten = old;
+    _field.requestFocus();
+  }
+
+  void _onField() {
+    if (!_field.hasFocus) _finishWords();
+  }
+
+  void _finishWords({bool keeps = true}) {
+    final writing = _writing;
+    if (writing == null || !mounted) return;
+    setState(() => _writing = null);
+    _controller.rewritten = null;
+    if (keeps) _controller.write(writing.place, _words.text, old: writing.old);
+    // Back to the board, so that its keys work again.
+    if (_field.hasFocus) {
+      _field.unfocus();
+      widget.onPress?.call();
+    }
+  }
+
+  Widget _wordsField(BuildContext context) {
+    final (:place, :old) = _writing!;
+    final corner = place * _scale + _look.corner;
+    final size = (old?.width ?? _controller.width).text * _scale;
+    final left = corner.dx.clamp(0, max(0, _size.width - 160)).toDouble();
+    return Positioned(
+      left: left,
+      top: corner.dy.clamp(0, max(0, _size.height - size * 1.25)).toDouble(),
+      width: _size.width - left,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              _finishWords(keeps: false),
+        },
+        child: Semantics(
+          label: 'Words on the board',
+          child: TextField(
+            controller: _words,
+            focusNode: _field,
+            inputFormatters: [
+              TextInputFormatter.withFunction((_, now) {
+                final words = cutWords(now.text);
+                return words == now.text
+                    ? now
+                    : TextEditingValue(
+                        text: words,
+                        selection: TextSelection.collapsed(
+                          offset: words.length,
+                        ),
+                      );
+              }),
+            ],
+            onSubmitted: (_) => _finishWords(),
+            cursorColor: Colors.white,
+            style: BoardText.styleOf(
+              // Small letters on a phone are hard to write.
+              max(12, size) / MediaQuery.textScalerOf(context).scale(1),
+            ).copyWith(color: (old?.colour ?? _controller.colour).colour),
+            decoration: const InputDecoration(
+              isCollapsed: true,
+              filled: true,
+              fillColor: Color(0x9910191B),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   String _describe() {
@@ -180,24 +305,32 @@ class _BoardSurfaceState extends State<BoardSurface>
       for (final shape in shapes)
         if (shape is BoardText) shape.words,
     ];
+    final people = {for (final shape in shapes) widget.nameOf(shape.author)};
     return [
-      switch (shapes.length) {
-        0 => 'Whiteboard, empty.',
-        1 => 'Whiteboard with 1 shape.',
-        final many => 'Whiteboard with $many shapes.',
-      },
+      '${widget.label}.',
+      if (shapes.isEmpty) 'Empty.' else 'Drawn by ${people.join(', ')}.',
       if (words.isNotEmpty) 'Written on it: ${words.join(', ')}',
     ].join(' ');
   }
 
+  MouseCursor get _cursor {
+    if (widget.movesView ||
+        !_controller.canDraw ||
+        _controller.tool == BoardTool.move) {
+      return SystemMouseCursors.grab;
+    }
+    return _controller.tool == BoardTool.text
+        ? SystemMouseCursors.text
+        : SystemMouseCursors.precise;
+  }
+
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: boardSize.aspectRatio,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        _size = constraints.biggest;
-        final palette = context.palette;
-        return Stack(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      _size = constraints.biggest;
+      final palette = context.palette;
+      return ClipRect(
+        child: Stack(
           fit: StackFit.expand,
           children: [
             // Takes every touch, so that a list around the board does not scroll away.
@@ -218,51 +351,46 @@ class _BoardSurfaceState extends State<BoardSurface>
                 child: ListenableBuilder(
                   listenable: _controller,
                   builder: (context, _) => MouseRegion(
-                    cursor: !_controller.mayDraw
-                        ? MouseCursor.defer
-                        : _controller.tool == BoardTool.text
-                        ? SystemMouseCursors.text
-                        : SystemMouseCursors.precise,
+                    cursor: _cursor,
                     child: Semantics(
                       container: true,
                       label: _describe(),
-                      child: ClipRect(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            RepaintBoundary(
-                              child: CustomPaint(
-                                painter: _FinishedPainter(
-                                  _controller,
-                                  _look,
-                                  widget.background,
-                                  _finished,
-                                  MediaQuery.devicePixelRatioOf(context),
-                                ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _FinishedPainter(
+                                _controller,
+                                _look,
+                                widget.background,
+                                _finished,
+                                MediaQuery.devicePixelRatioOf(context),
                               ),
                             ),
-                            RepaintBoundary(
-                              child: CustomPaint(
-                                painter: _LivePainter(
-                                  _controller,
-                                  _look,
-                                  widget.nameOf,
-                                  Listenable.merge([_controller.live, _frame]),
-                                ),
+                          ),
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              painter: _LivePainter(
+                                _controller,
+                                _look,
+                                widget.nameOf,
+                                Listenable.merge([_controller.live, _frame]),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
             ),
+            if (_writing != null) _wordsField(context),
             if (_zoom > 1)
               Positioned(
                 right: 8,
-                bottom: 8,
+                top: 8,
                 child: IconButton(
                   tooltip: 'Show the whole board',
                   style: IconButton.styleFrom(
@@ -274,9 +402,9 @@ class _BoardSurfaceState extends State<BoardSurface>
                 ),
               ),
           ],
-        );
-      },
-    ),
+        ),
+      );
+    },
   );
 }
 
@@ -409,87 +537,99 @@ class _LivePainter extends CustomPainter {
       draft.paint(canvas);
     }
     canvas.restore();
-    for (final MapEntry(key: author, value: draft)
-        in controller.drafts.entries) {
-      final place = switch (draft) {
-        BoardStroke(:final points) => points.last,
-        BoardFigure(:final to) => to,
-        BoardText(:final place) => place,
-      };
-      if (author != controller.me) {
-        _name(canvas, size, author, _onScreen(place), 1);
-      }
-    }
-    controller.trails.forEach((author, trail) {
-      _trail(canvas, size, author, trail);
+    controller.trails.forEach((author, trail) => _trail(canvas, author, trail));
+    controller.seen.forEach((author, seen) {
+      final place = _onScreen(seen.place), colour = Avatar.colourOf(author);
+      _cursor(canvas, place, colour);
+      _tag(canvas, size, nameOf(author), place, colour);
     });
+    if (controller.denied case (:final author, :final at)) {
+      final words = '${nameOf(author)} drew this';
+      _tag(canvas, size, words, _onScreen(at.place), Avatar.colourOf(author));
+    }
   }
 
   Offset _onScreen(Offset place) => place * look.scale + look.corner;
 
-  static const _pointerColour = Color(0xFFFF4D6D);
-
-  /// The same size on every screen, however far someone zoomed in.
-  void _trail(Canvas canvas, Size size, String author, List<PointedAt> trail) {
+  /// As wide on every screen, however far someone zoomed in.
+  void _trail(Canvas canvas, String author, List<PointedAt> trail) {
+    final paint = Paint()
+      ..color = Avatar.colourOf(author)
+      ..strokeCap = StrokeCap.round;
     for (var i = 1; i < trail.length; i++) {
-      final strength = controller.strengthOf(trail[i]);
       canvas.drawLine(
         _onScreen(trail[i - 1].place),
         _onScreen(trail[i].place),
-        Paint()
-          ..color = _pointerColour
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 6 * strength,
+        paint..strokeWidth = 7 * controller.strengthOf(trail[i]),
       );
     }
-    final last = trail.last, strength = controller.strengthOf(last);
-    final place = _onScreen(last.place);
-    canvas
-      ..drawCircle(
-        place,
-        7,
-        Paint()..color = Colors.white.withValues(alpha: strength),
-      )
-      ..drawCircle(
-        place,
-        5,
-        Paint()..color = _pointerColour.withValues(alpha: strength),
+    if (author == controller.me) {
+      final last = trail.last;
+      canvas.drawCircle(
+        _onScreen(last.place),
+        6 * controller.strengthOf(last),
+        paint,
       );
-    if (author != controller.me) _name(canvas, size, author, place, strength);
+    }
   }
 
-  void _name(
+  /// The arrow of a mouse, with its tip at [tip].
+  void _cursor(Canvas canvas, Offset tip, Color colour) {
+    final arrow =
+        (Path()
+              ..lineTo(5, 18)
+              ..lineTo(9, 10)
+              ..lineTo(18, 7)
+              ..close())
+            .shift(tip);
+    canvas
+      ..drawPath(arrow, Paint()..color = colour)
+      ..drawPath(
+        arrow,
+        Paint()
+          ..color = boardColour
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.5,
+      );
+  }
+
+  void _tag(
     Canvas canvas,
     Size size,
-    String author,
+    String words,
     Offset place,
-    double strength,
+    Color colour,
   ) {
     if (!(Offset.zero & size).contains(place)) return;
     final text = TextPainter(
       text: TextSpan(
-        text: nameOf(author),
+        text: words,
         style: TextStyle(
           fontFamily: Palette.textFont,
           fontSize: 13,
-          color: Colors.white.withValues(alpha: strength),
+          fontWeight: FontWeight.bold,
+          color: Palette.inkOn(colour),
         ),
       ),
       textDirection: TextDirection.ltr,
       maxLines: 1,
       ellipsis: '…',
-    )..layout(maxWidth: min(160, size.width));
+    )..layout(maxWidth: min(200, size.width));
     // Beside the place, and inside the board.
     final corner = Offset(
-      min(place.dx + 14, size.width - text.width - 6),
-      min(place.dy + 10, size.height - text.height - 4),
+      max(0, min(place.dx + 20, size.width - text.width - 10)),
+      max(0, min(place.dy + 18, size.height - text.height - 4)),
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        (corner & text.size).inflate(4),
-        const Radius.circular(4),
+        const EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: 2,
+        ).inflateRect(corner & text.size),
+        const Radius.circular(5),
       ),
-      Paint()..color = Colors.black.withValues(alpha: 0.75 * strength),
+      Paint()..color = colour,
     );
     text
       ..paint(canvas, corner)

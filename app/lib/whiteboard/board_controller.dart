@@ -1,15 +1,31 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 
 import '../random_id.dart';
 import 'board.dart';
 
-enum BoardTool { pen, line, arrow, rectangle, ellipse, text, eraser, pointer }
+enum BoardTool {
+  /// Moves only what this person sees.
+  move,
+  pen,
+  line,
+  arrow,
+  rectangle,
+  ellipse,
+  text,
+  eraser,
+  pointer,
+}
 
 /// Where someone points, and since when.
 typedef PointedAt = ({Offset place, DateTime at});
 
 /// How long a place that someone pointed at stays visible.
-const pointerFade = Duration(milliseconds: 1200);
+const pointerFade = Duration(seconds: 2);
+
+/// How long the name of someone stays after they stop drawing or pointing.
+const nameStays = Duration(seconds: 3);
 
 /// Holds one board: what the server has confirmed, and on top of that what this person drew
 /// a moment ago.
@@ -30,7 +46,7 @@ class BoardController extends ChangeNotifier {
   final void Function(BoardChange change) send;
   final DateTime Function() _now;
 
-  /// Whether this person may clear what others drew.
+  /// Whether this person may take away what others drew.
   final bool mayClear;
 
   bool _mayDraw;
@@ -41,6 +57,20 @@ class BoardController extends ChangeNotifier {
     _mayDraw = may;
     notifyListeners();
   }
+
+  bool _isConnected = true;
+
+  /// While the connection is lost, nobody can draw something that others would miss.
+  bool get isConnected => _isConnected;
+  set isConnected(bool isConnected) {
+    if (isConnected == _isConnected) return;
+    if (!isConnected) cancel();
+    _isConnected = isConnected;
+    notifyListeners();
+  }
+
+  /// Whether the tools work right now.
+  bool get canDraw => mayDraw && isConnected;
 
   Board _board;
 
@@ -61,9 +91,20 @@ class BoardController extends ChangeNotifier {
   }
 
   /// Everything to show that is finished, the oldest first.
-  Iterable<BoardShape> get shapes => _erased.isEmpty
+  Iterable<BoardShape> get shapes => _erased.isEmpty && _rewritten == null
       ? _all.shapes
-      : _all.shapes.where((shape) => !_erased.containsKey(shape.id));
+      : _all.shapes.where(
+          (shape) =>
+              !_erased.containsKey(shape.id) && shape.id != _rewritten?.id,
+        );
+
+  BoardText? _rewritten;
+
+  /// The words that this person is changing. They are hidden, because a field shows them.
+  set rewritten(BoardText? text) {
+    _rewritten = text;
+    notifyListeners();
+  }
 
   bool get isFull => _all.isFull;
 
@@ -73,12 +114,20 @@ class BoardController extends ChangeNotifier {
 
   final _drafts = <String, BoardShape>{};
   final _trails = <String, List<PointedAt>>{};
+  final _seen = <String, PointedAt>{};
+  ({String author, PointedAt at})? _denied;
 
   /// What people are drawing right now, by their account.
   Map<String, BoardShape> get drafts => _drafts;
 
   /// Where people point, by their account, the oldest place first.
   Map<String, List<PointedAt>> get trails => _trails;
+
+  /// Where others drew or pointed last, by their account.
+  Map<String, PointedAt> get seen => _seen;
+
+  /// The person tried to erase something at this place that someone else drew.
+  ({String author, PointedAt at})? get denied => _denied;
 
   BoardTool _tool = BoardTool.pen;
   BoardTool get tool => _tool;
@@ -108,8 +157,8 @@ class BoardController extends ChangeNotifier {
   final _undone = <_Step>[];
   static const _mostSteps = 200;
 
-  bool get canUndo => mayDraw && _done.isNotEmpty;
-  bool get canRedo => mayDraw && _undone.isNotEmpty;
+  bool get canUndo => canDraw && _done.isNotEmpty;
+  bool get canRedo => canDraw && _undone.isNotEmpty;
 
   void undo() {
     cancel();
@@ -134,7 +183,7 @@ class BoardController extends ChangeNotifier {
     if (remove.isNotEmpty) {
       _make(RemoveShapes(randomId(), [for (final shape in remove) shape.id]));
     }
-    if (add.isNotEmpty) _make(AddShapes(randomId(), add));
+    if (add.isNotEmpty) _make(RestoreShapes(randomId(), add));
   }
 
   void _remember(_Step step) {
@@ -154,7 +203,7 @@ class BoardController extends ChangeNotifier {
   /// Puts the tool down on the board.
   void begin(Offset place) {
     cancel();
-    if (!mayDraw || tool == BoardTool.text) return;
+    if (!canDraw || tool == BoardTool.text || tool == BoardTool.move) return;
     if (isFull && tool != BoardTool.eraser && tool != BoardTool.pointer) return;
     _isDown = true;
     final start = _start = _last = onBoard(place);
@@ -174,9 +223,15 @@ class BoardController extends ChangeNotifier {
   /// 2 pixels on a large screen, and keeps strokes small.
   static const _leastStep = 20.0;
 
-  void move(Offset place) {
+  /// Goes on to [place]. With [isEven], lines go straight or slanted, and shapes get equal
+  /// sides.
+  void move(Offset place, {bool isEven = false}) {
     if (!_isDown) return;
-    final to = onBoard(place), last = _last!;
+    final isFigure =
+        tool.index >= BoardTool.line.index &&
+        tool.index <= BoardTool.ellipse.index;
+    final to = onBoard(isEven && isFigure ? _even(place) : place);
+    final last = _last!;
     if (to == last) return;
     switch (tool) {
       case BoardTool.pen:
@@ -215,10 +270,21 @@ class BoardController extends ChangeNotifier {
         _erase(last, to);
       case BoardTool.pointer:
         point(me, to);
-      case BoardTool.text:
+      case BoardTool.text || BoardTool.move:
         break;
     }
     _last = to;
+  }
+
+  Offset _even(Offset place) {
+    final way = place - _start!;
+    if (tool == BoardTool.line || tool == BoardTool.arrow) {
+      final turn = (way.direction / (pi / 4)).round() * pi / 4;
+      return _start! + Offset.fromDirection(turn, way.distance);
+    }
+    final side = max(way.dx.abs(), way.dy.abs());
+    return _start! +
+        Offset(way.dx < 0 ? -side : side, way.dy < 0 ? -side : side);
   }
 
   /// Lifts the tool off the board.
@@ -256,25 +322,36 @@ class BoardController extends ChangeNotifier {
     _changed();
   }
 
-  void write(Offset place, String words) {
-    final text = words.trim();
-    if (!mayDraw || isFull || text.isEmpty) return;
-    final shape = BoardText(
-      id: randomId(),
-      author: me,
-      colour: colour,
-      width: width,
-      place: onBoard(place),
-      words: text.length > maxTextCharacters
-          ? text.characters.takeWhile(_fits(maxTextCharacters)).string
-          : text,
-    );
-    _remember((added: [shape], removed: const []));
-    _make(AddShapes(randomId(), [shape]));
+  /// The words at [place] that this person wrote, if there are any.
+  BoardText? ownTextAt(Offset place) => shapes
+      .whereType<BoardText>()
+      .where((text) => text.author == me && text.isTouchedBy(place, 40))
+      .lastOrNull;
+
+  /// Puts [words] on the board, in place of [old] if there is one. Without words, only [old]
+  /// goes away.
+  void write(Offset place, String words, {BoardText? old}) {
+    final text = cutWords(words.trim());
+    if (!canDraw || text == (old?.words ?? '')) return;
+    if (isFull && old == null) return;
+    final added = [
+      if (text.isNotEmpty)
+        BoardText(
+          id: randomId(),
+          author: me,
+          colour: old?.colour ?? colour,
+          width: old?.width ?? width,
+          place: old?.place ?? onBoard(place),
+          words: text,
+        ),
+    ];
+    _remember((added: added, removed: [?old]));
+    if (old != null) _make(RemoveShapes(randomId(), [old.id]));
+    if (added.isNotEmpty) _make(AddShapes(randomId(), added));
   }
 
   void clear() {
-    if (!mayClear) return;
+    if (!mayClear || !isConnected) return;
     cancel();
     _make(ClearBoard(randomId()));
   }
@@ -295,17 +372,21 @@ class BoardController extends ChangeNotifier {
   /// The size of the eraser.
   static const eraserRadius = 100.0;
 
-  /// Wipes along a line, so that a quick move misses nothing. It touches only what this
-  /// person drew.
+  /// Wipes along a line, so that a quick move misses nothing.
   void _erase(Offset from, Offset to) {
     final steps = ((to - from).distance / eraserRadius).ceil().clamp(1, 1000);
     final before = _erased.length;
     for (final shape in _all.shapes) {
-      if (shape.author != me || _erased.containsKey(shape.id)) continue;
+      if (_erased.containsKey(shape.id)) continue;
       for (var i = 0; i <= steps; i++) {
         final place = Offset.lerp(from, to, i / steps)!;
         if (!shape.isTouchedBy(place, eraserRadius)) continue;
-        _erased[shape.id] = shape;
+        if (shape.author == me || mayClear) {
+          _erased[shape.id] = shape;
+        } else {
+          _denied = (author: shape.author, at: (place: place, at: _now()));
+          _live.tell();
+        }
         break;
       }
     }
@@ -363,26 +444,40 @@ class BoardController extends ChangeNotifier {
   /// Someone else is drawing [shape], or stopped without finishing it.
   void showDraft(String author, BoardShape? shape) {
     if (author == me) return;
-    shape == null ? _drafts.remove(author) : _drafts[author] = shape;
+    if (shape == null) {
+      _drafts.remove(author);
+    } else {
+      _drafts[author] = shape;
+      _see(author, shape.end);
+    }
     _live.tell();
   }
 
   /// Someone points at [place].
   void point(String author, Offset place) {
-    final now = _now();
-    dropOldTrails();
-    (_trails[author] ??= []).add((place: onBoard(place), at: now));
+    dropOld();
+    (_trails[author] ??= []).add((place: onBoard(place), at: _now()));
+    _see(author, onBoard(place));
     _live.tell();
   }
 
-  /// Forgets places that have faded. Answers whether any are left.
-  bool dropOldTrails() {
+  void _see(String author, Offset place) {
+    if (author != me) _seen[author] = (place: place, at: _now());
+  }
+
+  /// Forgets what has faded. Answers whether anything is left.
+  bool dropOld() {
     final oldest = _now().subtract(pointerFade);
     _trails.removeWhere((_, trail) {
       trail.removeWhere((pointed) => !pointed.at.isAfter(oldest));
       return trail.isEmpty;
     });
-    return _trails.isNotEmpty;
+    final before = _now().subtract(nameStays);
+    _seen.removeWhere((_, seen) => !seen.at.isAfter(before));
+    if (_denied case final denied? when !denied.at.at.isAfter(before)) {
+      _denied = null;
+    }
+    return _trails.isNotEmpty || _seen.isNotEmpty || _denied != null;
   }
 
   /// How much a place still shows, from 0 to 1.
@@ -397,6 +492,7 @@ class BoardController extends ChangeNotifier {
   void forget(String author) {
     _drafts.remove(author);
     _trails.remove(author);
+    _seen.remove(author);
     _live.tell();
   }
 
@@ -414,6 +510,11 @@ class BoardController extends ChangeNotifier {
 
 /// What the person did in one go.
 typedef _Step = ({List<BoardShape> added, List<BoardShape> removed});
+
+/// As much of [words] as fits into one text on the board.
+String cutWords(String words) => words.length <= maxTextCharacters
+    ? words
+    : words.characters.takeWhile(_fits(maxTextCharacters)).string;
 
 /// Keeps whole characters while they fit into [most] units of text.
 bool Function(String) _fits(int most) {

@@ -14,7 +14,7 @@ const boardSize = Size(16000, 9000);
 const maxShapes = 3000;
 const maxBoardPoints = 100000;
 const maxStrokePoints = 1000;
-const maxTextCharacters = 300;
+const maxTextCharacters = 200;
 
 /// The nearest place on the board.
 Offset onBoard(Offset place) => Offset(
@@ -24,19 +24,19 @@ Offset onBoard(Offset place) => Offset(
 
 /// The same for everyone, whatever their theme, so that nobody draws something that others
 /// can't see.
-const boardColour = Color(0xFF10191B);
+const boardColour = Color(0xFF1D282A);
+
+/// Around every line and letter, so that each color shows on every picture.
+const _edgeColour = Color(0xCC10191B);
+const _edge = 18.0;
 
 enum BoardColour {
   white('White', Color(0xFFF4F7F7)),
-  red('Red', Color(0xFFFF7A6B)),
-  orange('Orange', Color(0xFFFFA94D)),
-  yellow('Yellow', Color(0xFFFFE066)),
-  green('Green', Color(0xFF7BD88F)),
-  blue('Blue', Color(0xFF74B9FF)),
-  purple('Purple', Color(0xFFCDA2FF)),
-
-  /// For a light picture behind the board.
-  black('Black', Color(0xFF000000));
+  yellow('Yellow', Color(0xFFFFD24A)),
+  red('Red', Color(0xFFFF8E7A)),
+  blue('Blue', Color(0xFF8CC4FF)),
+  green('Green', Color(0xFF8AD49B)),
+  purple('Purple', Color(0xFFE0B0F5));
 
   const BoardColour(this.title, this.colour);
 
@@ -78,6 +78,9 @@ sealed class BoardShape {
   /// How much of [maxBoardPoints] it takes.
   int get size;
 
+  /// Where the person who draws it is.
+  Offset get end;
+
   void paint(Canvas canvas);
 
   /// Whether a round eraser touches it.
@@ -103,15 +106,22 @@ sealed class BoardOutline extends BoardShape {
   List<Offset> _makeCorners();
 
   @override
-  void paint(Canvas canvas) => canvas.drawPath(
-    _path,
-    Paint()
-      ..color = colour.colour
+  void paint(Canvas canvas) {
+    final paint = Paint()
+      ..color = _edgeColour
       ..style = PaintingStyle.stroke
-      ..strokeWidth = width.line
+      ..strokeWidth = width.line + 2 * _edge
       ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round,
-  );
+      ..strokeJoin = StrokeJoin.round;
+    canvas
+      ..drawPath(_path, paint)
+      ..drawPath(
+        _path,
+        paint
+          ..color = colour.colour
+          ..strokeWidth = width.line,
+      );
+  }
 
   @override
   bool isTouchedBy(Offset place, double radius) {
@@ -143,6 +153,9 @@ class BoardStroke extends BoardOutline {
 
   @override
   int get size => points.length;
+
+  @override
+  Offset get end => points.last;
 
   @override
   List<Offset> _makeCorners() => points;
@@ -179,6 +192,9 @@ class BoardFigure extends BoardOutline {
 
   @override
   int get size => 2;
+
+  @override
+  Offset get end => to;
 
   @override
   Path _makePath() => kind == BoardFigureKind.ellipse
@@ -242,21 +258,40 @@ class BoardText extends BoardShape {
   @override
   int get size => words.length;
 
-  late final TextPainter _painter = TextPainter(
+  @override
+  Offset get end => place;
+
+  /// How words look whose letters are [size] high.
+  static TextStyle styleOf(double size) => TextStyle(
+    fontFamily: Palette.textFont,
+    fontSize: size,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0,
+    height: 1.25,
+  );
+
+  late final _painter = _paintWith(Paint()..color = colour.colour);
+  late final _edges = _paintWith(
+    Paint()
+      ..color = _edgeColour
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = width.text * 0.12,
+  );
+
+  TextPainter _paintWith(Paint paint) => TextPainter(
     text: TextSpan(
       text: words,
-      style: TextStyle(
-        color: colour.colour,
-        fontFamily: Palette.textFont,
-        fontSize: width.text,
-        height: 1.25,
-      ),
+      style: styleOf(width.text).copyWith(foreground: paint),
     ),
     textDirection: TextDirection.ltr,
   )..layout(maxWidth: boardSize.width - place.dx);
 
   @override
-  void paint(Canvas canvas) => _painter.paint(canvas, place);
+  void paint(Canvas canvas) {
+    _edges.paint(canvas, place);
+    _painter.paint(canvas, place);
+  }
 
   @override
   bool isTouchedBy(Offset place, double radius) =>
@@ -275,6 +310,14 @@ sealed class BoardChange {
 
 class AddShapes extends BoardChange {
   const AddShapes(super.id, this.shapes);
+
+  final List<BoardShape> shapes;
+}
+
+/// Brings back what the same person took away. The server keeps such shapes, so it needs only
+/// their ids, and nobody can change what others drew.
+class RestoreShapes extends BoardChange {
+  const RestoreShapes(super.id, this.shapes);
 
   final List<BoardShape> shapes;
 }
@@ -307,7 +350,7 @@ class Board {
 
   void apply(BoardChange change) {
     switch (change) {
-      case AddShapes(:final shapes):
+      case AddShapes(:final shapes) || RestoreShapes(:final shapes):
         shapes.forEach(_add);
       case RemoveShapes(:final shapeIds):
         for (final id in shapeIds) {
