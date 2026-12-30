@@ -13,8 +13,13 @@ void main(List<String> args) => build(args, (input, output) async {
     cratePath: '../call-keys/bridge',
     extraCargoBuildArgs: const ['--locked'],
     extraCargoEnvironmentVariables: {
-      if (Platform.isWindows && _windowsPerl.existsSync())
-        'OPENSSL_SRC_PERL': _windowsPerl.path,
+      if (Platform.isWindows) ...{
+        if (_windowsPerl.existsSync()) 'OPENSSL_SRC_PERL': _windowsPerl.path,
+        // Paths may have 260 characters. OpenSSL's are long, so the usual folder is too deep.
+        'CARGO_TARGET_DIR': input.packageRoot
+            .resolve('../call-keys/target')
+            .toFilePath(),
+      },
     },
   ).run(input: input, output: output);
 });
