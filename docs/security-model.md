@@ -336,18 +336,20 @@ A game that they add by hand counts as picked.
 ## Settings for each game
 
 People can give a game a talk key, a way to open the microphone and volumes of its own. Null9 uses
-them while the game runs, and the normal ones again once it ends. This has no screens yet, so
-nobody can turn it on.
+them while the game runs, and the normal ones again once it ends.
 
 - **It has its own switch,** which is off on each device until the person turns it on. It does not turn
   on showing others which game someone plays, or the other way round.
 - While it is on and a game has settings, the app compares the paths of running programs with the
   places of just those games. It asks for nothing else of a program. While it is off, or no game has
   settings, it does not look.
+- What Steam and the Epic launcher installed is read only when the person opens the window to add a
+  game. While this is on, the page with the list also looks whether the games in it are still there.
 - It tells neither the server nor anyone else. These settings stay on the device. The volumes of
   people in them are erased with the account.
 - **A switch never opens the microphone.** If the person had to hold a key before and their voice
-  would open it now, the app mutes them first and says so. If muting fails, it does not switch.
+  would open it now, the app mutes them first, and
+  says why until they unmute. If muting fails, it does not switch.
   After a switch outside a call, the next call starts muted, until the person unmutes themselves.
   A restart of the app forgets that, and calls then start as the settings say. A
   talk key that is down already counts only from the next press.

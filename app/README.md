@@ -64,7 +64,8 @@ lifts, the call reconnects, or anything else takes its place.
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
 
 `lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
-has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
+has [rules](../docs/security-model.md#settings-for-each-game). Its page is "Games", which takes the
+place of "Activity" with the switch "Try what comes after 0.5.0".
 
 What does not work, and what to do instead:
 

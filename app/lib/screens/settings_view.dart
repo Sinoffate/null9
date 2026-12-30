@@ -61,6 +61,18 @@ final activityPage = SettingsPage(
   (_, session, _) => ActivityPage(games: session.games!),
 );
 
+/// Takes the place of [activityPage] for who sees what comes after 0.5.0.
+final gamesPage = SettingsPage(
+  'Games',
+  Icons.sports_esports_outlined,
+  (_, session, _) => Builder(
+    builder: (context) => ActivityPage(
+      games: session.games!,
+      switcher: VoiceScope.gameSwitcherOf(context),
+    ),
+  ),
+);
+
 /// Only where the window can hide in the tray.
 final windowPage = SettingsPage(
   'Window',
@@ -142,6 +154,7 @@ final settingsPages = [
   hotkeysPage,
   whispersPage,
   activityPage,
+  gamesPage,
   windowPage,
   verifiedPage,
   updatesPage,
@@ -156,6 +169,7 @@ class SettingsList extends StatelessWidget {
     required this.hasSoundboard,
     required this.hasWhispers,
     required this.hasGames,
+    required this.triesLater,
     required this.hasCardDecoding,
     required this.hasTray,
     required this.hasStatuses,
@@ -166,6 +180,9 @@ class SettingsList extends StatelessWidget {
   final bool hasSoundboard;
   final bool hasWhispers;
   final bool hasGames;
+
+  /// Whether the person sees what comes after 0.5.0.
+  final bool triesLater;
   final bool hasCardDecoding;
   final bool hasTray;
   final bool hasStatuses;
@@ -192,7 +209,8 @@ class SettingsList extends StatelessWidget {
           if ((page != hotkeysPage || hasHotkeys) &&
               (page != whispersPage || hasWhispers) &&
               (page != soundboardPage || hasSoundboard) &&
-              (page != activityPage || hasGames) &&
+              (page != activityPage || hasGames && !triesLater) &&
+              (page != gamesPage || hasGames && triesLater) &&
               (page != streamsPage || hasCardDecoding) &&
               (page != statusPage || hasStatuses) &&
               (page != windowPage || hasTray))

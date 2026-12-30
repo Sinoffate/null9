@@ -13,6 +13,15 @@ extension SoundboardVolume on Settings {
   set soundboardVolume(double volume) => setChoice(_name, volume);
 }
 
+/// How loud everyone is during a game, as a part of what each person has.
+extension EveryoneVolume on Settings {
+  static const _name = 'games.everyone';
+
+  /// 1 unless [CallVolumes.forNow] says otherwise.
+  double get everyoneVolume =>
+      (choice<num>(_name)?.toDouble() ?? 1).clamp(0, 1);
+}
+
 /// How loud each person and all soundboards are on this device, in every call.
 class CallVolumes {
   CallVolumes(this._calls, this._settings) {
@@ -37,16 +46,19 @@ class CallVolumes {
   /// Removes what was kept about everyone.
   static void forget(Settings settings) => settings.dropChoices(_prefix);
 
-  /// These volumes as [Settings.choicesForNow], by user id. Null leaves the soundboards as
-  /// they are.
+  /// These volumes as [Settings.choicesForNow]. [people] are by user id, and [everyone]
+  /// comes on top of what each person has. Null leaves a volume as it is.
   static Map<String, Object> forNow({
     Map<String, double> people = const {},
+    double? everyone,
     double? soundboards,
   }) => {
     for (final MapEntry(:key, :value) in people.entries) _name(key): value,
+    EveryoneVolume._name: ?everyone,
     SoundboardVolume._name: ?soundboards,
   };
 
+  /// What the person chose for someone. [EveryoneVolume] comes on top.
   double of(String userId) =>
       _chosen[userId] ??
       (_settings.choice<num>(_name(userId))?.toDouble() ?? 1).clamp(0, loudest);
@@ -66,8 +78,9 @@ class CallVolumes {
 
   /// Someone can be in the call with two devices, and can come back later.
   void _apply() {
+    final everyone = _settings.everyoneVolume;
     for (final person in _calls.state.value.people) {
-      final volume = of(person.userId);
+      final volume = of(person.userId) * everyone;
       if (person.isMe || person.volume == volume) continue;
       unawaited(_calls.setVolume(person, volume));
     }

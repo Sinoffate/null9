@@ -931,7 +931,10 @@ class MicrophoneSign extends StatelessWidget {
   /// It changes with [voice] and with [state].
   String get words {
     if (state.microphoneProblem case final problem?) return problem.short;
-    if (state.isMuted) return 'You are muted';
+    if (state.isMuted) {
+      final why = voice.mutedBecause;
+      return why == null ? 'You are muted' : 'Muted, because $why';
+    }
     if (isSilent(state)) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;
