@@ -188,6 +188,17 @@ impl Rounds {
         self.news.subscribe()
     }
 
+    /// All that go on now, for a connection that was too slow to hear of each change.
+    pub fn running(&self) -> Vec<News> {
+        self.lock()
+            .iter()
+            .map(|(channel_id, round)| News {
+                channel_id: *channel_id,
+                round: Arc::new(round.clone()),
+            })
+            .collect()
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<Uuid, Round>> {
         self.all.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -418,6 +429,23 @@ mod tests {
         assert_eq!(s.hear(), None);
         assert!(s.say(ann, false).is_err());
         assert!(s.rounds.lock().is_empty());
+    }
+
+    #[test]
+    fn a_slow_connection_can_catch_up() {
+        let mut s = scene();
+        let [ann, bob, cat] = s.people;
+        s.follow(&[ann, bob, cat], 1);
+        for n in 0..300 {
+            s.say(bob, n % 2 == 1).unwrap();
+        }
+        assert!(matches!(s.news.try_recv(), Err(broadcast::error::TryRecvError::Lagged(_))));
+        let running = s.rounds.running();
+        assert_eq!((running.len(), running[0].channel_id), (1, s.channel));
+        let ShownKind::ReadyCheck { people } = running[0].seen_by(cat).kind;
+        let ready: HashSet<Uuid> =
+            people.iter().filter(|one| one.ready).map(|one| one.user_id).collect();
+        assert_eq!(ready, HashSet::from([ann, bob]));
     }
 
     #[test]

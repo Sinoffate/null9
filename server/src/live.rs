@@ -295,11 +295,21 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
                     }
                 }
-                Ok(news) = rounds.recv() => {
-                    let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
-                    if app.keys.is_in_call((user_id, feed.wire.caller.session_id), channel_id) {
-                        let round = news.seen_by(user_id);
-                        feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
+                news = rounds.recv() => {
+                    let news = match news {
+                        Ok(news) => vec![news],
+                        // Whatever was missed, this is how it stands now. An app that missed
+                        // the end asks for it, once the time is up.
+                        Err(RecvError::Lagged(_)) => app.rounds.running(),
+                        Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                    };
+                    for news in news {
+                        let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
+                        let device = (user_id, feed.wire.caller.session_id);
+                        if app.keys.is_in_call(device, channel_id) {
+                            let round = news.seen_by(user_id);
+                            feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
+                        }
                     }
                 }
                 message = calls.recv() => match message {
