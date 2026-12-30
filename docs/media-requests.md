@@ -9,7 +9,7 @@ its Plex sign-in with watching videos together ([#529](https://github.com/Sinoff
 
 ## What people get
 
-- **A "Requests" page** in servers whose host has connected Seerr. Other servers don't show it.
+- **A page "Requests on Plex"** in servers whose host has connected Seerr. Other servers don't show it.
 - **Search** for a film or a series. Each result says whether it is on the Plex server already,
   asked for, on its way, or can be asked for.
 - **"Request"** asks for a film, or for the seasons that the person picks. The app says at once
@@ -171,4 +171,4 @@ Each part is its own pull request. What people can notice stays behind the switc
 6. A Seerr that answers with something huge, broken or endless does no harm to the app.
 7. The token and the session are in no log, no file and no request to the Null9 server.
 8. Someone who may not change the server's settings can't change the address.
-9. A server without Seerr, and an older server, show no "Requests" page.
+9. A server without Seerr, and an older server, show no "Requests on Plex" page.

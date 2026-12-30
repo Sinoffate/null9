@@ -253,7 +253,7 @@ When someone presses Update, the app also downloads the new version from GitHub,
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
 
-If a server's host has connected a [Seerr](media-requests.md), its page "Requests" contacts two more
+If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
 gets their Plex token, but only after they agreed to its exact address, and then their searches and
 requests. Opening the page alone contacts neither.

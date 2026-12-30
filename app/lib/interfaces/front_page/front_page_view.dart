@@ -293,7 +293,7 @@ class _Masthead extends StatelessWidget {
               ),
               link('Streams', () => open(InterfacePage.streams)),
               if (host.session.seerrAddress != null)
-                link('Requests', () => open(InterfacePage.requests)),
+                link('Requests on Plex', () => open(InterfacePage.requests)),
               link('People', () => open(InterfacePage.people)),
               link('Server settings', () => open(InterfacePage.serverSettings)),
               edition,

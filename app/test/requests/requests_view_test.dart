@@ -151,7 +151,7 @@ void main() {
 
   Future<void> openPage(WidgetTester tester, {Size size = desktop}) async {
     await it.open(tester, size: size);
-    await tapOn(tester, find.text('Requests'));
+    await tapOn(tester, find.text('Requests on Plex'));
   }
 
   Future<void> signIn(WidgetTester tester, {Size size = desktop}) async {
@@ -219,12 +219,12 @@ void main() {
   testDesktop('is only there with a Seerr and the switch', (tester) async {
     it.settings.triesNext = false;
     await it.open(tester);
-    expect(find.text('Requests'), findsNothing);
+    expect(find.text('Requests on Plex'), findsNothing);
     it.settings.triesNext = true;
     it.api.serverList = [serverWith(seq: 101)];
     await it.session.reload();
     await tester.pumpAndSettle();
-    expect(find.text('Requests'), findsNothing);
+    expect(find.text('Requests on Plex'), findsNothing);
   });
 
   testDesktop('asks for a film', (tester) async {

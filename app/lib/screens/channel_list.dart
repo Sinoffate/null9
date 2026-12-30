@@ -872,8 +872,8 @@ class _ChannelListState extends State<ChannelList> {
         if (widget.onRequests case final onRequests?)
           ListButton(
             icon: Icons.movie_outlined,
-            text: 'Requests',
-            label: 'Requests for films and series',
+            text: 'Requests on Plex',
+            label: 'Requests on Plex, for films and series',
             isBold: widget.isInRequests,
             isSelected: widget.isInRequests,
             colour: widget.isInRequests ? palette.listText : palette.listMuted,

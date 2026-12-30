@@ -1091,7 +1091,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
       _Pane.requests when _canRequest => (
-        'Requests',
+        'Requests on Plex',
         'Films and series for the Plex server of $name',
         RequestsView(
           key: ValueKey((_session.serverId, _session.seerrAddress)),
