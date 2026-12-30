@@ -22,6 +22,7 @@ builds the feature corrects the older page.
 5. **A full place is grouped, not stretched.** Each place has a limit. Whoever would go over it
    moves something into a group in the same pull request.
 6. **Mute, deafen, leave, "Encrypted" and warnings** never move and are never covered.
+   On a phone, mute, deafen and leave stay in view on every page opened from a call.
 7. **Quiet unless it is for you.** Yellow is for what waits for this person. Everything else is
    muted text or nothing.
 
@@ -77,6 +78,7 @@ these, in this order:
 
 - **The tabs of a page** follow rule 4. A page with one tab has none, and takes that tab's name. With
   only game servers, the line says "Game servers".
+- **Events has one button,** "Plan", with what the person may plan: an event, a vote, a tournament.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are the notes, mods and the choice
   to hear about updates (patch day).
@@ -84,7 +86,9 @@ these, in this order:
 
 Below them come these parts. Each can be closed like a group of channels, and the device remembers it:
 
-1. **Direct messages,** with "Friends", at most three conversations, and "All conversations". The heading
+1. **Direct messages,** with "Friends", at most three conversations, and "All conversations". The open one
+   comes first, then unread ones, then recent ones. Unread ones that don't fit are counted at "All
+   conversations". The heading
    counts new messages and requests while it is closed.
 2. **Moderation,** which is closed at first. Its heading has the number of new reports in
    yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
@@ -120,13 +124,14 @@ Android it is a page. Without this, a text channel would have up to eight button
 | Tab | When it is there |
 | --- | --- |
 | Pins | Always in a text channel |
-| Files | Always in a text channel, and in private messages. Files and links |
+| Files | Always in a text channel. Files, links and voice messages |
 | Tasks | Once there is one |
 | Counters | Once there is one, also in a voice channel |
 | Notes | Once there is one, from step 6 |
 | Boards | In a voice channel, once one was kept |
 
 - A voice channel without anything kept has no such button.
+- **A private conversation** has none either. Its files are in "Details", because they would be the only tab.
 - **"Make wider"** gives the panel the room of the channel, for many pictures or files. Closing it goes
   back to the same message.
 - The panel opens on the tab that was used last in this channel.
@@ -189,8 +194,10 @@ What asks this person for an answer stands in the call panel, one at a time, in 
 
 - **One's own share** has the pause card and the zoom beside "Stop", and hotkeys for both.
 - **"Take the call with you"** is a question on the other device, where the call panel would be.
-- **On Android** the four call buttons stay, and "More" on the page of the call holds the rest under the
-  same names.
+- **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the
+  tooltip and for screen readers. "Dice and turns" opens in that panel.
+- **On Android** the row above the call panel is Camera, Share, Raise hand, Be right back and "More". "More" starts
+  with "Activities" and holds the rest under the same names.
 
 ### Activities
 
@@ -228,12 +235,12 @@ There are 15 pages today, in one row. They get four headings, and new features j
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **You** | Account, Profile, Status, Verified people | Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data |
+| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound |
 | **Playing and streaming** | Games, Streams, Streamer mode, Control pad | Games is today's "Activity", with your games and the settings for each game |
 | **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: interfaces, big screen, arranging the app, day and night themes, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
 
-The only new pages are "Profile" and "Control pad". "Extensions" gets one under "The app" when they come.
+The only new pages are "Profile", "Direct messages" and "Control pad". "Extensions" gets one under "The app" when they come.
 
 ## Settings of a server
 
