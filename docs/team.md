@@ -42,6 +42,7 @@ few lower-case words joined by hyphens, such as `0.2.0-call-server`.
 | `0.3.0` | Step 3: the version nullHybrid uses daily |
 | `0.4.0` | Step 4: gaming voice |
 | `0.5.0` | Step 5: messages and cameras between friends |
+| `0.5.1` to `0.5.5` | [Game nights and hanging out](plans/game-nights.md). These are features, not fixes |
 | `0.6.0` | Step 6: tools for development work |
 | `1.0.0` | Step 7: the public release |
 
@@ -49,7 +50,8 @@ Version 0.3.0 only had test versions. [What it held comes out with
 0.4.0](plans/step-4-gaming-voice.md#from-030-to-040), so new work for step 3 uses `0.4.0` too.
 
 Use the current step's release for docs and repo upkeep. A fix to a finished
-release raises the last number, such as `0.2.1-mute-button`. Branches opened before
+release raises the last number, such as `0.2.1-mute-button`. After 0.5.0 it takes the next
+free number, and the planned releases move up. Branches opened before
 this rule keep their names, and Dependabot names its own.
 
 ## Merging
@@ -94,17 +96,16 @@ finished reviews be posted without a permission prompt.
 
 ### Second reviewers
 
-The owner agreed to this once, to clear the reviews that had piled up on 2026-12-27. Using
-it for later pull requests needs the owner's new agreement.
+The owner agreed to this on 2026-12-30 for everyday changes, from then on. The leads keep
+the subjects listed below.
 
 `qc-reviewer` and `security-engineer` each have a second reviewer, who works in a thread of
 their own. Their approval counts like the lead's when all of these are true:
 
-- The pull request was opened before 2026-12-27 07:10 UTC.
 - The lead gave them this pull request, in a comment on it from the owner's account.
 - Neither they nor their helpers took part in writing the change.
-- The change does not touch call keys, encryption, sign-in, the signing of releases, the
-  checks or the rules for reviews. The lead reviews those.
+- The change does not touch call keys, encryption, sign-in, releases, the automatic checks or
+  the rules for reviews. The lead reviews those.
 - The approval starts with this line, with the full hash of the commit:
 
 ```text

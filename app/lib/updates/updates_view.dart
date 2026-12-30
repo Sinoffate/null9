@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/message_body.dart' show OpenLink, openInBrowser;
 import '../state/settings.dart';
+import 'feature_list.dart';
 import 'release.dart';
 import 'release_source.dart';
 import 'update_checks.dart';
@@ -15,12 +17,15 @@ class UpdatesView extends StatefulWidget {
     super.key,
     this.source = const GitHubReleases(),
     this.settings,
+    this.openLink = openInBrowser,
   });
 
   final ReleaseSource source;
 
   /// Null in the test client, which has nothing to turn on.
   final Settings? settings;
+
+  final OpenLink openLink;
 
   @override
   State<UpdatesView> createState() => _UpdatesViewState();
@@ -265,15 +270,29 @@ class _UpdatesViewState extends State<UpdatesView> {
           if (widget.settings case final settings? when settings.isTestVersion)
             ListenableBuilder(
               listenable: settings,
-              builder: (context, _) => SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Try what is coming in 0.5.0'),
-                subtitle: const Text(
-                  'What is still being built, with its faults. You can turn it '
-                  'off again at any time.',
-                ),
-                value: settings.triesNext,
-                onChanged: (tries) => settings.triesNext = tries,
+              builder: (context, _) => Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Try what is coming in 0.5.0'),
+                    subtitle: const Text(
+                      'What is still being built, with its faults. You can turn '
+                      'it off again at any time.',
+                    ),
+                    value: settings.triesNext,
+                    onChanged: (tries) => settings.triesNext = tries,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Try what comes after 0.5.0'),
+                    subtitle: const Text(
+                      'Even newer, and less finished. It works with the switch '
+                      'above on or off.',
+                    ),
+                    value: settings.triesLater,
+                    onChanged: (tries) => settings.triesLater = tries,
+                  ),
+                ],
               ),
             ),
           if (_problem case final problem?) ...[
@@ -298,6 +317,8 @@ class _UpdatesViewState extends State<UpdatesView> {
             else
               _NewerVersions(newer, checks?.updater, withTests: _getsTests),
           ],
+          const SizedBox(height: 32),
+          FeatureListLink(openLink: widget.openLink),
           const SizedBox(height: 32),
           Semantics(
             header: true,

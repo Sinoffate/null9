@@ -5,17 +5,18 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 
 | Data | Protection | Can the server read it? |
 | --- | --- | --- |
-| Voice, video, screen sharing | End-to-end encrypted | No |
+| Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
 | Public keys of certificates, for [two-factor sign-in](#certificates-on-smart-cards) | As they are. They can only check a signature | Yes |
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
-| Who is in a call, who speaks, and when | Encrypted in transit | Yes |
+| Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
@@ -277,6 +278,11 @@ People can choose to get [test versions](decisions/0009-test-versions.md). GitHu
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
 never gets one unless the person turns that on.
 
+The Updates page also has a button for the list of planned features, a page on claude.ai. The
+app itself does not contact that website. The person's browser opens the page after the press,
+and claude.ai then sees their internet address. The address holds nothing about them or their
+server.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by
@@ -294,6 +300,20 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   The key for stable versions is offline. The one for test versions is at GitHub, so breaking
   into our GitHub account would be enough there. A host has to choose test versions on the
   machine, and is told this.
+
+## Cameras
+
+The picture of a camera is encrypted with [a key of its own](call-keys.md#cameras), which only
+the people in the call have. Nobody who runs a server can see it.
+
+- **What the server can see:** who has a camera on and when, in which sizes and how fast it is
+  sent, how much data that takes, and whose app receives it. How much data a picture needs says
+  something about how much moves in it.
+- **Only the person can turn their camera on.** They see their own picture first, and nothing of
+  it is sent until they say so. No server and no moderator can turn it on, or on again. The
+  server can end it, and does when they lose the permission.
+- **Everyone in the call who receives a picture can keep it,** with any program that films a
+  screen. The app promises nothing about that.
 
 ## Choosing what to share
 
@@ -327,8 +347,8 @@ on, for streaming with another program, or turn it off.
 People can let others on their servers see which game they play. It is off on each device until
 they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
 pick the games. Every game that the app finds starts turned off, also one installed later, and
-nobody sees anything of it until the person picks it. A game that they add by hand counts as
-picked.
+nobody sees anything of it until the person picks it. One switch picks all the games found so
+far, or none. A game that they add by hand counts as picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing

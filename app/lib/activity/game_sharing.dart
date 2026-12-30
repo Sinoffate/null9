@@ -79,6 +79,20 @@ class GameSharing extends ChangeNotifier {
     _saveList(_picked, names.toList());
   }
 
+  /// How many of [games] others may see.
+  int get pickedCount {
+    final names = _pickedNames;
+    return _all.where((game) => names.contains(game.name)).length;
+  }
+
+  /// Picks every game known now, or none at all. Games found later still start off.
+  void setAllPicked({required bool arePicked}) => _saveList(
+    _picked,
+    arePicked
+        ? {..._pickedNames, for (final game in _all) game.name}.toList()
+        : const [],
+  );
+
   /// Counts the program at [path] as a game from now on, and picks it.
   void add(String name, String path) {
     for (final game in added) {
