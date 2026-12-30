@@ -30,6 +30,7 @@ game someone plays are built already.
 | [#494](https://github.com/Sinoffate/null9/issues/494) Copying private messages to a new device | `network-engineer` | [#482](https://github.com/Sinoffate/null9/issues/482) | The same as [#482](https://github.com/Sinoffate/null9/issues/482) |
 | [#496](https://github.com/Sinoffate/null9/issues/496) A locked backup of private messages | `software-engineer`, `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#482](https://github.com/Sinoffate/null9/issues/482) | `server/`, `app/` |
 | [#484](https://github.com/Sinoffate/null9/issues/484) Calls from a direct message | `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#483](https://github.com/Sinoffate/null9/issues/483); [#473](https://github.com/Sinoffate/null9/issues/473) for pictures | `server/`, `app/lib/call/` |
+| [#529](https://github.com/Sinoffate/null9/issues/529) [Watching videos together](../watch-together.md) | `software-engineer` | Its design. In `app/lib/call/`, [#484](https://github.com/Sinoffate/null9/issues/484) goes first | `server/`, `app/lib/` |
 
 ## What can run at the same time
 

@@ -122,6 +122,8 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
   `security-engineer` first picks a way to fetch them that exposes neither the reader's
   address nor the server's private network
   ([#471](https://github.com/Sinoffate/null9/issues/471))
+- [Watching videos](watch-together.md) from YouTube and Plex together, in step
+  ([#529](https://github.com/Sinoffate/null9/issues/529)). The release does not wait for it
 
 **Done when:** the group no longer opens another app to message or see each other.
 

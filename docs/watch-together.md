@@ -24,13 +24,13 @@ never has the picture. It only keeps the moment, and each app follows it.
 | --- | --- | --- |
 | What plays it | YouTube's own player | A player in the app |
 | What a viewer needs | To agree to load YouTube | Their own Plex account with access to that Plex server |
-| What it can cost | Nothing | A paid pass may be needed away from the Plex server's home |
+| What it can cost | Nothing | Away from the Plex server's network, Plex asks for [a pass](https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/): the owner's covers everyone, or each viewer has one |
+| Whose upload it uses | YouTube's | The Plex server's, once for each viewer |
 | Who else learns of it | YouTube sees each viewer's internet address | Plex and the owner of the Plex server see each viewer |
 
 The project owner chose this for Plex on 30 December 2026, over one person playing the film for
 everyone as an encrypted share. That way needs no Plex accounts, but is only as sharp as a share
-and uses that person's upload. Since September 2026, Plex is reported to ask for a paid pass when
-another app plays from outside the home.
+and uses that person's upload.
 
 **The Null9 server could also fetch and send the video.** It would need someone's Plex sign-in,
 could see what is watched, and would do heavy work that one ordinary machine may not manage.
@@ -94,12 +94,29 @@ server's time at which that was true, and a number that grows with each change.
   that Plex server. They still have the page and the chat. Null9 never asks Plex to share a
   library.
 - The person who starts a video picks it from the Plex servers that they can use.
+- **A host can name the group's Plex server** in the Null9 server's settings, by picking it from
+  their own. The Null9 server keeps only its id and name. Then its films come first when someone
+  starts a video, and people without access read whom to ask. Everything works without this too.
 - **A program of its own opens the video,** without any key of a call and without the token, as
   with [streams that people watch](decisions/0011-own-build-of-the-media-library.md). A harmful
   file then can't reach them.
 - Each viewer picks subtitles, the language of the sound and the quality for themselves.
 - **The title of the film is never filled in without asking,** because the server and everyone
   who can see the channel can read the title.
+
+### When both servers are on one machine
+
+It makes no difference to how this works. The Null9 server does not contact Plex, also not on
+the same machine. We looked at linking them more closely:
+
+- **The Null9 server signs in to Plex and passes films on.** Viewers would need no Plex account.
+  But whoever broke into the Null9 server would get the owner's Plex too. Everyone would look like
+  the owner on their home network, which goes around Plex's accounts and its pass.
+- **The Null9 server gives people access to the library.** It would need the owner's sign-in as
+  well, to save them a few clicks in Plex that they make once for each person.
+
+Films go from Plex to each viewer, so Plex must be reachable from outside, as it is for Plex's
+own apps.
 
 ## What this does not hide
 
@@ -109,6 +126,12 @@ server's time at which that was true, and a number that grows with each change.
 - YouTube can tell that several addresses watch the same video at the same moment. So can Plex
   and the owner of the Plex server.
 
+## Private calls and messages
+
+Watching together is only in voice channels at first. It needs no call, and never goes over the
+connection of one. In a private conversation the server would learn what two people watch, so
+that needs a design of its own.
+
 ## Not decided yet
 
 - **What shows YouTube's page on each system.** Windows and Android bring a web view. Linux has
@@ -116,7 +139,8 @@ server's time at which that was true, and a number that grows with each change.
   nothing does, Linux gets a button that opens the video in the browser at the right moment.
 - **What decodes films.** A library for it needs a licence check, also for the patents on some
   kinds of video. Asking Plex for a kind that the app can already play may avoid that.
-- **Plex's terms.** Someone has to read them before this part is built.
+- **Plex's terms.** Someone has to read them before this part is built. Its page about the pass
+  names only Plex's own apps. News articles say that other apps need it too, since September 2026.
 
 ## In which order it is built
 
