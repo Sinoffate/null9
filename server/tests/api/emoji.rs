@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// The outline of a still emoji with this much in it.
-fn image(size: usize) -> Vec<u8> {
+pub fn image(size: usize) -> Vec<u8> {
     let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
     let header = [0, 0, 0, 128, 0, 0, 0, 128, 8, 6, 0, 0, 0];
     for (kind, data) in [(b"IHDR", &header[..]), (b"IDAT", &vec![7; size]), (b"IEND", b"")] {
@@ -23,7 +23,7 @@ fn image(size: usize) -> Vec<u8> {
     file
 }
 
-async fn send(who: &Client, server: &str, name: &str, image: &[u8]) -> Reply {
+pub async fn send(who: &Client, server: &str, name: &str, image: &[u8]) -> Reply {
     let body = json!({ "name": name, "image": BASE64_STANDARD.encode(image) });
     who.post(&format!("/servers/{server}/emoji"), body).await
 }
@@ -61,7 +61,10 @@ async fn someone_adds_renames_and_removes_one_and_others_hear_of_it(db: PgPool) 
     let bob = server.join(&ann, &id, "bob").await;
     let cat = server.join(&ann, &id, "cat").await;
     let eve = server.admin("eve").await;
-    ann.give_role(&id, &bob, json!(["manage_emoji"])).await;
+    // Older apps know only the permission that this one was split off from.
+    let role = ann.give_role(&id, &bob, json!(["manage_server"])).await;
+    let only = json!({ "permissions": ["manage_emoji"], "knows_parts": true });
+    ann.patch(&format!("/servers/{id}/roles/{role}"), only).await.ok(200);
     let mut live = cat.live(json!({})).await;
     live.next_of("ready").await;
     let all = format!("/servers/{id}/emoji");
