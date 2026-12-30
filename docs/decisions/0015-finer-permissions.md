@@ -1,0 +1,108 @@
+# 0015: Add TeamSpeak's level of control with named settings
+
+**Status:** Accepted by the project owner, 2026-12-30. The security review can still change
+the points under "For the security review". This adds to
+[0004](0004-permissions-from-ranked-roles.md) and replaces nothing in it.
+
+## Context
+
+The project owner wants control as fine as TeamSpeak's. Its server 3.13.9 knows about 250
+permissions. It has power numbers, limits, groups that count in one channel, ways to take
+something away, and a separate setting for who may hand a permission out. Null9 has 22
+permissions and one order of ranks. How permissions are stored and combined is hard to
+change once servers rely on it.
+
+## Options
+
+| Option | Gains | Costs |
+| --- | --- | --- |
+| Named settings on top of ranked roles | The same kinds of control, in words, and today's roles keep working | The most design work |
+| TeamSpeak's numbers | Familiar to people who run TeamSpeak | Replaces 0004, and its own users find it confusing |
+| Only more permissions | Quickest | No limits, channel roles or protection |
+
+## Decision
+
+Named settings, in five parts.
+
+### 1. Smaller permissions
+
+22 become 45. The broad ones keep their name and lose these parts:
+
+| Today | Becomes separate |
+| --- | --- |
+| `manage_channels` | Make channels, delete channels, arrange channels with groups and spacers, change the voice quality |
+| `manage_roles` | Give and take roles, change the permissions of a channel, see why someone can do something |
+| `manage_server` | Limits for sharing and viewers, the recording switch, the away channel, everyone's invites |
+| `ban_members` | See the bans, undo bans |
+| `move_members` | Take people out of a call, join a full channel |
+| `mute_members` | Turn off someone's join sound |
+| `share_screen` | Stream without joining the call, send the sound of a share |
+| `manage_messages` | Remove reactions, remove themes |
+| `attach_files` | Share themes |
+| Allowed for everyone | Record calls, use a join sound |
+
+The sound of a share still needs `speak` too, or it would be a way around a mute.
+
+### 2. Limits
+
+A role can set the longest timeout and ban its people may give, their largest file and
+total file space, temporary channels at once, uses and lifetime of invites, and the size,
+frame rate and speed of a screen share. Only roles that set a limit count, and the most
+generous of them wins. The server's own limit still holds. Nobody can set a limit above
+their own. Apps apply the one for screen shares, because the server can't look inside
+encrypted video.
+
+### 3. Always and never
+
+A role says allow, not set, never or always for each permission. Never wins over
+everything that allows, also over always. With always, no channel can deny it, and only
+administrators can set it. Neither changes what the owner and administrators can do.
+
+### 4. Roles in one channel or group
+
+A person can hold any role in one place only. There is still one list of roles, so a
+channel role has its place in the same order as the others. The steps are now:
+
+1. everything the person's roles allow
+2. the override for everyone
+3. the overrides for the person's other roles, where an allow beats a deny
+4. what a role held in this place allows
+5. the override for the person
+
+Then always and never, and last what can only take away: a timeout, a mute and a removal.
+A role held in a place gives only what can be set for a channel. A channel that follows
+its group also uses the roles held in that group.
+
+### 5. Who can act on whom, and who can hand it out
+
+- A role can say who may kick or ban, time out, mute, move or whisper to its people. This
+  only makes the rank rule stricter.
+- For each permission of a role, giving it to others is separate from having it.
+- A role can name other roles that may give it.
+
+## What follows
+
+- Nobody's access changes with an update. Whoever was allowed or denied a broad permission
+  gets the same for all its parts, in roles and in overrides.
+- An older app sends only the broad names. The server has to read those as all their parts,
+  or taking one away would leave its parts behind.
+- Permissions stay one 64-bit number, which has room for 63.
+- Each new setting comes with its answer in "why can they do this?", the preview, the trial
+  run and the log.
+
+## For the security review
+
+- **Rank in a place.** A person ranks there by the highest role they hold there or in the
+  server. It counts only for actions in that place, and moving someone needs it in both
+  channels. A Channel Admin placed below the staff roles can then never act on staff.
+- **Giving a role without holding all it allows.** Today nobody can. Only someone who could
+  give the role themselves may name others. Those can't give it to themselves, and the role
+  can't hold `administrator` or any permission to change or give roles.
+- **Always on `view_channel`** opens every private channel to the role.
+
+## Sources
+
+- TeamSpeak's `permissiondoc.txt` and default groups, in its
+  [server image](https://hub.docker.com/_/teamspeak), version 3.13.9
+- [TeamSpeak users on its permissions](https://community.teamspeak.com/t/why-are-permissions-so-unnecessary-confusing-how-does-the-system-work/63916)
+- [Grant, skip and negate](https://community.teamspeak.com/t/grant-skip-negate/40863)
