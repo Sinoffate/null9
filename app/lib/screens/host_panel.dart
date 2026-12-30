@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/host_info.dart';
 import '../message_body/message_body.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 
 /// What a server says about whoever runs it, as plain text: it is all in their words.
@@ -52,6 +53,8 @@ class HostPanel extends StatelessWidget {
       ];
     }
     final contact = info.contact;
+    final isHidden = StreamerScope.hidesDetails(context);
+    const hidden = 'hidden by streamer mode';
     final age = info.youngestAge;
     return [
       const Text('This server says:'),
@@ -60,14 +63,14 @@ class HostPanel extends StatelessWidget {
         const Text('Contact: not given')
       else
         _Line(
-          text: 'Contact: $contact',
+          text: 'Contact: ${isHidden ? hidden : contact}',
           button: 'Copy',
           label: 'Copy the contact',
           onPressed: () => _copy(context, contact),
         ),
       if (info.privacy case final address?)
         _Line(
-          text: 'Privacy notice: $address',
+          text: 'Privacy notice: ${isHidden ? hidden : address}',
           button: 'Open',
           label: 'Open the privacy notice',
           onPressed: () => _open(context, address),
@@ -117,7 +120,9 @@ class HostPanel extends StatelessWidget {
             children: [
               if (joining case final address?)
                 Text(
-                  'You are joining $address',
+                  StreamerScope.hidesDetails(context)
+                      ? 'You are joining a server'
+                      : 'You are joining $address',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ..._lines(context),

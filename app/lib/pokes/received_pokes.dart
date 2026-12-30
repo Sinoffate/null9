@@ -25,7 +25,18 @@ class ReceivedPokes extends ChangeNotifier {
   /// By person, with whoever poked last at the end.
   final Map<String, PokesFrom> _people = {};
 
-  List<PokesFrom> get people => [..._people.values];
+  /// Who poked this person, or nobody while the pokes are held back.
+  List<PokesFrom> get people => _isHeldBack ? const [] : [..._people.values];
+
+  bool _isHeldBack = false;
+  bool get isHeldBack => _isHeldBack;
+
+  /// Keeps the pokes off the screen until this is false again.
+  set isHeldBack(bool isHeldBack) {
+    if (isHeldBack == _isHeldBack) return;
+    _isHeldBack = isHeldBack;
+    notifyListeners();
+  }
 
   void add(LivePoke poke) {
     final from = _people.remove(poke.userId);
