@@ -41,7 +41,9 @@ permission to reuse it beyond what GitHub's terms allow.
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
 | How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
+| How the photo wall, quotes, badges, celebrations and stats look | [Screens for memories](docs/design/memories-screens.md) |
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
+| How game servers and "New on Plex" look | [Screens for the home server](docs/design/home-server-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |

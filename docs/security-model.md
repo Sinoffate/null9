@@ -139,6 +139,20 @@ everyone. That is why there is only one narrow kind.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
 
+## Name effects, frames and banners
+
+- **Effects and frames are words from a fixed list,** and the app has the drawings. The server
+  refuses any other word, so nobody can send a color or a drawing of their own. None on the list
+  may look like a warning, a sign for encryption or a moderator.
+- **A banner is a picture from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who share a server with someone can load their banner. A moderator can turn it off on
+  their server, and that holds for the next one too.
+- Like a picture, none of this proves who someone is. The screens that compare codes have to leave
+  it out.
+- Deleting the account deletes all of it.
+
 ## Emoji of a server
 
 Everyone who reads a channel loads the emoji in it, so they follow the rules for profile

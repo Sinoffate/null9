@@ -19,6 +19,7 @@ before opening a server to the public.
 | --- | --- |
 | Username, display name and a hash of the password | The account is [deleted](self-hosting.md#delete-an-account) |
 | What they write about themselves, and their profile picture. Both are optional, and only people who share a server with them can see them | They change or remove it, or the account is deleted |
+| The effect for their name, the frame around their picture and the banner on their profile, which can be a picture they chose. All are optional, and only people who share a server with them can see them | They change or remove them, or the account is deleted |
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
