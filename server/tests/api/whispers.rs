@@ -433,7 +433,32 @@ async fn people_choose_whose_whispers_they_hear(db: PgPool) {
     bob.put("/me/whispers", json!({ "on": true })).await.ok(204);
     assert_eq!(bob.get("/me/whispers").await.ok(200), start);
     bob.put(&format!("/me/whispers/blocked/{}", bob.id), Value::Null).await.ok(400);
-    bob.put(&format!("/me/whispers/blocked/{}", Uuid::new_v4()), Value::Null).await.ok(404);
+    // An answer of its own for an id that is not in use would tell someone who is blocked
+    // whether an account is still there.
+    bob.put(&format!("/me/whispers/blocked/{}", Uuid::new_v4()), Value::Null).await.ok(204);
+    assert_eq!(bob.get("/me/whispers").await.ok(200), start);
+}
+
+/// The same list for whispers and everything else, at an old and a new address.
+#[sqlx::test]
+async fn there_is_one_list_of_blocked_people(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let list = async || bob.get("/me/blocks").await.ok(200)["blocked"].clone();
+    assert_eq!(list().await, json!([]));
+    let (old, new) = (format!("/me/whispers/blocked/{}", ann.id), format!("/me/blocks/{}", ann.id));
+    for (block, unblock) in [(&old, &new), (&new, &old)] {
+        bob.put(block, Value::Null).await.ok(204);
+        assert_eq!(list().await, json!([ann.id]));
+        assert_eq!(bob.get("/me/whispers").await.ok(200)["blocked"], json!([ann.id]));
+        bob.delete(unblock).await.ok(204);
+        assert_eq!(list().await, json!([]));
+    }
+    bob.put(&format!("/me/blocks/{}", bob.id), Value::Null).await.ok(400);
+    bob.put(&format!("/me/blocks/{}", Uuid::new_v4()), Value::Null).await.ok(204);
+    assert_eq!(list().await, json!([]));
 }
 
 #[sqlx::test]

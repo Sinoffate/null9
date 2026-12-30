@@ -49,6 +49,10 @@ def compose(*command):
     return run("docker", "compose", *command, cwd=DEPLOY)
 
 
+def database(*command):
+    return compose("exec", "-T", "database", "psql", "-U", "null9", "-qAt", "-v", "ON_ERROR_STOP=1", *command)
+
+
 def check(what, is_right, seen=""):
     if not is_right:
         sys.exit(f"FAIL: {what}. {seen}")
@@ -330,8 +334,12 @@ def main(work):
           int(saved[0].split()[1]) > 1000, [folder, *saved])
     refused("the same version is not installed twice", "nothing-newer")
 
-    # It ruins the database and never starts.
     postgres = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
+    # Private messages come back when an update is undone, but not from a backup.
+    query = "INSERT INTO direct_devices (session_id, user_id, device_key) SELECT id, user_id, 'kept' FROM sessions"
+    database("-c", query)
+
+    # It ruins the database and never starts.
     build(f"null9-server:{BAD}", f"FROM {postgres}\nLABEL org.opencontainers.image.version={BAD}\n"
           'ENTRYPOINT ["psql", "-h", "/run/postgresql", "-U", "null9", "-c", "DROP TABLE servers CASCADE"]\n')
     files = {name: (DEPLOY / name).read_bytes() for name in ("compose.yaml", "setup.sh", ".env")}
@@ -346,12 +354,18 @@ def main(work):
         check("the database, files and version are back", server.ask("GET", "/servers")[0]["name"] == "Kept" and
               server.ask("GET", "/version")["version"] == GOOD and "stranger" in (DEPLOY / "Caddyfile").read_text() and
               files == {name: (DEPLOY / name).read_bytes() for name in files})
+        devices = database("-c", "SELECT count(*) FROM direct_devices WHERE device_key = 'kept'")
+        check("private messages are back too", devices == "1", devices)
         keeps_override()
 
     is_back("a version that does not start is undone", update(server), "did-not-start")
     helper = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
     said = subprocess.run(["docker", "logs", helper], capture_output=True, text=True, check=True).stderr
     check("the helper's log says why", "DROP TABLE" in said, said)
+    listed = run("docker", "run", "--rm", "-v", f"{DEPLOY}/backups:/backups:ro", "--entrypoint", "pg_restore", postgres,
+                 "-l", f"/backups/before-{BAD}.backup")
+    check("a backup has no groups of private messages", "TABLE DATA public conversations " in listed and
+          "TABLE public direct_groups " in listed and "TABLE DATA public direct_" not in listed, listed)
     # As when the machine stops: while it starts the new version, and while it goes back.
     for moment, press_in in (("starting", server), ("going-back", None)):
         press(press_in)

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/channel_look.dart';
 import 'package:null9/theme/look.dart';
@@ -291,6 +292,57 @@ void main() {
     expect(find.text('netcode'), findsNothing);
     expect(label(tester, 'network'), 'network, text channel');
     expect((row(tester, 'network').leading! as ChannelIcon).emoji, '🦊');
+  });
+
+  testDesktop('text channels are muted one by one, or all at once', (
+    tester,
+  ) async {
+    const less = {'view_channel', 'send_messages'};
+    it.api.serverList = [
+      _server(
+        channels: _usual(held: less),
+        held: less,
+      ),
+    ];
+    it.api.notifications = const NotificationSettings(
+      mutes: (servers: {}, channels: {}),
+    );
+    await it.open(tester);
+    Future<void> choose(String where, String what) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ChannelList),
+          matching: find.text(where),
+        ),
+        buttons: 2,
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text(what));
+    }
+
+    const muted = 'notifications muted';
+    expect(menu(tester, 'den').join(), isNot(contains('ute')));
+    await choose('roadmap', 'Mute notifications');
+    expect(it.api.log, contains('mute roadmap true'));
+    expect(label(tester, 'roadmap'), contains(muted));
+    expect(label(tester, 'netcode'), isNot(contains(muted)));
+    expect(menu(tester, 'netcode'), contains('Mute notifications of netcode'));
+
+    // Someone who may change nothing gets this too.
+    await choose('Text', 'Mute all text channels');
+    expect(it.api.log, contains('mute s1 true'));
+    expect(label(tester, 'netcode'), contains(muted));
+    expect(label(tester, 'den'), isNot(contains(muted)));
+    await choose('netcode', 'Unmute all text channels');
+    expect(label(tester, 'netcode'), isNot(contains(muted)));
+    expect(label(tester, 'roadmap'), contains(muted));
+    await choose('roadmap', 'Unmute notifications');
+    expect(label(tester, 'roadmap'), isNot(contains(muted)));
+  });
+
+  testDesktop('an older server offers no mutes', (tester) async {
+    await it.open(tester);
+    expect(menu(tester, 'netcode').join(), isNot(contains('ute ')));
   });
 
   testDesktop('a channel can still be renamed in its place', (tester) async {
