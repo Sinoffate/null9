@@ -64,6 +64,7 @@ mod reactions;
 mod roles;
 mod security_keys;
 mod servers;
+mod settings;
 pub mod setup;
 mod sound;
 mod spacers;
@@ -247,6 +248,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/settings", get(settings::get).patch(settings::change))
         .route("/me/friends", get(friends::list))
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))

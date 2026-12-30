@@ -82,6 +82,8 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person changed something in the app that is the same on all of their devices.
+    SettingsChanged,
 }
 
 #[derive(Clone, Copy)]

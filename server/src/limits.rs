@@ -61,6 +61,7 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    settings: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
@@ -102,6 +103,7 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            settings: Bucket::new(30.0, 0.5),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
@@ -192,6 +194,11 @@ impl Limits {
 
     pub fn theme(&self, user: Uuid) -> Result<()> {
         self.themes.take(user)
+    }
+
+    /// All of the person's devices load their settings again.
+    pub fn settings(&self, user: Uuid) -> Result<()> {
+        self.settings.take(user)
     }
 
     pub fn request(&self, user: Uuid) -> Result<()> {
