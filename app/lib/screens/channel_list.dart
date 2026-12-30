@@ -1520,17 +1520,21 @@ class _Badge extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: palette.accent,
         borderRadius: BorderRadius.circular(11),
       ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        style: TextStyle(
-          color: palette.onAccent,
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
+      // An alignment of the container would make it as wide as it may be.
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          count > 99 ? '99+' : '$count',
+          style: TextStyle(
+            color: palette.onAccent,
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
     );

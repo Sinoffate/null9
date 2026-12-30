@@ -319,4 +319,59 @@ void main() {
     expect(row(tester, 'den').colour, Palette.of(look).listMuted);
     expect(row(tester, 'den').colour, isNot(before));
   });
+
+  for (final (count, text, most) in [
+    (2, 1.0, 25),
+    (120, 1.0, 51),
+    (120, 2.0, 90),
+  ]) {
+    testDesktop(
+      'The number of $count mentions is only as wide as it has to be, '
+      'text $text',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        it.api.serverList = [
+          ServerDetails(
+            id: 's1',
+            name: 'nullHybrid',
+            seq: 100,
+            ownerId: 'x',
+            permissions: all,
+            roles: roles,
+            mentionedThreads: count,
+            unreadThreads: count,
+            channels: [
+              Channel(
+                id: 'netcode',
+                name: 'netcode',
+                kind: ChannelKind.text,
+                permissions: all,
+                unread: count,
+                mentions: count,
+              ),
+            ],
+          ),
+        ];
+        await it.open(tester);
+        final badges = find.ancestor(
+          of: find.descendant(
+            of: find.byType(ChannelList),
+            matching: find.text(count > 99 ? '99+' : '$count'),
+          ),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container &&
+                widget.constraints ==
+                    const BoxConstraints(minWidth: 22, minHeight: 22),
+          ),
+        );
+        // On the channel and on the threads. Letters in tests are as wide as high.
+        expect(badges, findsNWidgets(2));
+        for (final badge in badges.evaluate()) {
+          expect(badge.size!.width, inInclusiveRange(22, most));
+        }
+      },
+    );
+  }
 }

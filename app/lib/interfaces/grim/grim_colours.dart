@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 
 import '../../state/settings.dart';
+import '../../theme/lettering.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
+import '../page_look.dart';
 import '../scene_fonts.dart';
 
 /// The colours of the Grim Engine. They don't come from the person's theme, because the rust is
@@ -83,6 +85,24 @@ abstract final class GrimColours {
     text: Color(0xFF1A1A1A),
     accent: Color(0xFF553A00),
     corners: Corners.square,
+  );
+
+  /// The app's own pages.
+  static final pages = PageLook(
+    look: (_) => const Look(
+      name: 'Engine pages',
+      list: soot,
+      background: iron,
+      text: bone,
+      accent: gold,
+      corners: Corners.square,
+      scene: Scene.embers,
+      sceneColour: blood,
+    ),
+    lettering: Lettering(
+      title: GrimFonts.titleStyle(24),
+      label: GrimFonts.textStyle(16),
+    ),
   );
 }
 

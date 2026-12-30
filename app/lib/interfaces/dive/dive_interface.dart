@@ -33,6 +33,8 @@ final diveInterface = AppInterface(
     call: (_) => DiveLook.hull,
     page: (_) => DiveLook.letter,
   ),
+  pages: DiveLook.pages.of,
+  fonts: const [SceneFont.baloo2],
 );
 
 Widget _withFont(Widget child) =>

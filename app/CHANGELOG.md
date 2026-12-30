@@ -254,6 +254,8 @@ The first version of the app, for testing calls between a few people.
   brings you back.
 - Another interface, the edge bar: a narrow bar at the edge of the screen, above other windows,
   with who is in the call and the call buttons. Not under Wayland.
+- The settings, search, streams and every menu and window now match the interface you chose,
+  with its colors, headings and backdrop.
 
 ### For people who run a server
 

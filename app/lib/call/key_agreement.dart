@@ -368,6 +368,8 @@ class KeyAgreement {
         identity: group.mediaKey(sender: identity),
       for (final CallMember(:identity) in members)
         soundKeyOf(identity): group.soundKey(sender: identity),
+      for (final CallMember(:identity) in members)
+        cameraKeyOf(identity): group.cameraKey(sender: identity),
     });
     _phase = KeyPhase.ready;
     reason = null;
