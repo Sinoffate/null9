@@ -73,6 +73,11 @@ flutter:
     - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
+    # Fonts of single interfaces, which the app reads only when one is shown.
+    - fonts/Limelight.ttf
+    - fonts/OFL-Limelight.txt
+    - fonts/JosefinSans.ttf
+    - fonts/OFL-JosefinSans.txt
 
   fonts:
     - family: Atkinson Hyperlegible Next

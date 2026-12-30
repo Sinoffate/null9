@@ -1,0 +1,274 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../recording/recording_parts.dart';
+import '../screens/caller_menu.dart';
+import '../screens/caller_sign.dart';
+import '../screens/closed_sign.dart';
+import '../screens/person_in_call.dart';
+import '../screens/trust_sign.dart';
+import '../state/closed.dart';
+import '../theme/palette.dart';
+import 'interface_host.dart';
+
+/// Someone in a voice channel, as far as this device knows: the same as their row in the
+/// list of channels.
+class SceneCaller {
+  SceneCaller._(InterfaceHost host, this.channel, this.id, Caller caller)
+    : name = host.session.nameOf(id),
+      isMe = id == host.session.account.id,
+      isInMyCall = channel.id == host.session.callChannel?.id,
+      isTalking = host.session.isTalkingIn(channel.id, id),
+      closed = host.session.closedIn(channel.id, id),
+      isMutedByModerator = caller.isMuted,
+      isRecording =
+          caller.isRecording ||
+          channel.id == host.session.callChannel?.id &&
+              host.recordings.isRecording(id),
+      isPriority = caller.isPriority,
+      isSharing = caller.isSharing,
+      volume = host.volumes.of(id),
+      sign = callerSignOf(host.session, channel, id),
+      _devices = channel.id != host.session.callChannel?.id
+          ? const []
+          : [
+              for (final person in host.session.calls.state.value.people)
+                if (person.userId == id)
+                  PersonInCall(
+                    session: host.session,
+                    channel: channel,
+                    person: person,
+                    state: host.session.calls.state.value,
+                    priority: host.priority,
+                    recordings: host.recordings,
+                  ),
+            ];
+
+  final Channel channel;
+  final String id;
+  final String name;
+  final bool isMe;
+
+  /// Whether this device can hear them.
+  final bool isInMyCall;
+  final bool isTalking;
+  final Closed closed;
+  final bool isMutedByModerator;
+  final bool isRecording;
+  final bool isPriority;
+  final bool isSharing;
+
+  /// How loud they are for this person alone. 1 is normal.
+  final double volume;
+
+  /// What is known about their encryption and device, where that matters.
+  final CallerSign? sign;
+
+  /// Whether something about them must never be out of sight.
+  bool get mustShow =>
+      isRecording || (sign != null && sign!.words != 'Connecting');
+
+  /// Their devices in this person's own call. The page of the call says the same of them.
+  final List<PersonInCall> _devices;
+
+  /// Everything about them, for a screen reader and whoever points at them.
+  String get inWords => [
+    isMe ? '$name (you)' : name,
+    if (isRecording) 'Recording this call',
+    if (isPriority) 'Priority speaker',
+    if (isSharing) 'Sharing a screen',
+    if (_devices.isNotEmpty) ...{
+      for (final device in _devices) ...[
+        if (device.isBlocked) soundBlocked,
+        if (device.about.isNotEmpty) device.about,
+      ],
+    } else ...[
+      if (isTalking) 'Talking',
+      ?sign?.words,
+      if (closed == Closed.everything) 'Deafened',
+      if (isMutedByModerator)
+        'Muted by a moderator'
+      else if (closed == Closed.microphone)
+        'Muted',
+    ],
+  ].join('. ');
+}
+
+/// Everyone in the call in [channel], by name, and this person last.
+List<SceneCaller> sceneCallers(InterfaceHost host, Channel channel) =>
+    [
+      for (final MapEntry(key: id, value: caller)
+          in host.session.callers(channel.id).entries)
+        SceneCaller._(host, channel, id, caller),
+    ]..sort((a, b) {
+      if (a.isMe != b.isMe) return a.isMe ? 1 : -1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+/// Picks who gets a place where there is not room for everyone.
+///
+/// Whoever talks gets one, and keeps it until someone else needs it, so that nobody jumps
+/// around. Whoever records or has a warning always has one, and so has this person.
+class Places {
+  /// When each person last talked, as a count of the looks at them.
+  final _talked = <String, int>{};
+  Set<String> _seated = {};
+  int _looks = 0;
+
+  List<SceneCaller> pick(List<SceneCaller> all, int room) {
+    _looks++;
+    for (final one in all) {
+      if (one.isTalking) _talked[one.id] = _looks;
+    }
+    if (all.length <= room) {
+      _seated = {for (final one in all) one.id};
+      return all;
+    }
+    int rank(SceneCaller one) => one.mustShow
+        ? 3
+        : one.isMe
+        ? 2
+        : one.isTalking
+        ? 1
+        : 0;
+    final byNeed = [...all]
+      ..sort((a, b) {
+        if (rank(a) != rank(b)) return rank(b) - rank(a);
+        final spoke = (_talked[b.id] ?? 0) - (_talked[a.id] ?? 0);
+        if (spoke != 0) return spoke;
+        final isA = _seated.contains(a.id), isB = _seated.contains(b.id);
+        if (isA != isB) return isA ? -1 : 1;
+        return all.indexOf(a) - all.indexOf(b);
+      });
+    _seated = {for (final one in byNeed.take(room)) one.id};
+    return [
+      for (final one in all)
+        if (_seated.contains(one.id)) one,
+    ];
+  }
+}
+
+/// The app's usual signs about someone: a warning, recording, muted and deafened.
+class CallerSigns extends StatelessWidget {
+  const CallerSigns(this.caller, {super.key});
+
+  final SceneCaller caller;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final signs = [
+      if (caller.sign case (:final trust, :final isBlocked, :final words)?
+          when isBlocked || trust != null)
+        Tooltip(
+          message: words,
+          excludeFromSemantics: true,
+          child: isBlocked || trust == null
+              ? Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: palette.listDanger,
+                )
+              : TrustIcon(trust, place: SignPlace.list, size: 16),
+        ),
+      if (caller.isRecording)
+        Tooltip(
+          message: 'Recording',
+          excludeFromSemantics: true,
+          child: Icon(recordingIcon, size: 16, color: palette.listDanger),
+        ),
+      ...closedSigns(
+        caller.closed,
+        isMutedByModerator: caller.isMutedByModerator,
+        colour: palette.listText,
+        moderatorColour: palette.listDanger,
+      ),
+    ];
+    if (signs.isEmpty) return const SizedBox.shrink();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.list,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: signs),
+      ),
+    );
+  }
+}
+
+/// Sound waves in a circle beside whoever talks, so that it takes no eye for colours.
+class TalkingSign extends StatelessWidget {
+  const TalkingSign({
+    super.key,
+    required this.colour,
+    required this.ink,
+    this.size = 34,
+  });
+
+  final Color colour;
+  final Color ink;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: colour, shape: BoxShape.circle),
+    child: Icon(Icons.graphic_eq, size: size * 0.62, color: ink),
+  );
+}
+
+/// The picture of someone, which opens the usual menu about them with a click, a right
+/// click or a key. This person's own has no menu, as everywhere.
+class CallerFigure extends StatelessWidget {
+  const CallerFigure({
+    super.key,
+    required this.host,
+    required this.caller,
+    required this.child,
+  });
+
+  final InterfaceHost host;
+  final SceneCaller caller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (caller.isMe) {
+      return Semantics(
+        container: true,
+        label: caller.inWords,
+        excludeSemantics: true,
+        child: Tooltip(message: caller.inWords, child: child),
+      );
+    }
+    return CallerMenu(
+      session: host.session,
+      userId: caller.id,
+      channel: caller.channel,
+      volumes: host.volumes,
+      child: Builder(
+        builder: (context) {
+          final open = MenuController.maybeOf(context)?.open;
+          return Semantics(
+            container: true,
+            button: true,
+            label: caller.inWords,
+            onTap: open,
+            excludeSemantics: true,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: open,
+                child: Tooltip(message: caller.inWords, child: child),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

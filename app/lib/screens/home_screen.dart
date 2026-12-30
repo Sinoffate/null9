@@ -597,6 +597,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isPhone = false,
     bool isCallOpen = true,
     bool isStreamOpen = false,
+    bool hasButtons = true,
   }) => CallBar(
     session: _session,
     settings: widget.settings,
@@ -610,6 +611,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     isPhone: isPhone,
     isCallOpen: isCallOpen,
     isStreamOpen: isStreamOpen,
+    hasButtons: hasButtons,
   );
 
   Future<void> _openMessage(Message message) async {
@@ -830,6 +832,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isPhone = false,
     VoidCallback? onClose,
     List<Widget> actions = const [],
+    bool hasTopic = true,
   }) {
     final session = _session;
     return Column(
@@ -837,7 +840,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         _Header(
           title: channel.name,
-          detail: channel.topic,
+          detail: hasTopic ? channel.topic : '',
           onBack: isPhone ? _back : null,
           onClose: onClose,
           closeTooltip: 'Close ${channel.name}',
@@ -1235,8 +1238,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       page: () => _paneView(isPhone: false),
       isThreadBeside: _session.hasRoomForThread,
       thread: () => _threadView(isPhone: false),
-      channelPart: (channel, {onClose}) =>
-          _channelPart(_session.server!, channel, onClose: onClose),
+      channelPart: (channel, {onClose, hasTopic = true}) => _channelPart(
+        _session.server!,
+        channel,
+        onClose: onClose,
+        hasTopic: hasTopic,
+      ),
       callBar: _callBar,
     );
     return Column(

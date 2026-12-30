@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/screens/look_page.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/theme/look.dart';
@@ -31,7 +32,21 @@ void main() {
     await it.open(tester, size: size);
     await tapOn(tester, find.byTooltip('Null9 settings'));
     await tapOn(tester, find.text('Look'));
-    await tapOn(tester, find.text('Themes on nullHybrid'));
+    final themes = find.text('Themes on nullHybrid');
+    // Further down than what is made at first on a small screen.
+    if (themes.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(
+        themes,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(LookPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+    }
+    await tapOn(tester, themes);
   }
 
   final lava = Look.readyMade[2].copyWith(name: 'Lava');
