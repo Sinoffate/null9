@@ -81,6 +81,9 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
     final call = host.session.callChannel;
     // A small window needs the height for the people.
     final isLow = box.maxHeight < 560;
+    // Then the fires far away stand on the hills behind the big one.
+    final isTall =
+        box.maxHeight > 640 * max(1, MediaQuery.textScalerOf(context).scale(1));
     // Many warnings about the call can take the room of the fires far away.
     final isTiny =
         box.maxHeight < 420 * max(1, MediaQuery.textScalerOf(context).scale(1));
@@ -90,11 +93,9 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
         ColoredBox(
           color: CampfireLook.skyTop,
           child: IgnorePointer(
-            child: Padding(
-              // So that the fire of the picture is where the fire is.
-              padding: EdgeInsets.only(right: letter),
-              child: RepaintBoundary(
-                child: CustomPaint(painter: NightPainter(isLit: call != null)),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: NightPainter(isLit: call != null, beside: letter),
               ),
             ),
           ),
@@ -105,8 +106,18 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _branch(context, isLow: isLow),
-              _FarFires(host: host, isTiny: isTiny),
-              Expanded(child: _circle(call)),
+              if (isTall) ...[
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _FarFires(host: host, isTiny: false),
+                  ),
+                ),
+                SizedBox(height: box.maxHeight * 0.5, child: _circle(call)),
+              ] else ...[
+                _FarFires(host: host, isTiny: isTiny, scale: 0.7),
+                Expanded(child: _circle(call)),
+              ],
             ],
           ),
         ),
@@ -222,99 +233,102 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
         for (final caller in sceneCallers(host, call))
           if (!caller.isMe) caller,
     ];
-    return LayoutBuilder(
-      builder: (context, box) {
-        final fire = min(box.maxWidth * 0.26, box.maxHeight * 0.72);
-        final side = (box.maxWidth - fire) / 2;
-        // Three on each side, and more only behind them.
-        final front = (side / 112).floor().clamp(1, 3);
-        final hasBack = all.length > front * 2 && box.maxHeight > 360;
-        final back = hasBack ? (side / 96).floor().clamp(1, 5) : 0;
-        final room = (front + back) * 2;
-        final hasMore = all.length > room;
-        final shown = _places.pick(all, room);
-        final sitting = min(shown.length, front * 2);
-        final colours = coloursOf([
-          for (final caller in all) caller.id,
-        ], CampfireLook.cloaks.length);
-        Widget seats(
-          int from,
-          int to, {
-          required bool isLeft,
-          required int most,
-        }) => _Seats(
-          host: host,
-          most: most,
-          callers: shown.sublist(
-            min(from, shown.length),
-            min(to, shown.length),
-          ),
-          colours: colours,
-          isLeft: isLeft,
-        );
-        // Left and right fill up by turns.
-        final left = (sitting + 1) ~/ 2;
-        final behind = shown.length - sitting;
-        final behindLeft = sitting + (behind + 1) ~/ 2;
-        Widget half({required bool isLeft}) => SizedBox(
-          width: side,
-          child: Column(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final fire = min(box.maxWidth * 0.26, box.maxHeight * 0.72);
+          final side = (box.maxWidth - fire) / 2;
+          // Three on each side, and more only behind them.
+          final front = (side / 112).floor().clamp(1, 3);
+          final hasBack = all.length > front * 2 && box.maxHeight > 360;
+          final back = hasBack ? (side / 96).floor().clamp(1, 5) : 0;
+          final room = (front + back) * 2;
+          final hasMore = all.length > room;
+          final shown = _places.pick(all, room);
+          final sitting = min(shown.length, front * 2);
+          final colours = coloursOf([
+            for (final caller in all) caller.id,
+          ], CampfireLook.cloaks.length);
+          Widget seats(
+            int from,
+            int to, {
+            required bool isLeft,
+            required int most,
+          }) => _Seats(
+            host: host,
+            most: most,
+            callers: shown.sublist(
+              min(from, shown.length),
+              min(to, shown.length),
+            ),
+            colours: colours,
+            isLeft: isLeft,
+          );
+          // Left and right fill up by turns.
+          final left = (sitting + 1) ~/ 2;
+          final behind = shown.length - sitting;
+          final behindLeft = sitting + (behind + 1) ~/ 2;
+          Widget half({required bool isLeft}) => SizedBox(
+            width: side,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasBack)
+                  Expanded(
+                    flex: 2,
+                    child: isLeft
+                        ? seats(
+                            sitting,
+                            behindLeft,
+                            isLeft: true,
+                            most: behindLeft - sitting,
+                          )
+                        : seats(
+                            behindLeft,
+                            shown.length,
+                            isLeft: false,
+                            most: behindLeft - sitting,
+                          ),
+                  ),
+                Expanded(
+                  flex: 3,
+                  child: isLeft
+                      ? seats(0, left, isLeft: true, most: left)
+                      : seats(left, sitting, isLeft: false, most: left),
+                ),
+              ],
+            ),
+          );
+          final talkers = [
+            for (final (index, caller) in shown.indexed)
+              if (caller.isTalking)
+                index < left || index >= sitting && index < behindLeft,
+          ];
+          return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (hasBack)
-                Expanded(
-                  flex: 2,
-                  child: isLeft
-                      ? seats(
-                          sitting,
-                          behindLeft,
-                          isLeft: true,
-                          most: behindLeft - sitting,
-                        )
-                      : seats(
-                          behindLeft,
-                          shown.length,
-                          isLeft: false,
-                          most: behindLeft - sitting,
-                        ),
+              half(isLeft: true),
+              SizedBox(
+                width: fire,
+                child: _FirePlace(
+                  host: host,
+                  call: call,
+                  isAlone: all.isEmpty,
+                  more: hasMore ? all.length - shown.length : 0,
+                  // Straight with several, so that it says nothing wrong.
+                  lean: talkers.length != 1
+                      ? 0
+                      : talkers.single
+                      ? -1
+                      : 1,
                 ),
-              Expanded(
-                flex: 3,
-                child: isLeft
-                    ? seats(0, left, isLeft: true, most: left)
-                    : seats(left, sitting, isLeft: false, most: left),
               ),
+              half(isLeft: false),
             ],
-          ),
-        );
-        final talkers = [
-          for (final (index, caller) in shown.indexed)
-            if (caller.isTalking)
-              index < left || index >= sitting && index < behindLeft,
-        ];
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            half(isLeft: true),
-            SizedBox(
-              width: fire,
-              child: _FirePlace(
-                host: host,
-                call: call,
-                isAlone: all.isEmpty,
-                more: hasMore ? all.length - shown.length : 0,
-                // Straight with several, so that it says nothing wrong.
-                lean: talkers.length != 1
-                    ? 0
-                    : talkers.single
-                    ? -1
-                    : 1,
-              ),
-            ),
-            half(isLeft: false),
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
@@ -380,9 +394,12 @@ class _LanternOf extends StatelessWidget {
 
 /// The voice channels that this person is not in.
 class _FarFires extends StatelessWidget {
-  const _FarFires({required this.host, required this.isTiny});
+  const _FarFires({required this.host, required this.isTiny, this.scale = 1});
 
   final InterfaceHost host;
+
+  /// Of the fires, and not of the words.
+  final double scale;
 
   /// Whether there is only room for the menu.
   final bool isTiny;
@@ -413,14 +430,15 @@ class _FarFires extends StatelessWidget {
           final hasMore = all.length > min(_most, fits);
           final count = min(_most, hasMore ? max(1, fits - 1) : fits);
           return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            // All fires stand on one line.
+            crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               for (final room in _nearest(all, count))
                 SizedBox(
                   key: ValueKey(room.id),
                   width: width,
-                  child: _FarFireOf(host: host, room: room),
+                  child: _FarFireOf(host: host, room: room, scale: scale),
                 ),
               if (hasMore)
                 Flexible(
@@ -449,7 +467,13 @@ class _FarFires extends StatelessWidget {
 }
 
 class _FarFireOf extends StatelessWidget {
-  const _FarFireOf({required this.host, required this.room});
+  const _FarFireOf({
+    required this.host,
+    required this.room,
+    required this.scale,
+  });
+
+  final double scale;
 
   final InterfaceHost host;
   final Channel room;
@@ -460,7 +484,7 @@ class _FarFireOf extends StatelessWidget {
     final recorders = recordersInWords(host, room, callers);
     final door = RoomDoor.of(host, room);
     final isGold = door == RoomDoor.canJoin;
-    return Container(
+    final plate = Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       padding: const EdgeInsets.fromLTRB(10, 6, 8, 8),
       decoration: BoxDecoration(
@@ -470,39 +494,24 @@ class _FarFireOf extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Tooltip(
-                      message: room.name,
-                      excludeFromSemantics: true,
-                      child: Text(
-                        room.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: CampfireLook.title.copyWith(fontSize: 18),
-                      ),
-                    ),
-                    Tooltip(
-                      message: [for (final caller in callers) caller.inWords]
-                          .join('\n'),
-                      excludeFromSemantics: true,
-                      child: Text(
-                        callers.isEmpty
-                            ? 'No fire yet'
-                            : countInWords(host, room),
-                        maxLines: 1,
-                        style: CampfireLook.label.copyWith(fontSize: 15),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              ExcludeSemantics(child: FarFire(isLit: callers.isNotEmpty)),
-            ],
+          Tooltip(
+            message: room.name,
+            excludeFromSemantics: true,
+            child: Text(
+              room.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: CampfireLook.title.copyWith(fontSize: 18),
+            ),
+          ),
+          Tooltip(
+            message: [for (final caller in callers) caller.inWords].join('\n'),
+            excludeFromSemantics: true,
+            child: Text(
+              callers.isEmpty ? 'No fire yet' : countInWords(host, room),
+              maxLines: 1,
+              style: CampfireLook.label.copyWith(fontSize: 15),
+            ),
           ),
           if (recorders != null)
             Tooltip(
@@ -553,6 +562,18 @@ class _FarFireOf extends StatelessWidget {
           ),
         ],
       ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        plate,
+        Center(
+          child: ExcludeSemantics(
+            child: FarFire(isLit: callers.isNotEmpty, scale: scale),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -622,61 +643,64 @@ class _FirePlace extends StatelessWidget {
             .keys
             .any((id) => host.session.isTalkingIn(call.id, id));
     final isStill = MediaQuery.disableAnimationsOf(context);
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // The words come first where there is not room for both.
-          Flexible(
-            flex: 3,
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  const SizedBox(height: 8),
-                  _Plate(
-                    child: Column(
-                      children: [
-                        Text(
-                          call?.name ?? 'Out in the dark',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: CampfireLook.title.copyWith(fontSize: 19),
-                        ),
-                        if (call == null)
-                          const Text(
-                            'Walk over to a fire.',
-                            textAlign: TextAlign.center,
-                          )
-                        else if (isAlone)
-                          const Text(
-                            'Nobody else is here yet.',
-                            textAlign: TextAlign.center,
-                          ),
-                        if (recorders != null)
-                          Text(
-                            recorders,
-                            textAlign: TextAlign.center,
-                            style: CampfireLook.label.copyWith(fontSize: 14),
-                          ),
-                      ],
+    final words = Column(
+      children: [
+        _Plate(
+          child: Column(
+            children: [
+              Text(
+                call?.name ?? 'Out in the dark',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: CampfireLook.title.copyWith(fontSize: 19),
+              ),
+              if (call == null)
+                const Text('Walk over to a fire.', textAlign: TextAlign.center)
+              else if (isAlone)
+                const Text(
+                  'Nobody else is here yet.',
+                  textAlign: TextAlign.center,
+                ),
+              if (recorders != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 5,
+                  children: [
+                    const Icon(
+                      recordingIcon,
+                      size: 16,
+                      color: CampfireLook.gold,
                     ),
-                  ),
-                  if (more > 0)
-                    TextButton(
-                      onPressed: host.openCall,
+                    Flexible(
                       child: Text(
-                        'and $more more',
-                        style: CampfireLook.label.copyWith(fontSize: 16),
+                        recorders,
+                        style: CampfireLook.label.copyWith(fontSize: 14),
                       ),
                     ),
-                ],
-              ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        if (more > 0)
+          TextButton(
+            onPressed: host.openCall,
+            child: Text(
+              'and $more more',
+              style: CampfireLook.label.copyWith(fontSize: 16),
             ),
           ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          // The words come first where there is not room for both.
           if (box.maxHeight > 200)
             Expanded(
-              flex: 5,
               child: IgnorePointer(
                 child: ExcludeSemantics(
                   child: Align(
@@ -706,7 +730,15 @@ class _FirePlace extends StatelessWidget {
                 ),
               ),
             ),
-          const SizedBox(height: 12),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: box.maxHeight > 200
+                  ? box.maxHeight * 0.5
+                  : box.maxHeight - 6,
+            ),
+            child: SingleChildScrollView(child: words),
+          ),
+          const SizedBox(height: 6),
         ],
       ),
     );
@@ -754,34 +786,45 @@ class _Seats extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       if (callers.isEmpty) return const SizedBox.shrink();
-      final words = 30 * MediaQuery.textScalerOf(context).scale(1);
+      // Below the figures: the log they sit on, and their names.
+      final words = 42 * MediaQuery.textScalerOf(context).scale(1);
       final width = min(box.maxWidth / most, max(230.0, box.maxHeight * 0.4));
       final scale = min(
         (width - 6) / Camper.size.width,
         max(0.2, (box.maxHeight - words - 12) / Camper.size.height),
       );
-      return Row(
-        // Close to the fire.
-        mainAxisAlignment: isLeft
-            ? MainAxisAlignment.end
-            : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
+      return Stack(
+        alignment: Alignment.bottomCenter,
         children: [
-          for (final caller in callers)
-            SizedBox(
-              key: ValueKey(caller.id),
-              width: width,
-              child: CallerFigure(
-                host: host,
-                caller: caller,
-                child: _Sitting(
-                  caller,
-                  colour: colours[caller.id]!,
-                  isLeft: isLeft,
-                  scale: scale,
-                ),
-              ),
+          Positioned(
+            bottom: words - 14,
+            width: width * callers.length,
+            height: 26,
+            child: const IgnorePointer(
+              child: CustomPaint(painter: LogPainter()),
             ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final caller in callers)
+                SizedBox(
+                  key: ValueKey(caller.id),
+                  width: width,
+                  child: CallerFigure(
+                    host: host,
+                    caller: caller,
+                    child: _Sitting(
+                      caller,
+                      colour: colours[caller.id]!,
+                      isLeft: isLeft,
+                      scale: scale,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       );
     },
@@ -835,7 +878,7 @@ class _Sitting extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 3),
+        SizedBox(height: 15 * MediaQuery.textScalerOf(context).scale(1)),
         _Plate(
           child: Text(
             caller.volume == 1

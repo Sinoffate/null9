@@ -8,10 +8,13 @@ import 'campfire_look.dart';
 /// The hills, the trees and the ground, which are never made again unless the window
 /// changes.
 class NightPainter extends CustomPainter {
-  const NightPainter({required this.isLit});
+  const NightPainter({required this.isLit, required this.beside});
 
   /// Whether this person sits at the fire.
   final bool isLit;
+
+  /// How much of the right the letter covers. The fire is in the middle of the rest.
+  final double beside;
 
   static final _hills = [
     Shape.fill(
@@ -74,8 +77,8 @@ class NightPainter extends CustomPainter {
     canvas.restore();
     if (!isLit) return;
     final light = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * 0.84),
-      width: size.width * 0.97,
+      center: Offset((size.width - beside) / 2, size.height * 0.84),
+      width: (size.width - beside) * 1.05,
       height: size.height * 0.56,
     );
     canvas.drawOval(
@@ -94,7 +97,8 @@ class NightPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(NightPainter old) => old.isLit != isLit;
+  bool shouldRepaint(NightPainter old) =>
+      old.isLit != isLit || old.beside != beside;
 }
 
 /// Makes a round gradient as flat as [area].
@@ -206,7 +210,7 @@ class Camper extends StatelessWidget {
   static final _made = <(Color, bool, bool), List<Shape>>{};
 
   static String _round(double x, double y, double wide, double high) =>
-      'M${x - wide} ${y}A$wide $high 0 1 1 ${x + wide} ${y}'
+      'M${x - wide} ${y}A$wide $high 0 1 1 ${x + wide} $y'
       'A$wide $high 0 1 1 ${x - wide} ${y}Z';
 
   static List<Shape> _shapes(Color cloak, bool isTalking, bool isLeft) => [
@@ -247,11 +251,40 @@ class Camper extends StatelessWidget {
   }
 }
 
+/// The log that people sit on.
+class LogPainter extends CustomPainter {
+  const LogPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final round = Radius.circular(size.height / 2);
+    canvas
+      ..drawRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, round),
+        Paint()..color = const Color(0xFF5A3826),
+      )
+      ..drawCircle(
+        Offset(size.width - size.height / 2, size.height / 2),
+        size.height / 2,
+        Paint()..color = const Color(0xFF8A5A3A),
+      )
+      ..drawCircle(
+        Offset(size.width - size.height / 2, size.height / 2),
+        size.height / 4,
+        Paint()..color = const Color(0xFF6B4A3A),
+      );
+  }
+
+  @override
+  bool shouldRepaint(LogPainter old) => false;
+}
+
 /// A fire far away, which burns if someone sits at it.
 class FarFire extends StatelessWidget {
-  const FarFire({super.key, required this.isLit});
+  const FarFire({super.key, required this.isLit, required this.scale});
 
   final bool isLit;
+  final double scale;
 
   static final _wood = Shape.line(
     'M20 44L50 38M20 38L50 44',
@@ -274,7 +307,7 @@ class FarFire extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Drawing(isLit ? _lit : _dark, size: const Size(70, 52));
+      Drawing(isLit ? _lit : _dark, size: const Size(70, 52), scale: scale);
 }
 
 /// A lantern on the branch. It is lit while there is something to read.
