@@ -1367,6 +1367,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       unawaited(subscription.cancel());
     }
     _known.removeListener(_onKnown);
+    for (final chat in [..._chats.values, ..._unsent]) {
+      chat.throwVoiceAway();
+    }
     _retry?.cancel();
     for (final timer in _timers) {
       timer.cancel();

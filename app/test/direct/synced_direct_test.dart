@@ -273,6 +273,22 @@ void main() {
     },
   );
 
+  test('a voice message arrives as one, with its length', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    OutgoingFile named(String name) => OutgoingFile(
+      name: name,
+      size: 3,
+      open: () => Stream.value(const [1, 2, 3]),
+    );
+    chat
+      ..send('', files: [named('voice-message-0m14s.ogg')])
+      ..send('With words', files: [named('voice-message-0m14s.ogg')]);
+    await there.shows(['Hello', '', 'With words']);
+    expect(there.message('').voiceLength, const Duration(seconds: 14));
+    expect(there.message('With words').voiceLength, isNull);
+  });
+
   test('a file can be the first message', () async {
     final a = signIn(ann), t = signIn(tess);
     await a.ready();

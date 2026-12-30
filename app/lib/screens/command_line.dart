@@ -323,7 +323,7 @@ class _CommandLineState extends State<CommandLine> {
               padding: EdgeInsets.symmetric(
                 horizontal: widget.isPhone ? 14 : 24,
               ),
-              child: VoiceBar(timeline: timeline, onSent: widget.onSent),
+              child: VoiceBar.of(timeline, onSent: widget.onSent),
             ),
           if (mayWrite && timeline != null)
             ValueListenableBuilder(
@@ -365,7 +365,10 @@ class _CommandLineState extends State<CommandLine> {
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
-                  RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),
+                  RecordVoiceButton(
+                    draft: timeline.voiceDraft,
+                    maxFileBytes: maxBytes,
+                  ),
                 // On the keyboard of a phone it is hard to find.
                 if (widget.isPhone && _text.text.isEmpty)
                   IconButton(
