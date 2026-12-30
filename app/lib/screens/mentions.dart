@@ -86,14 +86,27 @@ String readMentions(String text, String? Function(String id) usernameOf) =>
       return username == null ? match[0]! : '@$username';
     });
 
-final _begun = RegExp(r'(?<![\w@.])@([^\s@`]{0,40})$');
+final _begunMention = RegExp(r'(?<![\w@.])@([^\s@`]{0,40})$');
+
+/// Two letters at least, because a colon is common.
+final _begunEmoji = RegExp(r'(?<![\w:]):([A-Za-z0-9_]{2,32})$');
+
+/// What someone is writing: where its first character is, and the name after it.
+typedef BegunName = ({int start, String name});
 
 /// The mention that someone is writing just before [cursor]: where its `@` is, and the
 /// part of the name after it. Null if they write something else, or code.
-({int start, String name})? mentionBefore(String text, int cursor) {
+BegunName? mentionBefore(String text, int cursor) =>
+    _nameBefore(_begunMention, text, cursor);
+
+/// The same for an emoji, which begins with a colon.
+BegunName? emojiBefore(String text, int cursor) =>
+    _nameBefore(_begunEmoji, text, cursor);
+
+BegunName? _nameBefore(RegExp begun, String text, int cursor) {
   if (cursor < 0 || cursor > text.length) return null;
   final before = text.substring(0, cursor);
-  final match = _begun.firstMatch(before);
+  final match = begun.firstMatch(before);
   if (match == null) return null;
   final blocks = before.split('```');
   if (blocks.length.isEven) return null;

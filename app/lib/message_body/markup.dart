@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:markdown/markdown.dart' as md;
 
 import 'web_link.dart';
@@ -49,15 +50,18 @@ class TextRun {
     this.italic = false,
     this.code = false,
     this.mention = false,
+    this.emoji = false,
     this.link,
   });
 
-  /// For a mention, the person's id.
+  /// For a mention, the person's id. For an emoji of the server, its name between colons, as
+  /// typed.
   final String text;
   final bool bold;
   final bool italic;
   final bool code;
   final bool mention;
+  final bool emoji;
 
   /// Runs of one link share the same object.
   final MessageLink? link;
@@ -95,7 +99,9 @@ final _absurdNesting = RegExp(
 ///
 /// Headings, tables, HTML, images and link definitions are not formatting here and
 /// stay as typed.
-List<MessageBlock> parseMessage(String text) {
+///
+/// [emoji] has the names of the server's emoji that count, in small letters.
+List<MessageBlock> parseMessage(String text, {Set<String> emoji = const {}}) {
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -110,6 +116,7 @@ List<MessageBlock> parseMessage(String text) {
         md.EscapeSyntax(),
         md.CodeSyntax(),
         _MentionSyntax(),
+        if (emoji.isNotEmpty) _EmojiSyntax(emoji),
         _BareLinkSyntax(),
         md.EmphasisSyntax.asterisk(),
         md.EmphasisSyntax.underscore(),
@@ -224,6 +231,9 @@ class _Reader {
           runs.add(_styled(style, text: code, code: true));
         case 'mention':
           runs.add(_styled(style, text: node.textContent, mention: true));
+        // Within a link, a picture could not be pressed.
+        case 'emoji' when style.link == null:
+          runs.add(_styled(style, text: node.textContent, emoji: true));
         case 'a' when style.link == null:
           final uri = Uri.parse(node.attributes['href']!);
           final shown = node.textContent;
@@ -250,6 +260,7 @@ class _Reader {
     bool italic = false,
     bool code = false,
     bool mention = false,
+    bool emoji = false,
     MessageLink? link,
   }) => TextRun(
     text,
@@ -257,6 +268,7 @@ class _Reader {
     italic: italic || style.italic,
     code: code,
     mention: mention,
+    emoji: emoji,
     link: link ?? style.link,
   );
 }
@@ -275,6 +287,54 @@ class _MentionSyntax extends md.InlineSyntax {
     parser.addNode(md.Element.text('mention', match[1]!.toLowerCase()));
     return true;
   }
+}
+
+/// `:name:`, for the names that the server has.
+class _EmojiSyntax extends md.InlineSyntax {
+  _EmojiSyntax(this._names)
+    : super(':([A-Za-z0-9_]{2,32}):', startCharacter: 0x3A);
+
+  final Set<String> _names;
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final at = startMatchPos ?? parser.pos;
+    final name = pattern.matchAsPrefix(parser.source, at)?[1];
+    return name != null &&
+        _names.contains(name.toLowerCase()) &&
+        super.tryMatch(parser, startMatchPos);
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text('emoji', match[0]!));
+    return true;
+  }
+}
+
+/// Of a single character as people see it: a symbol, or one that a mark after it turns into
+/// a picture. A few signs such as © count too, which does no harm.
+final _isEmoji = RegExp(r'\p{So}|\uFE0F|\u20E3', unicode: true);
+
+/// Whether a message is up to six emoji and nothing else.
+bool isOnlyEmoji(List<MessageBlock> blocks) {
+  if (blocks case [ParagraphBlock(:final runs)]) {
+    var count = 0;
+    for (final run in runs) {
+      if (run.emoji) {
+        count++;
+        continue;
+      }
+      if (run.code || run.mention || run.link != null) return false;
+      for (final one in run.text.characters) {
+        if (one.trim().isEmpty) continue;
+        if (!_isEmoji.hasMatch(one)) return false;
+        count++;
+      }
+    }
+    return count > 0 && count <= 6;
+  }
+  return false;
 }
 
 /// A quote that ends at the first line without a `>`. Markdown would pull a reply
