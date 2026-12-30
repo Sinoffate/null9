@@ -124,7 +124,8 @@ def main(code):
     sh("input text 'long%senough%spassword'")
     close()
     say("filled")
-    key("DPAD_DOWN", wait=2)
+    # The nearest button below is the second one.
+    key("DPAD_DOWN", "DPAD_LEFT", wait=2)
     say("on-button")
     key("DPAD_CENTER", wait=8)
     seen = say("signed-in")
@@ -134,11 +135,15 @@ def main(code):
         print(n, k, [t for t, f in texts() if f], flush=True)
     say("moved")
     # Onto the voice channel, wherever the focus is now.
+    if keyboard():
+        key("BACK")
     for k in ["DPAD_DOWN"] * 14 + ["DPAD_UP"] * 14:
         now = [t for t, f in texts() if f]
         if any("Lounge" in t for t in now):
             break
         key(k, wait=0.6)
+        if keyboard():
+            key("BACK")
     say("on-voice-channel")
     check("the remote reaches the voice channel", any("Lounge" in t for t, f in texts() if f))
     key("DPAD_CENTER", wait=8)
