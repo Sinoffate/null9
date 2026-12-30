@@ -191,6 +191,18 @@ void main() {
     });
   });
 
+  test('the hardest emoji to pack still fits', () {
+    final still = writeStill(noise(movingSide, 1), side: movingSide);
+    expect(isEmojiPicture(still), isTrue);
+    final moving = writeMoving([
+      for (var i = 0; i < 30; i++)
+        (pixels: noise(movingSide, i), milliseconds: 100),
+    ], maxBytes: maxEmojiBytes)!;
+    expect(isEmojiPicture(moving), isTrue);
+    // A profile picture is another kind.
+    expect(isEmojiPicture(stillPicture), isFalse);
+  });
+
   group('a picked file', () {
     Uint8List read(String name) =>
         File('test/files/pictures/$name').readAsBytesSync();
@@ -216,6 +228,30 @@ void main() {
       expect(frames, hasLength(2));
       expect(frames.first.side, movingSide);
       expect(latin1.decode(picture), isNot(contains('SECRET')));
+    });
+
+    test('becomes an emoji that shows all of it', () async {
+      // 32 by 16, all of one color.
+      final wide = writeBackdrop(
+        plain(32, red).sublist(0, 32 * 16 * 4),
+        32,
+        16,
+        bits: 0,
+      );
+      final emoji = await makeEmoji(wide);
+      expect(isEmojiPicture(emoji), isTrue);
+      expect(isProfilePicture(emoji), isFalse);
+      final codec = await ui.instantiateImageCodec(emoji);
+      final image = (await codec.getNextFrame()).image;
+      final data = (await image.toByteData())!;
+      int opacity(int x, int y) => data.getUint8((y * movingSide + x) * 4 + 3);
+      expect(image.width, movingSide);
+      expect([opacity(64, 10), opacity(64, 118)], [0, 0]);
+      expect([opacity(2, 64), opacity(125, 64)], [255, 255]);
+
+      final moving = await makeEmoji(read('moving.gif'));
+      expect(isEmojiPicture(moving), isTrue);
+      expect(await _open(moving), hasLength(2));
     });
 
     test('that is no picture is refused', () async {

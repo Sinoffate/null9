@@ -4,23 +4,33 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../emoji/emoji_picture.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'emoji.dart';
+import 'reaction_row.dart';
 
-/// Has the person choose an emoji. Answers null if they closed it.
-Future<String?> chooseEmoji(
+/// An emoji that everyone has, or one of a server by its name between colons and its id.
+typedef ChosenEmoji = ({String emoji, String? customId});
+
+/// Has the person choose an emoji, also from [own], those of a server. Answers null if they
+/// closed it.
+Future<ChosenEmoji?> chooseEmoji(
   BuildContext context, {
   String title = 'Add a reaction',
-}) => showDialog<String>(
+  EmojiList? own,
+  String? serverName,
+}) => showDialog<ChosenEmoji>(
   context: context,
-  builder: (_) => _Chooser(title: title),
+  builder: (_) => _Chooser(title: title, own: own, serverName: serverName),
 );
 
 class _Chooser extends StatefulWidget {
-  const _Chooser({required this.title});
+  const _Chooser({required this.title, this.own, this.serverName});
 
   final String title;
+  final EmojiList? own;
+  final String? serverName;
 
   @override
   State<_Chooser> createState() => _ChooserState();
@@ -29,7 +39,39 @@ class _Chooser extends StatefulWidget {
 class _ChooserState extends State<_Chooser> {
   List<String> _found = findEmoji('');
 
-  void _choose(String emoji) => Navigator.pop(context, emoji);
+  late List<ServerEmoji> _own = widget.own?.all ?? const [];
+
+  void _choose(String emoji) =>
+      Navigator.pop<ChosenEmoji>(context, (emoji: emoji, customId: null));
+
+  void _chooseOwn(ServerEmoji emoji) => Navigator.pop<ChosenEmoji>(context, (
+    emoji: ':${emoji.name}:',
+    customId: emoji.id,
+  ));
+
+  void _search(String text) => setState(() {
+    _found = findEmoji(text);
+    if (widget.own case final own?) {
+      final name = text.trim().replaceAll(':', '').replaceAll(' ', '_');
+      _own = ownEmojiCalled(name, own);
+    }
+  });
+
+  Widget _heading(String text) => SliverToBoxAdapter(
+    child: Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 14, color: context.palette.muted),
+        ),
+      ),
+    ),
+  );
+
+  Widget _grid(List<Widget> children) =>
+      SliverGrid.extent(maxCrossAxisExtent: 52, children: children);
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -45,29 +87,51 @@ class _ChooserState extends State<_Chooser> {
             decoration: const InputDecoration(
               hintText: 'Search, or type any emoji',
             ),
-            onChanged: (text) => setState(() => _found = findEmoji(text)),
+            onChanged: _search,
             onSubmitted: (_) {
-              if (_found.firstOrNull case final first?) _choose(first);
+              if (_own.firstOrNull case final first?) {
+                _chooseOwn(first);
+              } else if (_found.firstOrNull case final first?) {
+                _choose(first);
+              }
             },
           ),
           Expanded(
-            child: _found.isEmpty
+            child: _found.isEmpty && _own.isEmpty
                 ? const Center(child: Text('Nothing found.'))
-                : GridView.extent(
-                    maxCrossAxisExtent: 52,
-                    children: [
-                      for (final emoji in _found)
-                        IconButton(
-                          key: ValueKey(emoji),
-                          tooltip: emojiName(emoji) ?? emoji,
-                          onPressed: () => _choose(emoji),
-                          icon: ExcludeSemantics(
-                            child: Text(
-                              emoji,
-                              style: const TextStyle(fontSize: 24),
+                : CustomScrollView(
+                    slivers: [
+                      if (_own.isNotEmpty) ...[
+                        _heading(widget.serverName ?? 'This server'),
+                        _grid([
+                          for (final emoji in _own)
+                            IconButton(
+                              key: ValueKey(emoji.id),
+                              tooltip: emoji.name,
+                              onPressed: () => _chooseOwn(emoji),
+                              icon: ExcludeSemantics(
+                                child: IgnorePointer(
+                                  child: EmojiPicture(emoji, size: 28),
+                                ),
+                              ),
+                            ),
+                        ]),
+                        if (_found.isNotEmpty) _heading('On every server'),
+                      ],
+                      _grid([
+                        for (final emoji in _found)
+                          IconButton(
+                            key: ValueKey(emoji),
+                            tooltip: emojiName(emoji) ?? emoji,
+                            onPressed: () => _choose(emoji),
+                            icon: ExcludeSemantics(
+                              child: Text(
+                                emoji,
+                                style: const TextStyle(fontSize: 24),
+                              ),
                             ),
                           ),
-                        ),
+                      ]),
                     ],
                   ),
           ),
@@ -90,6 +154,7 @@ Future<void> showReactions(
   required String messageId,
   required String ownId,
   required bool mayRemove,
+  EmojiList? own,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _People(
@@ -97,6 +162,7 @@ Future<void> showReactions(
     messageId: messageId,
     ownId: ownId,
     mayRemove: mayRemove,
+    own: own,
   ),
 );
 
@@ -106,6 +172,7 @@ class _People extends StatefulWidget {
     required this.messageId,
     required this.ownId,
     required this.mayRemove,
+    required this.own,
   });
 
   final Null9Api api;
@@ -114,6 +181,9 @@ class _People extends StatefulWidget {
 
   /// Whether the person may remove what others added.
   final bool mayRemove;
+
+  /// The emoji of the server.
+  final EmojiList? own;
 
   @override
   State<_People> createState() => _PeopleState();
@@ -144,10 +214,11 @@ class _PeopleState extends State<_People> {
     }
   }
 
-  Future<void> _remove(String emoji, String userId) => _do(
+  Future<void> _remove(Reaction reaction, String userId) => _do(
     () => widget.api.react(
       widget.messageId,
-      emoji,
+      reaction.emoji,
+      customId: reaction.customId,
       reacted: false,
       // The caller's own when left out.
       userId: userId == widget.ownId ? null : userId,
@@ -160,7 +231,7 @@ class _PeopleState extends State<_People> {
     // Built as they scroll into view, because there can be thousands.
     final rows = [
       for (final reaction in reactions ?? const <Reaction>[])
-        for (final person in reaction.people) (reaction.emoji, person),
+        for (final person in reaction.people) (reaction, person),
     ];
     return AlertDialog(
       title: const Text('Reactions'),
@@ -186,14 +257,22 @@ class _PeopleState extends State<_People> {
                   : ListView.builder(
                       itemCount: rows.length,
                       itemBuilder: (_, index) {
-                        final (emoji, person) = rows[index];
+                        final (reaction, person) = rows[index];
+                        final emoji = reaction.emoji;
                         final isOwn = person.id == widget.ownId;
                         final name = isOwn ? 'You' : person.name;
                         return Row(
-                          key: ValueKey((emoji, person.id)),
+                          key: ValueKey((
+                            reaction.customId ?? emoji,
+                            person.id,
+                          )),
                           spacing: 12,
                           children: [
-                            Text(emoji, style: const TextStyle(fontSize: 20)),
+                            ReactionPicture(
+                              reaction,
+                              own: widget.own,
+                              size: 20,
+                            ),
                             Expanded(
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -209,7 +288,7 @@ class _PeopleState extends State<_People> {
                                     : 'Remove $emoji from $name',
                                 icon: const Icon(Icons.close),
                                 onPressed: () =>
-                                    unawaited(_remove(emoji, person.id)),
+                                    unawaited(_remove(reaction, person.id)),
                               ),
                           ],
                         );

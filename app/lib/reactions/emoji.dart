@@ -1,3 +1,5 @@
+import '../api/models.dart';
+
 /// The emoji to choose from, each with words to find it by. The first ones are the
 /// most useful as a reaction. Any other emoji can be typed or pasted.
 const emojiWords = {
@@ -195,6 +197,26 @@ const emojiWords = {
   '🏳️': 'white flag, give up',
   '🏁': 'finish, chequered flag, race',
 };
+
+/// Those of [own] whose name begins with [name], and then those that have it further on.
+List<ServerEmoji> ownEmojiCalled(String name, EmojiList own) {
+  final wanted = name.toLowerCase();
+  return [
+    for (final one in own.all)
+      if (one.name.startsWith(wanted)) one,
+    for (final one in own.all)
+      if (one.name.indexOf(wanted) > 0) one,
+  ];
+}
+
+/// The emoji that have a word which begins with [name], where `_` stands for a space.
+List<String> emojiCalled(String name) {
+  final wanted = name.toLowerCase().replaceAll('_', ' ');
+  return [
+    for (final MapEntry(key: emoji, value: about) in emojiWords.entries)
+      if (about.startsWith(wanted) || about.contains(' $wanted')) emoji,
+  ];
+}
 
 /// The first word or words for [emoji], if it is one of ours.
 String? emojiName(String emoji) => emojiWords[emoji]?.split(',').first;

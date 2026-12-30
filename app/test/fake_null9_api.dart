@@ -144,6 +144,9 @@ class FakeNull9Api implements Null9Api {
     String? root,
     List<SharedFile> files = const [],
   }) {
+    final names = {
+      ...?emojiList?.byName.map((name, one) => MapEntry(name, one.id)),
+    };
     final message = Message(
       id: 'm${++seq}',
       channelId: channelId,
@@ -155,6 +158,10 @@ class FakeNull9Api implements Null9Api {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      emoji: {
+        for (final MapEntry(key: name, value: id) in names.entries)
+          if (body.toLowerCase().contains(':$name:')) name: id,
+      },
     );
     posted.add(message);
     if (root != null) {
@@ -560,6 +567,78 @@ class FakeNull9Api implements Null9Api {
   Future<Uint8List> readPicture(String pictureId) async {
     _check('picture $pictureId');
     return pictures[pictureId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  /// Null for a server that is too old to have any.
+  EmojiList? emojiList = EmojiList(const [], maxBytes: 1000000);
+  final Map<String, Uint8List> emojiFiles = {};
+
+  /// Adds one as if someone had done it.
+  ServerEmoji putEmoji(String name, Uint8List picture, {String by = 'ann'}) {
+    final emoji = ServerEmoji(
+      id: 'e${emojiFiles.length + 1}',
+      name: name,
+      size: picture.length,
+      addedBy: by,
+      addedAt: DateTime(2026, 12, 3),
+    );
+    emojiFiles[emoji.id] = picture;
+    _setEmoji([...emojiList!.all, emoji]);
+    return emoji;
+  }
+
+  void _setEmoji(List<ServerEmoji> all) => emojiList = EmojiList(
+    all..sort((a, b) => a.name.compareTo(b.name)),
+    maxBytes: emojiList!.maxBytes,
+  );
+
+  @override
+  Future<EmojiList?> serverEmoji(String serverId) async {
+    _check('emoji of $serverId');
+    return emojiList;
+  }
+
+  @override
+  Future<ServerEmoji> addEmoji(
+    String serverId,
+    String name,
+    Uint8List picture,
+  ) async {
+    _check('add emoji $name to $serverId');
+    return putEmoji(name, picture, by: account.id);
+  }
+
+  @override
+  Future<void> renameEmoji(String serverId, String emojiId, String name) async {
+    _check('rename emoji $emojiId $name');
+    _setEmoji([
+      for (final one in emojiList!.all)
+        one.id == emojiId
+            ? ServerEmoji(
+                id: one.id,
+                name: name,
+                size: one.size,
+                addedBy: one.addedBy,
+                addedAt: one.addedAt,
+              )
+            : one,
+    ]);
+  }
+
+  @override
+  Future<void> removeEmoji(String serverId, String emojiId) async {
+    _check('remove emoji $emojiId');
+    _setEmoji([
+      for (final one in emojiList!.all)
+        if (one.id != emojiId) one,
+    ]);
+  }
+
+  @override
+  Future<Uint8List> readEmoji(String emojiId) async {
+    _check('emoji picture $emojiId');
+    return emojiFiles[emojiId] ??
         (throw const ApiException(ApiProblem.notFound, 'Not found.'));
   }
 
@@ -969,6 +1048,7 @@ class FakeNull9Api implements Null9Api {
         in (_reacted[messageId] ?? const {}).entries)
       Reaction(
         emoji: emoji,
+        customId: customReactions[emoji],
         count: people.length,
         mine: people.any((person) => person.id == account.id),
         people: [
@@ -977,6 +1057,9 @@ class FakeNull9Api implements Null9Api {
         ],
       ),
   ];
+
+  /// The ids of the server's emoji that people reacted with, by what is shown.
+  final Map<String, String> customReactions = {};
 
   /// Changes a reaction as if [userId] had done it.
   Message setReaction(
@@ -998,9 +1081,14 @@ class FakeNull9Api implements Null9Api {
     String messageId,
     String emoji, {
     required bool reacted,
+    String? customId,
     String? userId,
   }) async {
-    _check('${reacted ? 'react' : 'take back'} $emoji ${userId ?? 'own'}');
+    _check(
+      '${reacted ? 'react' : 'take back'} $emoji '
+      '${customId == null ? '' : '$customId '}${userId ?? 'own'}',
+    );
+    if (customId != null) customReactions[emoji] = customId;
     return setReaction(
       messageId,
       emoji,
@@ -1032,6 +1120,7 @@ class FakeNull9Api implements Null9Api {
       isEdited: body == null ? old.isEdited : !isDeleted,
       isDeleted: isDeleted,
       files: isDeleted ? const [] : old.files,
+      emoji: isDeleted ? const {} : old.emoji,
       reactions: isDeleted ? const [] : _reactions(messageId),
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,

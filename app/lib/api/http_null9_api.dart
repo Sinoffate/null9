@@ -518,6 +518,45 @@ class HttpNull9Api implements Null9Api {
       _ask('DELETE', '/servers/$serverId/themes/$themeId');
 
   @override
+  Future<EmojiList?> serverEmoji(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/emoji'),
+        EmojiList.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerEmoji> addEmoji(
+    String serverId,
+    String name,
+    Uint8List picture,
+  ) => readAnswer(
+    _send(
+      'POST',
+      '/servers/$serverId/emoji',
+      utf8.encode(jsonEncode({'name': name, 'image': base64.encode(picture)})),
+    ),
+    ServerEmoji.fromJson,
+  );
+
+  @override
+  Future<void> renameEmoji(String serverId, String emojiId, String name) =>
+      _ask('PATCH', '/servers/$serverId/emoji/$emojiId', body: {'name': name});
+
+  @override
+  Future<void> removeEmoji(String serverId, String emojiId) =>
+      _ask('DELETE', '/servers/$serverId/emoji/$emojiId');
+
+  @override
+  Future<Uint8List> readEmoji(String emojiId) =>
+      _readAll('/emoji/$emojiId', maxEmojiBytes);
+
+  @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
     _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
     (json) => {for (final id in json['ids'] as List) id as String},
@@ -764,12 +803,18 @@ class HttpNull9Api implements Null9Api {
     String messageId,
     String emoji, {
     required bool reacted,
+    String? customId,
     String? userId,
   }) => readAnswer(
     _ask(
       'PUT',
       '/messages/$messageId/reactions',
-      body: {'emoji': emoji, 'reacted': reacted, 'user_id': ?userId},
+      body: {
+        'emoji': emoji,
+        'custom_id': ?customId,
+        'reacted': reacted,
+        'user_id': ?userId,
+      },
     ),
     Message.fromJson,
   );

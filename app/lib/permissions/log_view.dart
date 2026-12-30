@@ -194,7 +194,9 @@ class _LogViewState extends State<LogView> {
                     child: Text('Everything'),
                   ),
                   for (final MapEntry(:key, :value) in logActions.entries)
-                    DropdownMenuItem(value: key, child: Text(value)),
+                    // They come with the next release.
+                    if (_session.triesNext || !key.startsWith('emoji_'))
+                      DropdownMenuItem(value: key, child: Text(value)),
                 ],
                 onChanged: (action) {
                   _action = action;

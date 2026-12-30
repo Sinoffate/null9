@@ -47,6 +47,10 @@ class PeoplePlace extends ServerPlace {
   const PeoplePlace();
 }
 
+class EmojiPlace extends ServerPlace {
+  const EmojiPlace();
+}
+
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
@@ -111,6 +115,9 @@ extension Openable on Session {
       'kick_members',
       'ban_members',
     }),
+    // Older servers have none, whatever someone may do there.
+    EmojiPlace() =>
+      _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
     InvitesPlace() => _mayAny(const {'create_invites'}),
     LogPlace() => _mayAny(const {'view_log'}),
     // No role gives this: it is about the installation and every server on it.
@@ -125,6 +132,7 @@ extension Openable on Session {
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
+    EmojiPlace() => 'Emoji',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
     UpdatesPlace() => 'Updates',
@@ -140,6 +148,9 @@ extension Openable on Session {
           "can't see are not listed.",
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
+    EmojiPlace() =>
+      'Pictures for messages and reactions on this server. The limit is about '
+          'space on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>

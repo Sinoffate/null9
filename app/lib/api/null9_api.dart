@@ -143,6 +143,17 @@ abstract interface class Null9Api {
   });
   Future<void> removeServerTheme(String serverId, String themeId);
 
+  /// The emoji of a server. Null from a server that is too old to have any.
+  Future<EmojiList?> serverEmoji(String serverId);
+
+  /// Takes a picture that [isEmojiPicture] accepts.
+  Future<ServerEmoji> addEmoji(String serverId, String name, Uint8List picture);
+  Future<void> renameEmoji(String serverId, String emojiId, String name);
+  Future<void> removeEmoji(String serverId, String emojiId);
+
+  /// The picture of one. It is untrusted.
+  Future<Uint8List> readEmoji(String emojiId);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
   Future<ServerSummary> createServer(String name);
@@ -230,11 +241,13 @@ abstract interface class Null9Api {
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 
-  /// Adds or takes back a reaction. With [userId], removes that person's.
+  /// Adds or takes back a reaction. With [userId], removes that person's. An emoji of the
+  /// server goes by its [customId], and [emoji] is then its name between colons.
   Future<Message> react(
     String messageId,
     String emoji, {
     required bool reacted,
+    String? customId,
     String? userId,
   });
 

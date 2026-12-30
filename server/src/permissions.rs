@@ -64,7 +64,7 @@ permissions! {
     SHARE_THEMES = 42, "share_themes";
     RECORD_CALLS = 43, "record_calls";
     USE_JOIN_SOUND = 44, "use_join_sound";
-    MANAGE_EMOJI = 46, "manage_emoji";
+    MANAGE_EMOJI = 48, "manage_emoji";
 }
 
 impl Permissions {

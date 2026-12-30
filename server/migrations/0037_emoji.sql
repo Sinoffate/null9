@@ -22,7 +22,7 @@ ALTER TABLE messages ADD COLUMN emoji jsonb;
 ALTER TABLE reactions ADD COLUMN custom_id uuid REFERENCES emoji ON DELETE CASCADE;
 CREATE INDEX ON reactions (custom_id) WHERE custom_id IS NOT NULL;
 
--- Adding emoji is a new permission, number 46. Whoever may change the server (number 1)
+-- Adding emoji is a new permission, number 48. Whoever may change the server (number 1)
 -- gets it. It can't be set for a single channel.
-UPDATE roles SET permissions = permissions | (1::bigint << 46)
+UPDATE roles SET permissions = permissions | (1::bigint << 48)
     WHERE permissions & (1::bigint << 1) <> 0;
