@@ -2,7 +2,7 @@
 
 How someone can show a terminal to the people in a call as real text, while nobody can type into it and nothing that a program prints can harm those who watch. This is the security
 design for "Share a terminal" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**Nothing of it is built.** A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
+**Only [the program of its own](#a-program-of-its-own) is built,** in [app/terminal_part](../app/terminal_part/README.md), and the app doesn't use it yet. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
 
 ## The idea
 
@@ -28,7 +28,7 @@ share of the window. That works today, but nobody can copy or enlarge the text, 
   - `PtyWrite` has a finished text. Our list compares it with the few forms we allow, and drops the rest.
   - `ColorRequest`, `TextAreaSizeRequest` and `ClipboardLoad` would write into the shell as well. They are always dropped, like any kind that a new version adds.
   - Events are never logged, because they can hold what was on the screen.
-- **When the window or Null9 closes,** the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object then ends all of them. On Linux, the shell is ended by force after 2 seconds, because one that ignores the sign goes on otherwise. That goes through a handle that the system keeps for this one process (`pidfd`), never through its number, which another program may have by then. The app and the terminal's program each do this if the other one is gone.
+- **When the window or Null9 closes,** the shell and what it started get the system's normal sign for a closed terminal. On Windows, a job object then ends all of them. On Linux, the shell is ended by force after 2 seconds, because one that ignores the sign goes on otherwise. That goes through a handle that the system keeps for this one process (`pidfd`), never through its number, which another program may have by then. On Linux, a second small process of the terminal's program does this. It only waits until the first one is gone. So it works for whichever of the app and the program is killed, and the app needs no part in it.
   A program that left the terminal on purpose goes on there, as with any terminal. Nothing that it prints reaches anyone.
 
 ### A program of its own
@@ -53,6 +53,8 @@ Its setting for the clipboard has to be turned off, because by default programs 
 3. While it is live, the window has a wide colored edge with "Live: 3 people watch", and the call shows who shares a terminal. The app draws the edge outside the terminal, where no program can.
 4. **Pause** stops it with one press or a key of the person's choice. Viewers see "Paused" over the last picture.
 5. **Going on is never blind.** What came during the pause may still be on the screen. So the window shows exactly what the others are about to see, and asks: "Show this", or "Start with an empty screen". Lines that went by during the pause are never sent.
+   - **Text under a program that uses the whole screen** can't be shown before that program ends. If one was running when the person said "Show this", the end of it is a pause too, and they are asked again. Text from the pause would come back otherwise.
+   - **On Windows,** the system keeps a screen of its own, which we can't empty. After "Start with an empty screen", it may draw the old text again when the size changes or a program gives the whole screen back. So both are a pause too.
 6. **During a pause, nothing of the screen goes out, for any reason:** not for a new viewer, not for one who comes back, not after a change of the group, and not every few seconds. Someone who starts to watch then sees only "Paused". The whole screen follows once the person who shares has answered.
 
 - What was typed shows only if the terminal prints it. A password typed without an echo changes nothing on the screen, so nothing is sent.

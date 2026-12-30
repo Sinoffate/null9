@@ -104,6 +104,8 @@ fn start_shell(options: &Options, size: Size) -> io::Result<(Pty, Guard)> {
         shell,
         working_directory: process::home(),
         env: process::shell_environment(),
+        #[cfg(windows)]
+        escape_args: true,
         ..tty::Options::default()
     };
     let pty = tty::new(&options, window_size(size), 0)?;
