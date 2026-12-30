@@ -758,7 +758,30 @@ class Session extends ChangeNotifier {
       }
       if (_isDisposed) return;
       notifyListeners();
+      await _loadPlaceRoles(serverId);
+      if (_isDisposed) return;
     } while (_loadAgain.contains(serverId));
+  }
+
+  final Map<String, List<PlaceRole>> _placeRoles = {};
+
+  /// The roles that people on the server on screen hold in one place only, as far as the
+  /// person sees those places. Empty on an older server.
+  List<PlaceRole> get placeRoles => _placeRoles[_serverId] ?? const [];
+
+  /// They only settle what to offer, so without an answer the last ones stay until the server
+  /// loads again.
+  Future<void> _loadPlaceRoles(String serverId) async {
+    if (!(_details[serverId]?.knowsPlaceRoles ?? false)) return;
+    try {
+      final held = await api.permissions.placeRoles(serverId);
+      if (_isDisposed || !_cursors.containsKey(serverId)) return;
+      if (listEquals(_placeRoles[serverId] ?? const [], held)) return;
+      _placeRoles[serverId] = held;
+      notifyListeners();
+    } on ApiException {
+      return;
+    }
   }
 
   final Map<String, Future<void>> _loadingMembers = {};
@@ -1799,6 +1822,7 @@ class Session extends ChangeNotifier {
     _loadMembersLater.remove(serverId)?.cancel();
     _loadEmojiLater.remove(serverId)?.cancel();
     _emoji.remove(serverId);
+    _placeRoles.remove(serverId);
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
