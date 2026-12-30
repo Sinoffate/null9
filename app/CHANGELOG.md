@@ -210,7 +210,8 @@ The first version of the app, for testing calls between a few people.
 - Null9 has its own icon on Windows and Android.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
-  behind the messages cost much less. The app for Android is less than half as large.
+  behind the messages cost much less. The app for Android is less than half as large. On
+  Windows and Linux, the strong noise removal rests while your microphone is closed.
 - Use Null9 as a command line on Windows and Linux. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.

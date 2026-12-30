@@ -10,6 +10,9 @@ external void start();
 @Native<Void Function()>(symbol: 'voice_cleaner_stop')
 external void stop();
 
+@Native<Void Function(Bool)>(symbol: 'voice_cleaner_rest')
+external void rest(bool rests);
+
 @Native<Int32 Function()>(symbol: 'voice_cleaner_status')
 external int status();
 

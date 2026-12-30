@@ -27,7 +27,7 @@ class VoiceInput extends ChangeNotifier {
   }) {
     _gate = VoiceGate(
       setOpen: (open) => unawaited(_setOpen(open)),
-      level: calls.microphoneLevel,
+      level: calls.voiceLevel,
       talkKeyWatcher: watcher,
     );
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
