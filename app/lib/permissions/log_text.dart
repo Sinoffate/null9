@@ -59,6 +59,9 @@ const logActions = {
   'form_created': 'Forms made',
   'form_updated': 'Forms changed',
   'form_deleted': 'Forms deleted',
+  'pet_added': 'Pets added',
+  'pet_updated': 'Pets renamed',
+  'pet_removed': 'Pets taken away',
   'group_created': 'Groups made',
   'group_updated': 'Groups renamed',
   'group_deleted': 'Groups deleted',
@@ -193,6 +196,12 @@ String logText(Session session, LogEntry entry) {
     'event_called_off' => 'called off an event by $whom in $place',
     'event_post_removed' =>
       'took an event by $whom in $place out of a text channel',
+    'pet_added' => 'added ${_pet(text('name'))} to $place',
+    'pet_removed' => 'took ${_pet(text('name'))} out of $place',
+    'pet_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the pet $from in $place to $to',
+      null => 'changed the pet in $place',
+    },
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {
@@ -286,6 +295,8 @@ String _words(Session session, Set<String> names, {required bool isHere}) =>
       for (final name in names)
         if (!knownPermissions.contains(name)) name,
     ]);
+
+String _pet(String? name) => name == null ? 'a pet' : 'the pet $name';
 
 String _spacer(Json details) => switch (details) {
   {'style': 'heading', 'text': final String text} => 'the heading $text',

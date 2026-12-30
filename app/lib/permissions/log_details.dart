@@ -30,6 +30,7 @@ const _labels = {
   'is_reply': 'Was a reply',
   'emoji': 'Emoji',
   'kind': 'Kind',
+  'game_nights': 'Game nights',
   'temporary': 'Temporary',
   'topic': 'Topic',
   'messages': 'Messages deleted with it',

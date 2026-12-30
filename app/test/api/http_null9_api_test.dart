@@ -2236,6 +2236,31 @@ void main() {
     );
   });
 
+  test('knows the pet of a channel, also from an older server', () {
+    Channel read(Json more) => Channel.fromJson({
+      'id': 'c1',
+      'name': 'Workshop',
+      'kind': 'voice',
+      'topic': '',
+      'group_id': null,
+      'follows_group': false,
+      'read_seq': 0,
+      'unread': 0,
+      'mentions': 0,
+      'permissions': <String>[],
+      ...more,
+    });
+    expect(read({}).pet, isNull);
+    expect(read({}).knowsPets, isFalse);
+    expect(read({'pet': null}).pet, isNull);
+    expect(read({'pet': null}).knowsPets, isTrue);
+    final kept = read({
+      'pet': {'name': 'Gravel', 'kind': 'pebble', 'game_nights': 31},
+    }).withRead();
+    expect(kept.pet, const Pet(name: 'Gravel', kind: 'pebble', gameNights: 31));
+    expect(kept.knowsPets, isTrue);
+  });
+
   test('knows an away channel and a Seerr, also from an older server', () {
     ServerDetails read(Json more) => ServerDetails.fromJson({
       'id': 's1',

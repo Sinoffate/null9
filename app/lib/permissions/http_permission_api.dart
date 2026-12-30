@@ -324,6 +324,21 @@ class HttpPermissionApi implements PermissionApi {
       _ask('DELETE', '/channels/$channelId');
 
   @override
+  Future<void> setPet(
+    String channelId, {
+    required String name,
+    required String kind,
+  }) => _ask(
+    'PUT',
+    '/channels/$channelId/pet',
+    body: {'name': name, 'kind': kind},
+  );
+
+  @override
+  Future<void> removePet(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/pet');
+
+  @override
   Future<String> createGroup(
     String serverId,
     String name, {

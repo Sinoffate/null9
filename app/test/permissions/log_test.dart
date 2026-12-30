@@ -277,6 +277,21 @@ void main() {
         },
       ): 'changed whether people may record calls and changed how many people '
           'outside a call can watch a shared screen',
+      entry(
+        'pet_added',
+        channel: 'room',
+        details: {'name': 'Gravel', 'kind': 'pebble'},
+      ): 'added the pet Gravel to Staff room',
+      entry(
+        'pet_updated',
+        channel: 'room',
+        details: change('name', 'Gravel', 'Rocky'),
+      ): 'renamed the pet Gravel in Staff room to Rocky',
+      entry(
+        'pet_removed',
+        channel: 'room',
+        details: {'name': 'Rocky', 'kind': 'pebble', 'game_nights': 3},
+      ): 'took the pet Rocky out of Staff room',
       entry('from_a_newer_server'):
           'did something that this version of the app does not know',
     };

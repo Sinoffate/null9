@@ -275,6 +275,17 @@ class FakePermissionApi implements PermissionApi {
       _save('delete channel $channelId');
 
   @override
+  Future<void> setPet(
+    String channelId, {
+    required String name,
+    required String kind,
+  }) async => _save('set pet $channelId $kind $name');
+
+  @override
+  Future<void> removePet(String channelId) async =>
+      _save('remove pet $channelId');
+
+  @override
   Future<String> createGroup(
     String serverId,
     String name, {
