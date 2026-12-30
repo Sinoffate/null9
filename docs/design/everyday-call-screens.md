@@ -34,13 +34,17 @@ too. The app parts are [#631](https://github.com/Sinoffate/null9/issues/631) (ha
 | Knock | On the page of a channel that the person can't join, and in its menu | The same |
 | Let someone in | Above the people in the call, and in the call panel on other pages | The same, and in the notification |
 | Even voices, microphone alerts, sounds | Settings, "Voice and sound" | The same |
-| Tell me when they go live | The menu of a person | The same, by a long press |
+| Tell me when they go live | The menu of a person, under "Only for you" | The same, by a long press |
 | What is going on in a channel | Below the title of the call's page | The same |
 | Sleep timer | "More" in the call panel | "More" on the page of the call |
 | Channels on the home screen | Not there | Android's own list of widgets |
 
 Neither hotkey is set at first, because either could already mean something in a game. Pressing
 one again undoes it.
+
+The call's page has five buttons, and no more get added: "Microphone", "Speaker", "Raise hand", "Be right
+back" and "Activities". The last one is what the [game night screens](game-night-screens.md) call "Game night". In "More"
+in the call panel, raise hand, be right back and the sleep timer come first. Type to talk and step aside join below them.
 
 ## Signs beside a name
 
@@ -61,16 +65,18 @@ one again undoes it.
 
 ![Three raised hands in a call](desktop-hands.png)
 
-- **"Hands up"** stands above the people as long as there is a hand, in the order they went up. The list of
-  people keeps its own order, so that nobody jumps.
+- **"3 hands up"** is one sign in the row of signs above the people, beside the timer, counters and music. It is there
+  as long as there is a hand, and shows who is next. The list of people keeps its own order, so that nobody jumps.
 - **"Raise hand"** works at once and becomes "Lower my hand". The call panel says which place the
   person has, on every page.
-- **Beside a shared screen** the row is one line above the screen. If it doesn't fit, it shows the first hand
-  and "and 2 more".
+- **Beside a shared screen** the same row is one line above the screen.
 
-![The row for someone who may mute people, and with many hands](desktop-hands-moderator.png)
+![The opened list, with crosses for someone who may mute people, many hands, and a full row](desktop-hands-list.png)
 
-- **With the permission to mute people,** there is a cross at each hand. The menu of a person has "Lower
+- **A press on the sign** opens the list, in the order the hands went up. The sign shows at most four people, and the list
+  has all of them.
+- **When the row is full,** the pictures go first, and then the last signs are behind "2 more". The numbers beside the names stay.
+- **With the permission to mute people,** there is a cross at each hand in the list. The menu of a person has "Lower
   their hand" too. The person reads who lowered it.
 
 ![After talking, muted by a moderator, lowered by someone else, and when it fails](desktop-hand-states.png)
@@ -94,6 +100,8 @@ one again undoes it.
   minute it says "Back soon" only.
 - **It ends** with "Unmute", with the talk key or a whisper key, which work as always, and with leaving or
   moving to another call.
+- **The cup shows only while the person is muted on all of their devices** in the call. If one of them opens its
+  microphone, the break is over.
 - **"I'm back"** takes the sign away and leaves the person muted. The panel says "You are still muted". Someone who
   was muted by a moderator could not end their break without it.
 - **A camera or a shared screen goes on,** because stopping one can't be undone for viewers. The panel
@@ -114,7 +122,7 @@ of the screen are not touched.
 | | Who is on a break and for how long, as a length of time |
 | | Who lowered a hand, for its owner |
 | | Whether this person may lower the hands of others |
-| | A hand and a break that outlive a lost connection of up to 15 seconds, as the join sounds do |
+| | A hand and a break that outlive a lost connection of up to 30 seconds |
 
 ## Knocking
 
@@ -180,7 +188,7 @@ of the screen are not touched.
 | The server | Whether this person can knock here, and if not, a reason that gives nothing away |
 | | Knocks for the people inside, without those of people they blocked, with an end |
 | | The first "Let in" wins, and the others hear who it was |
-| | The end of being let in, and a lost connection of up to 15 seconds that doesn't count as leaving |
+| | The end of being let in, and a lost connection of up to 30 seconds that doesn't count as leaving |
 | | Who is there only for this visit, and who let them in |
 
 ## Trouble with the microphone
@@ -204,9 +212,11 @@ of the screen are not touched.
 
 ## Tell me when they go live
 
-![The menu of a person](desktop-live-follow.png)
+![The menu of a person, with "Only for you" opened](desktop-live-follow.png)
 
-- **One press** turns it on. A tick in the same menu shows that it is on, and another press turns it off. A
+- **It stands under "Only for you",** with favorites and one's own name and note for a person. Nobody else learns about
+  any of these.
+- **One press** there turns it on. A tick in the same place shows that it is on, and another press turns it off. A
   short message says that the other person is not told, with "Undo".
 - It is in every menu about a person: in the channel list, the list of people, a message and a stream. It is not
   there for oneself, or for someone the person blocked.
@@ -350,7 +360,7 @@ These points came up while drawing. `planner` and `security-engineer` have not a
 4. **The person who was let in is marked** in the call, with who let them in.
 5. **Null9 asks about a camera or a share** that is still on during a break.
 6. **Whoever streams never learns whether anyone follows them.**
-7. **A lost connection of up to 15 seconds** keeps the hand, the break and the visit.
+7. **A lost connection of up to 30 seconds** keeps the hand, the break and the visit.
 8. **While someone is muted, the sleep timer takes that as quiet.** The other way would be to listen to a closed
    microphone.
 9. **The names on the widget go away** after 30 minutes without news, and streamer mode shows numbers.
