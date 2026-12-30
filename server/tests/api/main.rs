@@ -14,6 +14,7 @@ mod direct;
 mod emoji;
 mod files;
 mod friends;
+mod guests;
 mod health;
 mod invites;
 mod join_sounds;

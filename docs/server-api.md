@@ -6,7 +6,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 
 - Every address starts with `/api/v1`. Bodies are JSON, in both directions.
 - Ids are UUIDs and times are RFC 3339 text.
-- Except for `about`, `setup`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
+- Except for `about`, `setup`, `register`, `sign-in`, `guest/look` and `guest/join`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
@@ -34,7 +34,7 @@ wording:
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
-[Private messages](#private-messages) have a few codes of their own.
+[Private messages](#private-messages) and [guests](#guests) have a few codes of their own.
 
 ## Who runs the server
 
@@ -594,6 +594,10 @@ or name of a person.
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
+| `guest_pass_created` | `pass_id`, `expires_in_minutes`, `max_uses`, `may_speak` |
+| `guest_joined` | `pass_id`, `uses`. `user_id` is who made the pass, and `by_server` is true. Never the name that the guest typed |
+| `guest_pass_ended` | `pass_id`, `uses`, `max_uses`, and the [`reason`](#guests). `user_id` is who made the pass |
+| `guest_muted`, `guest_unmuted` | `pass_id` |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
@@ -725,7 +729,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `give_roles`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -735,6 +739,8 @@ A few reach further than their name says:
   Nobody has it at first but the owner and administrators. The ready-made "Moderator" has it.
 - `join_full_channels` lets someone into a [temporary channel](#temporary-channels) that is
   full.
+- `invite_guests` lets someone bring people without an account into a call, together with `connect`.
+  See [guests](#guests). At first only the owner and administrators have it.
 - `give_badges` covers making, changing and deleting [badges](#badges) too. At first only the owner
   and administrators have it.
 
@@ -775,8 +781,8 @@ it also covered has names of its own:
   not, they stay as they were.
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
-  screen, and denied it wherever `share_screen` was denied. `poke`, `give_badges` and `make_events`
-  belong to none either, but any app can change them.
+  screen, and denied it wherever `share_screen` was denied. `poke`, `give_badges`, `make_events` and
+  `invite_guests` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -1716,6 +1722,77 @@ them on**.
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
 
+### Guests
+
+A guest is someone without an account who joins one call with a **pass**. [Guests](guests.md) has the
+design and the reasons. These are for members:
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /channels/{channel}/guest-passes` | `expires_in_minutes`, from 1 to 1440. `max_uses`, from 1 to 10. `may_speak` | `invite_guests` and `connect` |
+| `GET /channels/{channel}/guest-passes` | | `invite_guests` for one's own, `manage_invites` for all |
+| `DELETE /channels/{channel}/guest-passes/{pass}` | | To have made it, or `manage_invites` |
+
+- Without a body field, a pass lasts 4 hours, works once and lets the guest speak.
+- A pass has `id`, `made_by`, `expires_at`, `max_uses`, `uses`, `may_speak` and `guests`, the `user_id` and
+  `name` of each guest who has not left.
+- **The answer to `POST` also has `code`, only this once.** The server keeps a hash of it. It belongs
+  behind the `#` of a link. It also has `older_apps`: the people in the call whose app shows a guest as "Someone".
+- Making one answers `403` with `guests_off` if the host turned guests off, and `409` with 50 open passes on the server.
+- Ending a pass ends the calls of its guests. Guests are muted and taken out like
+  [members](#moderating-a-call), with the guest's id. Taking one out ends the pass, with all its uses.
+  Nothing else there works on a guest, and guests don't show in `limits`.
+- Each guest in a call is in `guests` of [`presence`](#live-updates).
+
+A pass ends when one of these happens, and the log says which `reason` it was:
+
+| `reason` | What happened |
+| --- | --- |
+| `expired`, `used_up` | Its time is over, or every use is taken and every guest has left |
+| `maker_left`, `maker_lost_permission` | Whoever made it left or was removed, or lost `invite_guests` or `connect` there, also through a timeout |
+| `nobody_there` | A guest was in the call without a member, and no member came back within 60 seconds |
+| `ended`, `taken_out` | Someone ended it, or took out one of its guests |
+| `channel_deleted`, `turned_off` | The channel is gone, or the host turned guests off |
+
+These are for guests. No address outside this table and those open to everyone answers their
+token, and these answer no member:
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /guest/look` | `code` | What to show before asking for a name. Needs no token |
+| `POST /guest/join` | `code`, `name` | Uses the pass once. `token`, `user_id`, `session_id`, `channel_id` and `expires_at`. Needs no token |
+| `POST /guest/call` | | `url`, `room` and `token` for LiveKit, as for a [member](#calls) |
+| `GET /guest/live` | | A WebSocket of its own kind |
+| `GET /guest/pictures/{picture}` | | The picture of someone in the call, while the guest is in it too |
+| `POST /guest/leave` | | Ends their part. The use is not given back |
+
+- `look` answers `server_name`, `channel_name`, `made_by` (a display name), `expires_at`, `may_speak`,
+  `is_recorded` (whether someone [records](#recording) the call now) and what [`about`](#who-runs-the-server) has, without `needs_setup`.
+  Ask again while the page is open, and at most every few seconds.
+- A wrong code, one that was used up and one that has ended all answer `403` with `guest_pass_not_valid`.
+- `join` answers `409` with `nobody_there` while no member is in the call, `too_many_guests` when 10
+  guests are, and `name_in_use` for a name that looks like the display name or username of a member.
+- After the end of the pass, the token answers `401`. The name and the token are then deleted.
+- A guest may speak only if the pass says so, and only while whoever made it may, in that channel. A
+  guest can't send a camera or a screen, or whisper.
+
+**The live connection** needs no first message. The server sends these, and nothing else:
+
+| `type` | Holds |
+| --- | --- |
+| `ready` | `channel_id`, `user_id`, `session_id`, `expires_at` |
+| `people` | `may_speak` for the guest now, and everyone in the call in `people`, by user id. Empty while the guest is not in the call |
+| `talking` | `people`, the ids of those who talk |
+| Those for [call keys](call-key-messages.md) and [watching](watch-keys.md) | As for members, but nothing about whispers or for those who share |
+
+- Each person has `display_name`, `picture`, `is_guest`, `muted`, `self_muted`, `deafened`, `sharing_screen`, `has_camera_on`,
+  `being_removed`, `priority`, `recording` and `watch_groups`, as in `presence`. A guest also has `guest_of`, if that
+  person is in the call.
+- The app sends [`talking`](#talking), [`voice_state`](#muted-and-deafened) and its messages for keys. What a guest
+  may not do gets no answer.
+- To watch a share, the guest has to be in the call.
+- It closes with `4003` when the pass ends.
+
 ### Priority speakers
 
 While a priority speaker talks, each app plays the others more quietly for its own person.
@@ -1934,6 +2011,9 @@ Open a WebSocket at `/live` and send one message within 10 seconds:
 { "type": "resume", "cursors": { "<server id>": 1042 } }
 ```
 
+An app that shows [guests](#guests) by their name and mark adds `"knows_guests": true`. Then nobody is warned that this
+person's app doesn't.
+
 A cursor is the `seq` of the last thing the app knows about in that server, either
 from `GET /servers/{server}` or from the last live event. Servers without a cursor
 start from now. The server then sends:
@@ -2006,7 +2086,8 @@ start from now. The server then sends:
   "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false, "recording": false, "watch_groups": ["<group id>"] } } },
   "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
   "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } },
-  "idle": ["<user id>"]
+  "idle": ["<user id>"],
+  "guests": { "<channel id>": { "<guest id>": { "name": "Gus", "guest_of": "<user id>", "may_speak": true, "expires_at": "2026-12-30T22:20:00Z" } } }
 }
 ```
 
@@ -2026,6 +2107,9 @@ start from now. The server then sends:
   left out when there is none.
 - `idle` has those who [use none of their devices](#using-no-device), if they want others to know.
   It is left out when there is nobody.
+- `guests` says who in `calls` is a [guest](#guests), with the name they typed, who made their pass, whether
+  it lets them speak and when it ends. It is left out when there is none. Guests are never in `online`. An older app
+  finds no name for the id, and must show the person all the same.
 - `muted` means muted by a moderator. `camera_stopped` is the same for a camera, and is left out
   when it is not so.
 - `self_muted` and `deafened` are there, and `true`, while the person closed their own
@@ -2215,8 +2299,10 @@ nobody else, not even the person themselves:
 | --- | --- |
 | Failed sign-ins from one address for one username | 10, then 1 a minute |
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
-| Reading `about` from one address | 60, then 1 a second |
-| Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
+| Reading `about` or looking at a guest pass from one address, together | 60, then 1 a second |
+| Registrations, tries at `setup`, uses of a guest pass and wrong codes for one, from one address, together | 20, then 1 a minute |
+| Guest passes open on one server | 50 |
+| Guests in one call | 10 |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
@@ -2277,6 +2363,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
+| `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |

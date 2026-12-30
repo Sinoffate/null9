@@ -489,9 +489,9 @@ No other company passes notifications on, so none can see them, or that there ar
 
 ## Planned, not built
 
-These have a security design. Nothing of them is built yet:
+These have a security design. Nothing of them is built yet, except where it says so:
 
-- [Guests](guests.md), who join one call for one evening without an account
+- [Guests](guests.md), who join one call for one evening without an account. The server part is built, the app is not
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into

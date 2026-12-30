@@ -59,6 +59,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("guest_passes.made_by", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("log.actor_id", "emptied"),
@@ -158,6 +159,9 @@ const OTHERS: &str = "
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
     friend_requests: created_at declined withdrawn
     friends: since
+    guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
+        alone_since
+    guests: id session_id pass_id token_hash name muted joined_at
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -290,6 +294,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
     let voice = ann.voice_channel(id).await;
+    zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
     let root = text(&zan.say(channel, "zanzibar was here").await["id"]);
     let theirs = text(&ann.say(channel, "a thread").await["id"]);
