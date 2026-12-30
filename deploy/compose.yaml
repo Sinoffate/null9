@@ -27,6 +27,8 @@ services:
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       NULL9_FILES_DIR: /files
+      # Docker keeps this folder next to the database, so it shows how full that disk is.
+      NULL9_DATABASE_DISK: /run/postgresql
       NULL9_UPDATE_DIR: /update
     volumes:
       - database-socket:/run/postgresql
@@ -130,6 +132,7 @@ services:
       NULL9_HTTPS_PORT: ${NULL9_HTTPS_PORT:-443}
     volumes:
       - {type: bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true, bind: *existing}
+      - {type: bind, source: ./invite.html, target: /srv/invite.html, read_only: true, bind: *existing}
       - caddy-data:/data
       - caddy-config:/config
     read_only: true

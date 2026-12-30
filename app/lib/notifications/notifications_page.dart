@@ -91,11 +91,23 @@ class NotificationsPage extends StatelessWidget {
               onChanged: (on) =>
                   saveSetting(context, () => store.setAcceptsPokes(on)),
             ),
-          for (final MapEntry(key: id, value: name) in servers.entries)
+          for (final MapEntry(key: id, value: name) in servers.entries) ...[
             ListTile(
               title: Text(name),
               trailing: ServerLevelPicker(store: store, serverId: id),
             ),
+            if (settings.mutes != null)
+              SwitchListTile(
+                title: Text('Mute all text channels in $name'),
+                subtitle: const Text(
+                  'Not even mentions notify you. Your choices for each channel come '
+                  'back when you turn this off',
+                ),
+                value: settings.isServerMuted(id),
+                onChanged: (on) =>
+                    saveSetting(context, () => store.muteServer(id, on)),
+              ),
+          ],
         ],
       );
     },

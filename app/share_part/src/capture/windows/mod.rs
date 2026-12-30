@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
-use super::{Picture, Show, Wanted};
-use crate::obs::h264::Rebuilder;
+use super::{Picture, Show, Wanted, number_of};
 use crate::previews::{LONGEST, Previews, Small};
-use crate::protocol::{Encoder, PreviewSize, Settings, What, Why};
+use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
+use crate::rebuild::Rebuilder;
 
 // As in card.h.
 const PROCESSOR: i32 = 0;
@@ -39,6 +39,7 @@ struct RawWanted {
     key_frame: bool,
     small_width: i32,
     small_height: i32,
+    format: i32,
 }
 
 #[repr(C)]
@@ -51,6 +52,9 @@ struct RawPicture {
     length: usize,
     planes: [*const u8; 3],
     strides: [i32; 3],
+    format: i32,
+    encoded_width: i32,
+    encoded_height: i32,
 }
 
 #[repr(C)]
@@ -69,18 +73,15 @@ unsafe extern "C" {
         context: *mut c_void,
     ) -> i32;
     fn null9_capture_close(capture: *mut RawCapture);
-    fn null9_encoder_works(encoder: i32) -> bool;
+    fn null9_encoder_works(encoder: i32, format: i32) -> bool;
 }
 
-pub fn encoders() -> Vec<Encoder> {
-    let mut work = vec![];
-    for (encoder, number) in [(Encoder::Nvenc, NVENC), (Encoder::Card, OTHER_CARD)] {
-        // SAFETY: it takes any of the numbers above.
-        if unsafe { null9_encoder_works(number) } {
-            work.push(encoder);
-        }
-    }
-    work
+pub fn encoders() -> Vec<(Encoder, Format)> {
+    super::encoders_that(|encoder, format| {
+        let number = if encoder == Encoder::Nvenc { NVENC } else { OTHER_CARD };
+        // SAFETY: it takes any of the numbers above, and of `number_of`.
+        unsafe { null9_encoder_works(number, number_of(format)) }
+    })
 }
 
 /// A capture that runs. It stays on the thread that opened it.
@@ -121,6 +122,7 @@ impl Capture {
             key_frame: wanted.key_frame,
             small_width: small.map_or(0, |most| number(most.width)),
             small_height: small.map_or(0, |most| number(most.height)),
+            format: number_of(wanted.format),
         };
         let context = std::ptr::from_mut(taker).cast();
         // SAFETY: the capture is open, and `take` gets the taker only while this runs.
@@ -139,7 +141,10 @@ impl Drop for Capture {
 struct Taker<'a> {
     show: Show,
     previews: &'a Previews,
-    rebuilder: Rebuilder,
+    /// For the format of the last picture.
+    rebuilder: (Format, Rebuilder),
+    /// Set once the encoder made something of a newer format that can't go on.
+    is_only_h264: bool,
     wanted: Wanted,
     has_started: bool,
     /// Whether the last picture came from the graphics card.
@@ -179,12 +184,21 @@ impl Taker<'_> {
             // SAFETY: the same.
             _ => return Some(Picture::Plain(unsafe { copy(raw, captured) })),
         };
+        let format = [Format::H264, Format::H265, Format::Av1]
+            .into_iter()
+            .find(|format| number_of(*format) == raw.format)?;
+        if self.rebuilder.0 != format {
+            self.rebuilder = (format, Rebuilder::new(format));
+        }
         // SAFETY: there are that many bytes.
         let data = unsafe { slice::from_raw_parts(raw.data, raw.length) };
         // It leaves out what would not be encrypted, such as the name of the encoder.
-        let frame = self.rebuilder.rebuild(data).ok()??;
-        let size = self.rebuilder.size?;
-        Some(Picture::Encoded { encoder, frame, size, captured, time: raw.time })
+        let frame = self.rebuilder.1.rebuild(data).ok().flatten();
+        if frame.is_none() && format != Format::H264 {
+            self.is_only_h264 = true;
+        }
+        let size = (raw.encoded_width.try_into().ok()?, raw.encoded_height.try_into().ok()?);
+        Some(Picture::Encoded { encoder, format, frame: frame?, size, captured, time: raw.time })
     }
 }
 
@@ -232,23 +246,21 @@ impl super::Source for super::Desktop {
         let Some(mut capture) = settings.what.and_then(|what| Capture::open(what, settings)) else {
             return Why::CannotCapture;
         };
-        let wanted = Wanted {
-            frame_rate: settings.limits.frame_rate,
-            height: settings.limits.height,
-            kbps: settings.limits.kbps,
-            key_frame: false,
-        };
         let mut taker = Taker {
             show,
             previews,
-            rebuilder: Rebuilder::default(),
-            wanted,
+            rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
+            is_only_h264: false,
+            wanted: Wanted::first(settings),
             has_started: false,
             is_encoded: false,
         };
         let mut next = Instant::now();
         loop {
-            let wanted = taker.wanted;
+            let mut wanted = taker.wanted;
+            if taker.is_only_h264 {
+                wanted.format = Format::H264;
+            }
             taker.wanted.key_frame = false;
             // The caller makes them from plain pictures.
             let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };

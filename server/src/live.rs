@@ -26,16 +26,17 @@ use crate::{
     activity,
     auth::Caller,
     batches::Batch,
+    direct::{self, News},
     error::{Error, Result},
     events::{self, Wake},
-    keys,
+    health, keys,
     messages::Message,
     pokes,
     presence::Present,
     quality::{self, Qualities},
     reactions, statuses,
     talking::{self, Talkers},
-    typing::{self, News, Typing},
+    typing::{self, Typing},
     voice_state,
 };
 
@@ -104,8 +105,10 @@ enum ToApp {
     Typing {
         user_id: Uuid,
         #[serde(flatten)]
-        news: News,
+        news: typing::News,
     },
+    /// What the people who run this machine should know, replacing what was sent before.
+    Health { warnings: Arc<Vec<health::Warning>> },
     /// Someone wants this person's attention.
     Poke {
         #[serde(flatten)]
@@ -208,6 +211,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut qualities = app.qualities.subscribe();
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
+    let mut warnings = app.health.warnings.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -221,6 +225,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         present: HashMap::new(),
         talkers: HashMap::new(),
         qualities: HashMap::new(),
+        warnings: Arc::default(),
     };
     let Some(FromApp::Resume { cursors }) = hello else {
         feed.wire.close(BAD_HELLO).await;
@@ -250,6 +255,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.wire.send(&change).await?;
                         }
                     }
+                    Ok(Wake::Direct(id, news)) => {
+                        if id == feed.wire.caller.user_id {
+                            feed.show_direct(news).await?;
+                        }
+                    }
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
@@ -258,6 +268,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
                         feed.resync_all().await?;
+                        feed.show_standing().await?;
                     }
                 },
                 Ok(()) = presence.changed() => {
@@ -268,6 +279,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 Ok(()) = qualities.changed() => {
                     feed.update_qualities().await?;
+                }
+                Ok(()) = warnings.changed() => {
+                    feed.update_warnings().await?;
                 }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
@@ -332,6 +346,8 @@ struct Feed {
     talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
     /// The same for how the connections of people in calls do.
     qualities: HashMap<Uuid, (Arc<Qualities>, Arc<Qualities>)>,
+    /// Only for people who run this machine.
+    warnings: Arc<Vec<health::Warning>>,
 }
 
 /// What an app was last told about who is present in a server.
@@ -373,7 +389,39 @@ impl Feed {
         }
         self.update_presence().await?;
         self.update_talkers().await?;
-        self.update_qualities().await
+        self.update_qualities().await?;
+        self.show_standing().await?;
+        self.update_warnings().await
+    }
+
+    /// Tells the app how far its private conversations are, if it can take part in any.
+    async fn show_standing(&mut self) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let standing = direct::standing(&mut db, self.wire.caller).await?;
+        drop(db);
+        match standing {
+            Some(standing) => self.wire.send(&standing).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn show_direct(&mut self, news: News) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let message = direct::about(&mut db, self.wire.caller, news).await?;
+        drop(db);
+        match message {
+            Some(message) => self.wire.send(&message).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn update_warnings(&mut self) -> Result<(), End> {
+        let warnings = health::warnings_for(&self.app, self.wire.caller.user_id).await?;
+        if warnings != self.warnings {
+            self.wire.send(&ToApp::Health { warnings: Arc::clone(&warnings) }).await?;
+            self.warnings = warnings;
+        }
+        Ok(())
     }
 
     /// Tells the app who is present, in each server where that changed.

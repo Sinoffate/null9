@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../notifications/mutes.dart';
+import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
@@ -83,15 +85,18 @@ class ChannelList extends StatefulWidget {
     required this.recordings,
     this.whispers,
     required this.volumes,
+    required this.notifications,
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
     required this.onStreams,
+    this.onRequests,
     required this.onSettings,
     this.onBeside,
     this.onPeople,
     this.isInThreads = false,
     this.isInStreams = false,
+    this.isInRequests = false,
     this.showSelection = true,
   });
 
@@ -99,6 +104,9 @@ class ChannelList extends StatefulWidget {
   final Settings settings;
   final Recordings recordings;
   final CallVolumes volumes;
+
+  /// The list has to be built again when these change.
+  final NotificationSettingsStore notifications;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -115,6 +123,9 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the page to ask for films and series. Null where the server has none.
+  final VoidCallback? onRequests;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
@@ -125,6 +136,7 @@ class ChannelList extends StatefulWidget {
   final VoidCallback? onPeople;
   final bool isInThreads;
   final bool isInStreams;
+  final bool isInRequests;
   final bool showSelection;
 
   @override
@@ -416,11 +428,27 @@ class _ChannelListState extends State<ChannelList> {
             () => unawaited(makeGroup(context, session)),
           ),
       ],
+      if (group == null && kind == ChannelKind.text)
+        muteAllActions(context, widget.notifications, serverId: server.id),
     ];
+    Mute? muteOf(Channel channel) => channel.kind == ChannelKind.text
+        ? Mute.of(
+            widget.notifications,
+            serverId: server.id,
+            channelId: channel.id,
+          )
+        : null;
     MenuAction? groupDeleter(Group? group) => group != null && mayArrange(group)
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (channel.kind == ChannelKind.text)
+        muteChannelActions(
+          context,
+          widget.notifications,
+          serverId: server.id,
+          channel: (id: channel.id, name: channel.name),
+        ),
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
@@ -540,6 +568,7 @@ class _ChannelListState extends State<ChannelList> {
         widget.showSelection &&
         !widget.isInThreads &&
         !widget.isInStreams &&
+        !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
         widget.onBeside != null && channel.id != session.channel?.id;
@@ -577,6 +606,10 @@ class _ChannelListState extends State<ChannelList> {
               // Whoever is there sees the message itself.
               hasVoiceDraft:
                   !isSelected(channel) && session.hasVoiceDraft(channel.id),
+              isMuted: switch (muteOf(channel)) {
+                Mute.channel || Mute.server => true,
+                Mute.none || null => false,
+              },
               isSelected: isSelected(channel),
               isInCall: channel.id == session.callChannel?.id,
               isJoining: session.isJoining(channel),
@@ -634,6 +667,7 @@ class _ChannelListState extends State<ChannelList> {
         isLast: isLast,
         isSelected: isSelected(channel),
         hasVoiceDraft: session.hasVoiceDraft(channel.id),
+        mute: muteOf(channel),
         isJoining: session.isJoining(channel),
         joins: session.canJoin(channel),
         moves: session.callChannel != null,
@@ -835,6 +869,16 @@ class _ChannelListState extends State<ChannelList> {
                   ),
             onTap: widget.onStreams,
           ),
+        if (widget.onRequests case final onRequests?)
+          ListButton(
+            icon: Icons.movie_outlined,
+            text: 'Requests on Plex',
+            label: 'Requests on Plex, for films and series',
+            isBold: widget.isInRequests,
+            isSelected: widget.isInRequests,
+            colour: widget.isInRequests ? palette.listText : palette.listMuted,
+            onTap: onRequests,
+          ),
         ListButton(
           icon: Icons.forum_outlined,
           text: 'Threads',
@@ -1023,6 +1067,7 @@ class _ChannelRow extends StatelessWidget {
     required this.isInCall,
     required this.isRecorded,
     required this.hasVoiceDraft,
+    required this.isMuted,
     required this.isJoining,
     required this.joins,
     required this.moves,
@@ -1046,6 +1091,9 @@ class _ChannelRow extends StatelessWidget {
 
   /// Whether a voice message waits here to be sent.
   final bool hasVoiceDraft;
+
+  /// Whether it notifies about nothing, by itself or with all others.
+  final bool isMuted;
 
   final bool isJoining;
 
@@ -1091,6 +1139,7 @@ class _ChannelRow extends StatelessWidget {
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
         if (hasVoiceDraft) 'a voice message waits to be sent',
+        if (isMuted) 'notifications muted',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
       ].join(', '),
@@ -1105,6 +1154,12 @@ class _ChannelRow extends StatelessWidget {
           ? RecordingMark(colour: palette.listDanger)
           : hasVoiceDraft
           ? Icon(Icons.mic_none, size: 18, color: palette.listMuted)
+          : isMuted
+          ? Icon(
+              Icons.notifications_off_outlined,
+              size: 18,
+              color: palette.listMuted,
+            )
           : null,
       tip: channel.kind == ChannelKind.text
           ? null
