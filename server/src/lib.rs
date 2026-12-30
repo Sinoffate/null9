@@ -63,6 +63,7 @@ mod quality;
 mod reactions;
 mod roles;
 mod security_keys;
+mod seerr;
 mod servers;
 pub mod setup;
 mod sound;

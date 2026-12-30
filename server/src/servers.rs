@@ -17,6 +17,7 @@ use crate::{
     log::Entry,
     permissions::Permissions,
     roles::{self, Role},
+    seerr,
     spacers::Spacer,
     text, threads,
 };
@@ -39,6 +40,8 @@ pub struct Server {
     /// Older servers have none, and know no cameras.
     #[sqlx(flatten)]
     camera_limits: CameraLimits,
+    /// Where members ask for films and series, or null.
+    seerr_address: Option<String>,
 }
 
 /// With the sharer, as many as a watch group holds.
@@ -118,6 +121,9 @@ pub struct Update {
     /// Left out: no change. Null: turn it off.
     #[serde(default, deserialize_with = "present")]
     away: Option<Option<away::Set>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    seerr_address: Option<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -129,7 +135,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -189,7 +195,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
-             s.recording_allowed, s.max_cameras, s.camera_max_height
+             s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -235,6 +241,10 @@ pub async fn update(
     if body.max_viewers.is_some_and(|most| !(0..=MOST_VIEWERS).contains(&most)) {
         return invalid(format!("max_viewers must be from 0 to {MOST_VIEWERS}."));
     }
+    let seerr_address = match body.seerr_address {
+        Some(Some(typed)) => Some(Some(seerr::address(&typed)?)),
+        other => other,
+    };
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
@@ -254,10 +264,17 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_seerr: Option<String> =
+        sqlx::query_scalar("SELECT seerr_address FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     let recording = body.recording_allowed.unwrap_or(old_recording);
 
     let mut needed = Permissions::NONE;
-    if name.as_ref().is_some_and(|name| *name != old_name) {
+    if name.as_ref().is_some_and(|name| *name != old_name)
+        || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+    {
         needed = needed | Permissions::MANAGE_SERVER;
     }
     if body.screen_limits.as_ref().is_some_and(|limits| *limits != old_limits)
@@ -317,6 +334,14 @@ pub async fn update(
             .bind(id)
             .bind(limits.max_cameras)
             .bind(limits.max_height)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(address) = seerr_address {
+        entry = entry.change("seerr_address", old_seerr, &address);
+        sqlx::query("UPDATE servers SET seerr_address = $2 WHERE id = $1")
+            .bind(id)
+            .bind(address)
             .execute(&mut *tx)
             .await?;
     }
