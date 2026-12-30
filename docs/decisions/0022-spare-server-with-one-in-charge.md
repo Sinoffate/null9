@@ -34,6 +34,7 @@ Null9 server decides who may be in a call and in which order things happened, so
 - Every spare is as sensitive as the main, and members can see how many there are.
 - `spare-key` can't be replaced quietly: apps learn its public half from the main. Replacing it works only while they can reach the main.
 - The rule that the app fills in the name for [security keys](0013-security-keys-at-sign-in.md) from the address gets one exception, for spares in its list.
-- A machine that was replaced copies everything anew. `pg_rewind` would need wider access.
+- A machine that was replaced without a planned change copies everything anew. `pg_rewind` would need wider access.
+- Whatever the server numbers so that apps can ask for what is new has to jump at a takeover. Whoever adds such a number adds it there.
 - Anything new that takes a right away from someone has to join the list of changes that are confirmed.
 - A new main version of PostgreSQL has to be installed on all machines together, with a new copy.
