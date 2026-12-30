@@ -15,7 +15,7 @@ needs a design or a trial of its own first.
 | | [Be right back](#be-right-back) | Small | |
 | | [Microphone trouble alerts](#microphone-trouble-alerts) | Medium | A trial for echo |
 | | [Knock](#knock) | Medium | |
-| **More ways to talk** | [Type to talk](#type-to-talk) | Medium | A trial of voices on Linux |
+| **More ways to talk** | [Type to talk](#type-to-talk) | Medium | |
 | | [Take the call with you](#take-the-call-with-you) | Medium | |
 | | [Step aside](#step-aside) | Medium | |
 | **Livelier streams** | [Reactions on a stream](#reactions-on-a-stream) | Small | [Custom emoji](https://github.com/Sinoffate/null9/pull/501), for a server's own |
@@ -145,11 +145,12 @@ call moves from the computer to the phone without a gap that the others notice.
   | System | Voice |
   | --- | --- |
   | Windows | The [voices installed with Windows](https://learn.microsoft.com/uwp/api/windows.media.speechsynthesis), which give the sound to the app |
-  | Linux | There is no voice on every system. The trial compares one that the person installed, such as [eSpeak NG](https://github.com/espeak-ng/espeak-ng), with a download of [Kokoro](https://github.com/hexgrad/kokoro), whose model has the Apache licence |
+  | Linux | Flite, which is built into the app and speaks only English. It came out of a [trial](https://github.com/Sinoffate/null9/issues/626) |
   | Android | Later. The app there can hear soundboards but not send on their track yet. Android also has [voices that need the network](https://developer.android.com/reference/android/speech/tts/Voice), and we must refuse those |
 
 - **Licences matter here.** [Piper](https://github.com/OHF-Voice/piper1-gpl), the best known one, is
   under the GPL, as is eSpeak NG. We don't put either into the app.
+- **The volume of the person counts for it,** not the one for soundboards, because the line stands for their voice.
 - **The text is not kept,** and never sent as text.
 - **Done when:** a line of 10 words is heard within 2 seconds in a real call, with the network of the
   machine that made it cut off from everything but the call.
@@ -165,7 +166,8 @@ call moves from the computer to the phone without a gap that the others notice.
   first, with its microphone and sound off. Once its encryption works, the old one goes silent, then
   the new one takes over, and then the old one leaves. If the new one fails, the old one goes on.
 - **Others hear no join and leave sounds.** They still see that a new device is there, and whether its
-  code was compared, as [call keys](../call-keys.md#verifying-a-person-once) ask for.
+  code was compared, as [call keys](../call-keys.md#verifying-a-person-once) ask for. It never takes that over from the old
+  device. When the old one leaves, the keys of the call change.
 - **A shared screen or camera doesn't move.** The app says that they end, and asks first. A
   [stream](../streams.md) that needs no call goes on from the computer.
 - **Whispers, recordings and stepping aside** end on the old device.
@@ -183,7 +185,7 @@ call moves from the computer to the phone without a gap that the others notice.
   that it needs everyone's yes.
 - **The most important rule stays:** the normal microphone never opens by itself. When a corner ends
   because something broke, the person is muted for the call and told so. After "Come back", the call hears
-  them again if it did before.
+  them again if it did before, and someone who was muted stays muted.
 - **Everyone sees who stepped aside,** in the call and in the channel list, so that nobody
   talks to them in vain. The server knows this from the whisper groups anyway.
 - **A priority speaker** still comes through at normal volume.
@@ -265,7 +267,7 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
 - **The camera** opens only when the person adds it, and starts off for each new share. It needs
   `use_camera` as well as `share_screen`. When a moderator stops the camera, it leaves the stream too.
   The server can't see inside the picture, so the app does this, and the server ends a share that goes on with a
-  camera it was told about.
+  camera it was told about. Stopping a camera goes through the server, which checks the moderator's permission.
 - **Only one part of the app can use a camera at a time** on some systems. If it is on in the call, both have to
   get the same picture. That is why this is large.
 - **The pause card covers the camera too.**
@@ -288,7 +290,7 @@ sees the viewers' reactions. A viewer goes back to a moment they missed.
     uses the ready-made library, so it follows later.
   - **Memory:** two minutes take about 120 MB at 8 Mbps, and 420 MB at 28 Mbps. So there is a
     limit, and heavy streams go back less far.
-- **The host decides,** with one switch in the share window for both going back and clips. The app can't stop
+- **The host decides,** with one switch in the share window for both going back and clips. It starts off. The app can't stop
   a changed app from recording, but should not make a slip last longer than the host expects.
 - **The pause card empties the buffer** in the apps of everyone who watches. So a host who shows
   something by mistake can cover it, and nobody goes back to it with an unchanged app.
@@ -345,7 +347,7 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
   [direct messages](../direct-messages.md#your-own-devices), where each device was approved by comparing a
   code. That is why this waits for private messages.
 - **The phone sees the computer's state,** such as muted or live, and an answer to each press. These are sealed in
-  the same way, so the server can neither read nor fake them.
+  the same way, so the server can neither read nor fake them. A device that was removed gets nothing more.
 - **Two switches on the computer start off:** unmuting from the phone, and starting or uncovering a stream from it. Turning
   the first on is what the person does for the microphone on that device. Without it, the phone can mute but not unmute.
 - **Old presses don't count.** The computer drops a command that is more than 3 seconds old or comes
@@ -397,6 +399,9 @@ screen, joins a call on the TV without a keyboard, and casts a stream to a TV th
   - "Encrypted" no longer covers the way to the TV. With the simplest way, below, others on the same
     network could watch along.
   - The TV and its maker can see what is on it. We can't change that.
+- **Encrypted where the device can do it.** An open stream inside the home network is only for devices that can do nothing else, and
+  never without the warning.
+- **The host sees who casts,** in the list of viewers, and can turn casting off for their stream. It starts allowed.
 - **The app opens nothing until someone presses "Cast".** Then it looks for devices, and gives the stream
   only to the picked one, at an address that can't be guessed and only in the home network. It all ends
   when the person stops, stops watching, or is taken out of the stream.
@@ -443,27 +448,26 @@ server ([#624](https://github.com/Sinoffate/null9/issues/624)), telling follower
 ([#627](https://github.com/Sinoffate/null9/issues/627)), starting on Android TV ([#628](https://github.com/Sinoffate/null9/issues/628)), and the test that the pause card never leaks ([#629](https://github.com/Sinoffate/null9/issues/629)). These wait for
 something that they name: even voices and microphone alerts ([#630](https://github.com/Sinoffate/null9/issues/630)), hands, breaks and knocks in the app ([#631](https://github.com/Sinoffate/null9/issues/631)), the pause
 card ([#632](https://github.com/Sinoffate/null9/issues/632)), reactions ([#633](https://github.com/Sinoffate/null9/issues/633)) and stepping aside ([#634](https://github.com/Sinoffate/null9/issues/634)). After its trial, sending two sizes has one
-too ([#712](https://github.com/Sinoffate/null9/issues/712)). The rest get an issue when their turn comes.
+too ([#712](https://github.com/Sinoffate/null9/issues/712)). The rest get an issue when their turn comes. Since then, type to talk ([#777](https://github.com/Sinoffate/null9/issues/777)), big screen mode
+([#782](https://github.com/Sinoffate/null9/issues/782)) and the control pad ([#783](https://github.com/Sinoffate/null9/issues/783)) have one as well.
 
 ## What needs an answer first
 
-From `security-engineer`:
+Nothing any more. `security-engineer` answered all eight questions on
+[#561](https://github.com/Sinoffate/null9/pull/561) on 30 December 2026. The conditions stand with each feature:
 
-1. [Knock](#knock): **answered, yes,** on 30 December 2026, for the design above. The server has to enforce it, and the
-   keys of the call change whenever a visit ends.
-2. [Step aside](#step-aside): is a whisper that stays on without a held key acceptable, if every fault leaves the
-   person muted?
-3. [Take the call with you](#take-the-call-with-you): may the new device open its microphone after one press there, and what
-   do the others have to see about its key?
-4. [Your phone as a control pad](#your-phone-as-a-control-pad): is the own group of direct messages the right place for commands, and may one of
-   them unmute?
-5. [Rewind](#rewind-a-stream): does the host's switch start on or off?
-6. [Your camera in your stream](#your-camera-in-your-stream): is it enough that the app takes a stopped camera out of the picture?
-7. [Cast a stream](#cast-a-stream): what may a device without Null9 receive? Is an open stream inside the home network
-   acceptable after a warning, or only an encrypted one? Does the host get a say, or at least a sign that a viewer casts?
-8. [A lighter picture](#a-lighter-picture-for-slow-connections): **answered, yes,** on 30 December 2026, for exactly two
-   sizes under the conditions for cameras: one encryptor for the track, a number of its own for each size, no dynacast and no
-   backup codecs. The light size may not stop and start again.
+1. [Knock](#knock): yes. The server enforces it, and the keys of the call change whenever a visit ends.
+2. [Step aside](#step-aside): yes, a whisper may stay on without a held key.
+3. [Take the call with you](#take-the-call-with-you): yes, one press on the new device may open its microphone.
+4. [Your phone as a control pad](#your-phone-as-a-control-pad): yes, and it may unmute if the switch on the computer allows it.
+5. [Rewind](#rewind-a-stream): the host's switch starts off.
+6. [Your camera in your stream](#your-camera-in-your-stream): yes, if the server also ends a share that goes on with a stopped camera.
+7. [Cast a stream](#cast-a-stream): only the picture and sound of that one stream, encrypted where possible, and the host has a say.
+8. [A lighter picture](#a-lighter-picture-for-slow-connections): yes, for exactly two sizes under the conditions for cameras: one
+   encryptor for the track, a number of its own for each size, no dynacast and no backup codecs. The light size may not stop and
+   start again.
 
-Not known yet: **only sending a stream in two sizes was tried,** and not on a real graphics card. The facts about our own code come from reading it on 30
+The code of each feature still gets its own review.
+
+Not known yet: **only the voices for type to talk and a stream in two sizes were tried,** the second not on a real graphics card. The facts about our own code come from reading it on 30
 December 2026, and those about other projects from their own pages.
