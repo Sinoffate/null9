@@ -858,6 +858,8 @@ people.
   movements, so that it takes little from a game beside it.
 - In a small window, the candles, the organ and other toys give way first.
 
+![A hatch over the messages, with cords to put into sockets](desktop-grim-repair.png)
+
 It has its own colours and lettering, in `app/lib/interfaces/grim/grim_colours.dart`, because
 it does not follow the person's theme. A test checks that its text can be read. All drawings
 are our own.

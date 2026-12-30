@@ -5,8 +5,8 @@ Needs fonttools 4.60 or newer with brotli, in an environment of its own:
     python3 -m venv /tmp/fonts && /tmp/fonts/bin/pip install fonttools brotli
     /tmp/fonts/bin/python scripts/interface_fonts.py
 
-It downloads each font from the npm registry, checks its hash, and joins the parts for the
-letters we ship into one file. Nothing runs from the downloads.
+It downloads each font from the npm registry or from Google Fonts, checks its hash, and makes
+one file with the letters we ship. Nothing runs from the downloads.
 """
 
 import hashlib
@@ -19,6 +19,7 @@ from pathlib import Path
 from fontTools.merge import Merger
 from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
 
 FONTS = Path(__file__).resolve().parent.parent / "app" / "fonts"
 REGISTRY = "https://registry.npmjs.org/@fontsource"
@@ -41,16 +42,54 @@ WANTED = [
     ),
 ]
 
+# Fonts with every weight in one file, which the packages above only have in pieces. Address
+# below GOOGLE, hash of the file, first and last weight that we use, and our file. The
+# address is not tied to a version, so the hash says whether it is still the same font.
+GOOGLE = "https://raw.githubusercontent.com/google/fonts/main/ofl"
+VARIABLE = [
+    (
+        "grenze/Grenze%5Bwght%5D.ttf",
+        "04afa4836bcd41e1ff9867a0dc27d628d31ddec618ec67715c526ebc3cae92f4",
+        500,
+        700,
+        "Grenze.ttf",
+    ),
+    (
+        "grenzegotisch/GrenzeGotisch%5Bwght%5D.ttf",
+        "701b299d8dc002a2b4bea2ff0f1272c0e4081a2835914354804565c410d0c637",
+        500,
+        900,
+        "GrenzeGotisch.ttf",
+    ),
+]
 
-def package(name: str, version: str, sha256: str) -> tarfile.TarFile:
-    """Downloads a package and checks that it is the one we looked at."""
-    url = f"{REGISTRY}/{name}/-/{name}-{version}.tgz"
+# Letters and signs of European languages, for the fonts in VARIABLE.
+EUROPEAN = [
+    *range(0x20, 0x180),
+    *range(0x218, 0x21C),
+    *range(0x1E80, 0x1E86),
+    *range(0x2010, 0x2027),
+    0x2039,
+    0x203A,
+    0x20AC,
+    0x2122,
+]
+
+
+def download(url: str, sha256: str) -> bytes:
+    """Downloads a file and checks that it is the one we looked at."""
     with urllib.request.urlopen(url, timeout=60) as answer:
         data = answer.read()
     actual = hashlib.sha256(data).hexdigest()
     if actual != sha256:
         raise SystemExit(f"{url} has the hash {actual}, not {sha256}")
-    return tarfile.open(fileobj=io.BytesIO(data))
+    return data
+
+
+def package(name: str, version: str, sha256: str) -> tarfile.TarFile:
+    """Downloads a package and checks that it is the one we looked at."""
+    url = f"{REGISTRY}/{name}/-/{name}-{version}.tgz"
+    return tarfile.open(fileobj=io.BytesIO(download(url, sha256)))
 
 
 def rename(font: TTFont, family: str) -> None:
@@ -62,7 +101,26 @@ def rename(font: TTFont, family: str) -> None:
             record.string = family.replace(" ", "")
 
 
+def save(font: TTFont, file: str) -> None:
+    """Writes the font so that the same input gives the same file every time."""
+    font["head"].created = font["head"].modified = 0
+    font.recalcTimestamp = False
+    font.save(FONTS / file)
+    print(f"{file}: {(FONTS / file).stat().st_size} bytes")
+
+
+def make_variable() -> None:
+    for address, sha256, first, last, file in VARIABLE:
+        font = TTFont(io.BytesIO(download(f"{GOOGLE}/{address}", sha256)))
+        font = instantiateVariableFont(font, {"wght": (first, last)})
+        cut = Subsetter(Options(name_IDs=["*"], hinting=False))
+        cut.populate(unicodes=EUROPEAN)
+        cut.subset(font)
+        save(font, file)
+
+
 def main() -> None:
+    make_variable()
     for name, version, sha256, weight, file, family, left_out in WANTED:
         files = package(name, version, sha256)
         known = set(files.getnames())
@@ -84,13 +142,9 @@ def main() -> None:
             cut.subset(font)
         if family:
             rename(font, family)
-        # The same files give the same font every time.
-        font["head"].created = font["head"].modified = 0
-        font.recalcTimestamp = False
-        font.save(FONTS / file)
+        save(font, file)
         licence = files.extractfile("package/LICENSE").read()
         (FONTS / f"OFL-{file.split('.')[0]}.txt").write_bytes(licence)
-        print(f"{file}: {(FONTS / file).stat().st_size} bytes")
 
 
 if __name__ == "__main__":
