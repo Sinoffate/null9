@@ -32,6 +32,7 @@ import 'closed_sign.dart';
 import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
 import 'menu_gestures.dart';
+import 'menu_parts.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'temporary_channel.dart';
@@ -298,9 +299,11 @@ class _ChannelListState extends State<ChannelList> {
     // Who manages one group can add channels to that group only.
     bool mayMakeIn(Group? group) =>
         (group?.permissions ?? server.permissions).contains('manage_channels');
-    (String, VoidCallback) maker(String where, ChannelKind kind, Group? group) {
-      final kindName = kind == ChannelKind.voice ? 'voice' : 'text';
-      return (
+    MenuAction maker(String where, ChannelKind kind, Group? group) {
+      final isVoice = kind == ChannelKind.voice;
+      final kindName = isVoice ? 'voice' : 'text';
+      return MenuAction(
+        isVoice ? Icons.volume_up_outlined : Icons.tag,
         'Make a $kindName channel$where',
         () => showChannelDialog(
           context,
@@ -313,12 +316,13 @@ class _ChannelListState extends State<ChannelList> {
     }
 
     /// Every kind of new channel in [group], or outside every group.
-    List<(String, VoidCallback)> makers(Group? group) => [
+    List<MenuAction> makers(Group? group) => [
       if (mayMakeIn(group))
         for (final kind in [ChannelKind.voice, ChannelKind.text])
           maker(group == null ? '' : ' in ${group.name}', kind, group),
       if (group != null && mayMakeTemporary(group))
-        (
+        MenuAction(
+          Icons.timer_outlined,
           'Make a temporary channel in ${group.name}',
           () => showTemporaryWindow(
             context,
@@ -329,13 +333,16 @@ class _ChannelListState extends State<ChannelList> {
         ),
     ];
 
-    (String, VoidCallback) spacerMaker(
+    MenuAction spacerMaker(
       String text,
       ChannelKind kind,
       Group? group,
-      String? after,
-    ) => (
+      String? after, {
+      String? spoken,
+    }) => MenuAction(
+      Icons.horizontal_rule,
       text,
+      spoken: spoken,
       () => unawaited(
         showNewSpacer(
           context,
@@ -353,72 +360,100 @@ class _ChannelListState extends State<ChannelList> {
         (group?.permissions.contains('view_channel') ?? true);
 
     /// What can be done with a channel, a spacer or a group itself.
-    List<(String, VoidCallback)> arrangers(
+    List<MenuAction> arrangers(
       Movable place,
       String name, {
       bool hasName = true,
     }) => [
-      if (hasName) ('Rename $name', () => setState(() => _renamed = place)),
-      for (final (text, isUp) in [('up', true), ('down', false)])
+      if (hasName)
+        MenuAction(
+          Icons.edit_outlined,
+          'Rename',
+          () => setState(() => _renamed = place),
+          spoken: 'Rename $name',
+        ),
+      for (final (text, icon, isUp) in const [
+        ('up', Icons.arrow_upward, true),
+        ('down', Icons.arrow_downward, false),
+      ])
         if (stepAfter(server, place, isUp: isUp) != null)
-          (
-            'Move $name $text',
+          MenuAction(
+            icon,
+            'Move $text',
             () => _arrange((it) => it.step(place, isUp: isUp)),
+            spoken: 'Move $name $text',
           ),
     ];
-    (String, VoidCallback) deleter(Place place, String name) =>
-        ('Delete $name', () => unawaited(deletePlace(context, session, place)));
+    MenuAction deleter(Place place, String name) => MenuAction(
+      Icons.delete_outline,
+      'Delete',
+      () => unawaited(deletePlace(context, session, place)),
+      spoken: 'Delete $name',
+    );
 
     /// [kind] and [after] say where a new spacer goes.
-    List<(String, VoidCallback)> groupActions(
+    List<List<MenuAction>> groupActions(
       Group? group,
       ChannelKind kind, {
       String? after,
     }) => [
-      if (group != null && mayMakeIn(group))
-        ...arrangers(Place.group(group.id), group.name),
-      ...makers(group),
-      if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
-      if (server.permissions.contains('manage_channels'))
-        ('Make a group', () => unawaited(makeGroup(context, session))),
-    ];
-    (String, VoidCallback)? groupDeleter(Group? group) =>
-        group != null && mayMakeIn(group)
-        ? deleter(Place.group(group.id), group.name)
-        : null;
-    List<(String, VoidCallback)> channelActions(
-      Channel channel,
-      Group? group,
-    ) => [
-      if (channel.temporary != null)
-        ...temporaryChanges(context, session, channel)
-      else if (channel.may('manage_channels')) ...[
-        (
-          'Settings for ${channel.name}',
-          () => unawaited(
-            showChannelSettings(
-              context,
-              session,
-              channel,
-              open: ServerNavigation.of(context),
-            ),
-          ),
-        ),
-        ...arrangers(Place.channel(channel.id), channel.name),
-        if (server.groups.isNotEmpty)
-          (
-            'Move ${channel.name} to a group',
-            () => _arrange((it) => it.chooseGroup(channel)),
+      [
+        if (group != null && mayMakeIn(group))
+          ...arrangers(Place.group(group.id), group.name),
+      ],
+      [
+        ...makers(group),
+        if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
+        if (server.permissions.contains('manage_channels'))
+          MenuAction(
+            Icons.create_new_folder_outlined,
+            'Make a group',
+            () => unawaited(makeGroup(context, session)),
           ),
       ],
-      ...makers(group),
-      if (maySpace(group) && channel.temporary == null)
-        spacerMaker(
-          'Add a spacer below ${channel.name}',
-          channel.kind,
-          group,
-          channel.id,
-        ),
+    ];
+    MenuAction? groupDeleter(Group? group) => group != null && mayMakeIn(group)
+        ? deleter(Place.group(group.id), group.name)
+        : null;
+    List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      [
+        if (channel.temporary != null)
+          ...temporaryChanges(context, session, channel)
+        else if (channel.may('manage_channels')) ...[
+          MenuAction(
+            Icons.settings_outlined,
+            'Settings',
+            spoken: 'Settings for ${channel.name}',
+            () => unawaited(
+              showChannelSettings(
+                context,
+                session,
+                channel,
+                open: ServerNavigation.of(context),
+              ),
+            ),
+          ),
+          ...arrangers(Place.channel(channel.id), channel.name),
+          if (server.groups.isNotEmpty)
+            MenuAction(
+              Icons.drive_file_move_outline,
+              'Move to a group',
+              spoken: 'Move ${channel.name} to a group',
+              () => _arrange((it) => it.chooseGroup(channel)),
+            ),
+        ],
+      ],
+      [
+        ...makers(group),
+        if (maySpace(group) && channel.temporary == null)
+          spacerMaker(
+            'Add a spacer below',
+            spoken: 'Add a spacer below ${channel.name}',
+            channel.kind,
+            group,
+            channel.id,
+          ),
+      ],
     ];
 
     /// The same with keys, while something in [child] has the focus.
@@ -470,11 +505,11 @@ class _ChannelListState extends State<ChannelList> {
     Widget heading(String text, ChannelKind kind, Group? group) => Semantics(
       header: true,
       customSemanticsActions: {
-        for (final (text, action) in [
-          ...groupActions(group, kind),
+        for (final action in [
+          ...groupActions(group, kind).expand((some) => some),
           ?groupDeleter(group),
         ])
-          CustomSemanticsAction(label: text): action,
+          CustomSemanticsAction(label: action.spoken): action.onPressed,
       },
       child: Padding(
         padding: EdgeInsets.fromLTRB(12, palette.headingTop, 12, 4),
@@ -600,14 +635,19 @@ class _ChannelListState extends State<ChannelList> {
       final place = SpacerPlace(spacer.id);
       final name = spacerName(spacer);
       final isHeading = spacer.style == SpacerStyle.heading;
-      final (String, VoidCallback)? deleter = mayMakeIn(group)
-          ? ('Delete $name', () => _arrange((it) => it.deleteSpacer(spacer)))
+      final deleter = mayMakeIn(group)
+          ? MenuAction(
+              Icons.delete_outline,
+              'Delete $name',
+              () => _arrange((it) => it.deleteSpacer(spacer)),
+            )
           : null;
       final actions = [
         if (mayMakeIn(group)) ...[
           // The window changes what it says, and F2 does so in place.
           ...arrangers(place, name, hasName: false),
-          (
+          MenuAction(
+            Icons.edit_outlined,
             'Change $name',
             () => unawaited(
               showSpacer(
@@ -640,7 +680,7 @@ class _ChannelListState extends State<ChannelList> {
         hasName: isHeading,
         child: ActionMenu(
           hasKeys: true,
-          actions: actions,
+          actions: [actions],
           deleter: deleter,
           builder: (_) => SpacerRow(
             spacer: spacer,
@@ -672,6 +712,7 @@ class _ChannelListState extends State<ChannelList> {
                 : Place.group(group.id),
             child: ActionMenu(
               hasKeys: true,
+              title: group?.name,
               actions: groupActions(group, first),
               deleter: groupDeleter(group),
               builder: (_) => Row(
@@ -681,7 +722,7 @@ class _ChannelListState extends State<ChannelList> {
                     padding: EdgeInsets.only(top: palette.headingTop - 6),
                     child: IconButton(
                       tooltip: group == null
-                          ? maker('', kind, null).$1
+                          ? maker('', kind, null).text
                           : 'Make a channel in $title',
                       color: palette.listText,
                       style: isTouch ? null : flatIconButton,
@@ -689,8 +730,8 @@ class _ChannelListState extends State<ChannelList> {
                           ? null
                           : _focusOf(Place.group(group.id)),
                       onPressed: mayMakeIn(group)
-                          ? maker('', kind, group).$2
-                          : ways.single.$2,
+                          ? maker('', kind, group).onPressed
+                          : ways.single.onPressed,
                       icon: const Icon(Icons.add, size: 20),
                     ),
                   ),
@@ -856,8 +897,8 @@ class _ChannelRow extends StatelessWidget {
   final VoidCallback? onBeside;
 
   /// What else this person can do here.
-  final List<(String, VoidCallback)> actions;
-  final (String, VoidCallback)? deleter;
+  final List<List<MenuAction>> actions;
+  final MenuAction? deleter;
   final FocusNode? focusNode;
 
   @override
@@ -910,9 +951,20 @@ class _ChannelRow extends StatelessWidget {
                 ? 'Move to'
                 : 'Join'} ${channel.name}',
       menu: [
-        if (joins) ('Open without joining', onShown),
-        if (onBeside case final onBeside?)
-          ('Open beside the open channel', onBeside),
+        [
+          if (joins)
+            MenuAction(
+              Icons.visibility_outlined,
+              'Open without joining',
+              onShown,
+            ),
+          if (onBeside case final onBeside?)
+            MenuAction(
+              Icons.vertical_split_outlined,
+              'Open beside the open channel',
+              onBeside,
+            ),
+        ],
         ...actions,
       ],
       deleter: deleter,
@@ -1299,14 +1351,21 @@ class ActionMenu extends StatelessWidget {
     super.key,
     required this.actions,
     required this.builder,
+    this.title,
+    this.titleIcon,
     this.deleter,
     this.hasKeys = false,
   });
 
-  final List<(String, VoidCallback)> actions;
+  /// What the menu says that it is about.
+  final String? title;
+  final Widget? titleIcon;
+
+  /// In groups, with a line between them.
+  final List<List<MenuAction>> actions;
 
   /// Last and set apart, so that nobody presses it by accident.
-  final (String, VoidCallback)? deleter;
+  final MenuAction? deleter;
   final bool hasKeys;
   final WidgetBuilder builder;
 
@@ -1322,16 +1381,21 @@ class ActionMenu extends StatelessWidget {
     final action = await showMenu<VoidCallback>(
       context: context,
       position: RelativeRect.fromSize(at & Size.zero, overlay.size),
+      // At once, as the other menus.
+      popUpAnimationStyle: AnimationStyle.noAnimation,
+      constraints: const BoxConstraints(minWidth: 212, maxWidth: 320),
+      semanticLabel: title,
       items: [
-        for (final (text, action) in actions)
-          PopupMenuItem(value: action, child: Text(text)),
-        if (deleter case (final text, final action)) ...[
-          const PopupMenuDivider(),
-          PopupMenuItem(
-            value: action,
-            child: Text(text, style: TextStyle(color: context.palette.danger)),
-          ),
-        ],
+        for (final row in menuGroups([
+          // The label of the menu says it.
+          if (title case final title?)
+            [ExcludeSemantics(child: MenuHeading(title, leading: titleIcon))],
+          for (final group in actions)
+            [for (final action in group) _MenuEntry(action)],
+          if (deleter case final deleter?)
+            [_MenuEntry(deleter, isHarmful: true)],
+        ]))
+          row is PopupMenuEntry<VoidCallback> ? row : _MenuPart(row),
       ],
     );
     if (context.mounted) action?.call();
@@ -1339,7 +1403,9 @@ class ActionMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (actions.isEmpty) return builder(context);
+    if (deleter == null && actions.every((group) => group.isEmpty)) {
+      return builder(context);
+    }
     final child = MenuGestures(
       onOpen: (position) => _openAt(context, position),
       child: builder(context),
@@ -1356,6 +1422,65 @@ class ActionMenu extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Closes the menu with what it does.
+class _MenuEntry extends PopupMenuEntry<VoidCallback> {
+  const _MenuEntry(this.action, {this.isHarmful = false});
+
+  final MenuAction action;
+  final bool isHarmful;
+
+  @override
+  double get height => kMinInteractiveDimension;
+
+  @override
+  bool represents(VoidCallback? value) => false;
+
+  @override
+  State<_MenuEntry> createState() => _MenuEntryState();
+}
+
+class _MenuEntryState extends State<_MenuEntry> {
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      role: SemanticsRole.menuItem,
+      button: true,
+      child: MenuRow.of(
+        widget.action,
+        isHarmful: widget.isHarmful,
+        overflowAxis: Axis.vertical,
+        onPressed: () {
+          // A second press may come before the menu is gone.
+          if (ModalRoute.of(context)?.isCurrent ?? false) {
+            Navigator.pop(context, widget.action.onPressed);
+          }
+        },
+      ),
+    ),
+  );
+}
+
+/// What is in a menu and cannot be chosen.
+class _MenuPart extends PopupMenuEntry<VoidCallback> {
+  const _MenuPart(this.child);
+
+  final Widget child;
+
+  @override
+  double get height => MenuLine.height;
+
+  @override
+  bool represents(VoidCallback? value) => false;
+
+  @override
+  State<_MenuPart> createState() => _MenuPartState();
+}
+
+class _MenuPartState extends State<_MenuPart> {
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// A row in the list beside the messages.
@@ -1396,16 +1521,22 @@ class ListButton extends StatelessWidget {
   final String? tip;
 
   /// What else can be done, behind a right click, a long press, or the menu key.
-  final List<(String, VoidCallback)> menu;
+  final List<List<MenuAction>> menu;
 
   /// As in [ActionMenu].
-  final (String, VoidCallback)? deleter;
+  final MenuAction? deleter;
   final FocusNode? focusNode;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) =>
-      ActionMenu(actions: menu, deleter: deleter, hasKeys: true, builder: _row);
+  Widget build(BuildContext context) => ActionMenu(
+    title: text,
+    titleIcon: leading,
+    actions: menu,
+    deleter: deleter,
+    hasKeys: true,
+    builder: _row,
+  );
 
   Widget _row(BuildContext context) {
     final palette = context.palette;
@@ -1427,8 +1558,8 @@ class ListButton extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       customSemanticsActions: {
-        for (final (text, action) in [...menu, ?deleter])
-          CustomSemanticsAction(label: text): action,
+        for (final action in [...menu.expand((some) => some), ?deleter])
+          CustomSemanticsAction(label: action.spoken): action.onPressed,
       },
       child: Material(
         color: isSelected ? palette.selection : Colors.transparent,

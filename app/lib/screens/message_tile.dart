@@ -18,6 +18,7 @@ import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
 import 'mentions.dart';
+import 'menu_parts.dart';
 import 'parts.dart';
 
 String timeOf(BuildContext context, DateTime time) =>
@@ -99,43 +100,60 @@ class _MessageTileState extends State<MessageTile> {
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
-    final items = <Widget>[
-      if (widget.mayReact && !message.isDeleted)
-        MenuItemButton(
-          onPressed: () => unawaited(_addReaction()),
-          child: const Text('Add a reaction'),
-        ),
-      if (message.reactions.isNotEmpty)
-        MenuItemButton(
-          onPressed: _showReactions,
-          child: const Text('See who reacted'),
-        ),
-      if (!widget.isInThread && !message.isDeleted)
-        MenuItemButton(
-          onPressed: () => session.openThread(message),
-          child: const Text('Reply in a thread'),
-        ),
-      if (message.body.isNotEmpty)
-        MenuItemButton(
-          onPressed: () => Clipboard.setData(
-            ClipboardData(text: readMentions(message.body, session.usernameOf)),
-          ),
-          child: const Text('Copy text'),
-        ),
-      if (widget.onEdit case final edit? when !message.isDeleted)
-        MenuItemButton(onPressed: edit, child: const Text('Edit')),
-      if (widget.onDelete case final delete? when !message.isDeleted)
-        MenuItemButton(onPressed: delete, child: const Text('Delete')),
-    ];
     final about = personActions(context, session, message.authorId);
-    if (about.isNotEmpty) {
-      items.add(
-        SubmenuButton(
-          menuChildren: about,
-          child: Text(session.nameOf(message.authorId)),
-        ),
-      );
-    }
+    final items = menuGroups([
+      [
+        if (widget.mayReact && !message.isDeleted)
+          MenuRow(
+            icon: Icons.add_reaction_outlined,
+            text: 'Add a reaction',
+            onPressed: () => unawaited(_addReaction()),
+          ),
+        if (message.reactions.isNotEmpty)
+          MenuRow(
+            icon: Icons.emoji_emotions_outlined,
+            text: 'See who reacted',
+            onPressed: _showReactions,
+          ),
+      ],
+      [
+        if (!widget.isInThread && !message.isDeleted)
+          MenuRow(
+            icon: Icons.forum_outlined,
+            text: 'Reply in a thread',
+            onPressed: () => session.openThread(message),
+          ),
+        if (message.body.isNotEmpty)
+          MenuRow(
+            icon: Icons.copy_outlined,
+            text: 'Copy text',
+            onPressed: () => Clipboard.setData(
+              ClipboardData(
+                text: readMentions(message.body, session.usernameOf),
+              ),
+            ),
+          ),
+        if (widget.onEdit case final edit? when !message.isDeleted)
+          MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
+      ],
+      [
+        if (about.isNotEmpty)
+          SubmenuButton(
+            leadingIcon: const Icon(Icons.person_outline),
+            menuChildren: about,
+            child: Text(session.nameOf(message.authorId)),
+          ),
+      ],
+      [
+        if (widget.onDelete case final delete? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.delete_outline,
+            text: 'Delete',
+            onPressed: delete,
+            isHarmful: true,
+          ),
+      ],
+    ]);
     final isTouch = defaultTargetPlatform == TargetPlatform.android;
     // Nothing hovers over a touch screen.
     final isShown = _isPointedAt || _menuFocus.hasFocus || isTouch;
@@ -144,7 +162,7 @@ class _MessageTileState extends State<MessageTile> {
       items.insert(
         0,
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Text('Sent at $time'),
         ),
       );

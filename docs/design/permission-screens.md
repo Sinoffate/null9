@@ -132,6 +132,8 @@ shows a name on a dark and on a light theme. The role that everyone has cannot h
 
 ![Choosing how long a timeout lasts](desktop-time-out.png)
 
+- The person's picture and name are at the top. Lines keep apart what is about the call, about
+  the person here, and removing or banning them, which has the warning color.
 - "Volume for you" is a slider in the menu itself, and changes only what the viewer hears.
   The menu also opens with a right click or a long press on the person, in the call and in
   the list of channels. "Mute for everyone" is kept apart from it and named so that nobody

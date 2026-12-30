@@ -87,7 +87,7 @@ void main() {
     Future<void> change() async {
       await tester.tap(row('games'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-      await tapOn(tester, find.text('Settings for games'));
+      await tapOn(tester, find.widgetWithText(MenuItemButton, 'Settings'));
     }
 
     await change();
@@ -111,7 +111,7 @@ void main() {
     await app.open(tester);
     await tester.tap(row('games'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    await tapOn(tester, find.text('Settings for games'));
+    await tapOn(tester, find.widgetWithText(MenuItemButton, 'Settings'));
     await tapOn(tester, find.byTooltip('Sky'));
     await tapOn(tester, button('Save'));
     expect(sent(), ['save null text {"color":"#7fd4ff"}']);
@@ -125,6 +125,6 @@ void main() {
     expect(inRow('games', find.text('🎮')), findsOne);
     await tester.tap(row('Arena'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Settings for'), findsNothing);
+    expect(find.widgetWithText(MenuItemButton, 'Settings'), findsNothing);
   });
 }

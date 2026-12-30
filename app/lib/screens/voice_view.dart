@@ -739,7 +739,7 @@ class _Person extends StatelessWidget {
     final before = [
       if (hasKeys && trust != DeviceTrust.verified)
         MenuItemButton(
-          leadingIcon: TrustIcon(trust, place: SignPlace.window, size: 24),
+          leadingIcon: TrustIcon(trust, place: SignPlace.window, size: 18),
           onPressed: trust.isWarning || checks.checkOf(person) != null
               ? () => lookAt(context, person)
               : null,

@@ -441,7 +441,7 @@ void main() {
     app.api.log.clear();
     await tester.tap(_row('Staff'), buttons: 2);
     await tester.pumpAndSettle();
-    await tapOn(tester, find.text('Rename Staff'));
+    await tapOn(tester, find.text('Rename'));
     final name = find.descendant(
       of: find.byType(ChannelList),
       matching: find.byType(TextField),
@@ -468,13 +468,13 @@ void main() {
       await tapOn(tester, find.text(text));
     }
 
-    await choose('Move two up');
+    await choose('Move up');
     expect(sent().last, 'save null two {"after":null}');
-    await choose('Move two to a group');
+    await choose('Move to a group');
     await tapOn(tester, find.widgetWithText(RadioListTile<String?>, 'Ops'));
     await tapOn(tester, button('Move'));
     expect(sent().last, 'save c1 two {"group_id":"Ops"}');
-    await choose('Delete two');
+    await choose('Delete');
     await tapOn(tester, button('Delete channel'));
     expect(sent().last, 'delete channel two');
   });

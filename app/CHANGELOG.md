@@ -40,6 +40,8 @@ The first version of the app, for testing calls between a few people.
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
+- Find your way in menus faster: they are smaller, say at the top who or what they are about,
+  and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.

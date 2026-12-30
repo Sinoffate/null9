@@ -71,7 +71,8 @@ void main() {
       .singleWhere((row) => row.text == name);
   String label(WidgetTester tester, String name) => row(tester, name).label!;
   List<String> menu(WidgetTester tester, String name) => [
-    for (final (text, _) in row(tester, name).menu) text,
+    for (final group in row(tester, name).menu)
+      for (final action in group) action.spoken,
   ];
 
   Future<void> change(WidgetTester tester, ServerDetails server) {
@@ -296,7 +297,7 @@ void main() {
     await it.open(tester);
     await tester.tap(find.text('roadmap'), buttons: 2);
     await tester.pumpAndSettle();
-    await tapOn(tester, find.text('Rename roadmap'));
+    await tapOn(tester, find.text('Rename'));
     final name = find.descendant(
       of: find.byType(ChannelList),
       matching: find.byType(TextField),
