@@ -85,7 +85,8 @@ const authelia = {
   },
   async setup() {},
   client(id = 'null9') { return new Client(id, SECRET, this.base).load(); },
-  async add(name) { this.people[name] = true; this.save(); await new Promise(r => setTimeout(r, 1500)); },
+  async add(name) { this.people[name] = true; this.save(); // Twice, as a change soon after another one gets skipped.
+    await new Promise(r => setTimeout(r, 1500)); this.save(); await new Promise(r => setTimeout(r, 1000)); },
   async enable(name) { this.people[name] = true; this.save(); },
   async disable(name) { this.people[name] = false; this.save(); },
   async remove(name) { delete this.people[name]; this.save(); },
