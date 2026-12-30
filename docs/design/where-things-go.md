@@ -20,9 +20,11 @@ builds the feature corrects the older page.
 4. **Nothing to show, nothing there.** A line, tab or button stays away while the server doesn't
    have the feature, the person may not use it, or it is empty and someone else has to fill it.
 5. **A full place is grouped, not stretched.** Each place has a limit. Whoever would go over it
-   moves something into a group in the same pull request.
+   moves something into a group in the same pull request. Some places are full from the start, so there
+   this comes first.
 6. **Mute, deafen, leave, "Encrypted" and warnings** never move and are never covered.
-   On a phone, mute, deafen and leave stay in view on every page opened from a call.
+   On a phone, mute, deafen and leave stay in view on every page opened from a call, and a
+   sheet from the bottom ends above them.
 7. **Quiet unless it is for you.** Yellow is for what waits for this person. Everything else is
    muted text or nothing.
 
@@ -36,15 +38,17 @@ builds the feature corrects the older page.
 | ["Kept here"](#kept-here) | What a channel collects | 5 tabs |
 | [The plus](#the-plus-in-the-message-box) | What someone can put into a chat | 10 entries |
 | [Menu of a message](#menu-of-a-message) | What someone can do with it | 10 entries and 2 groups |
-| [Menu of a person](#menu-of-a-person) | What someone can do with them | 10 entries and 2 groups |
+| [Menu of a person](#menu-of-a-person) | What someone can do with them | 10 entries and 3 groups |
 | [The page of a call](#in-a-call) | What everyone in the call sees | 5 buttons, 1 row of signs, 1 large thing |
+| ["Activities"](#activities) | What people in a call do together | 3 groups of 5 |
 | ["More" in the call panel](#in-a-call) | What is about oneself in this call | 10 entries |
 | [The picture of a stream](#on-a-stream) | What a viewer does while watching | 7 buttons |
 | [Null9 settings](#null9-settings) | What is chosen once, for oneself | 4 headings |
 | [Settings of a server](#settings-of-a-server) | What is chosen once, for everyone | 5 headings |
 
 **The test for the main window:** at 1280 by 720 in the compact spacing, in a call, with everything on this page turned on
-and no favorites, the first voice channel is in sight without scrolling.
+and no favorites, the first voice channel is in sight without scrolling. Joining a call scrolls the list, so that one's
+own channel and the first people in it are in sight, also while the call panel asks something.
 
 ## Top bar
 
@@ -112,7 +116,7 @@ to favorites".
 | Feature | Where |
 | --- | --- |
 | Mute a channel | "Notifications" |
-| Slow mode, who can knock, the pet, the background, the mood, codec, news from a feed, `@ai`, GitHub posts | Channel settings |
+| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts | Channel settings |
 | What is going on in a call | Below the title of the call's page |
 | Knock | On the page of a channel that the person can't join |
 
@@ -138,7 +142,7 @@ Android it is a page. Without this, a text channel would have up to eight button
 
 ## The plus in the message box
 
-The box keeps four buttons: the plus, emoji, a voice message and "Send". GIFs are a tab beside
+The box has at most four buttons: the plus, emoji, a voice message and "Send". GIFs are a tab beside
 emoji. In the plus, with a line between the groups:
 
 1. Add files, Take a screenshot
@@ -152,22 +156,24 @@ server offers to go directly to the other person, in the same window as other fi
 
 ## Menu of a message
 
-React, reply, copy, edit, pin, report and delete stay as they are. What takes a message somewhere is
+React, reply, copy, edit, pin, report and delete stand in the menu itself. What takes a message somewhere is
 in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", and from
 step 6 "Save for me" and "Remind me".
 
 ## Menu of a person
 
-Profile, message, poke, the volume and what is about the call stay in the menu itself. So does
-moderation, with "Report" and "Lower their hand". Two groups take the rest:
+Profile, message, poke, the volume and "Report" stay in the menu itself, and so does "Pass the controller" for
+someone who watches the person's own stream. Three groups take the rest:
 
 - **"Only for you":** add to favorites, your own name and note, tell me when they go live, pokes and
   whispers off. The name of the group says what they share: nobody else learns of it.
 - **"Roles and badges":** roles, "Give a badge", and "Why can they do this?". Without the
   permission to give badges, it is called "Roles".
+- **"Moderate":** mute, stop the camera, lower their hand, move, take out of the call, turn off the join sound, time
+  out, remove, ban. It is there only for people who may do one of these. With just one, that entry
+  stands in the menu itself.
 
-Badges, the banner and the frame show in the profile. "Pass the controller" is in this menu for someone who
-watches the person's own stream.
+Badges, the banner and the frame show in the profile.
 
 ## In a call
 
@@ -204,7 +210,8 @@ What asks this person for an answer stands in the call panel, one at a time, in 
 ![The window for activities in a call](desktop-activities.png)
 
 "Game night" was the name while it had four entries. With games, a board and watching together, it
-becomes "Activities", a small window with three groups. On Android it is a sheet from the bottom.
+becomes "Activities", a small window with three groups. On Android it is a sheet from the bottom, which ends above
+the call panel.
 
 | For the evening | Play | Together |
 | --- | --- | --- |
@@ -223,7 +230,7 @@ becomes "Activities", a small window with three groups. On Android it is a sheet
 | Where | What |
 | --- | --- |
 | **Below the picture** | Volume, 10 seconds back, clip, react, more, own window, full screen |
-| **"More"** | A lighter picture, cast, details, hide what lies on the picture |
+| **"More"** | Draw on it, a lighter picture, cast, details, hide what lies on the picture |
 | **On the picture** | One corner that the person who streams picks, for a counter and the run timer together. Reactions float up at the other side. A warning always wins |
 | **Beside the picture** | The chat, with an open prediction above it |
 
@@ -235,12 +242,12 @@ There are 15 pages today, in one row. They get four headings, and new features j
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data |
+| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound |
-| **Playing and streaming** | Games, Streams, Streamer mode, Control pad | Games is today's "Activity", with your games and the settings for each game |
-| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: interfaces, big screen, arranging the app, day and night themes, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
+| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game |
+| **The app** | Look, Notifications, Hotkeys, Files, Window, Updates | Look: interfaces, big screen, arranging the app, day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Updates: patch notes, feature list, debug log |
 
-The only new pages are "Profile", "Direct messages" and "Control pad". "Extensions" gets one under "The app" when they come.
+The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
 ## Settings of a server
 
@@ -248,7 +255,7 @@ The only new pages are "Profile", "Direct messages" and "Control pad". "Extensio
 | --- | --- | --- |
 | **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space, move in. Welcome: the page, its questions, the message of the day, rules to accept, approval |
 | **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
-| **Safety** | Reports, Rules for messages, Log | |
+| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
 | **Connections** | Game servers, Plex, Linked server, Bots and webhooks | Each only where the host set it up |
 | **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice |
 
@@ -271,6 +278,8 @@ drawn again for each feature:
 | --- | --- |
 | Celebrations, recaps, patch day, news, live alerts | A message or a notification. The page above says where each is turned on |
 | Overlay, control pad, big screen, the Android widget | Their own surface, with the settings above |
+| Several Null9 addresses at once | Each server is a tab in the top bar, whatever its address. "Add a server" adds one |
+| Forum channels | A third kind of channel, in the list like the others. The kind is chosen when a channel is made |
 | Restart notice | The shared notices at the top of the window |
 
 ## For a pull request that adds a feature
