@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../recording/recording_parts.dart';
+import '../shrinking_text.dart';
 import 'radio_look.dart';
 
 /// A room on the dial.
@@ -236,11 +237,8 @@ class _Station extends StatelessWidget {
   Widget _words() => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Text(
+      ShrinkingText(
         station.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
         style: RadioLook.title.copyWith(fontSize: 21, color: RadioLook.print),
       ),
       Text(

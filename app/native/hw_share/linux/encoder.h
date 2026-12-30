@@ -1,4 +1,4 @@
-// Encodes the pictures of a share on the graphics card under Linux, as H.264.
+// Encodes the pictures of a share on the graphics card under Linux, as H.264 or H.265.
 //
 // There are two ways. NVENC is NVIDIA's own, as on Windows. VA-API is what the drivers of AMD
 // and Intel offer. Both come with the driver, are only loaded when they are there, and nothing
@@ -10,6 +10,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "../format.h"
 
 namespace hw_share {
 
@@ -26,6 +28,7 @@ struct Wanted {
   int height;
   int frame_rate;
   int kbps;
+  Format format = Format::kH264;
 };
 
 // Where to put a picture, as NV12: the brightness, and then the two colors side by side at half
@@ -70,7 +73,7 @@ constexpr int kFastestPreset = 1;
 constexpr int kBestPreset = 5;
 
 // Both open the first graphics card that can encode this, or return nullptr if there is none.
-// `failure` then says why, if there was a reason.
+// `failure` then says why, if there was a reason. VA-API only makes H.264 so far.
 std::unique_ptr<Encoder> OpenNvenc(const Wanted& wanted, int preset, Failure* failure);
 std::unique_ptr<Encoder> OpenVaapi(const Wanted& wanted, Failure* failure);
 

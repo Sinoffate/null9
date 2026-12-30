@@ -1,18 +1,28 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/recording_agreement.dart';
+import 'package:null9/call/watching.dart';
+import 'package:null9/interfaces/edge_strip.dart';
+import 'package:null9/interfaces/front_page/paper.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/grim/choir.dart';
+import 'package:null9/interfaces/grim/grim_state.dart';
+import 'package:null9/interfaces/grim/hatch.dart';
+import 'package:null9/interfaces/grim/parts.dart';
 import 'package:null9/interfaces/interface_frame.dart';
 import 'package:null9/interfaces/interface_host.dart';
 import 'package:null9/interfaces/radio/radio_look.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/recording/recording_parts.dart';
+import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/screens/trust_sign.dart' show soundBlocked;
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
+import 'package:null9/screens/watching_view.dart';
 import 'package:null9/theme/palette.dart';
 
 import '../permissions/open_app.dart';
@@ -172,6 +182,434 @@ void main() {
       expect(find.byType(ChannelList), findsOne);
     });
   });
+
+  group('The role-playing game on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('role_playing_game'));
+
+    void write(int count) {
+      for (var n = 0; n < count; n++) {
+        final message = it.api.post('raids', 'Tonight at nine?', by: 'vee');
+        it.live.event('message_created', message.seq, message: message);
+      }
+    }
+
+    testWidgets('remembers the monster while a channel is read', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      write(3);
+      await tester.pumpAndSettle();
+      expect(find.text('3 unread'), findsOne);
+      await tapOn(tester, find.text('Read'));
+      expect(find.text('3 unread'), findsOne);
+      await tapOn(tester, find.text('raids'));
+      expect(find.byType(TimelineView), findsOne);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      // Where they were, and what came of it.
+      expect(find.text('Read which channel?'), findsOne);
+      expect(
+        find.text('The Backlog takes 3 damage. It is defeated!'),
+        findsOne,
+      );
+      expect(find.text('Victory'), findsOne);
+    });
+
+    testWidgets('joins only from Travel, and then shows the party', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await tapOn(tester, find.text('Travel'));
+      expect(it.session.callChannel, isNull);
+      await tapOn(tester, find.text('Workshop'));
+      expect(it.session.callChannel!.id, 'Workshop');
+      expect(find.text('Travel to which room?'), findsNothing);
+    });
+  });
+
+  group('The edge bar on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('edge_bar'));
+
+    testWidgets('stays beside an open channel, with the call', (tester) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      await tapOn(tester, find.text('netcode'));
+      expect(find.byType(TimelineView), findsOne);
+      Finder inStrip(Finder one) =>
+          find.descendant(of: find.byType(EdgeStrip), matching: one);
+      Rect key(String label) =>
+          tester.getRect(find.bySemanticsLabel(RegExp('^$label')).last);
+      expect(key('Leave call').top - key('Deafen').bottom, greaterThan(11.9));
+      expect(inStrip(find.text('Mako')).hitTestable(), findsOne);
+      await tapOn(tester, inStrip(find.byIcon(Icons.mic)));
+      expect(it.calls.state.value.isMuted, isTrue);
+      expect(find.text('You are muted').hitTestable(), findsOne);
+      await tapOn(tester, inStrip(find.text('Mako')));
+      expect(find.text('Volume for you'), findsOne);
+    });
+
+    testWidgets('shows who is in a room, and joins nothing', (tester) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Lounge': {'mako': {}, 'tess': {}},
+      });
+      await tapOn(
+        tester,
+        find.descendant(
+          of: find.byType(EdgeStrip),
+          matching: find.text('Lounge'),
+        ),
+      );
+      expect(it.session.channel!.id, 'Lounge');
+      expect(it.session.callChannel, isNull);
+    });
+
+    testWidgets('leads to what is new', (tester) async {
+      await it.open(tester, size: phone);
+      final message = it.api.post('raids', 'Tonight at nine?', by: 'vee');
+      it.live.event('message_created', message.seq, message: message);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.byTooltip('1 new. Open raids'));
+      expect(it.session.channel!.id, 'raids');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('1 new. Open raids'), findsNothing);
+    });
+
+    testWidgets('has room for whoever records in a crowd', (tester) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {
+        for (var n = 0; n < 24; n++) 'p$n': {if (n == 23) 'recording': true},
+      });
+      expect(
+        find.bySemanticsLabel(RegExp('^Person number 23. Recording')),
+        findsWidgets,
+      );
+      expect(find.textContaining(RegExp(r'^\+\d+$')), findsOne);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('The campfire on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('campfire'));
+
+    testWidgets('joins only from "Walk over"', (tester) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {'mako': {}},
+      });
+      await tapOn(tester, find.text('Workshop'));
+      expect(it.session.callChannel, isNull);
+      expect(find.text('Walk over'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Walk over').first);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    testWidgets('says who records at a fire before joining it', (tester) async {
+      await it.open(tester, size: phone);
+      await it.show(tester, {
+        'Workshop': {
+          'mako': {'recording': true},
+        },
+      });
+      expect(
+        find.textContaining(
+          'Mako is recording this call. You join muted.',
+          findRichText: true,
+        ),
+        findsOne,
+      );
+      expect(it.session.callChannel, isNull);
+    });
+  });
+
+  group('The front page on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('front_page'));
+
+    /// Words in the letters of a headline.
+    Finder headline(String text) => find.byWidgetPredicate(
+      (one) =>
+          one is Text &&
+          one.data == text &&
+          one.style?.fontFamily == headlineFont.family,
+    );
+
+    void write(String channel, String text) {
+      final message = it.api.post(channel, text, by: 'mako');
+      it.live.event('message_created', message.seq, message: message);
+    }
+
+    testWidgets('has the news on top, and reading it changes that', (
+      tester,
+    ) async {
+      it.api.post('netcode', 'An old one', by: 'tess');
+      await it.open(tester, size: phone);
+      write('raids', 'Tonight at nine?');
+      await tester.pumpAndSettle();
+      double topOf(String text) => tester.getTopLeft(headline(text)).dy;
+      expect(topOf('Tonight at nine?'), lessThan(topOf('An old one')));
+      expect(find.textContaining('1 new'), findsOne);
+      expect(find.textContaining('Mako, '), findsOne);
+      await tapOn(tester, headline('Tonight at nine?'));
+      expect(find.byType(TimelineView), findsOne);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 new'), findsNothing);
+      expect(headline('Tonight at nine?'), findsOne);
+    });
+
+    testWidgets('quotes no channel with notifications off', (tester) async {
+      it.api
+        ..post('netcode', 'quiet one', by: 'mako')
+        ..post('raids', 'loud one', by: 'mako')
+        ..notifications = const NotificationSettings(
+          channels: {'netcode': NotifyLevel.nothing},
+        );
+      await it.open(tester, size: phone);
+      write('netcode', 'quiet two');
+      await tester.pumpAndSettle();
+      expect(headline('loud one'), findsOne);
+      expect(find.text('quiet one', findRichText: true), findsNothing);
+      expect(find.text('quiet two', findRichText: true), findsNothing);
+      expect(find.text('netcode'), findsOne);
+    });
+
+    testWidgets('has the people in a row, with a problem first and in words', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}, 'tess': {}});
+      double leftOf(String name) => tester.getTopLeft(find.text(name).first).dx;
+      expect(leftOf('mako'), lessThan(leftOf('tess')));
+      expect(leftOf('tess'), lessThan(leftOf('You')));
+      it.connect(
+        [personOf('mako'), personOf('tess', isEncrypted: false)],
+        overdue: {'tess:1'},
+      );
+      await tester.pumpAndSettle();
+      expect(leftOf('tess'), lessThan(leftOf('mako')));
+      expect(find.text(soundBlocked).hitTestable(), findsOne);
+      await tapOn(tester, find.text('mako'));
+      expect(find.text('Volume for you'), findsOne);
+    });
+
+    testWidgets('has people and headline in view when held sideways', (
+      tester,
+    ) async {
+      it.api.post('netcode', 'No gap at all.', by: 'mako');
+      await it.open(tester, size: const Size(844, 390));
+      await it.joinWorkshop(tester, {'mako': {}});
+      expect(find.text('mako').hitTestable(), findsOne);
+      expect(headline('No gap at all.').hitTestable(), findsOne);
+    });
+
+    testWidgets('joins a room, and changes the paper during the call', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await tapOn(tester, find.text('Workshop'));
+      expect(it.session.callChannel!.id, 'Workshop');
+      final state = it.calls.state.value;
+      expect(find.text('On the air'), findsOne);
+      await tapOn(tester, find.text('Morning edition'));
+      expect(find.text('Evening edition'), findsOne);
+      expect(it.calls.state.value, same(state));
+    });
+  });
+
+  group('The Grim Engine on a phone', () {
+    late SceneApp it;
+    setUp(() => it = SceneApp('grim_engine'));
+
+    testWidgets('joins only on the button that says so', (tester) async {
+      await it.open(tester, size: phone);
+      expect(it.session.callChannel, isNull);
+      final join = find.text('Just join Workshop');
+      await tester.scrollUntilVisible(
+        join,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(it.session.callChannel, isNull);
+      await tapOn(tester, join);
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+
+    testWidgets('shows two rows of a full call, and the rest on a button', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {for (var n = 0; n < 10; n++) 'p$n': {}});
+      expect(find.byType(Slider), findsNWidgets(6));
+      final more = find.text('and 4 more');
+      await tester.ensureVisible(more);
+      await tapOn(tester, more);
+      expect(find.byType(Slider), findsNWidgets(10));
+    });
+
+    testWidgets('hangs the cranks at one height', (tester) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {
+        'mako': {},
+        'tess': {'muted': true},
+      });
+      final cranks = find.byType(Slider);
+      expect(
+        tester.getTopLeft(cranks.first).dy,
+        moreOrLessEquals(tester.getTopLeft(cranks.last).dy, epsilon: 4),
+      );
+    });
+
+    testWidgets('says that the ping is unknown, not that there is no call', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      await tester.scrollUntilVisible(
+        find.text('Ping'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Unknown'), findsOne);
+      expect(find.text('No call'), findsNothing);
+    });
+
+    testWidgets('opens a canticle as the usual page', (tester) async {
+      await it.open(tester, size: phone);
+      await tapOn(tester, find.textContaining('raids'));
+      expect(find.byType(TimelineView), findsOne);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Choir of the still connected'), findsOne);
+    });
+  });
+
+  for (final (size, scale) in [
+    (phone, 1.0),
+    (const Size(360, 600), 2.0),
+    (const Size(844, 390), 1.0),
+  ]) {
+    testWidgets('Every hatch of the Grim Engine fits at $size, $scale, and '
+        '"Back" closes it', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final it = SceneApp('grim_engine');
+      await it.open(tester, size: size);
+      await it.joinWorkshop(tester, {'mako': {}});
+      for (final module in GrimModule.values) {
+        GrimScope.of(tester.element(find.byType(Choir))).onRepair(module);
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+        expect(find.text(module.repair).hitTestable(), findsOne);
+        expect(find.byType(EncryptionSign).hitTestable(), findsOne);
+        final duck = find.text('Let the duck fix it');
+        await tester.ensureVisible(duck);
+        await tester.pump();
+        expect(duck.hitTestable(), findsOne);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(Hatch), findsNothing);
+      }
+      // Lets the engine come to rest.
+      await tester.pump(const Duration(minutes: 1));
+      expect(it.session.callChannel!.id, 'Workshop');
+    });
+  }
+
+  testWidgets('The line about the call says when the microphone is muted', (
+    tester,
+  ) async {
+    final it = SceneApp('dive');
+    // Held sideways, where all of the panel is one line.
+    await it.open(tester, size: const Size(844, 390));
+    await it.joinWorkshop(tester, {'mako': {}});
+    Finder icon(IconData icon) => find.descendant(
+      of: find.byType(MicrophoneSign),
+      matching: find.byIcon(icon).hitTestable(),
+    );
+    Color colourOf(IconData sign) => tester.widget<Icon>(icon(sign)).color!;
+
+    final palette = tester.element(find.byType(MicrophoneSign)).palette;
+    expect(colourOf(Icons.mic), palette.listAccent);
+    await it.calls.setMuted(true);
+    await tester.pumpAndSettle();
+    expect(icon(Icons.mic), findsNothing);
+    expect(colourOf(Icons.mic_off_outlined), palette.listText);
+    expect(find.text('You are muted').hitTestable(), findsOne);
+  });
+
+  for (final (interface, size) in const [
+    (null, Size(390, 420)),
+    (null, Size(600, 340)),
+    (null, phone),
+    ('dive', Size(844, 390)),
+    // Here the list of channels and the open one stand side by side.
+    (null, Size(844, 390)),
+  ]) {
+    testWidgets(
+      'The panel of the call keeps every sign in ${interface ?? 'the '
+              'normal view'} at $size',
+      (tester) async {
+        final it = SceneApp('dive')..settings.interface = interface;
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {'mako': {}});
+        await it.show(tester, {
+          'Workshop': {
+            'ann': {'priority': true},
+            'mako': {},
+          },
+        });
+        final more = find.descendant(
+          of: find.byType(CallBar),
+          matching: find.text('More'),
+        );
+        // Beside the open channel, the signs scroll and the buttons never do.
+        final scrolls = interface == null && size.width > 800;
+        Future<void> hasAll() async {
+          expect(tester.takeException(), isNull);
+          expect(find.bySemanticsLabel('Mute').hitTestable(), findsOne);
+          expect(find.bySemanticsLabel('Leave call').hitTestable(), findsOne);
+          for (final one in [
+            more,
+            find.byType(MicrophoneSign),
+            find.byType(EncryptionSign),
+            find.text('You are a priority speaker'),
+          ]) {
+            if (scrolls) {
+              await tester.ensureVisible(one);
+              await tester.pumpAndSettle();
+            }
+            expect(one.hitTestable(), findsOne);
+          }
+        }
+
+        await hasAll();
+        it.calls.watching.state.value = const WatchState(
+          watched: [
+            WatchedShare(
+              id: 1,
+              channelId: 'Workshop',
+              userId: 'mako',
+              name: 'Mako',
+              phase: WatchPhase.watching,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        if (scrolls) {
+          await tester.ensureVisible(find.byType(WatchPanel));
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(WatchPanel).hitTestable(), findsOne);
+        await hasAll();
+      },
+    );
+  }
 
   final forPhones = [
     for (final one in interfaces)

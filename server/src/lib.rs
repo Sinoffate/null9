@@ -38,6 +38,7 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod friends;
 mod gif;
 mod gifs;
 mod invites;
@@ -62,6 +63,7 @@ mod presence;
 mod previews;
 mod priority;
 mod profiles;
+mod quality;
 mod reactions;
 mod roles;
 mod security_keys;
@@ -119,6 +121,8 @@ pub struct Shared {
     idle: statuses::Idle,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
+    said_qualities: quality::Said,
+    qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
     started: Instant,
@@ -145,6 +149,8 @@ impl App {
             idle: statuses::Idle::default(),
             talkers: watch::Sender::default(),
             voice_states: voice_state::Said::default(),
+            said_qualities: quality::Said::default(),
+            qualities: watch::Sender::default(),
             seats: temporary::Seats::default(),
             cameras: cameras::Cameras::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
@@ -188,6 +194,7 @@ pub async fn serve(
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
         tokio::spawn(talking::watch(app.clone())),
+        tokio::spawn(quality::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
@@ -244,6 +251,8 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/friends", get(friends::list))
+        .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))

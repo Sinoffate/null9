@@ -356,7 +356,7 @@ impl Live {
     pub async fn next(&mut self) -> Value {
         loop {
             let message = self.next_of_any().await;
-            if message["type"] != "presence" && message["type"] != "talking" {
+            if !["presence", "talking", "connections"].iter().any(|kind| message["type"] == *kind) {
                 return message;
             }
         }
@@ -401,6 +401,23 @@ impl Live {
     pub async fn hears_of_no_talking(&mut self) {
         let wait = std::time::Duration::from_secs(1);
         let news = tokio::time::timeout(wait, self.next_talking()).await;
+        assert!(news.is_err(), "{news:?}");
+    }
+
+    /// Waits for the next news about how the connections of people in calls do.
+    pub async fn next_connections(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] == "connections" {
+                return message;
+            }
+        }
+    }
+
+    /// Like `next_connections`, but there must be none for a while.
+    pub async fn hears_of_no_connections(&mut self) {
+        let wait = std::time::Duration::from_secs(5);
+        let news = tokio::time::timeout(wait, self.next_connections()).await;
         assert!(news.is_err(), "{news:?}");
     }
 

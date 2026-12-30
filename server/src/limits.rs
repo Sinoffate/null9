@@ -66,6 +66,7 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    friends: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     /// From the first person to the second.
     pokes_of_one: Bucket<(Uuid, Uuid)>,
@@ -82,6 +83,7 @@ pub struct Limits {
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
     talking: Bucket<Uuid>,
+    quality: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -107,6 +109,7 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
+            friends: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             activity: Bucket::new(5.0, 0.25),
@@ -125,6 +128,7 @@ impl Default for Limits {
             watch_changes: Bucket::new(30.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
+            quality: Bucket::new(5.0, 0.5),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -213,6 +217,10 @@ impl Limits {
         self.typing.take(session)
     }
 
+    pub fn friend_change(&self, user: Uuid) -> Result<()> {
+        self.friends.take(user)
+    }
+
     pub fn poke(&self, user: Uuid, target: Uuid) -> Result<()> {
         self.pokes_of_one.take((user, target))?;
         self.pokes.take(user)
@@ -275,6 +283,10 @@ impl Limits {
 
     pub fn talking(&self, session: Uuid) -> Result<()> {
         self.talking.take(session)
+    }
+
+    pub fn quality(&self, session: Uuid) -> Result<()> {
+        self.quality.take(session)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

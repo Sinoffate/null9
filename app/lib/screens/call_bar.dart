@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +28,7 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
+import 'more_below.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'share_viewers.dart';
@@ -363,6 +366,7 @@ class CallBar extends StatelessWidget {
     this.whispers,
     this.isPhone = false,
     this.isTyping = false,
+    this.isLow = false,
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
@@ -392,6 +396,10 @@ class CallBar extends StatelessWidget {
   /// Whether the keyboard of the phone is open. Then only one line stays, with the
   /// encryption, the buttons and whatever is wrong.
   final bool isTyping;
+
+  /// Whether there is little height, as on a phone held sideways. Then it is one long line, or
+  /// two where that has no room, with the same signs as always.
+  final bool isLow;
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
@@ -467,7 +475,7 @@ class CallBar extends StatelessWidget {
               channel,
               hasShare: !isPhone,
             ))
-              CallButton(control, isIconOnly: isTyping),
+              CallButton(control, isIconOnly: isTyping || isLow),
         ];
 
         /// The same way in for a finger. A screen reader finds it on the title.
@@ -535,6 +543,33 @@ class CallBar extends StatelessWidget {
                   style: TextStyle(fontSize: 14, color: palette.listText),
                 ),
         );
+        final music = isIn && state.isForMusic
+            ? opens(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(Icons.music_note, size: 16, color: palette.listText),
+                    Flexible(
+                      child: Text(
+                        'Music, noise removal off',
+                        style: TextStyle(fontSize: 14, color: palette.listText),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : null;
+        final whisperReady = switch (whispers) {
+          final whispers? when isIn => WhisperReady(whispers: whispers),
+          _ => null,
+        };
+        final prioritySign = priority.isOn
+            ? PrioritySign(
+                'You are a priority speaker',
+                colour: palette.listAccent,
+              )
+            : null;
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -583,31 +618,11 @@ class CallBar extends StatelessWidget {
               ],
             ),
             if (isIn) microphone,
-            if (isIn && state.isForMusic)
-              opens(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    Icon(Icons.music_note, size: 16, color: palette.listText),
-                    Flexible(
-                      child: Text(
-                        'Music, noise removal off',
-                        style: TextStyle(fontSize: 14, color: palette.listText),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            ?music,
             if (isIn) opens(HeardByViewers(session: session)),
-            if (whispers case final whispers? when isIn)
-              WhisperReady(whispers: whispers),
+            ?whisperReady,
             ArrivalNews(checks: session.codeChecks),
-            if (priority.isOn)
-              PrioritySign(
-                'You are a priority speaker',
-                colour: palette.listAccent,
-              ),
+            ?prioritySign,
             if (isLarge && !isPhone) ?more,
           ],
         );
@@ -633,41 +648,78 @@ class CallBar extends StatelessWidget {
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
-        if (isTyping) {
+        if (isTyping || isLow) {
+          final isLong =
+              isIn &&
+              !isTyping &&
+              !isLarge &&
+              MediaQuery.sizeOf(context).width >= 640;
           return _CallPanel(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ?recorded,
-                if (calls.streaming.state.value.isOn)
+                if (!isTyping)
+                  ...shares
+                else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
                 Row(
-                  spacing: 4,
+                  spacing: isLong ? 12 : 4,
                   children: [
                     Expanded(
-                      child: EncryptionSign(
-                        state: state,
-                        onTap: () => showWhoIsHere(context),
+                      child: Row(
+                        spacing: 16,
+                        children: [
+                          if (isLong) Flexible(child: name),
+                          Flexible(
+                            child: EncryptionSign(
+                              state: state,
+                              onTap: () => showWhoIsHere(context),
+                            ),
+                          ),
+                          if (isLong) Flexible(child: microphone),
+                        ],
                       ),
                     ),
+                    if (isLong) ?more,
                     for (final button in buttons)
                       SizedBox(width: 48, child: button),
                   ],
                 ),
+                if (!isTyping && !isLong)
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: isIn ? microphone : name),
+                      ?more,
+                    ],
+                  ),
                 WhoSign(checks: session.codeChecks),
                 if (isIn &&
+                    isTyping &&
                     (!maySpeak ||
                         state.microphoneProblem != null ||
                         MicrophoneSign.isSilent(state)))
                   microphone,
                 if (isIn) opens(HeardByViewers(session: session)),
                 ArrivalNews(checks: session.codeChecks),
+                if (!isTyping)
+                  Wrap(
+                    spacing: 16,
+                    children: [?music, ?whisperReady, ?prioritySign],
+                  ),
               ],
             ),
           );
         }
         final perRow = palette.hasLines ? 2 : buttons.length;
+        final panels = [
+          if (whispers case final whispers? when whispers.held != null)
+            WhisperPanel(whispers: whispers, session: session),
+          ?recorded,
+          ...shares,
+        ];
         return _CallPanel(
           padding: const EdgeInsets.all(14),
           // Beside the buttons, large text would get one word to a line.
@@ -707,21 +759,41 @@ class CallBar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    if (isPhone)
+                    if (isPhone) ...[
                       // The channel above needs some of the screen too.
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: MediaQuery.sizeOf(context).height * 0.22,
                         ),
                         child: SingleChildScrollView(child: about),
+                      ),
+                      ...panels,
+                    ] else if (MediaQuery.sizeOf(context).height < 480)
+                      // A phone held sideways. The buttons stay in view, and the rest
+                      // scrolls.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: max(
+                            80,
+                            MediaQuery.sizeOf(context).height - 230,
+                          ),
+                        ),
+                        child: MoreBelow(
+                          background: palette.bar,
+                          builder: (scroll) => SingleChildScrollView(
+                            controller: scroll,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: [about, ...panels],
+                            ),
+                          ),
+                        ),
                       )
-                    else
+                    else ...[
                       about,
-                    if (whispers case final whispers?
-                        when whispers.held != null)
-                      WhisperPanel(whispers: whispers, session: session),
-                    ?recorded,
-                    ...shares,
+                      ...panels,
+                    ],
                     // Two in a row leave room for the words of commands.
                     for (var at = 0; at < buttons.length; at += perRow)
                       Row(

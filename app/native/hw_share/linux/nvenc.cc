@@ -97,9 +97,8 @@ class Nvenc : public Encoder {
       session.deviceType = NV_ENC_DEVICE_TYPE_CUDA;
       session.apiVersion = NVENCAPI_VERSION;
       Check(nv_.nvEncOpenEncodeSessionEx(&session, &encoder_), "NvEncOpenEncodeSessionEx");
-      Check(AskPreset(nv_, encoder_, preset, &config_), "NvEncGetEncodePresetConfigEx");
-      Fill(wanted.width, wanted.height, wanted.frame_rate, wanted.kbps, preset, &settings_,
-           &config_);
+      Check(AskPreset(nv_, encoder_, wanted.format, preset, &config_), "NvEncGetEncodePresetConfigEx");
+      Fill(wanted, preset, &settings_, &config_);
       Check(nv_.nvEncInitializeEncoder(encoder_, &settings_), "NvEncInitializeEncoder");
       MakeSlots();
       waiter_ = std::thread([this] { WaitForFrames(); });

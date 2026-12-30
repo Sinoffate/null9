@@ -33,15 +33,19 @@ Channel _text(int n, {int unread = 0}) => Channel(
   permissions: all,
 );
 
-CallPerson _person(String id, {bool isTalking = false, bool isMuted = false}) =>
-    CallPerson(
-      id: '$id:1',
-      name: id,
-      isMe: id == 'ann',
-      isMuted: isMuted,
-      isEncrypted: true,
-      isTalking: isTalking,
-    );
+CallPerson _person(
+  String id, {
+  bool isTalking = false,
+  bool isMuted = false,
+  bool isEncrypted = true,
+}) => CallPerson(
+  id: '$id:1',
+  name: id,
+  isMe: id == 'ann',
+  isMuted: isMuted,
+  isEncrypted: isEncrypted,
+  isTalking: isTalking,
+);
 
 void main() {
   late OpenApp it;
@@ -120,6 +124,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(omen('Nobody is talking'), findsOne);
     expect(omen('Your mic is shut'), findsOne);
+    show(
+      [_person('ann'), _person('Tess', isEncrypted: false)],
+      overdue: {'Tess:1'},
+    );
+    await tester.pumpAndSettle();
+    // A problem is lit, or it would look like a lamp that is off.
+    final problem = omen("Problem with Tess's sound");
+    expect(problem, findsOne);
+    expect(tester.widget<Text>(problem).style!.color, GrimColours.black);
   });
 
   testDesktop('Only the last step of the rite moves anyone', (tester) async {

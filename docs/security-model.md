@@ -17,7 +17,9 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
@@ -257,6 +259,25 @@ it can send to the Null9 server. The person who runs the server can see that per
 speed and that they opened the window. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+## Streamer mode
+
+While a device shares or streams a screen through Null9, the app there hides what a viewer
+could misuse, and shows no notifications of messages and no pokes. A person can also keep this
+on, for streaming with another program, or turn it off.
+
+- **Hidden:** the server's address and the host's contact, the person's own username in their
+  account and profile, invites, the QR code and key of an authenticator app, recovery codes,
+  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+- **In messages and statuses,** the app takes out invites and the address of this server. That is
+  a help and no guarantee: a picture, a file, the title of a stream or an address written in
+  another way still shows. So does what the person types.
+- **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
+  Someone who asks to watch, and a call that the app ended, still make a notification. Those
+  name nobody.
+- **The sign-in screen** hides only passwords, because people have to see which server they
+  type in.
+- It changes nothing for anyone else, and the server is not told.
 
 ## Which game someone plays
 

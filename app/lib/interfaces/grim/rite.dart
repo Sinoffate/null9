@@ -18,6 +18,9 @@ class RiteOfPassage extends StatelessWidget {
 
   static const height = 262.0;
 
+  /// With a seal that is large enough for a finger.
+  static const phoneHeight = 286.0;
+
   @override
   Widget build(BuildContext context) {
     final GrimScope(:host, :clock) = GrimScope.of(context);
@@ -319,7 +322,14 @@ class RiteOfPassage extends StatelessWidget {
                         children: [
                           SizedBox(height: 48, child: wheel),
                           Expanded(child: writ),
-                          SizedBox(height: 38, child: seal),
+                          SizedBox(
+                            height:
+                                Theme.of(context).platform ==
+                                    TargetPlatform.android
+                                ? 48
+                                : 38,
+                            child: seal,
+                          ),
                         ],
                       ),
                     ),

@@ -8,6 +8,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/trust_sign.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -306,6 +307,51 @@ void main() {
     calls.state.value = const CallState();
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Vee, in Workshop'), findsOneWidget);
+  });
+
+  _testDesktop('the list of channels shows blocked sound without keys too', (
+    tester,
+  ) async {
+    await open(tester);
+    await join(tester, [tess]);
+    live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': ['ann', 'tess', 'dax'],
+      'calls': {
+        'workshop': {
+          for (final id in ['ann', 'tess', 'dax'])
+            id: {
+              'sharing_screen': false,
+              'muted': false,
+              'being_removed': false,
+            },
+        },
+      },
+    });
+    // Dax sends sound, but is not in the encryption, so nobody may hear it.
+    calls.state.value = CallState(
+      phase: CallPhase.inCall,
+      code: calls.state.value.code,
+      notPrivate: null,
+      overdue: const {'dax:1'},
+      people: [
+        ...calls.state.value.people,
+        const CallPerson(
+          id: 'dax:1',
+          name: 'Dax',
+          isMe: false,
+          isMuted: false,
+          isEncrypted: false,
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel('Dax, in Workshop, $soundBlocked'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Tess, in Workshop'), findsOneWidget);
   });
 
   group('comparing a code', () {
