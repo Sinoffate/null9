@@ -250,11 +250,11 @@ impl Seats {
     }
 }
 
-/// Whoever may move people gets in anyway, to be able to sort out trouble.
+/// Some may get in anyway, to be able to sort out trouble.
 fn fits(people: &HashSet<Uuid>, guest: &Guest) -> bool {
     people.contains(&guest.user_id)
         || guest.max_people.is_none_or(|most| people.len() < most as usize)
-        || guest.permissions.contains(Permissions::MOVE_MEMBERS)
+        || guest.permissions.contains(Permissions::JOIN_FULL_CHANNELS)
 }
 
 /// Checks that there is room for someone in a voice channel.
@@ -340,7 +340,7 @@ mod tests {
         assert!(seats.require(&guest(id, 3, 1)).is_err());
         assert!(seats.require(&guest(id, 1, 1)).is_ok(), "a second device");
         let mut moderator = guest(id, 4, 1);
-        moderator.permissions = Permissions::MOVE_MEMBERS;
+        moderator.permissions = Permissions::JOIN_FULL_CHANNELS;
         assert!(seats.require(&moderator).is_ok());
         assert!(seats.assign(&[guest(id, 1, 1), moderator]).is_empty());
         // One that left a seat has to find a free one again.

@@ -55,7 +55,7 @@ pub async fn explain(
     // One transaction, so that the answer and its reasons cannot disagree.
     let mut tx = snapshot(&app).await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
+    access.require_in(channel_id, Permissions::EXPLAIN_ACCESS)?;
     let person = Access::load(&mut tx, access.server_id, user_id).await?;
     let everyone = roles::everyone(&mut tx, access.server_id).await?;
     let overrides = overrides::in_force(&mut tx, channel_id).await?;
@@ -128,7 +128,7 @@ pub async fn see_as(
 ) -> Result<Json<Seen>> {
     let mut tx = snapshot(&app).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
-    access.require(Permissions::MANAGE_ROLES)?;
+    access.require(Permissions::EXPLAIN_ACCESS)?;
     let other = match (whom.role_id, whom.user_id) {
         (Some(id), None) => {
             access.require_above(roles::find(&mut tx, server_id, id).await?.position)?;

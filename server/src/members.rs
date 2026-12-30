@@ -68,7 +68,8 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let members = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
-             CASE WHEN NOT m.join_sound_off THEN s.id END AS join_sound,
+             CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
+                 THEN s.id END AS join_sound,
              m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
@@ -81,7 +82,7 @@ pub async fn list(
     .bind(server_id)
     .bind(page.after)
     .bind(PAGE)
-    .bind(access.require(Permissions::MUTE_MEMBERS).is_ok())
+    .bind(access.require(Permissions::TURN_OFF_JOIN_SOUNDS).is_ok())
     .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
@@ -122,7 +123,7 @@ pub async fn bans(
 ) -> Result<Json<Vec<Ban>>> {
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
-    access.require(Permissions::BAN_MEMBERS)?;
+    access.require(Permissions::VIEW_BANS)?;
     let bans = sqlx::query_as(
         "SELECT b.user_id, u.username, b.reason, b.banned_by, b.created_at
          FROM bans b JOIN users u ON u.id = b.user_id
@@ -178,7 +179,7 @@ pub async fn unban(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
-    access.require(Permissions::BAN_MEMBERS)?;
+    access.require(Permissions::UNDO_BANS)?;
     let removed = sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
