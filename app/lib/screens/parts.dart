@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../big_screen/pick.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
 
@@ -226,6 +227,7 @@ class Note extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final colour = isError ? palette.danger : palette.warning;
+    final isBelow = this.isBelow || LargeForm.of(context);
     return Semantics(
       container: true,
       liveRegion: true,

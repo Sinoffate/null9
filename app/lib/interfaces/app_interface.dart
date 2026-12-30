@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../big_screen/big_interface.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'campfire/campfire_interface.dart';
@@ -38,6 +39,7 @@ class AppInterface {
     this.fonts = const [],
     this.showsPages = false,
     this.isEdgeBar = false,
+    this.isBigScreen = false,
     this.leastSize = const Size(1024, 640),
   });
 
@@ -80,6 +82,10 @@ class AppInterface {
   /// [InterfaceHost.bar] and [InterfaceHost.notices] itself, because they are too wide to
   /// stand above it, and has no [leastSize].
   final bool isEdgeBar;
+
+  /// Whether it is made for a gamepad. It then shows [InterfaceHost.noticeList] itself, has a
+  /// button of its own for the normal view, and says itself when a server can't be reached.
+  final bool isBigScreen;
 
   /// In a window smaller than this, the normal view is shown.
   final Size leastSize;
@@ -135,6 +141,7 @@ final interfaces = <AppInterface>[
   grimEngine,
   frontPageInterface,
   powerInterface,
+  bigScreenInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,
@@ -142,15 +149,21 @@ final interfaces = <AppInterface>[
 bool get usesPhoneInterfaces => defaultTargetPlatform == TargetPlatform.android;
 
 /// Those that this device can show.
-List<AppInterface> get offeredInterfaces => switch (defaultTargetPlatform) {
-  TargetPlatform.windows || TargetPlatform.linux => interfaces,
-  TargetPlatform.android => [
-    for (final one in interfaces)
-      if (one.phone != null) one,
-  ],
-  _ => const [],
-};
+List<AppInterface> offeredInterfaces(Settings settings) =>
+    switch (defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.linux => [
+        for (final one in interfaces)
+          if (!one.isBigScreen || settings.triesLater) one,
+      ],
+      TargetPlatform.android => [
+        for (final one in interfaces)
+          if (one.phone != null) one,
+      ],
+      _ => const [],
+    };
 
 /// Null for the normal view.
 AppInterface? chosenInterface(Settings settings) =>
-    offeredInterfaces.where((one) => one.id == settings.interface).firstOrNull;
+    offeredInterfaces(settings)
+        .where((one) => one.id == settings.interface)
+        .firstOrNull;

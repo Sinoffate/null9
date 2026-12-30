@@ -9,6 +9,8 @@ import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
+import 'big_screen/big_start.dart';
+import 'big_screen/pads.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
@@ -68,6 +70,10 @@ Future<void> main(List<String> arguments) async {
   // First, so that the app does not start in another look.
   await settings.load();
   settings.isTestVersion = (await loadPatchNotes()).first.version.isTest;
+  final asksForBigScreen = startBigScreen(
+    settings,
+    isGamingMode: isSteamGamingMode(),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
@@ -120,6 +126,7 @@ Future<void> main(List<String> arguments) async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
+  final pads = Pads.forThisSystem();
   final hotkeys = keys == null
       ? null
       : Hotkeys(
@@ -153,7 +160,7 @@ Future<void> main(List<String> arguments) async {
               )
               .done,
     idleTime: phone == null
-        ? KeySystem.current.idleTime
+        ? Pads.withThem(KeySystem.current.idleTime, pads)
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
     hotkeys: hotkeys,
@@ -186,6 +193,8 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      pads: pads,
+      asksForBigScreen: asksForBigScreen,
     ),
   );
   unawaited(updates.start());

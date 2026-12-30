@@ -14,3 +14,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## Calls and streams
+
+- **Big screen mode for the couch.** Large text and large buttons that work with a gamepad alone, or with the
+  arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
+  send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
+  game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.

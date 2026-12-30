@@ -76,6 +76,11 @@ void main() {
     group(one.name, () {
       setUp(() {
         if (one.isEdgeBar) FakeEdge();
+        if (one.isBigScreen) {
+          it.settings
+            ..isTestVersion = true
+            ..triesLater = true;
+        }
         if (interfaces.contains(one)) return;
         interfaces.add(one);
         addTearDown(() => interfaces.remove(one));

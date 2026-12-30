@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/big_start.dart';
 import '../api/models.dart';
 import '../files/file_picker.dart';
 import '../files/image_check.dart';
@@ -470,9 +471,20 @@ class _LookPageState extends State<LookPage> {
   );
 
   List<Widget> _editor() => [
-    if (offeredInterfaces.isNotEmpty) ...[
+    if (offeredInterfaces(_settings).isNotEmpty) ...[
       _heading('Interface'),
       InterfacePicker(settings: _settings),
+      if (offeredInterfaces(_settings).any((one) => one.isBigScreen))
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Start in big screen mode'),
+          subtitle: const Text(
+            'On this device, whenever Null9 opens. Otherwise it opens in the normal view '
+            'again.',
+          ),
+          value: _settings.startsInBigScreen,
+          onChanged: (starts) => _settings.startsInBigScreen = starts,
+        ),
       _heading('Theme'),
       if (chosenInterface(_settings) case final chosen?
           when chosen.hasOwnColours)

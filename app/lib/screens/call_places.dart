@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../recording/recordings.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
@@ -197,13 +198,16 @@ class CallWindow extends StatelessWidget {
     }
     final right = [
       if (close case final close?)
-        OutlinedButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(close),
+        Careful(
+          child: OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(close),
+          ),
         ),
       ...actions,
     ];
     // Behind another window, its edges would look like part of that one.
+    final width = LargeForm.of(context) ? 700.0 : this.width;
     return Visibility.maintain(
       visible: ModalRoute.isCurrentOf(context) ?? true,
       child: AlertDialog(
@@ -212,11 +216,11 @@ class CallWindow extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(child: heading),
-            IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close),
-            ),
+            if (close == null || !LargeForm.of(context))
+              CloseButtonOf(
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(context),
+              ),
           ],
         ),
         content: SizedBox(width: width, child: body),

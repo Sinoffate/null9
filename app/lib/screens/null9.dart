@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/big_screen.dart';
+import '../big_screen/big_shell.dart';
+import '../big_screen/pads.dart';
 import '../files/file_settings.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
@@ -29,6 +32,8 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
+    this.pads,
+    this.asksForBigScreen = false,
   });
 
   final AppModel app;
@@ -42,11 +47,26 @@ class Null9 extends StatefulWidget {
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
 
+  /// The gamepads of this computer. Null where there is no way to read them.
+  final Pads? pads;
+
+  /// Whether to ask if this device should start in big screen mode.
+  final bool asksForBigScreen;
+
   @override
   State<Null9> createState() => _Null9State();
 }
 
 class _Null9State extends State<Null9> {
+  late final _bigScreen = BigScreen(widget.settings, pads: widget.pads)
+    ..asksToStart = widget.asksForBigScreen;
+
+  @override
+  void dispose() {
+    _bigScreen.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
@@ -72,6 +92,7 @@ class _Null9State extends State<Null9> {
       theme: SceneTheme.themeOf(palette),
       // Colors follow the sliders in the settings at once.
       themeAnimationStyle: AnimationStyle.noAnimation,
+      navigatorObservers: [_bigScreen.observer],
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
@@ -90,7 +111,7 @@ class _Null9State extends State<Null9> {
             builder: (_, child) => ProfileScope(
               session: app.session,
               motion: settings.pictureMotion,
-              child: child!,
+              child: BigShell(screen: _bigScreen, child: child!),
             ),
           ),
         ),

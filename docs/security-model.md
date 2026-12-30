@@ -451,6 +451,19 @@ No other company passes notifications on, so none can see them, or that there ar
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 
+## Gamepads
+
+In [big screen mode](design/big-screen-and-control-pad.md#big-screen-mode), a gamepad can mute, deafen and
+hold the microphone open.
+
+- **Null9 opens gamepads only while that mode is chosen and its window is in front.** Linux would let it
+  read them all the time. While the system hasn't said whether the window is in front, they stay closed.
+- **Whoever holds a button to talk is cut off** when they let go, when the gamepad is gone, and when
+  another program comes to the front. What is held when Null9 comes back doesn't count.
+- **What appears by itself takes no press for a second,** so a press meant for a list can't let anyone in.
+- Which gamepad it is stays on the device. Null9 looks only at its maker and model number, for the signs on the
+  buttons.
+
 ## Planned, not built
 
 These have a security design. Nothing of them is built yet:

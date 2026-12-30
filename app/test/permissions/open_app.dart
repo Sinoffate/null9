@@ -5,6 +5,7 @@ import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/big_screen/pads.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
@@ -195,6 +196,12 @@ class OpenApp {
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
+
+  /// Gamepads, if a test sets them before it opens the app.
+  Pads? pads;
+
+  /// Whether the app asks if this device should start in big screen mode.
+  bool asksForBigScreen = false;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
@@ -203,6 +210,8 @@ class OpenApp {
 
   /// Says whether it was really played.
   Future<bool> Function()? recordingSound;
+
+  late UpdateChecks updates;
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
@@ -269,7 +278,10 @@ class OpenApp {
         app: app,
         settings: settings,
         notifications: notifications,
-        updates: UpdateChecks(settings, source: releases)..isOn = false,
+        updates: updates = UpdateChecks(settings, source: releases)
+          ..isOn = false,
+        pads: pads,
+        asksForBigScreen: asksForBigScreen,
       ),
     );
     await app.start();
