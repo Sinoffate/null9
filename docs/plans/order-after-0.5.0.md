@@ -2,8 +2,8 @@
 
 The project owner picked 37 features on 30 December 2026 and added one. This is their order, around
 the five releases of game nights that were planned before. The owner chose it the same day, with
-the small daily ones right after 0.5.1, and can change it. **Choosing the order is not yet a yes to
-build a feature.** Each plan goes to the owner first. All five releases still come before the
+the small daily ones right after 0.5.1, and can change it. The owner has also
+agreed to the plan M below. The plans C and H still go to the owner before anything of them is built. All five releases still come before the
 developer tools of 0.6.0.
 
 Four plans say what each feature does:

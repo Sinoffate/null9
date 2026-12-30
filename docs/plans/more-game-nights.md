@@ -1,7 +1,7 @@
 # More for game nights, and making it yours
 
-Eleven features that the project owner picked on 30 December 2026. **Nothing of it is built, and
-this page is a proposal.** The owner sees it before anything gets issues. It builds on the
+Eleven features that the project owner picked on 30 December 2026. The owner agreed to this
+plan the same day. **Nothing of it is built.** Each feature gets its issues when its turn comes. It builds on the
 [plan for game nights](https://github.com/Sinoffate/null9/pull/549), called "the first plan" here.
 
 ## Where each one goes
@@ -48,6 +48,12 @@ The session timer and the team splitter of the first plan stay as they are, beca
 survive a restart.
 
 ## Goes with 0.5.1 Game night
+
+| Task | Owner | Needs |
+| --- | --- | --- |
+| [#565](https://github.com/Sinoffate/null9/issues/565) Design the ready check and the wheel | `ux-engineer` | |
+| [#566](https://github.com/Sinoffate/null9/issues/566) Ready check, with the shared part for rounds | `software-engineer` | [#565](https://github.com/Sinoffate/null9/issues/565) |
+| [#567](https://github.com/Sinoffate/null9/issues/567) Spin the wheel | `software-engineer` | [#565](https://github.com/Sinoffate/null9/issues/565), [#566](https://github.com/Sinoffate/null9/issues/566) |
 
 ### Ready check
 
