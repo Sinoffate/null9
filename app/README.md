@@ -16,8 +16,9 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
-Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+`libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
 
 ```sh
 flutter run
@@ -229,8 +230,9 @@ first.
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
-  over a network. Whoever asks for the sound decides where it plays. On Linux it has no voice
-  yet.
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
+  of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
+  turns numbers and signs into words before Flite sees them.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
