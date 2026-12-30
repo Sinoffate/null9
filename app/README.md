@@ -216,6 +216,13 @@ first.
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
   app's folder on that device. Those for muting and deafening can't be made silent alone, because hearing "mute" but not
   "unmute" would mislead. Phones have none.
+- `lib/moods/` plays rain, a tavern or a spaceship in the background of a voice channel, past the
+  call and to the person only. **Nothing uses it yet:** the channel has no setting for it, and
+  the person no slider. `moods.dart` works the sounds out, so there are no sound files.
+  Everything in them wraps around, so they repeat without a seam. `MoodPlayer` makes them
+  quieter while someone speaks. The call's echo removal does not know of this sound, so a
+  microphone near loudspeakers can pick it up. With
+  `NULL9_TEST_PULSE=1`, its tests also play one through PulseAudio and check what comes out.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.

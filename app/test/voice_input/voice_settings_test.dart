@@ -69,6 +69,17 @@ void main() {
     }
   });
 
+  test('the volume of moods is kept, and damage gives the usual one', () {
+    final json = const VoiceSettings().withMoods(0).toJson();
+    expect(VoiceSettings.fromJson(json).moods, 0);
+    for (final damaged in [null, 'x', -1, 2, double.nan]) {
+      expect(
+        VoiceSettings.fromJson({'moods': damaged}).moods,
+        const VoiceSettings().moods,
+      );
+    }
+  });
+
   test(
     'a quiet voice opens the microphone, and the noise of a room does not',
     () {
