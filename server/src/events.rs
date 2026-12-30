@@ -116,8 +116,8 @@ pub enum Event {
     EmojiChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
-    /// A new display name, picture, join sound, status, text about themselves or badge
-    /// that they show.
+    /// A new display name, look, picture, banner, join sound, status, text about themselves
+    /// or badge that they show.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,

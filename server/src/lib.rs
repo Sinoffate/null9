@@ -51,6 +51,7 @@ mod layers;
 mod limits;
 mod live;
 mod log;
+mod looks;
 mod media;
 mod members;
 mod messages;
@@ -253,6 +254,8 @@ fn router(app: App) -> Router {
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/join-sounds/{sound}", get(join_sounds::show))
+        .route("/me/look", put(looks::set))
+        .route("/banners/{banner}", get(looks::banner))
         .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
         .route("/me/two-factor", get(two_factor::show).post(two_factor::start))
@@ -313,6 +316,10 @@ fn router(app: App) -> Router {
         .route(
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
+        )
+        .route(
+            "/servers/{server}/members/{user}/banner/off",
+            put(looks::turn_off).delete(looks::allow),
         )
         .route("/servers/{server}/emoji/{emoji}", patch(emoji::rename).delete(emoji::remove))
         .route("/emoji/{emoji}", get(emoji::picture))
@@ -442,6 +449,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,

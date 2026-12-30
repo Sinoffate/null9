@@ -21,6 +21,7 @@ mod keys;
 mod limits;
 mod live;
 mod log;
+mod looks;
 mod messages;
 mod notifications;
 mod order;
