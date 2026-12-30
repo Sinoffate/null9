@@ -39,6 +39,7 @@ the same day. **Nothing of it is built.** Each feature gets its issues when its 
   - Names of files are checked for what the system and the screen can show safely.
   - The app says which member made the save, and that a game could still be harmed by a bad one.
 - **Who may:** roles, as for a section of the shelf. Whoever sees a world may take it.
+  People who may edit the shelf see every world, because they can release and delete them.
 - **Size:** the server's limits for files hold, which are 100 MB for a file at first. Larger worlds
   need a host who raises that.
 - **On computers only.** Phones see who has the save.

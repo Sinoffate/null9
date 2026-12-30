@@ -148,6 +148,8 @@ server's information. We read "group" as one Null9 server.
   Each person sees that the game muted them.
 - **Everyone agrees first.** People press "Join the game" and are told that it can mute them. Leaving
   the game ends that at once. Those who did not join are never muted by it.
+- **Anyone can unmute at any moment,** also during a night. The app asks "Unmute and leave the game?", and
+  one press does both. The server always accepts it, and only a moderator's mute stays.
 - **It cuts off all their sound,** also the soundboard, whispers and the sound of a shared screen.
 - **Whoever leads doesn't play,** isn't muted, and sees every role and what was picked, because Null9
   doesn't know the rules of the games. People are told so before they join.
