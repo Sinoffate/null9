@@ -20,6 +20,7 @@ mod parts;
 mod permissions;
 mod phones;
 mod pins;
+mod pokes;
 mod presence;
 mod previews;
 mod priority;

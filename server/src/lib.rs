@@ -53,6 +53,7 @@ mod permissions;
 mod phones;
 mod pins;
 mod png;
+mod pokes;
 mod presence;
 mod previews;
 mod priority;
@@ -99,6 +100,7 @@ pub struct Shared {
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
+    pokes: broadcast::Sender<pokes::Poke>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -148,6 +150,7 @@ impl App {
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
+            pokes: broadcast::Sender::new(256),
             erase: Notify::new(),
             started: Instant::now(),
         }))
@@ -229,6 +232,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications", get(notifications::get))
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
+        .route("/me/pokes", put(pokes::set))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
@@ -242,6 +246,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
+        .route("/servers/{server}/members/{user}/poke", post(pokes::send))
         .route(
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
