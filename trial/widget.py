@@ -48,7 +48,8 @@ def check(what, ok):
 
 def find(what, tries=6):
     for _ in range(tries):
-        for t, box, *_ in nodes():
+        now = nodes()
+        for t, box, *_ in [n for n in now if n[0] == what] + now:
             if what in t:
                 return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2, box
         time.sleep(1.5)
@@ -95,6 +96,12 @@ def widget_says(what, seconds):
     return False
 
 
+def must(what, ok):
+    check(what, ok)
+    if not ok:
+        sys.exit("no use going on")
+
+
 def main(code):
     world = w.World(code)
     world.put(Workshop=["Mako", "Tess", "Orrin", "Vee", "Zed"])
@@ -122,9 +129,9 @@ def main(code):
     a, b, c, d = at[-1][1]
     sh(f"input tap {(a + c) // 2} {(b + d) // 2}"); time.sleep(8)
     check("signed in", any("Workshop" in t for t in say("signed-in")))
-    tap("Settings"); say("settings")
+    tap("Null9 settings"); say("settings")
     tap("Updates", scroll=3); tap("Try what comes after 0.5.0", scroll=4); say("later")
-    check("the widget is offered now", "VoiceWidgetProvider" in sh("dumpsys appwidget"))
+    must("the widget is offered now", "VoiceWidgetProvider" in sh("dumpsys appwidget"))
     sh("input keyevent KEYCODE_BACK"); time.sleep(2)
     if not find("Notifications", 2):
         sh("input swipe 540 900 540 1700 400"); time.sleep(1)
@@ -146,10 +153,10 @@ def main(code):
         else:
             sh(f"input draganddrop {at[0]} {at[1] - 200} 540 900 3000"); time.sleep(5)
     seen = say("choose")
-    check("the page to choose shows the channels", any("Workshop" in t for t in seen))
+    must("the page to choose shows the channels", any("Workshop" in t for t in seen))
     tap("Workshop", 1); tap("Lounge", 1); say("chosen")
     tap("Add", 5)
-    check("the widget says who is there", widget_says("Join Workshop, 5 people, Mako, Orrin, Tess and 2 more", 15))
+    must("the widget says who is there", widget_says("Join Workshop, 5 people, Mako, Orrin, Tess and 2 more", 15))
     say("widget")
     world.put(Lounge=["Vee"])
     start = time.time()
