@@ -25,6 +25,7 @@ It uses OpenID Connect, the standard that these services share, with the library
   1. a sign-in and a renewal
   2. a fresh sign-in, **twice in the same browser,** more than 30 seconds apart. With `max_age=0`, Authentik passed the first and failed the second in the trial.
   3. **The host disables the test person,** and the command checks that the next renewal is refused. Nothing else shows a service that goes on renewing.
+     A plain no (`invalid_grant`) passes. **A server error, as [Authelia](#authelia) gives, passes only if a renewal of a second person works within the same minute.** So the command asks for a second sign-in then. Otherwise a service that was simply down would pass.
 - Null9 asks for the scopes `openid` and `offline_access`, and nothing more. Not the name, not the email address, not the groups. If the service sends them all the same, Null9 throws them away.
 
 ### What the host sets at the login service
@@ -179,11 +180,11 @@ These go into the table in [children's privacy](childrens-privacy.md) when it is
 10. A list of all addresses that ask for a password, taken from the code, shows that each uses the one function. A tied account can do each of these steps.
 11. A server gives the app an address with `file:`, `http:` and an app's own scheme. Nothing opens.
 12. Before the first account exists, a sign-in through the service makes none, also with `everyone`. The last host account with a password can't be tied or deleted, and can't lose the right to host.
-13. After `untie-all`, no session of those accounts works, also not one that rested. A code is refused when it is used twice, after 7 days, without a ticket without the second step, and after a new password was set.
+13. After `untie-all`, no session of those accounts works, also not one that rested. A code is refused when it is used twice, after 7 days, without a ticket, without the second step, and after a new password was set.
 14. A made-up service answers `500` for one person and renews others: that session rests within 20 minutes. It answers `500` for everyone, or only one account exists: nobody rests before 24 hours. Then it works again, and the sessions go on.
 15. A sign-in that waits for the second step gives nothing without the app's secret, after 5 minutes, after a second use, or when the account was deleted, untied or got a new second step meanwhile. Wrong codes run into the limit, also over several sign-ins.
 16. A taken username is told only with a valid invite, where one is needed. Someone new who loses their username to another person picks a new one, and the invite is used once.
-17. The test command fails for a service that goes on renewing for a disabled person, one that asks only once in a browser session, and one without `auth_time`.
+17. The test command fails for a service that goes on renewing for a disabled person, one that asks only once in a browser session, one without `auth_time`, and one that answers everyone with a server error.
 
 ## For whoever builds it
 
