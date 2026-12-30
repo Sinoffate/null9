@@ -373,7 +373,13 @@ pub async fn watch(app: App) {
     let mut wakes = app.wakes.subscribe();
     loop {
         let done = match wakes.recv().await {
-            Ok(Wake::Counters(server_id, channel_id)) => pass_on(&app, server_id, channel_id).await,
+            Ok(Wake::Counters(server_id, channel_id)) => {
+                match pass_on(&app, server_id, channel_id).await {
+                    // Such as a connection that was just lost. The next one is a new one.
+                    Err(_) => pass_on(&app, server_id, channel_id).await,
+                    done => done,
+                }
+            }
             Ok(_) => continue,
             Err(RecvError::Lagged(_)) => Err(Error::Internal("too many changes".into())),
             Err(RecvError::Closed) => return,

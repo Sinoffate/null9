@@ -277,23 +277,25 @@ async fn whoever_sees_the_channel_hears_of_it_at_once(db: PgPool) {
 #[sqlx::test]
 async fn deleting_an_account_clears_the_name_at_once(db: PgPool) {
     let s = Scene::new(db).await;
+    let mut live = s.ann.live(json!({})).await;
+    live.next_of("ready").await;
     let deaths = s.add(&s.ann, "Deaths").await;
     step(&s.bob, &deaths, "more").await.ok(200);
     step(&s.ann, &deaths, "more").await.ok(200);
     let wins = s.add(&s.bob, "Wins").await;
-    let mut live = s.ann.live(json!({})).await;
-    live.next_of("ready").await;
+    // Each change is told once. The next news after these can only be about the account.
+    for _ in 0..4 {
+        live.next_of("counters").await;
+    }
     let password = json!({ "password": crate::common::PASSWORD });
     s.bob.post("/me/delete", password).await.ok(204);
-    loop {
-        let news = live.next().await;
-        if news["type"] == "counters" {
-            assert_eq!(news["counters"][1]["id"], json!(wins));
-            assert_eq!(news["counters"][1]["changed_by"], Value::Null);
-            assert_eq!(news["counters"][1]["changed_by_name"], Value::Null);
-            break;
-        }
+    let mut news = live.next().await;
+    while news["type"] != "counters" {
+        news = live.next().await;
     }
+    assert_eq!(news["counters"][1]["id"], json!(wins));
+    assert_eq!(news["counters"][1]["changed_by"], Value::Null);
+    assert_eq!(news["counters"][1]["changed_by_name"], Value::Null);
     // Taking back a change does not bring back the name from before it.
     let counter = step(&s.ann, &deaths, "undo").await.ok(200);
     assert_eq!((&counter["number"], &counter["changed_by"]), (&json!(1), &Value::Null));
