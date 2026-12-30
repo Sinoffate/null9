@@ -1,4 +1,4 @@
-# 0017: Keep a copy of what is reported, and send the most serious reports only to the host
+# 0018: Keep a copy of what is reported, and send the most serious reports only to the host
 
 **Status:** Proposed, 2026-12-30. The conditions come from the design review by
 `security-engineer` in [#512](https://github.com/Sinoffate/null9/issues/512).

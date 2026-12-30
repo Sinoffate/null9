@@ -167,7 +167,7 @@ those who should act on it.
   only come from a report to the host. A moderator who notices the gap could guess it. We accept that,
   because the message has to go at once.
 
-[Decision 0017](decisions/0017-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
+[Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
 
 ## Deleting an account
 
