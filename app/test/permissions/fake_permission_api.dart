@@ -53,9 +53,11 @@ class FakePermissionApi implements PermissionApi {
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
     int? maxViewers,
+    CameraLimits? cameraLimits,
     (Away?,)? away,
+    (String?,)? seerrAddress,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, if (away case (final setting,)?) 'away': setting})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address})}',
   );
 
   @override
@@ -339,6 +341,21 @@ class FakePermissionApi implements PermissionApi {
     String userId, {
     required bool isTakenOut,
   }) async => _limit(channelId, userId, isSet: isTakenOut, isTakenOut: true);
+
+  @override
+  Future<void> setCameraStopped(
+    String channelId,
+    String userId, {
+    required bool isStopped,
+  }) async {
+    _save('${isStopped ? 'stop' : 'allow'} camera $channelId $userId');
+    limits = [
+      for (final limit in limits)
+        if (limit.userId != userId || !limit.isCameraStopped) limit,
+      if (isStopped)
+        CallLimit(userId, isTakenOut: false, isCameraStopped: true),
+    ];
+  }
 
   void _limit(
     String channelId,

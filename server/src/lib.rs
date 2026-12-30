@@ -26,6 +26,7 @@ pub mod auth;
 mod away;
 mod badges;
 mod batches;
+mod call_signs;
 mod calls;
 mod cameras;
 mod certificates;
@@ -33,6 +34,7 @@ mod challenges;
 mod channels;
 mod color;
 pub mod config;
+mod counters;
 pub mod deletion;
 mod direct;
 mod emoji;
@@ -41,6 +43,7 @@ pub mod events;
 mod extract;
 mod files;
 mod friends;
+pub mod health;
 mod invites;
 mod join_sounds;
 mod keys;
@@ -71,6 +74,7 @@ mod security_keys;
 mod seerr;
 mod servers;
 pub mod setup;
+mod slow_mode;
 mod sound;
 mod spacers;
 mod statuses;
@@ -110,6 +114,8 @@ pub struct Shared {
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
+    counters: broadcast::Sender<counters::News>,
+    undos: counters::Undos,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -117,6 +123,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -127,6 +134,7 @@ pub struct Shared {
     qualities: watch::Sender<Arc<quality::Everywhere>>,
     security_keys: security_keys::SecurityKeys,
     certificates: certificates::Certificates,
+    health: health::Health,
     started: Instant,
 }
 
@@ -145,6 +153,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -158,6 +167,7 @@ impl App {
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             certificates: certificates::Certificates::new(config.domain.as_deref()),
+            health: health::Health::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -168,6 +178,8 @@ impl App {
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
+            counters: broadcast::Sender::new(256),
+            undos: counters::Undos::default(),
             erase: Notify::new(),
             started: Instant::now(),
         }))
@@ -202,11 +214,14 @@ pub async fn serve(
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
+        tokio::spawn(counters::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
     }
+    // After the folder for files is there.
+    background.push(tokio::spawn(health::watch(app.clone())));
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, service)
@@ -226,6 +241,8 @@ fn router(app: App) -> Router {
         .route("/about", get(about::show))
         .route("/version", get(version::show))
         .route("/version/update", post(updates::start))
+        .route("/health", get(health::show))
+        .route("/health/history", get(health::history))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -340,6 +357,15 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
         .route(
+            "/channels/{channel}/call/hand",
+            put(call_signs::raise_hand).delete(call_signs::lower_hand),
+        )
+        .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
+        .route(
+            "/channels/{channel}/call/break",
+            put(call_signs::start_break).delete(call_signs::stop_break),
+        )
+        .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),
         )
@@ -366,6 +392,13 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route(
+            "/streams/{stream}/counter",
+            put(counters::show_on_stream).delete(counters::hide_on_stream),
+        )
+        .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
+        .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
+        .route("/counters/{counter}/count", post(counters::count))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect))

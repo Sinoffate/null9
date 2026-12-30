@@ -23,6 +23,8 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// The counters of a channel changed: its server, and the channel.
+    Counters(Uuid, Uuid),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
     /// This server now listens for changes. Look for any from just before.
@@ -69,6 +71,11 @@ pub enum Personal {
         by: Uuid,
     },
     CallRemoved {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    /// Not `call_…`, which apps from before take for news about its keys.
+    HandLowered {
         channel_id: Uuid,
         by: Uuid,
     },
@@ -189,6 +196,16 @@ pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal)
     notify(db, format!("personal:{user_id}:{change}")).await
 }
 
+/// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,
+/// because it would be a record of when people counted.
+pub async fn counters_changed(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+) -> Result<()> {
+    notify(db, format!("counters:{server_id}:{channel_id}")).await
+}
+
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
     sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
@@ -211,6 +228,9 @@ fn parse(payload: &str) -> Option<Wake> {
         ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
         ["personal", id, change] => {
             Some(Wake::Personal(id.parse().ok()?, serde_json::from_str(change).ok()?))
+        }
+        ["counters", server, channel] => {
+            Some(Wake::Counters(server.parse().ok()?, channel.parse().ok()?))
         }
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
@@ -277,6 +297,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM bans WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM bans WHERE until < now() LIMIT 5000))",
+        // The longest that slow mode can be.
+        "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.

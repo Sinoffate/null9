@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -200,6 +200,19 @@ pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     .fetch_one(db)
     .await?;
     Ok(account)
+}
+
+/// Whether this person runs the installation.
+pub async fn is_admin(db: &PgPool, user_id: Uuid) -> Result<bool> {
+    let query = "SELECT is_admin FROM users WHERE id = $1";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
+}
+
+pub async fn require_admin(db: &PgPool, user_id: Uuid) -> Result<()> {
+    if !is_admin(db, user_id).await? {
+        return Err(Error::Forbidden("Only the people who run this server can do this."));
+    }
+    Ok(())
 }
 
 /// Signs out every other device, in case the old password was stolen.
