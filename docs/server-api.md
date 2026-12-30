@@ -898,6 +898,27 @@ A poke asks for the attention of someone who is online. Everyone may do it until
 - Whoever is on their [list of blocked people](#whispers) gets the usual answer, and nothing
   arrives.
 
+### Settings for all devices
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/settings` | | |
+| `PATCH /me/settings` | `settings` | |
+
+What a person chose in the app, so that all of their devices can be alike. Nobody else gets it,
+and the server never uses it.
+
+- `settings` holds a JSON value for each name. `PATCH` changes those it names and leaves the
+  others. `null` means that a setting is back to normal, and `GET` returns that too, so that
+  another device does not bring back its old value. The server remembers the last 200 of those.
+- A name has up to 100 letters, digits, dots, hyphens and underscores, and a value up to 4 KB. There
+  can be 1,000 settings with 256 KB in all, and more get `409`. Changes are limited to 30
+  at once, then one every 2 seconds.
+- `settings_changed` tells every device of the person, also the one that made the change. Load them
+  again then, and after a lost connection. The last change to arrive counts.
+- An app takes only the names and values that it knows. [What is shared, and what never
+  is](security-model.md#settings-on-all-devices) has the rules.
+
 ### The quiet connection for phones
 
 `/live` sends everything, which would keep waking a phone. An app in the background opens
@@ -1239,6 +1260,7 @@ start from now. The server then sends:
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `settings_changed` | A device changed one of the [settings for all devices](#settings-for-all-devices) | Load `GET /me/settings` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 

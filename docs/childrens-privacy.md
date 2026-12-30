@@ -28,6 +28,7 @@ before opening a server to the public.
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Memberships, roles and notification settings | Leaving that server |
+| How they set up the app, such as its look and which channel groups they closed, so that [all their devices are alike](security-model.md#settings-on-all-devices). Only they can see it | Their account is deleted. Turning it off on a device leaves what is there |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |

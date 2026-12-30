@@ -88,6 +88,11 @@ The first version of the app, for testing calls between a few people.
   play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Use the same settings on all your devices. Your look, your themes, the interface you picked and
+  similar choices follow your account to every computer and phone where you sign in. The
+  microphone, hotkeys and privacy choices stay on each device, and so do the pictures in
+  themes. Turn it off for a device in Null9 settings, under Account. The person who runs the
+  server has to update it first.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
 - See the themes that people shared on a server, and share yours there, with "Themes on" at
