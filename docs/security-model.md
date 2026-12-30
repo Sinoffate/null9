@@ -307,8 +307,8 @@ on, for streaming with another program, or turn it off.
 People can let others on their servers see which game they play. It is off on each device until
 they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
 pick the games. Every game that the app finds starts turned off, also one installed later, and
-nobody sees anything of it until the person picks it. A game that they add by hand counts as
-picked.
+nobody sees anything of it until the person picks it. One switch picks all the games found so
+far, or none. A game that they add by hand counts as picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing
