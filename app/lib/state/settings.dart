@@ -119,15 +119,6 @@ class Settings extends ChangeNotifier {
   /// Whether the last change could not be kept.
   bool hasFailed = false;
 
-  // STAND-IN until the switch of the status thread is on main.
-  bool isTestVersion = false;
-  bool _triesNext = false;
-  bool get triesNext => isTestVersion && _triesNext;
-  set triesNext(bool tries) {
-    _triesNext = tries;
-    _changed();
-  }
-
   /// How the app looks now.
   Look get look => _look;
   set look(Look look) {
