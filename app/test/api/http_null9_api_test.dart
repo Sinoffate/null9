@@ -867,6 +867,26 @@ void main() {
     );
   });
 
+  test('reads and changes what all devices have in common', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, {
+            'settings': {'look.interface': 'dive', 'theme.x': null},
+          })
+        : reply(request, 204);
+    expect(await api.sharedSettings(), {
+      'look.interface': 'dive',
+      'theme.x': null,
+    });
+    await api.changeSharedSettings({'look.role_colors': null});
+    final (method, path, body, _) = requests.last;
+    expect((method, path), ('PATCH', '/api/v1/me/settings'));
+    expect(body, {
+      'settings': {'look.role_colors': null},
+    });
+    answer = (request, _) => reply(request, 200, {'settings': []});
+    await expectLater(api.sharedSettings(), throwsA(ApiException.notNull9));
+  });
+
   test('passes on what the server says is wrong', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {'code': 'forbidden', 'message': 'Not allowed here.'},

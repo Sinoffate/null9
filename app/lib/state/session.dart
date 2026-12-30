@@ -359,6 +359,7 @@ class Session extends ChangeNotifier {
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
+  final _settingsChanges = StreamController<void>.broadcast();
   final _profileChanges = StreamController<String>.broadcast();
   final _reconnections = StreamController<void>.broadcast();
   final _ended = Completer<void>();
@@ -393,6 +394,9 @@ class Session extends ChangeNotifier {
   /// When the notification settings on the server may differ from those known
   /// here: after every new connection, and after a change on another device.
   Stream<void> get notificationChanges => _notificationChanges.stream;
+
+  /// The same for what the person's devices have in common.
+  Stream<void> get settingsChanges => _settingsChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -851,6 +855,7 @@ class Session extends ChangeNotifier {
     switch (update) {
       case LiveReady(:final cursors):
         _notificationChanges.add(null);
+        _settingsChanges.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
         _talking.reconnected();
@@ -867,6 +872,8 @@ class Session extends ChangeNotifier {
         _watchMessages.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveSettingsChanged():
+        _settingsChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
       case LiveEvent():
@@ -2343,6 +2350,7 @@ class Session extends ChangeNotifier {
       _watchConnections,
       _presences,
       _notificationChanges,
+      _settingsChanges,
       _whisperChanges,
       _profileChanges,
       _reconnections,

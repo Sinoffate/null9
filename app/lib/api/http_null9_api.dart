@@ -1057,5 +1057,15 @@ class HttpNull9Api implements Null9Api {
       );
 
   @override
+  Future<Map<String, Object?>> sharedSettings() => readAnswer(
+    _ask('GET', '/me/settings'),
+    (json) => json['settings'] as Json,
+  );
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) =>
+      _ask('PATCH', '/me/settings', body: {'settings': settings});
+
+  @override
   void close() => _client.close(force: true);
 }

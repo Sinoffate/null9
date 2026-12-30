@@ -1257,6 +1257,28 @@ class FakeNull9Api implements Null9Api {
     return answer;
   }
 
+  /// What the person's devices have in common, as JSON.
+  Map<String, Object?> shared = {};
+
+  /// What was sent, one for each time.
+  final sharedChanges = <Map<String, Object?>>[];
+
+  /// Thrown instead of keeping or giving any of it.
+  ApiException? sharedFailure;
+
+  @override
+  Future<Map<String, Object?>> sharedSettings() async {
+    if (sharedFailure ?? failure case final failure?) throw failure;
+    return jsonDecode(jsonEncode(shared)) as Map<String, Object?>;
+  }
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) async {
+    if (sharedFailure ?? failure case final failure?) throw failure;
+    sharedChanges.add(settings);
+    shared = {...shared, ...settings};
+  }
+
   @override
   Future<void> setDoNotDisturb(bool on) async {
     _check('do not disturb $on');

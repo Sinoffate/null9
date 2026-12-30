@@ -168,6 +168,7 @@ sealed class LiveUpdate {
       message: json['message'] as String,
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
+    'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     // The rest of these are about its keys.
     final String type
@@ -352,6 +353,11 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// A device changed something that all of the person's devices have in common.
+class LiveSettingsChanged extends LiveUpdate {
+  const LiveSettingsChanged();
 }
 
 /// Another device changed a notification setting.
