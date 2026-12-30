@@ -11,10 +11,12 @@ class InterfaceBar extends StatelessWidget {
     required this.session,
     required this.onSettings,
     required this.onNormal,
+    this.isPhone = false,
   });
 
   final Session session;
   final VoidCallback onSettings;
+  final bool isPhone;
 
   /// Null where the interface has a button of its own for that.
   final VoidCallback? onNormal;
@@ -25,7 +27,7 @@ class InterfaceBar extends StatelessWidget {
     final style = TextButton.styleFrom(
       foregroundColor: palette.listText,
       iconColor: palette.listText,
-      minimumSize: const Size(48, 32),
+      minimumSize: Size(48, isPhone ? 48 : 32),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       textStyle: const TextStyle(fontFamily: Palette.textFont, fontSize: 14),
     );
@@ -38,7 +40,11 @@ class InterfaceBar extends StatelessWidget {
     return Material(
       color: palette.bar,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: EdgeInsets.only(
+          left: 8,
+          right: 8,
+          top: isPhone ? MediaQuery.paddingOf(context).top : 0,
+        ),
         child: Row(
           spacing: 4,
           children: [
@@ -85,18 +91,32 @@ class InterfaceBar extends StatelessWidget {
                       ),
               ),
             ),
-            TextButton.icon(
-              style: style,
-              onPressed: onSettings,
-              icon: const Icon(Icons.settings_outlined, size: 18),
-              label: const Text('Settings', semanticsLabel: 'Null9 settings'),
-            ),
-            if (onNormal != null)
+            if (isPhone)
+              IconButton(
+                tooltip: 'Null9 settings',
+                color: palette.listText,
+                onPressed: onSettings,
+                icon: const Icon(Icons.settings_outlined),
+              )
+            else
               TextButton.icon(
                 style: style,
-                onPressed: onNormal,
-                icon: const Icon(Icons.web_asset, size: 18),
-                label: const Text('Normal view'),
+                onPressed: onSettings,
+                icon: const Icon(Icons.settings_outlined, size: 18),
+                label: const Text('Settings', semanticsLabel: 'Null9 settings'),
+              ),
+            if (onNormal != null)
+              // Large text can need two lines on a phone.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.6,
+                ),
+                child: TextButton.icon(
+                  style: style,
+                  onPressed: onNormal,
+                  icon: const Icon(Icons.web_asset, size: 18),
+                  label: const Text('Normal view'),
+                ),
               ),
           ],
         ),

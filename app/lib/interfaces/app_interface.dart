@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
+import '../theme/palette.dart';
 import 'campfire/campfire_interface.dart';
 import 'command_line_interface.dart';
 import 'dive/dive_interface.dart';
@@ -11,7 +12,7 @@ import 'grim/grim_engine.dart';
 import 'interface_host.dart';
 import 'radio/radio_interface.dart';
 
-/// Another way to lay out the whole app on a computer.
+/// Another way to lay out the whole app.
 ///
 /// It draws what [InterfaceHost] has and calls what that offers. It never joins a call, opens
 /// a microphone, marks messages as read or sends them in a way of its own. Mute, deafen and
@@ -26,6 +27,7 @@ class AppInterface {
     required this.about,
     required this.picture,
     required this.build,
+    this.phone,
     this.showsPages = false,
     this.isEdgeBar = false,
     this.leastSize = const Size(1024, 640),
@@ -42,6 +44,9 @@ class AppInterface {
   final WidgetBuilder picture;
   final Widget Function(BuildContext context, InterfaceHost host) build;
 
+  /// How it looks on Android. Null if it is only for computers.
+  final PhoneInterface? phone;
+
   /// Whether it finds a place for [InterfaceHost.middle] and [InterfaceHost.threadBeside].
   /// Otherwise the normal view opens for those, with a way back. Settings
   /// always open there.
@@ -56,6 +61,33 @@ class AppInterface {
   final Size leastSize;
 }
 
+/// An interface on a phone.
+///
+/// Its picture stands where the list of channels is in the normal view. A channel opens over
+/// it as a page of the normal view, in the colours of [page], and "Back" leads back. The app
+/// keeps its usual panel about the call, with the buttons, below all of that.
+class PhoneInterface {
+  const PhoneInterface({
+    required this.build,
+    required this.call,
+    required this.page,
+    this.showsText = false,
+  });
+
+  /// It gets as much height as there is, which can be very little, so it has to scroll.
+  final Widget Function(BuildContext context, InterfaceHost host) build;
+
+  /// The colours of the panel about the call.
+  final Palette Function(Settings settings) call;
+
+  /// The colours of an open channel.
+  final Palette Function(Settings settings) page;
+
+  /// Whether it shows an open text channel itself, from [InterfaceHost.middle]. Then
+  /// [InterfaceHost.isChannelOpen] says when, and "Back" closes the channel.
+  final bool showsText;
+}
+
 /// Every interface besides the normal view, in the order of the settings. Add one here to
 /// offer it. `test/interfaces/every_interface_test.dart` then tests it too.
 final interfaces = <AppInterface>[
@@ -68,13 +100,20 @@ final interfaces = <AppInterface>[
   grimEngine,
 ];
 
-/// Whether there is anything to choose from. A phone has its own layout.
-bool get hasInterfaces =>
-    interfaces.isNotEmpty &&
-    (defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux);
+/// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,
+/// where the keyboard on the screen would leave too little height for the other one.
+bool get usesPhoneInterfaces => defaultTargetPlatform == TargetPlatform.android;
+
+/// Those that this device can show.
+List<AppInterface> get offeredInterfaces => switch (defaultTargetPlatform) {
+  TargetPlatform.windows || TargetPlatform.linux => interfaces,
+  TargetPlatform.android => [
+    for (final one in interfaces)
+      if (one.phone != null) one,
+  ],
+  _ => const [],
+};
 
 /// Null for the normal view.
-AppInterface? chosenInterface(Settings settings) => !hasInterfaces
-    ? null
-    : interfaces.where((one) => one.id == settings.interface).firstOrNull;
+AppInterface? chosenInterface(Settings settings) =>
+    offeredInterfaces.where((one) => one.id == settings.interface).firstOrNull;

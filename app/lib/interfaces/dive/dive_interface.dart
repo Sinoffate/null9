@@ -26,18 +26,26 @@ final diveInterface = AppInterface(
   name: 'Dive',
   about: 'Voice channels lie deeper and deeper. Everyone in one is a fish.',
   picture: (_) => const DivePicture(),
-  build: (_, host) => SceneFonts(
-    fonts: const [SceneFont.baloo2],
-    child: DiveInterface(host: host),
+  build: (_, host) => _withFont(DiveInterface(host: host)),
+  phone: PhoneInterface(
+    build: (_, host) => _withFont(DiveInterface(host: host, isPhone: true)),
+    call: (_) => DiveLook.hull,
+    page: (_) => DiveLook.letter,
   ),
 );
+
+Widget _withFont(Widget child) =>
+    SceneFonts(fonts: const [SceneFont.baloo2], child: child);
 
 /// The app as the sea: each voice channel is a layer of water, this person is a submarine,
 /// and text channels are bottles with letters on the surface.
 class DiveInterface extends StatefulWidget {
-  const DiveInterface({super.key, required this.host});
+  const DiveInterface({super.key, required this.host, this.isPhone = false});
 
   final InterfaceHost host;
+
+  /// Then the call and the letters are not on it, because the app shows those itself.
+  final bool isPhone;
 
   @override
   State<DiveInterface> createState() => _DiveInterfaceState();
@@ -60,7 +68,9 @@ class _DiveInterfaceState extends State<DiveInterface> {
   }
 
   /// Brings the submarine into view once it is somewhere else.
-  void _follow(List<Channel> rooms, double band) {
+  ///
+  /// [above] is what else scrolls with the rooms, above them.
+  void _follow(List<Channel> rooms, double band, {double above = 0}) {
     final callId = host.session.callChannel?.id;
     final now = (callId, rooms.indexWhere((room) => room.id == callId));
     if (now == _mine) return;
@@ -70,18 +80,26 @@ class _DiveInterfaceState extends State<DiveInterface> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       final place = _scroll.position;
-      final top = now.$2 * band;
+      final top = above + now.$2 * band;
       final isSeen =
           top >= place.pixels - 1 &&
           top + band <= place.pixels + place.viewportDimension + 1;
-      if (!isSeen) _goTo(top - band, band, isAtOnce: isFirst);
+      if (!isSeen) _goTo(top - band, band, above: above, isAtOnce: isFirst);
     });
   }
 
   /// Scrolls to the room nearest to [offset], so that every room in view is whole.
-  void _goTo(double offset, double band, {bool isAtOnce = false}) {
+  void _goTo(
+    double offset,
+    double band, {
+    double above = 0,
+    bool isAtOnce = false,
+  }) {
     final last = _scroll.position.maxScrollExtent;
-    final to = ((offset / band).round() * band).clamp(0.0, last);
+    final to = (above + ((offset - above) / band).round() * band).clamp(
+      0.0,
+      last,
+    );
     if (isAtOnce || MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(to);
       return;
@@ -109,6 +127,7 @@ class _DiveInterfaceState extends State<DiveInterface> {
       listenable: Listenable.merge([host.session.talking, host.recordings]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, box) {
+          if (widget.isPhone) return _small(context, box);
           final letter = (box.maxWidth * 0.29).clamp(320.0, 620.0);
           final channel = _isLetterOpen ? host.textChannel : null;
           return Column(
@@ -149,69 +168,95 @@ class _DiveInterfaceState extends State<DiveInterface> {
     ),
   );
 
+  /// For a phone: the surface and every layer below it, in one long scroll.
+  Widget _small(BuildContext context, BoxConstraints box) {
+    final rooms = host.session.voiceChannels;
+    final surface = _surfaceHeight(context, isLow: false);
+    final band = max(
+      _grown(context, 226),
+      (box.maxHeight - surface) / max(1, rooms.length),
+    );
+    _follow(rooms, band, above: surface);
+    return ColoredBox(
+      color: DiveLook.water.last,
+      child: _moving(
+        (time) => SingleChildScrollView(
+          controller: _scroll,
+          child: Column(
+            children: [
+              _surface(context, isLow: false),
+              if (rooms.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('There is no voice channel here.'),
+                )
+              else
+                _layers(rooms, band, box.maxWidth, 0, time),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// The evening sky, with the bottles in front of the first waves.
   Widget _surface(
     BuildContext context, {
     required bool isLow,
-    required bool isTiny,
+    bool isTiny = false,
   }) => SizedBox(
-    height: _grown(
-      context,
-      isTiny
-          ? 62
-          : isLow
-          ? 96
-          : 146,
-    ),
+    height: _surfaceHeight(context, isLow: isLow, isTiny: isTiny),
     child: Stack(
       fit: StackFit.expand,
       children: [
         const IgnorePointer(
           child: RepaintBoundary(child: CustomPaint(painter: DuskPainter())),
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(24, isLow ? 6 : 12, 16, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 16,
-            children: [
-              SizedBox(
-                width: 210,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // It also stands at the top of the window.
-                    if (!isTiny)
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          host.session.server?.name ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: DiveLook.title.copyWith(fontSize: 32),
-                        ),
-                      ),
-                    ScenePages(
-                      host: host,
-                      colour: DiveLook.ink,
-                      style: DiveLook.label.copyWith(fontSize: 17),
-                    ),
-                  ],
+        if (widget.isPhone)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 6, 10, 0),
+            child: Column(
+              children: [
+                // The bar above says which server this is.
+                Align(alignment: Alignment.centerRight, child: _pages()),
+                const Spacer(),
+                _bottles(hasGlass: true),
+                // Deep enough for the waves to cover the lower half of the glass.
+                const SizedBox(height: 38),
+              ],
+            ),
+          )
+        else
+          Padding(
+            padding: EdgeInsets.fromLTRB(24, isLow ? 6 : 12, 16, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 16,
+              children: [
+                SizedBox(
+                  width: 210,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // It also stands at the top of the window.
+                      if (!isTiny) _name(),
+                      _pages(),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: isLow
-                    ? _bottles(hasGlass: false)
-                    // Deep enough for the waves to cover the lower half of the glass.
-                    : Container(
-                        height: _grown(context, 146) - 12 - 38,
-                        alignment: Alignment.bottomRight,
-                        child: _bottles(hasGlass: true),
-                      ),
-              ),
-            ],
+                Expanded(
+                  child: isLow
+                      ? _bottles(hasGlass: false)
+                      // Deep enough for the waves to cover the lower half of the glass.
+                      : Container(
+                          height: _grown(context, 146) - 12 - 38,
+                          alignment: Alignment.bottomRight,
+                          child: _bottles(hasGlass: true),
+                        ),
+                ),
+              ],
+            ),
           ),
-        ),
         const IgnorePointer(
           child: RepaintBoundary(child: CustomPaint(painter: WavesPainter())),
         ),
@@ -219,10 +264,41 @@ class _DiveInterfaceState extends State<DiveInterface> {
     ),
   );
 
+  Widget _name() => Semantics(
+    header: true,
+    child: Text(
+      host.session.server?.name ?? '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: DiveLook.title.copyWith(fontSize: 32),
+    ),
+  );
+
+  Widget _pages() => ScenePages(
+    host: host,
+    colour: DiveLook.ink,
+    style: DiveLook.label.copyWith(fontSize: 17),
+  );
+
+  double _surfaceHeight(
+    BuildContext context, {
+    required bool isLow,
+    bool isTiny = false,
+  }) => _grown(
+    context,
+    widget.isPhone
+        ? 172
+        : isTiny
+        ? 62
+        : isLow
+        ? 96
+        : 146,
+  );
+
   Widget _bottles({required bool hasGlass}) => LayoutBuilder(
     builder: (context, box) {
       final all = textChannels(host.session);
-      const width = 136.0;
+      final width = widget.isPhone ? 112.0 : 136.0;
       final fits = max(1, box.maxWidth ~/ width);
       final hasMore = all.length > fits;
       final openId = host.textChannel?.id;
@@ -242,8 +318,10 @@ class _DiveInterfaceState extends State<DiveInterface> {
               child: _BottleOf(
                 channel,
                 hasGlass: hasGlass,
-                isOpen: _isLetterOpen && channel.id == openId,
-                onTap: () => _pick(channel),
+                isOpen:
+                    !widget.isPhone && _isLetterOpen && channel.id == openId,
+                onTap: () =>
+                    widget.isPhone ? host.open(channel) : _pick(channel),
               ),
             ),
           if (hasMore)
@@ -329,8 +407,39 @@ class _DiveInterfaceState extends State<DiveInterface> {
     },
   );
 
-  Widget _water(List<Channel> rooms, double band, double width, double beside) {
+  Widget _water(
+    List<Channel> rooms,
+    double band,
+    double width,
+    double beside,
+  ) => _moving(
+    (time) => SingleChildScrollView(
+      controller: _scroll,
+      child: _layers(rooms, band, width, beside, time),
+    ),
+  );
+
+  /// Lets the fish move while someone in the call talks, so that a quiet sea costs nothing.
+  Widget _moving(Widget Function(ValueNotifier<double> time) builder) {
     final callId = host.session.callChannel?.id;
+    return SceneMotion(
+      isLively:
+          callId != null &&
+          host.session
+              .callers(callId)
+              .keys
+              .any((id) => host.session.isTalkingIn(callId, id)),
+      builder: (_, time) => builder(time),
+    );
+  }
+
+  Widget _layers(
+    List<Channel> rooms,
+    double band,
+    double width,
+    double beside,
+    ValueNotifier<double> time,
+  ) {
     // The reef and the wreck stand where nobody swims.
     double? decorAt(int index) {
       if (index >= rooms.length) return null;
@@ -350,53 +459,42 @@ class _DiveInterfaceState extends State<DiveInterface> {
     // A picture of very many rooms would take more memory than it is worth.
     final isHuge =
         size.width * size.height * pixelRatio * pixelRatio > 12000000;
-    return SceneMotion(
-      // So that a quiet sea costs nothing.
-      isLively:
-          callId != null &&
-          host.session
-              .callers(callId)
-              .keys
-              .any((id) => host.session.isTalkingIn(callId, id)),
-      builder: (context, time) => SingleChildScrollView(
-        controller: _scroll,
-        child: SizedBox(
-          height: band * rooms.length,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              IgnorePointer(
-                child: isHuge
-                    ? CustomPaint(painter: sea)
-                    : StillScene(
-                        size: size,
-                        pixelRatio: pixelRatio,
-                        ground: DiveLook.water.last,
-                        painter: sea,
-                      ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(right: beside),
-                child: Column(
-                  children: [
-                    for (final (index, room) in rooms.indexed)
-                      SizedBox(
-                        key: ValueKey(room.id),
-                        height: band,
-                        child: _Band(
-                          host: host,
-                          room: room,
-                          depth: _depths[min(index, _depths.length - 1)],
-                          places: _places[room.id] ??= Places(),
-                          time: time,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+    return SizedBox(
+      height: band * rooms.length,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: isHuge
+                ? CustomPaint(painter: sea)
+                : StillScene(
+                    size: size,
+                    pixelRatio: pixelRatio,
+                    ground: DiveLook.water.last,
+                    painter: sea,
+                  ),
           ),
-        ),
+          Padding(
+            padding: EdgeInsets.only(right: beside),
+            child: Column(
+              children: [
+                for (final (index, room) in rooms.indexed)
+                  SizedBox(
+                    key: ValueKey(room.id),
+                    height: band,
+                    child: _Band(
+                      host: host,
+                      room: room,
+                      depth: _depths[min(index, _depths.length - 1)],
+                      places: _places[room.id] ??= Places(),
+                      time: time,
+                      isPhone: widget.isPhone,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -542,6 +640,7 @@ class _Band extends StatelessWidget {
     required this.depth,
     required this.places,
     required this.time,
+    required this.isPhone,
   });
 
   final InterfaceHost host;
@@ -549,26 +648,52 @@ class _Band extends StatelessWidget {
   final String depth;
   final Places places;
   final ValueNotifier<double> time;
+  final bool isPhone;
 
   @override
   Widget build(BuildContext context) {
     final callers = sceneCallers(host, room);
+    if (isPhone) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 10, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            Row(
+              spacing: 12,
+              children: [
+                Expanded(child: _words(callers)),
+                _button(),
+              ],
+            ),
+            Expanded(child: _swimmers(callers)),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 8, 12, 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
-          SizedBox(width: 214, child: _about(callers)),
+          SizedBox(
+            width: 214,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [_words(callers), _button()],
+            ),
+          ),
           Expanded(child: _swimmers(callers)),
         ],
       ),
     );
   }
 
-  Widget _about(List<SceneCaller> callers) {
+  Widget _words(List<SceneCaller> callers) {
     final recorders = recordersInWords(host, room, callers);
-    final door = RoomDoor.of(host, room);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -605,43 +730,46 @@ class _Band extends StatelessWidget {
           )
         else
           ExcludeSemantics(child: Text(depth, maxLines: 1)),
-        const SizedBox(height: 6),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: door == RoomDoor.canJoin
-                ? DiveLook.yellow
-                : DiveLook.night,
-            foregroundColor: door == RoomDoor.canJoin
-                ? DiveLook.night
-                : DiveLook.ink,
-            disabledBackgroundColor: DiveLook.night,
-            disabledForegroundColor: DiveLook.ink,
-            minimumSize: const Size(48, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            shape: const StadiumBorder(),
-          ),
-          onPressed: door.actionOn(host, room),
-          child: Text(
-            switch (door) {
-              RoomDoor.joining => 'Diving…',
-              RoomDoor.inside => 'You are here',
-              RoomDoor.canJoin => 'Dive in',
-              RoomDoor.shut => 'Look',
-            },
-            semanticsLabel: door.spoken(room),
-            style: DiveLook.label.copyWith(
-              fontSize: 17,
-              color: door == RoomDoor.canJoin ? DiveLook.night : DiveLook.ink,
-            ),
-          ),
-        ),
       ],
+    );
+  }
+
+  Widget _button() {
+    final door = RoomDoor.of(host, room);
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: door == RoomDoor.canJoin
+            ? DiveLook.yellow
+            : DiveLook.night,
+        foregroundColor: door == RoomDoor.canJoin
+            ? DiveLook.night
+            : DiveLook.ink,
+        disabledBackgroundColor: DiveLook.night,
+        disabledForegroundColor: DiveLook.ink,
+        minimumSize: const Size(48, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        shape: const StadiumBorder(),
+      ),
+      onPressed: door.actionOn(host, room),
+      child: Text(
+        switch (door) {
+          RoomDoor.joining => 'Diving…',
+          RoomDoor.inside => 'You are here',
+          RoomDoor.canJoin => 'Dive in',
+          RoomDoor.shut => 'Look',
+        },
+        semanticsLabel: door.spoken(room),
+        style: DiveLook.label.copyWith(
+          fontSize: 17,
+          color: door == RoomDoor.canJoin ? DiveLook.night : DiveLook.ink,
+        ),
+      ),
     );
   }
 
   Widget _swimmers(List<SceneCaller> all) => LayoutBuilder(
     builder: (context, box) {
-      const least = 104.0;
+      final least = isPhone ? 84.0 : 104.0;
       final fits = max(1, box.maxWidth ~/ least);
       final hasMore = all.length > fits;
       final shown = places.pick(all, hasMore ? max(1, fits - 1) : fits);
