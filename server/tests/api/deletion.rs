@@ -76,6 +76,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("reports.closed_by", "emptied"),
     ("reports.excerpt", "emptied"),
     ("reports.note", "emptied"),
+    ("reports.passed_on_by", "emptied"),
     ("reports.taken_by", "emptied"),
     ("reports.user_id", "emptied"),
     ("security_keys.name", "goes with the row"),
@@ -151,11 +152,11 @@ const OTHERS: &str = "
     read_markers: channel_id seq
     recovery_codes: code_hash
     removed_files: id
-    report_files: report_id file_id position size
+    report_files: report_id file_id position size kept
     report_openings: report_id opened_at what
     report_senders: report_id reason created_at
-    reports: id code server_id for_host kind username rank_role_id channel_id message_id file_id
-        sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
+    reports: id code server_id for_host kind username rank_role_id channel_id was_open
+        message_id file_id sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
     roles: id server_id name position permissions color limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
@@ -316,6 +317,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("{reports}/{code}/taken"), json!({})).await.ok(204);
     let close = json!({ "outcome": "acted" });
     zan.post(&format!("{reports}/{code}/close"), close).await.ok(204);
+    let body = json!({ "user_id": bob.id, "reason": "other", "words": "something else" });
+    let code = text(&ann.post(&reports, body).await.ok(201)["code"]);
+    let why = json!({ "reason": "harm_to_child" });
+    zan.post(&format!("{reports}/{code}/pass-on"), why).await.ok(204);
     let why = json!({ "minutes": 5, "reason": "spam" });
     zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
     let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);

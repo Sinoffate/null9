@@ -234,8 +234,8 @@ async fn only_the_host_reads_the_most_serious_reports(db: PgPool) {
              VALUES (gen_random_uuid(), 'AB23', true, 'message', 'eve', now(), '', '{}');
          INSERT INTO reports (id, code, server_id, for_host, kind, body, excerpt)
              SELECT gen_random_uuid(), 'CD45', id, false, 'message', '', '{}' FROM servers;
-         INSERT INTO report_files (report_id, file_id, position, name, size)
-             SELECT id, '00000000-0000-0000-0000-000000000007', 0, E'a\\x1b[2J.png', 5
+         INSERT INTO report_files (report_id, file_id, position, name, size, kept)
+             SELECT id, '00000000-0000-0000-0000-000000000007', 0, E'a\\x1b[2J.png', 5, true
              FROM reports WHERE code = 'AB23';",
     )
     .execute(&db)

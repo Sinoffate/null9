@@ -204,6 +204,13 @@ pub async fn announce(
     Ok((StatusCode::CREATED, Json(file)))
 }
 
+/// One reservation at a time, or two could both take the last of the space. Lock the server or
+/// conversation first.
+pub async fn lock_space(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))").execute(db).await?;
+    Ok(())
+}
+
 /// Reserves the space. Whether the person may share files there has to be checked already.
 pub async fn reserve(
     app: &App,
@@ -224,17 +231,14 @@ pub async fn reserve(
     };
     text::at_most("The file size in bytes", size, most)?;
     deletion::hold_off(db, caller.user_id).await?;
-    // One reservation at a time, or two could both take the last of the space.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
-        .execute(&mut *db)
-        .await?;
+    lock_space(db).await?;
     // Files that only a report still keeps count for the server, but not for the person: they must
     // not learn from it that there is one.
     let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(size), 0)::bigint + (
                  SELECT coalesce(sum(size), 0)::bigint FROM (
                      SELECT DISTINCT file_id, size FROM report_files k
-                     WHERE NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id)) kept),
+                     WHERE k.kept AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id)) kept),
              coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
              count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL AND NOT sent_direct) FROM files",
     )
@@ -540,13 +544,14 @@ async fn remove_deleted_once(db: &PgPool, store: &Store) -> Result<()> {
             return Ok(());
         }
         // Looked up after locking, or it could be out of date.
-        let kept: HashSet<Uuid> =
-            sqlx::query_scalar("SELECT DISTINCT file_id FROM report_files WHERE file_id = ANY($1)")
-                .bind(&ids)
-                .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .collect();
+        let kept: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT file_id FROM report_files WHERE file_id = ANY($1) AND kept",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
         for id in &ids {
             if kept.contains(id) {
                 move_if_there(&store.path(*id), &store.kept(*id)).await.map_err(disk_error)?;

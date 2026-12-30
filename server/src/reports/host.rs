@@ -7,7 +7,10 @@ use sqlx::{PgConnection, PgPool};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-use super::handling::{self, HostHid};
+use super::{
+    handling::{self, HostHid},
+    set_kept,
+};
 use crate::{
     App,
     error::{Error, Result},
@@ -100,6 +103,7 @@ struct Report {
     keep_until: OffsetDateTime,
     closed_at: Option<OffsetDateTime>,
     passed_on_as: Option<String>,
+    passed_on_by: Option<String>,
     is_there: bool,
     is_hidden: bool,
 }
@@ -109,6 +113,8 @@ async fn find(db: &mut PgConnection, code: &str) -> Result<Report> {
         "SELECT r.id, r.server_id, s.name AS server_name, r.kind, r.username,
              r.user_id IS NOT NULL AS has_account, c.name AS channel_name, r.message_id, r.file_id,
              r.body, r.sent_at, r.excerpt, r.created_at, r.keep_until, r.closed_at, r.passed_on_as,
+             (SELECT username FROM users u WHERE u.id = r.passed_on_by AND NOT u.being_deleted)
+                 AS passed_on_by,
              EXISTS (SELECT FROM messages m WHERE m.id = r.message_id AND m.deleted_at IS NULL)
                  AS is_there,
              EXISTS (SELECT FROM hidden_messages h WHERE h.report_id = r.id) AS is_hidden
@@ -144,8 +150,8 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
     .bind(report.id)
     .fetch_all(&mut *tx)
     .await?;
-    let files: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT file_id, name, size FROM report_files WHERE report_id = $1 ORDER BY position",
+    let files: Vec<(Uuid, String, i64, bool)> = sqlx::query_as(
+        "SELECT file_id, name, size, kept FROM report_files WHERE report_id = $1 ORDER BY position",
     )
     .bind(report.id)
     .fetch_all(&mut *tx)
@@ -175,7 +181,8 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
         lines.push(format!("Channel:     {}", plain(channel)));
     }
     if let Some(reason) = &report.passed_on_as {
-        lines.push(format!("A moderator passed it on as: {reason}"));
+        let who = plain(report.passed_on_by.as_deref().unwrap_or(gone));
+        lines.push(format!("Passed on:   by {who}, as {reason}"));
     }
     if let Some(sent_at) = report.sent_at {
         let state = match (report.is_there, report.is_hidden) {
@@ -186,9 +193,14 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
         lines.push(format!("Sent:        {}, now {state}", day(sent_at)));
         lines.push(format!("Message as it was reported:\n    {}", plain(&report.body)));
     }
-    for (i, (id, name, size)) in files.iter().enumerate() {
+    for (i, (id, name, size, is_kept)) in files.iter().enumerate() {
         let reported = if report.file_id == Some(*id) { ", the one that was reported" } else { "" };
-        lines.push(format!("File {}: {} ({size} bytes{reported})", i + 1, plain(name)));
+        let kept = match (is_kept, report.is_there) {
+            (true, _) => "",
+            (false, true) => ", goes with its message unless you hide that: no room for a copy",
+            (false, false) => ", not kept: there was no room for it",
+        };
+        lines.push(format!("File {}: {} ({size} bytes{reported}{kept})", i + 1, plain(name)));
     }
     if !report.excerpt.is_empty() {
         lines.push("Said to be from private messages. The server can't check that:".into());
@@ -252,6 +264,8 @@ pub async fn act(app: &App, code: &str, action: Action) -> Result<String> {
             let hidden = match report.server_id {
                 // Not in the server's log. The entry could only come from a report to the host.
                 Some(id) => {
+                    // The space on the machine is theirs to use.
+                    set_kept(&mut tx, report.id, None).await?;
                     handling::hide_for_host(&mut tx, id, report.id, report.message_id).await?
                 }
                 None => HostHid::Nothing,

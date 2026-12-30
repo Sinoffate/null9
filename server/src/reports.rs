@@ -22,10 +22,11 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    config::FileConfig,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Personal},
     extract::{Json, Path, Query},
-    messages, overrides,
+    files, messages, overrides,
     permissions::Permissions,
     text,
 };
@@ -176,7 +177,11 @@ pub async fn send(
             return Ok((StatusCode::OK, Json(Received { sent, is_new: false })));
         }
         Same::Others(id) => (id, false),
-        Same::None => (insert(&mut tx, &access, &target, for_host, &body.excerpt).await?, true),
+        Same::None => {
+            let id = insert(&mut tx, &access, &target, for_host, &body.excerpt).await?;
+            keep_files(&mut tx, &app, id).await?;
+            (id, true)
+        }
     };
     sqlx::query(
         "INSERT INTO report_senders (report_id, user_id, reason, words) VALUES ($1, $2, $3, $4)",
@@ -282,7 +287,8 @@ enum Same {
 }
 
 /// Counts several reports about the same thing as one. A message that was edited since is not the
-/// same thing, or a harmless report could cover for what it says now.
+/// same thing, or a harmless report could cover for what it says now. Nor is another file of the
+/// same message, or a report could point to the wrong one.
 async fn find_same(
     db: &mut PgConnection,
     access: &Access,
@@ -299,7 +305,8 @@ async fn find_same(
          FROM reports r LEFT JOIN report_senders s ON s.report_id = r.id AND s.user_id = $1
          WHERE r.server_id = $2 AND r.user_id = $3 AND r.for_host = $4
              AND r.message_id IS NOT DISTINCT FROM $5 AND r.body = $6
-             AND r.channel_id IS NOT DISTINCT FROM $7 AND r.kind <> 'private_message'
+             AND r.channel_id IS NOT DISTINCT FROM $7 AND r.file_id IS NOT DISTINCT FROM $8
+             AND r.kind <> 'private_message'
          ORDER BY r.created_at DESC",
     )
     .bind(access.user_id)
@@ -309,6 +316,7 @@ async fn find_same(
     .bind(target.message_id)
     .bind(&target.body)
     .bind(target.channel_id)
+    .bind(target.file_id)
     .fetch_all(db)
     .await?;
     // A person can do something else later, so there new words make a new report.
@@ -373,6 +381,99 @@ async fn insert(
     .execute(db)
     .await?;
     Ok(id)
+}
+
+/// The most bytes that reports may hold on the disk. Files that someone deleted no longer count
+/// for them, because that would tell them of the report. So without a limit, two people could fill
+/// the server by reporting and deleting again and again.
+///
+/// Reports for moderators have less, so that they can't use up the room for the serious ones.
+struct Room {
+    all: i64,
+    /// For all reports with the same readers, moderators or the host.
+    same_readers: i64,
+    /// For those about one person.
+    person: i64,
+}
+
+impl Room {
+    fn new(config: &FileConfig, for_host: bool) -> Self {
+        let all = config.max_total_bytes / 2;
+        if for_host {
+            Self { all, same_readers: all, person: config.max_person_bytes }
+        } else {
+            Self { all, same_readers: all / 2, person: config.max_person_bytes / 2 }
+        }
+    }
+}
+
+/// Keeps the files of a report on the disk, even if their message is deleted, as far as there is
+/// room for them. The one that was reported comes first. What finds no room stays in the report
+/// with its name and size. Lock the server first, and call this while the files are still there.
+/// Says whether all are kept now.
+async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result<bool> {
+    let Some(store) = &app.files else { return Ok(false) };
+    files::lock_space(db).await?;
+    let (for_host, user_id): (bool, Option<Uuid>) =
+        sqlx::query_as("SELECT for_host, user_id FROM reports WHERE id = $1")
+            .bind(report_id)
+            .fetch_one(&mut *db)
+            .await?;
+    let room = Room::new(&store.config, for_host);
+    let waiting: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT k.file_id, k.size FROM report_files k JOIN reports r ON r.id = k.report_id
+         WHERE r.id = $1 AND NOT k.kept
+         ORDER BY k.file_id IS NOT DISTINCT FROM r.file_id DESC, k.position",
+    )
+    .bind(report_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut all_kept = true;
+    for (file_id, size) in waiting {
+        let (is_held, is_there, all, same_readers, person): (bool, bool, i64, i64, i64) =
+            sqlx::query_as(
+                "WITH held AS (
+                     SELECT DISTINCT k.file_id, k.size, r.for_host, r.user_id
+                     FROM report_files k JOIN reports r ON r.id = k.report_id WHERE k.kept)
+                 SELECT EXISTS (SELECT FROM held WHERE file_id = $1),
+                     EXISTS (SELECT FROM files WHERE id = $1),
+                     (SELECT coalesce(sum(size), 0)::bigint
+                      FROM (SELECT DISTINCT file_id, size FROM held) each),
+                     coalesce(sum(size) FILTER (WHERE for_host = $2), 0)::bigint,
+                     coalesce(sum(size) FILTER (WHERE for_host = $2 AND user_id = $3), 0)::bigint
+                 FROM held",
+            )
+            .bind(file_id)
+            .bind(for_host)
+            .bind(user_id)
+            .fetch_one(&mut *db)
+            .await?;
+        let fits = all.saturating_add(size) <= room.all
+            && same_readers.saturating_add(size) <= room.same_readers
+            && person.saturating_add(size) <= room.person;
+        // One that another report holds takes no more space.
+        if is_held || is_there && fits {
+            set_kept(db, report_id, Some(file_id)).await?;
+        } else {
+            all_kept = false;
+        }
+    }
+    Ok(all_kept)
+}
+
+/// Keeps one file of a report, or all of them, without asking whether there is room.
+async fn set_kept(db: &mut PgConnection, report_id: Uuid, one: Option<Uuid>) -> Result<()> {
+    sqlx::query(
+        "UPDATE report_files k SET kept = true
+         WHERE report_id = $1 AND ($2::uuid IS NULL OR file_id = $2) AND NOT kept
+             AND (EXISTS (SELECT FROM files f WHERE f.id = k.file_id)
+                  OR EXISTS (SELECT FROM report_files o WHERE o.file_id = k.file_id AND o.kept))",
+    )
+    .bind(report_id)
+    .bind(one)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Letters and digits that are hard to mix up. Someone who guesses a code learns nothing,
@@ -465,7 +566,8 @@ pub async fn readers(
 /// that. None at all without the permission.
 ///
 /// Left out are those for the host, those about the person themselves or someone who ranks at or
-/// above them, and those from channels that they can't see. For the rank, the higher of what the
+/// above them, and those from channels that they can't see. A deleted channel counts as seen if
+/// everyone could see it, as in the log. For the rank, the higher of what the
 /// reported person has now and had then counts, so that they can't leave to be judged by friends.
 pub async fn readable(
     db: &mut PgConnection,
@@ -483,7 +585,7 @@ pub async fn readable(
              AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE o.id = r.rank_role_id
                  OR o.id IN (SELECT h.role_id FROM member_roles h
                      WHERE h.server_id = r.server_id AND h.user_id = r.user_id)), 0)
-             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6))",
+             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6) OR r.was_open)",
     )
     .bind(access.server_id)
     .bind(one)
@@ -494,6 +596,43 @@ pub async fn readable(
     .fetch_all(db)
     .await?;
     Ok(ids)
+}
+
+/// Those of these reports that were taken by someone who can't read them any more, for example
+/// because they left. They count as free again.
+async fn abandoned(db: &mut PgConnection, server_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+    let taken: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, taken_by FROM reports
+         WHERE id = ANY($1) AND taken_by IS NOT NULL AND closed_at IS NULL",
+    )
+    .bind(ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut takers: Vec<Uuid> = taken.iter().map(|(_, taker)| *taker).collect();
+    takers.sort_unstable();
+    takers.dedup();
+    let mut held = Vec::new();
+    for access in Access::find_all(db, server_id, &takers).await?.into_values() {
+        let readable = readable(db, &access, None).await?;
+        held.extend(
+            taken
+                .iter()
+                .filter(|(id, taker)| *taker == access.user_id && readable.contains(id))
+                .map(|(id, _)| *id),
+        );
+    }
+    Ok(taken.into_iter().map(|(id, _)| id).filter(|id| !held.contains(id)).collect())
+}
+
+/// Call before deleting a channel that everyone could see. The reports from it stay with those
+/// who handle them.
+pub async fn keep_open(db: &mut PgConnection, server_id: Uuid, channel_id: Uuid) -> Result<()> {
+    sqlx::query("UPDATE reports SET was_open = true WHERE server_id = $1 AND channel_id = $2")
+        .bind(server_id)
+        .bind(channel_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Tells the apps of everyone who can read this report to load the list again. Nobody else hears

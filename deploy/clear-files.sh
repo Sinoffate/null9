@@ -22,7 +22,7 @@ sed -nE -e 's|^files/(..)/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{10}\1)$|\2|p' \
     -e 's|^files/kept/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$|\1|p' "$work/found" |
     LC_ALL=C sort -u > "$work/on-disk"
 docker compose exec -T database psql -qAtU null9 -d null9 -v ON_ERROR_STOP=1 \
-    -c "SELECT id FROM files UNION SELECT file_id FROM report_files" < /dev/null > "$work/ids"
+    -c "SELECT id FROM files UNION SELECT file_id FROM report_files WHERE kept" < /dev/null > "$work/ids"
 LC_ALL=C sort "$work/ids" > "$work/known"
 LC_ALL=C comm -23 "$work/on-disk" "$work/known" > "$work/leftover"
 

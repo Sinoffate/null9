@@ -149,8 +149,11 @@ pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Plac
         .bind(server_id)
         .bind(channel_id)
         .bind(group_id)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
+        if let Some(channel_id) = channel_id {
+            reports::keep_open(db, server_id, channel_id).await?;
+        }
     }
     Ok(())
 }

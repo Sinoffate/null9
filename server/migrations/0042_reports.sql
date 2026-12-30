@@ -18,6 +18,8 @@ CREATE TABLE reports (
     rank_role_id uuid REFERENCES roles ON DELETE SET NULL,
     -- Where it was written, or the voice channel where something was said.
     channel_id uuid,
+    -- Whether everyone could see that channel when it was deleted. As in `log`.
+    was_open boolean NOT NULL DEFAULT false,
     message_id uuid REFERENCES messages ON DELETE SET NULL,
     file_id uuid,
     -- The message as it was when it was reported.
@@ -30,6 +32,8 @@ CREATE TABLE reports (
     taken_at timestamptz,
     -- The reason for which a moderator passed it on to the host.
     passed_on_as text,
+    -- Only the host sees who that was.
+    passed_on_by uuid REFERENCES users ON DELETE SET NULL,
     closed_at timestamptz,
     closed_by uuid REFERENCES users ON DELETE SET NULL,
     outcome text,
@@ -45,6 +49,7 @@ CREATE INDEX ON reports (server_id, created_at);
 CREATE INDEX ON reports (user_id);
 CREATE INDEX ON reports (taken_by);
 CREATE INDEX ON reports (closed_by);
+CREATE INDEX ON reports (passed_on_by);
 CREATE INDEX ON reports (message_id);
 CREATE INDEX ON reports (rank_role_id);
 
@@ -59,7 +64,7 @@ CREATE TABLE report_senders (
 );
 CREATE INDEX ON report_senders (user_id);
 
--- The files of a reported message. As long as one is in here it stays on the disk, but only a
+-- The files of a reported message. As long as one is kept here it stays on the disk, but only a
 -- command on the machine can open it once the message is gone.
 CREATE TABLE report_files (
     report_id uuid NOT NULL REFERENCES reports ON DELETE CASCADE,
@@ -67,6 +72,8 @@ CREATE TABLE report_files (
     position integer NOT NULL,
     name text NOT NULL,
     size bigint NOT NULL,
+    -- False once reports hold too much. `reports::keep_files` decides that.
+    kept boolean NOT NULL DEFAULT false,
     PRIMARY KEY (report_id, file_id)
 );
 CREATE INDEX ON report_files (file_id);

@@ -19,6 +19,10 @@ What is stored, and for whom, is hard to change once servers hold reports.
 
 - **The server copies the text and files at the moment of the report.** Files are not
   copied on the disk: the same file stays there until the last report about it is gone.
+- **Reports can keep at most half of the space for files**, and those for moderators half of that,
+  so that they leave room for the serious ones. For one person it is as much as they may share, and half of
+  that for moderators. Beyond it, a report keeps the name and size of a file and says that the file was not
+  kept. The report itself is never refused for that.
 - **Two reasons go only to whoever runs the machine:** harm to a child, and intimate images. So
   does every report about a server's owner, because nobody there ranks above them. They are read with
   commands on the machine. No request exists for them, not even for the owner.

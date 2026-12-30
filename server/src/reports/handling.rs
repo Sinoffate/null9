@@ -7,7 +7,7 @@ use sqlx::{PgConnection, types::JsonValue};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{HOST_DAYS, Kind, Reason, host, readable, tell_readers};
+use super::{HOST_DAYS, Kind, Reason, abandoned, host, keep_files, readable, tell_readers};
 use crate::{
     App,
     access::Access,
@@ -91,9 +91,11 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     access.require(Permissions::HANDLE_REPORTS)?;
     let ids = readable(&mut db, &access, None).await?;
+    let abandoned = abandoned(&mut db, server_id, &ids).await?;
     let mut reports: Vec<Shown> = sqlx::query_as(
         "SELECT r.code, r.kind, r.created_at, r.user_id, r.channel_id, r.message_id, r.file_id,
-             r.body, r.sent_at, r.excerpt, r.taken_by, r.closed_at, r.closed_by, r.outcome, r.note,
+             r.body, r.sent_at, r.excerpt, r.closed_at, r.closed_by, r.outcome, r.note,
+             CASE WHEN r.id <> ALL($5) THEN r.taken_by END AS taken_by,
              ARRAY(SELECT reason FROM report_senders WHERE report_id = r.id
                    GROUP BY reason ORDER BY min(created_at)) AS reasons,
              ARRAY(SELECT words FROM report_senders WHERE report_id = r.id AND words <> ''
@@ -114,15 +116,17 @@ pub async fn list(
     .bind(wanted.closed)
     .bind(wanted.before)
     .bind(PAGE + 1)
+    .bind(&abandoned)
     .fetch_all(&mut *db)
     .await?;
     let has_more = reports.len() as i64 > PAGE;
     reports.truncate(PAGE as usize);
     let new = sqlx::query_scalar(
         "SELECT count(*) FROM reports
-         WHERE id = ANY($1) AND closed_at IS NULL AND taken_by IS NULL",
+         WHERE id = ANY($1) AND closed_at IS NULL AND (taken_by IS NULL OR id = ANY($2))",
     )
     .bind(&ids)
+    .bind(&abandoned)
     .fetch_one(&mut *db)
     .await?;
     let people = reports.iter().flat_map(|r| [r.user_id, r.taken_by, r.closed_by]).flatten();
@@ -155,7 +159,7 @@ async fn lock(
     let access = overrides::lock(db, server_id, caller).await?;
     access.require(Permissions::HANDLE_REPORTS)?;
     let ids = readable(db, &access, None).await?;
-    let report = sqlx::query_as(
+    let mut report: Report = sqlx::query_as(
         "SELECT id, code, user_id, channel_id, message_id, taken_by,
              closed_at IS NOT NULL AS is_closed,
              EXISTS (SELECT FROM hidden_messages h WHERE h.report_id = r.id) AS is_hidden
@@ -163,8 +167,11 @@ async fn lock(
     )
     .bind(code)
     .bind(ids)
-    .fetch_one(db)
+    .fetch_one(&mut *db)
     .await?;
+    if !abandoned(db, server_id, &[report.id]).await?.is_empty() {
+        report.taken_by = None;
+    }
     Ok((access, report))
 }
 
@@ -225,12 +232,12 @@ async fn set_taken(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let (_, report) = lock_open(&mut tx, server_id, caller, code).await?;
-    let is_mine = report.taken_by == Some(caller.user_id);
-    if is_mine == taken {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    if report.taken_by.is_some() && !is_mine {
-        return Err(Error::Conflict("Someone else has this report."));
+    match report.taken_by {
+        Some(id) if id != caller.user_id => {
+            return Err(Error::Conflict("Someone else has this report."));
+        }
+        held if held.is_some() == taken => return Ok(StatusCode::NO_CONTENT),
+        _ => {}
     }
     sqlx::query(
         "UPDATE reports SET taken_by = $2,
@@ -262,6 +269,11 @@ pub async fn hide(
     let message = message.filter(|message| !message.deleted).ok_or(NOTHING_TO_HIDE)?;
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
+    }
+    if !keep_files(&mut tx, &app, report.id).await? {
+        return Err(Error::Conflict(
+            "There is no room to keep the files of this message while it is hidden. Delete it instead.",
+        ));
     }
     put_away(&mut tx, server_id, report.id, &message).await?;
     // Everyone who reads the log sees a deletion like any other. Without it, the gap would give the
@@ -310,12 +322,10 @@ pub async fn pass_on(
     }
     let mut tx = app.db.begin().await?;
     let (access, report) = lock_open(&mut tx, server_id, caller, &code).await?;
-    // Only the host will see this entry.
-    report.entry("report_passed_on").detail("reason", body.reason).add(&mut tx, &access).await?;
     // Before the change, or nobody could be told.
     tell_readers(&mut tx, server_id, report.id, false).await?;
     sqlx::query(
-        "UPDATE reports SET for_host = true, passed_on_as = $2, taken_by = NULL, taken_at = NULL,
+        "UPDATE reports SET for_host = true, passed_on_as = $2, passed_on_by = $4, taken_by = NULL, taken_at = NULL,
              username = (SELECT username FROM users WHERE id = reports.user_id),
              keep_until = now() + make_interval(days => $3)
          WHERE id = $1",
@@ -323,8 +333,11 @@ pub async fn pass_on(
     .bind(report.id)
     .bind(body.reason)
     .bind(HOST_DAYS)
+    .bind(caller.user_id)
     .execute(&mut *tx)
     .await?;
+    // There may be more room for it now. The message has to go either way.
+    keep_files(&mut tx, &app, report.id).await?;
     let hidden = hide_for_host(&mut tx, server_id, report.id, report.message_id).await?;
     if let HostHid::Now(message) = hidden {
         messages::deletion_entry(&message).add(&mut tx, &access).await?;
@@ -545,7 +558,8 @@ pub(super) async fn bring_back(
     let Some(channel_id) = channel_id else { return Ok(()) };
     messages::set_mentions(db, server_id, message_id, &body).await?;
     let files: Vec<Uuid> = sqlx::query_scalar(
-        "INSERT INTO files SELECT * FROM jsonb_populate_recordset(NULL::files, $1) RETURNING id",
+        "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
+         WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept) RETURNING id",
     )
     .bind(files)
     .fetch_all(&mut *db)

@@ -1023,9 +1023,12 @@ one list. The most serious ones go past them, to whoever runs the machine.
 - `state` is `sent`, `taken` once a moderator works on it, or `done`. It never says what came of
   it. The list under `sent` has the last 100.
 - **The server copies** the text and files of a message at that moment. Editing or deleting it
-  afterwards changes nothing in the report.
+  afterwards changes nothing in the report. All reports together can keep half of the space for
+  files, and those for moderators half of that. There is also a limit for the files of one person.
+  Beyond it, a report keeps the name and size of a file, and the file goes with its message.
 - **Repeats.** Reporting the same thing again answers `200` with the first report. When several
-  people report the same thing, it is one report. After an edit, a message is something new.
+  people report the same thing, it is one report. After an edit, a message is something new. Each
+  file of a message is something of its own.
 - **Private messages** are encrypted, so the server can't check an `excerpt`. Apps must say so to
   whoever reads it, and must tell the person beforehand that the reader will know who sent it,
   because only two people have those messages.
@@ -1041,6 +1044,8 @@ one list. The most serious ones go past them, to whoever runs the machine.
   [Roles and permissions](#roles-and-permissions). The rank that the reported person had then
   counts as well as today's, so leaving opens nothing. If the person becomes the owner, their
   open reports go to whoever runs the machine.
+- When a channel is deleted, reports from it stay with the same people if everyone could see the
+  channel. Otherwise only the owner and administrators still see them, as in the log.
 - `readers` says beforehand who reads a report about someone, for the other reasons:
   `moderators`, only those `above` that person, or the `host`.
 - Moderators never see who reported something, or how many did. A report in the list has the
@@ -1057,13 +1062,16 @@ Apart from what was reported, each has `is_there` (whether the message can still
 channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `outcome` and
 `note`. Files can be opened only while the message is there.
 
-- **Taking** one tells the others that someone works on it. Only whoever took it can let it go.
-  Nothing else depends on it.
+- **Taking** one tells the others that someone works on it. Only whoever took it can let it go,
+  and for others both requests answer `409`. Nothing else depends on it. Once that person leaves or
+  can no longer read the report, it is free again.
 - **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
   deleted one. Showing it again brings back the text and files, but not reactions or a pin. The author can delete
-  it for good while it is hidden.
+  it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
+  `409`.
 - **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
-  hides the message at once, and the report leaves every moderator's list for good.
+  hides the message at once, and the report leaves every moderator's list for good. It takes only
+  `handle_reports`, so that such a message goes quickly. Whoever runs the machine sees who did it.
 - **Closing** takes an `outcome`: `acted`, `no_rule_broken` or `not_enough`. If the message is
   hidden, `hidden` says whether to `delete` or `show` it, and leaving that out answers `409`.
   The `note` is only for others who can read the report.

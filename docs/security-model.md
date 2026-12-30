@@ -200,6 +200,11 @@ those who should act on it.
 - The server keeps its own copy of what was reported, so deleting it doesn't destroy the
   evidence. Nobody can download that copy. Only the command on the machine opens it, and each
   time is noted. The note is a memory aid: whoever runs the machine can change the database.
+- Files that only a report keeps don't count for the person who shared them, because that would
+  tell them of the report. So that nobody can fill the server by reporting and deleting, reports
+  can keep at most half of the space for files, and those for moderators half of that. Each
+  person has a limit too. Beyond it, a file goes with its message, and the report says so. Someone
+  with a helper could use up their own limit on purpose. The text, name and size stay even then.
 - What a report shows from private messages is a claim. Their encryption stays as it is, and
   the server can't check the text.
 - When a moderator hides a message, the log says that they deleted it, as for any other. Only those who may

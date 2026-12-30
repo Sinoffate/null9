@@ -469,7 +469,7 @@ async fn passing_one_on_takes_it_from_every_moderator(db: PgPool) {
     // Whoever reported it doesn't learn that either.
     assert_eq!(s.state(&s.bob, &code).await, "sent");
     let shown = host::read(&db, &code).await.unwrap();
-    assert!(shown.contains("passed it on as: intimate_image"), "{shown}");
+    assert!(shown.contains("by mo, as intimate_image"), "{shown}");
     let app = s.on_the_machine();
     host::act(&app, &code, Action::ShowAgain).await.unwrap();
     assert_eq!(s.bob.get(&format!("/files/{file}")).await.ok(200), json!("a picture"));
@@ -524,6 +524,157 @@ async fn several_reports_of_one_thing_are_one(db: PgPool) {
     let done = s.mo.get(&s.path("?closed=true")).await.ok(200);
     assert_eq!(done["reports"][0]["note"], "Just\nspam");
     assert_eq!(done["reports"][0]["closed_by"], json!(s.mo.id));
+}
+
+#[sqlx::test]
+async fn each_file_of_a_message_has_its_own_report(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let mut files = Vec::new();
+    for name in ["one.png", "two.png"] {
+        let file = s.dan.announce(&s.channel, name, 1).await;
+        assert_eq!(s.dan.upload(&file, b"x".to_vec()).await, 204);
+        files.push(file);
+    }
+    s.dan.post_message(&s.channel, json!({ "file_ids": files })).await.ok(201);
+    let about = |file: &str| json!({ "file_id": file, "reason": "harm_to_child" });
+    let first = s.report(&s.bob, about(&files[0])).await;
+    let others = s.report(&s.cy, about(&files[1])).await;
+    assert_eq!(s.report(&s.bob, about(&files[1])).await, others);
+    assert_ne!(first, others);
+    for (code, name) in [(first, "one.png"), (others, "two.png")] {
+        let shown = host::read(&db, &code).await.unwrap();
+        let line = shown.lines().find(|line| line.contains("the one that was reported"));
+        assert!(line.unwrap().contains(name), "{shown}");
+    }
+}
+
+#[sqlx::test]
+async fn files_that_reports_keep_have_a_limit(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let app = s.on_the_machine();
+    // Reports may hold 250,000 bytes, and those for moderators half of that.
+    let post = async |byte: u8| s.picture(&s.dan, &[byte; 100_000]).await.0;
+    let report = async |message: &str, reason: &str| {
+        s.report(&s.bob, json!({ "message_id": message, "reason": reason })).await
+    };
+    let gone = async |message: &str| {
+        s.dan.delete(&format!("/messages/{message}")).await.ok(204);
+    };
+    for byte in 0..3 {
+        let message = post(byte).await;
+        report(&message, "spam").await;
+        gone(&message).await;
+    }
+    let reports = s.list(&s.mo).await;
+    assert!(reports.iter().all(|r| r["files"][0]["size"] == 100_000), "{reports:?}");
+    let kept = "SELECT count(*) FROM report_files WHERE kept";
+    let kept = async || sqlx::query_scalar::<_, i64>(kept).fetch_one(&db).await.unwrap();
+    assert_eq!(kept().await, 1);
+
+    // There is still room for a serious one, but not without end.
+    let message = post(3).await;
+    let code = report(&message, "harm_to_child").await;
+    gone(&message).await;
+    assert_eq!(kept().await, 2);
+    let mut content = Vec::new();
+    let mut copy = host::open_file(&app, &code, 1).await.unwrap();
+    copy.read_to_end(&mut content).await.unwrap();
+    assert_eq!(content, [3; 100_000]);
+    let message = post(4).await;
+    let code = report(&message, "harm_to_child").await;
+    let shown = host::read(&db, &code).await.unwrap();
+    assert!(shown.contains("goes with its message"), "{shown}");
+    gone(&message).await;
+    let shown = host::read(&db, &code).await.unwrap();
+    assert!(shown.contains("beach.png (100000 bytes, not kept"), "{shown}");
+    assert_eq!(kept().await, 2);
+    let kept_folder = s.server.files.join("kept");
+    for _ in 0..200 {
+        if on_disk(&s.server.files).len() == 2 && on_disk(&kept_folder).len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!((on_disk(&s.server.files).len(), on_disk(&kept_folder).len()), (2, 2));
+
+    // Hiding must not lose a file, unless it can't wait.
+    let message = post(5).await;
+    let code = report(&message, "spam").await;
+    s.mo.put(&s.path(&format!("/{code}/hidden")), json!({})).await.ok(409);
+    let one = format!("/messages/{message}");
+    assert_eq!(s.bob.get(&one).await.ok(200)["deleted"], false);
+    let body = json!({ "reason": "intimate_image" });
+    s.mo.post(&s.path(&format!("/{code}/pass-on")), body).await.ok(204);
+    assert_eq!(s.bob.get(&one).await.ok(200)["deleted"], true);
+    host::act(&app, &code, Action::ShowAgain).await.unwrap();
+    let shown = s.bob.get(&one).await.ok(200);
+    assert_eq!((&shown["body"], &shown["files"]), (&json!("look"), &json!([])));
+
+    // Whoever runs the machine decides about its space.
+    let message = post(6).await;
+    let code = report(&message, "harm_to_child").await;
+    host::act(&app, &code, Action::Hide).await.unwrap();
+    assert_eq!(kept().await, 3);
+    host::act(&app, &code, Action::ShowAgain).await.unwrap();
+    assert_eq!(
+        s.bob.get(&format!("/messages/{message}")).await.ok(200)["files"][0]["size"],
+        100_000
+    );
+}
+
+#[sqlx::test]
+async fn a_report_stays_when_its_channel_is_deleted(db: PgPool) {
+    let s = Scene::start(db).await;
+    let open = s.ann.voice_channel(&s.id).await;
+    let body = json!({ "name": "Staff", "kind": "voice" });
+    let closed = s.ann.post(&format!("/servers/{}/channels", s.id), body).await.ok(201);
+    let closed = text(&closed["id"]);
+    let mut codes = Vec::new();
+    for channel in [&open, &closed] {
+        let said = json!({ "user_id": s.dan.id, "channel_id": channel, "reason": "threats",
+            "words": "He said it in the call" });
+        codes.push(s.report(&s.bob, said).await);
+    }
+    let message = s.message(&s.dan, "in here").await;
+    codes.push(s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await);
+    let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
+    let mut roles = details["roles"].as_array().unwrap().iter();
+    let everyone = text(&roles.find(|r| r["position"] == 0).unwrap()["id"]);
+    let path = format!("/channels/{closed}/overrides/{everyone}");
+    s.ann.put(&path, json!({ "deny": ["view_channel"] })).await.ok(204);
+    for channel in [&open, &closed, &s.channel] {
+        s.ann.delete(&format!("/channels/{channel}")).await.ok(204);
+    }
+    let page = s.mo.get(&s.path("")).await.ok(200);
+    assert_eq!((page["reports"].as_array().unwrap().len(), &page["new"]), (2, &json!(2)));
+    assert_eq!(s.codes(&s.mo).await, [codes[2].clone(), codes[0].clone()]);
+    assert_eq!(s.codes(&s.ann).await.len(), 3);
+    let close = json!({ "outcome": "acted" });
+    s.mo.post(&s.path(&format!("/{}/close", codes[2])), close.clone()).await.ok(204);
+    s.mo.post(&s.path(&format!("/{}/close", codes[1])), close).await.ok(404);
+}
+
+#[sqlx::test]
+async fn a_report_is_free_again_when_whoever_took_it_is_gone(db: PgPool) {
+    let s = Scene::start(db).await;
+    let message = s.message(&s.dan, "buy gold").await;
+    let code = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
+    let taken = s.path(&format!("/{code}/taken"));
+    let seen = async || {
+        let page = s.mia.get(&s.path("")).await.ok(200);
+        (page["reports"][0]["taken_by"].clone(), page["new"].clone())
+    };
+    s.mia.delete(&taken).await.ok(204);
+    s.mo.put(&taken, json!({})).await.ok(204);
+    assert_eq!(seen().await, (json!(s.mo.id), json!(0)));
+    s.mia.put(&taken, json!({})).await.ok(409);
+    s.mia.delete(&taken).await.ok(409);
+
+    s.ann.delete(&format!("/servers/{}/members/{}", s.id, s.mo.id)).await.ok(204);
+    assert_eq!(seen().await, (Value::Null, json!(1)));
+    s.mia.delete(&taken).await.ok(204);
+    s.mia.put(&taken, json!({})).await.ok(204);
+    assert_eq!(seen().await, (json!(s.mia.id), json!(0)));
 }
 
 #[sqlx::test]

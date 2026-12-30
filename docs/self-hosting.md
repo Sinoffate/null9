@@ -489,6 +489,9 @@ docker compose exec -T server /null9-server report K7QM close
 
 - `hide` takes the message away from everyone at once, and `show-again` brings it back. The text
   and files stay with the report.
+- Reports can keep files up to half of `NULL9_MAX_FILES_GB`. If the report says that there was no
+  room for a file, it goes when its message is deleted. `hide` keeps it all the same.
+- If a moderator passed the report on to you, it says who.
 - `report K7QM file 1 > copy` writes a copy of a file. **Don't open or copy anything that may show
   abuse of a child** unless the authority you report to asks for it. In many places that is a
   crime even for you. The report says who, when, where and which file, without showing it.

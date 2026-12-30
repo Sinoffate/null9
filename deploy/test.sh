@@ -321,9 +321,9 @@ docker compose exec -T database psql -qU null9 -d null9 -v ON_ERROR_STOP=1 >/dev
 INSERT INTO reports (id, code, for_host, kind, username, keep_until, body, excerpt)
     VALUES ('00000000-0000-4000-8000-000000000001', 'TEST', true, 'file', 'someone',
         now() + interval '1 day', '', '{}');
-INSERT INTO report_files (report_id, file_id, position, name, size)
+INSERT INTO report_files (report_id, file_id, position, name, size, kept)
     VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000fd', 0,
-        'reported.txt', 9);
+        'reported.txt', 9, true);
 EOF
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
