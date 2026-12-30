@@ -295,6 +295,46 @@ detection or its noise removal.
   sound of a call was heard after about 0.75 seconds, because its track has to start. Later
   ones took about 0.16 seconds.
 
+## Voice effects
+
+A trial for [#592](https://github.com/Sinoffate/null9/issues/592), in
+`app/packages/voice_effects/`. The app does not use it yet. Four people read for 8 to 10
+seconds each, on Linux on one core of a 2.6 GHz Intel Xeon virtual machine, on 2026-12-30:
+
+| Effect | Delay heard | Longest wait | Work for each 10 ms, median | The same, slowest 1% | Voice score |
+| --- | --- | --- | --- | --- | --- |
+| None | 0 ms | 0 ms | 0 ms | 0 ms | 3.71 |
+| Higher by 4 half steps | 4 to 6 ms | 15 ms | 0.02 ms | 0.08 ms | 3.66 |
+| Higher by 7 | 5 to 7 ms | 16 ms | 0.02 ms | 0.07 ms | 3.70 |
+| Higher by 12, an octave | 6 to 7 ms | 19 ms | 0.02 ms | 0.05 ms | 3.60 |
+| Lower by 4 | 5 to 7 ms | 14 ms | 0.04 ms | 0.17 ms | 3.48 |
+| Lower by 7 | 7 to 8 ms | 14 ms | 0.06 ms | 0.17 ms | 3.52 |
+| Radio | About 1 ms | | 0.02 ms | 0.06 ms | 3.56 |
+| Robot that keeps the melody | 0 ms | | 0.01 ms | 0.02 ms | 3.21 |
+| Robot at one pitch | 10 to 12 ms | | 0.14 ms | 0.22 ms | 3.49 |
+
+- **The 120 ms target still holds, by calculation.** After the strong noise removal, a real
+  microphone and speaker may add about 27 ms together. A higher or lower voice leaves about
+  19 ms of that, and the robot at one pitch about 15 ms. No call has been measured with an
+  effect in it, nor real devices.
+- **The work is small** next to the 2.1 ms of the strong noise removal.
+- **A changed pitch waits for about one wave of the voice**, not for a fixed window, as most
+  ways of doing it do. It plays the sound faster or slower, and jumps by a whole wave when it
+  gets too far off. So noise without a pitch waits longest.
+- **Silence stays silence.** That is why the radio has no hiss: a hiss would keep silence
+  detection from ever pausing.
+- **A changed voice hides nobody.** It can be changed back, so the app must not promise that.
+- **How it was measured:** the delay heard compares how the loudness goes up and down before
+  and after. The longest wait is what the effect holds back on purpose. The work is the
+  slower of two or three runs. The voice score is DNSMOS from 1 to 5, as in the
+  [noise comparison](../tests/noise/README.md). It was made for noise, not for effects.
+- **Not measured:** Windows, Android, words understood, and turning an effect on in the
+  middle of a word.
+
+To repeat it with 48 kHz mono WAV files of 16 bits, run
+`cargo run --release --example trial -- FOLDER voice.wav` in `app/packages/voice_effects/rust/`.
+It also saves each result to listen to.
+
 ## Lost packets
 
 All rows use constant bitrate and lose 5% of packets in total.

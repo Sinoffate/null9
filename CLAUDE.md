@@ -68,6 +68,9 @@ For changes in `app/packages/soundboard/rust/`, `app/packages/call_recorder/rust
 `app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
 need no database.
 
+For changes in `app/packages/voice_effects/rust/`, run the first three there, also with
+`--release`. It uses no other crates.
+
 For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
 They need no database, but clang 21 or newer and a LiveKit server, as its README says.
 
