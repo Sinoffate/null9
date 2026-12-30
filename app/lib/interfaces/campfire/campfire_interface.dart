@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/menu_parts.dart';
+import '../../theme/backdrop.dart';
 import '../app_interface.dart';
 import '../call_dock.dart';
 import '../interface_host.dart';
@@ -93,10 +94,11 @@ class _CampfireInterfaceState extends State<CampfireInterface> {
         ColoredBox(
           color: CampfireLook.skyTop,
           child: IgnorePointer(
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: NightPainter(isLit: call != null, beside: letter),
-              ),
+            child: StillScene(
+              size: box.biggest,
+              pixelRatio: MediaQuery.devicePixelRatioOf(context),
+              ground: CampfireLook.skyTop,
+              painter: NightPainter(isLit: call != null, beside: letter),
             ),
           ),
         ),
