@@ -51,6 +51,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("mentions.user_id", "goes with the row"),
     ("messages.author_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
+    ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
@@ -243,6 +244,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         files.push(file);
     }
     zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);
+    zan.post_message(channel, json!({ "roll": "d6 zanzibar" })).await.ok(201);
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;

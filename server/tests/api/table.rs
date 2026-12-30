@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    common::{Client, PASSWORD, TestServer},
+    common::{Client, PASSWORD, TestServer, text},
     keys::Phone,
 };
 
@@ -347,4 +347,51 @@ async fn a_deleted_account_leaves_nothing_on_the_table(db: PgPool) {
     let table = s.seen_by(&s.bob).await;
     assert_eq!(table["rolls"], json!([kept]));
     assert!(!table.to_string().contains(&s.cat.id), "{table}");
+}
+
+#[sqlx::test]
+async fn a_message_can_be_a_roll(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    // This is how an app knows that it can offer it.
+    assert_eq!(bob.get(&format!("/servers/{id}")).await.ok(200)["has_dice"], true);
+
+    let nonce = Uuid::new_v4();
+    let body = json!({ "roll": "2D6 + 3 climbing", "nonce": nonce });
+    let sent = bob.post_message(&channel, body.clone()).await.ok(201);
+    let roll = &sent["roll"];
+    assert_eq!((&roll["dice"], &roll["what_for"]), (&json!("2d6+3"), &json!("climbing")));
+    let faces = roll["rolled"][0]["faces"].as_array().unwrap();
+    let (one, two) = (faces[0].as_i64().unwrap(), faces[1].as_i64().unwrap());
+    assert_eq!(roll["total"], one + two + 3);
+    // What older apps show.
+    let words = format!("Rolled 2d6+3 climbing: {} ({one}, {two})", one + two + 3);
+    assert_eq!(sent["body"], words);
+    // Sending it again after a lost connection does not roll again.
+    assert_eq!(bob.post_message(&channel, body).await.ok(200), sent);
+    let messages = || async {
+        ann.get(&format!("/channels/{channel}/messages")).await.ok(200)["messages"].clone()
+    };
+    assert_eq!(messages().await[0]["roll"], *roll);
+
+    let path = format!("/messages/{}", text(&sent["id"]));
+    bob.patch(&path, json!({ "body": "Rolled 2d6+3: 15 (6, 6)" })).await.ok(403);
+    assert_eq!(messages().await[0]["body"], words);
+    let reply = json!({ "body": "well done", "thread_root_id": sent["id"] });
+    let reply = ann.post_message(&channel, reply).await.ok(201);
+    assert!(reply.get("roll").is_none());
+    bob.delete(&path).await.ok(204);
+    let left = messages().await[0].clone();
+    assert_eq!((&left["deleted"], &left["body"]), (&json!(true), &json!("")));
+    assert!(left.get("roll").is_none());
+
+    for body in [
+        json!({ "roll": "hello" }),
+        json!({ "roll": "d6", "body": "I rolled a 6" }),
+        json!({ "roll": "d6", "file_ids": [Uuid::new_v4()] }),
+    ] {
+        bob.post_message(&channel, body).await.ok(400);
+    }
 }

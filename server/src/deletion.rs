@@ -253,7 +253,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     // Empty records stay, so that threads hold together. Those that were deleted before
     // lose their author too.
     let messages: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = '', emoji = NULL, author_id = NULL, edited_at = NULL,
+        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, author_id = NULL, edited_at = NULL,
              deleted_at = coalesce(deleted_at, now())
          WHERE id = ANY(ARRAY(
              SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id

@@ -3,7 +3,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use rand::RngExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{Result, invalid},
@@ -22,7 +22,18 @@ const MOST_PARTS: usize = 20;
 pub struct Dice {
     parts: Vec<Part>,
     /// What was typed behind them. May be empty.
+    what_for: String,
+}
+
+/// What came of rolling them. Messages keep it in this form.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outcome {
+    /// As we write them, whatever was typed.
+    pub dice: String,
+    /// What was typed behind the dice. May be empty.
     pub what_for: String,
+    pub rolled: Vec<Rolled>,
+    pub total: i32,
 }
 
 #[derive(Debug)]
@@ -38,7 +49,7 @@ enum What {
 }
 
 /// Dice of one kind that were rolled together.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rolled {
     pub sides: u16,
     pub faces: Vec<u16>,
@@ -90,8 +101,7 @@ impl Dice {
         Ok(Self { parts, what_for })
     }
 
-    /// The dice, and what everything adds up to.
-    pub fn roll(&self) -> (Vec<Rolled>, i32) {
+    pub fn roll(self) -> Outcome {
         // Seeded by the system and made for secrets, so nobody can work out the next roll from
         // the ones before.
         let mut random = rand::rng();
@@ -110,7 +120,7 @@ impl Dice {
             };
             total += if minus { -sum } else { sum };
         }
-        (all, total)
+        Outcome { dice: self.to_string(), what_for: self.what_for, rolled: all, total }
     }
 }
 
@@ -130,6 +140,17 @@ fn split(typed: &str) -> (&str, &str) {
         break;
     }
     (typed, "")
+}
+
+/// For apps that know nothing of dice: "Rolled 2d6+3 climbing: 14 (5, 6)".
+impl Display for Outcome {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let space = if self.what_for.is_empty() { "" } else { " " };
+        let faces = self.rolled.iter().flat_map(|one| &one.faces);
+        let faces: Vec<String> = faces.map(u16::to_string).collect();
+        let Self { dice, what_for, total, .. } = self;
+        write!(f, "Rolled {dice}{space}{what_for}: {total} ({})", faces.join(", "))
+    }
 }
 
 impl What {
@@ -254,7 +275,7 @@ mod tests {
     #[test]
     fn the_total_is_what_the_faces_add_up_to() {
         for _ in 0..200 {
-            let (rolled, total) = read("3d6-2d4+10-3").roll();
+            let Outcome { rolled, total, .. } = read("3d6-2d4+10-3").roll();
             assert_eq!((rolled[0].sides, rolled[0].faces.len(), rolled[0].minus), (6, 3, false));
             assert_eq!((rolled[1].sides, rolled[1].faces.len(), rolled[1].minus), (4, 2, true));
             assert_eq!(rolled.len(), 2);
@@ -266,11 +287,11 @@ mod tests {
     #[test]
     fn every_face_comes_up_about_equally_often() {
         for sides in [2, 6, 20, 100] {
-            let dice = read(&format!("100d{sides}"));
             let mut seen = vec![0_u32; sides + 1];
             let each = 2_000;
             for _ in 0..each * sides / 100 {
-                for face in &dice.roll().0[0].faces {
+                let dice = read(&format!("100d{sides}"));
+                for face in &dice.roll().rolled[0].faces {
                     seen[usize::from(*face)] += 1;
                 }
             }

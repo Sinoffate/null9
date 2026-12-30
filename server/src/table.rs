@@ -19,7 +19,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
-    dice::{Dice, Rolled},
+    dice::{Dice, Outcome},
     error::{Error, Result, invalid},
     extract::{Json, Path},
     permissions::Permissions,
@@ -91,11 +91,8 @@ pub struct Roll {
     user_id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     rolled_at: OffsetDateTime,
-    dice: String,
-    /// What was typed behind the dice. May be empty.
-    what_for: String,
-    rolled: Vec<Rolled>,
-    total: i32,
+    #[serde(flatten)]
+    outcome: Outcome,
     hidden: bool,
 }
 
@@ -378,15 +375,11 @@ pub async fn roll(
     enter(&app, &caller, channel_id).await?.require_in(channel_id, NEEDED)?;
     let dice = Dice::read(&ask.dice)?;
     app.limits.dice(caller.user_id)?;
-    let (rolled, total) = dice.roll();
     let roll = Roll {
         id: Uuid::new_v4(),
         user_id: caller.user_id,
         rolled_at: OffsetDateTime::now_utc(),
-        dice: dice.to_string(),
-        what_for: dice.what_for,
-        rolled,
-        total,
+        outcome: dice.roll(),
         hidden: ask.hidden,
     };
     {
@@ -549,14 +542,14 @@ mod tests {
     use super::*;
 
     fn roll(user_id: Uuid, total: i32, hidden: bool) -> Roll {
-        let (dice, rolled) = ("1d6".to_owned(), Vec::new());
+        let (dice, what_for, rolled) = ("1d6".to_owned(), String::new(), Vec::new());
+        let outcome = Outcome { dice, what_for, rolled, total };
         let rolled_at = OffsetDateTime::UNIX_EPOCH;
-        let what_for = String::new();
-        Roll { id: Uuid::new_v4(), user_id, rolled_at, dice, what_for, rolled, total, hidden }
+        Roll { id: Uuid::new_v4(), user_id, rolled_at, outcome, hidden }
     }
 
     fn totals(table: &Table, user_id: Uuid) -> Vec<i32> {
-        table.seen_by(user_id).rolls.iter().map(|roll| roll.total).collect()
+        table.seen_by(user_id).rolls.iter().map(|roll| roll.outcome.total).collect()
     }
 
     #[test]
