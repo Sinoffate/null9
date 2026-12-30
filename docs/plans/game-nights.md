@@ -283,8 +283,8 @@ What each service allows, read on 30 December 2026:
 | **YouTube** | **Only as a video that people can see.** YouTube [forbids](https://developers.google.com/youtube/terms/developer-policies) taking the sound out of a video, and playing from a player that is not on the screen the person is looking at. So a YouTube song opens the player from watching together, and stops for whoever hides it, such as someone in a game |
 | **Spotify** | **No.** Its [rules for apps](https://developer.spotify.com/policy) forbid playing to several listeners at once, combining Spotify with another service, and mixing it with other sound. Apps in its development mode are also limited to [five people](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) |
 
-- **For Spotify, the way is its own [Jam](https://support.spotify.com/pg/article/jam/):** someone starts
-  one in Spotify and posts the link in Null9. The music plays in Spotify's app. Everyone who joins
+- **For Spotify, the project owner agreed on its own
+  [Jam](https://support.spotify.com/pg/article/jam/):** someone starts one in Spotify and posts the link in Null9. The music plays in Spotify's app. Everyone who joins
   from afar needs Premium. Null9 needs no new part for that.
 - **Each person sets how loud the music is.** It gets quieter while someone speaks.
 - **The server** keeps the queue, and never the music. It can read the titles that people add.
@@ -309,6 +309,6 @@ Not known yet:
 
 - **Plex's current terms** could not be opened from here. Someone reads them before anything of Plex
   is built, as #530 says.
-- **Which game servers the group runs,** and whether they run in Docker.
+- **Which games the group's servers run.** All of them run in Docker, so the server room fits.
 - **Nothing was tried.** What this page says about other services comes from their own pages and from
   the Minecraft wiki.
