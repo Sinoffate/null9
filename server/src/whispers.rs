@@ -1,4 +1,5 @@
-//! Whose whispers each person accepts. The whispers themselves are in `keys`.
+//! Whose whispers each person accepts, and whom they have blocked: for whispers, pokes and
+//! private messages alike. The whispers themselves are in `keys`.
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use crate::{
     App,
     auth::Caller,
     deletion,
+    direct::{self, News},
     error::{Error, Result},
     events::{self, Personal},
     extract::{Json, Path},
@@ -51,27 +53,41 @@ pub async fn set(app: State, caller: Caller, Json(body): Json<Set>) -> Result<St
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Everyone that the caller has blocked.
+#[derive(Serialize)]
+pub struct Blocks {
+    blocked: Vec<Uuid>,
+}
+
+pub async fn blocks(app: State, caller: Caller) -> Result<Json<Blocks>> {
+    let blocked = sqlx::query_scalar(
+        "SELECT blocked_id FROM whisper_blocks WHERE user_id = $1 ORDER BY blocked_id",
+    )
+    .bind(caller.user_id)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(Blocks { blocked }))
+}
+
 /// The other person is not told. It works for anyone, so that it still holds when the two
-/// meet in another server.
+/// meet in another server. An id that is not in use gets the same answer: otherwise someone who
+/// can't write to a person could find out that the account is gone, or that it is not.
 pub async fn block(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Result<StatusCode> {
     if user_id == caller.user_id {
         return Err(Error::Invalid("You can't block yourself.".into()));
     }
     let mut tx = app.db.begin().await?;
     deletion::hold_off(&mut tx, caller.user_id).await?;
-    // Finds nobody, and so fails with "not found", for an id that is not in use.
-    sqlx::query_scalar::<_, i32>("SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE")
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await?;
     sqlx::query(
-        "INSERT INTO whisper_blocks (user_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        "INSERT INTO whisper_blocks (user_id, blocked_id)
+         SELECT $1, id FROM users WHERE id = $2 AND NOT being_deleted FOR KEY SHARE
+         ON CONFLICT DO NOTHING",
     )
     .bind(caller.user_id)
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
-    tell(&mut tx, caller).await?;
+    tell_of_blocks(&mut tx, caller).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -83,11 +99,17 @@ pub async fn unblock(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> R
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    tell(&mut tx, caller).await?;
+    tell_of_blocks(&mut tx, caller).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn tell(db: &mut PgConnection, caller: Caller) -> Result<()> {
     events::tell_person(db, caller.user_id, Personal::WhispersChanged).await
+}
+
+/// Also says so in the way that apps from before the one list know.
+async fn tell_of_blocks(db: &mut PgConnection, caller: Caller) -> Result<()> {
+    tell(db, caller).await?;
+    direct::tell(db, caller.user_id, News::Blocks).await
 }

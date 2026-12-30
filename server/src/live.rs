@@ -26,6 +26,7 @@ use crate::{
     activity,
     auth::Caller,
     batches::Batch,
+    direct::{self, News},
     error::{Error, Result},
     events::{self, Wake},
     keys,
@@ -33,7 +34,7 @@ use crate::{
     presence::Present,
     reactions,
     talking::{self, Talkers},
-    typing::{self, News, Typing},
+    typing::{self, Typing},
     voice_state,
 };
 
@@ -99,7 +100,7 @@ enum ToApp {
     Typing {
         user_id: Uuid,
         #[serde(flatten)]
-        news: News,
+        news: typing::News,
     },
 }
 
@@ -233,6 +234,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.wire.send(&change).await?;
                         }
                     }
+                    Ok(Wake::Direct(id, news)) => {
+                        if id == feed.wire.caller.user_id {
+                            feed.show_direct(news).await?;
+                        }
+                    }
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
@@ -241,6 +247,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
                         feed.resync_all().await?;
+                        feed.show_standing().await?;
                     }
                 },
                 Ok(()) = presence.changed() => {
@@ -341,7 +348,29 @@ impl Feed {
             self.update(server_id, None).await?;
         }
         self.update_presence().await?;
-        self.update_talkers().await
+        self.update_talkers().await?;
+        self.show_standing().await
+    }
+
+    /// Tells the app how far its private conversations are, if it can take part in any.
+    async fn show_standing(&mut self) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let standing = direct::standing(&mut db, self.wire.caller).await?;
+        drop(db);
+        match standing {
+            Some(standing) => self.wire.send(&standing).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn show_direct(&mut self, news: News) -> Result<(), End> {
+        let mut db = self.app.db.acquire().await?;
+        let message = direct::about(&mut db, self.wire.caller, news).await?;
+        drop(db);
+        match message {
+            Some(message) => self.wire.send(&message).await,
+            None => Ok(()),
+        }
     }
 
     /// Tells the app who is present, in each server where that changed.
