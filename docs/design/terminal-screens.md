@@ -28,6 +28,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 
 - **A window of its own,** with "Only you see this" and no colored edge.
 - **It starts** with the person's usual shell, in their home folder.
+- **It is a normal terminal with all their files,** and the window for sharing says so. Nothing in the app may sound as if it were shut off from them.
 
 ![The question before it goes live](desktop-terminal-ask.png)
 
@@ -39,6 +40,8 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 ![The terminal while it is live](desktop-terminal-live.png)
 
 - **A wide yellow edge** and "Live: 3 people watch". Yellow already means "others get this from you" in a call. The bar, the edge and the word are drawn by the app, outside the terminal.
+- **"Everyone in the call can read all of this"** stands in the bar the whole time. In a narrow window it goes below "Live", and is never left out.
+- **Streamer mode** holds back sounds and popups. The bar, the edge and the question before going live stay.
 - **"Pause" and "Stop"** always stand in the same place, and work with one press.
 - **A press on "3 people watch"** opens the list, where someone can be taken out.
 - **The call panel** says "You show a terminal", with "Pause" beside it, so that it isn't forgotten behind other windows.
@@ -64,7 +67,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 ![Watching a terminal in the call](desktop-terminal-watch.png)
 
 - **The frame with the name** is always there, also in a window of its own and in full screen. So whatever a program draws, it can't look like a question from Null9.
-- **"You can only watch"** stands in it. Pressing keys does nothing, and there is no place for typing.
+- **"Everyone in the call can read this. You can only watch"** stands in it, also on a phone held sideways. Upright, where there is no room, it is only "You can only watch". Pressing keys does nothing, and there is no place for typing.
 - **At first the whole width fits.** "Larger text" goes up to 40 points. Then the view follows the cursor, unless the person has scrolled.
 - **Who watches** is seen by everyone in the call, as for a share.
 - **The colors** come from the person who shares. Text that would be too faint on this background is made lighter.

@@ -40,6 +40,7 @@ The places follow [the map of the app](https://github.com/Sinoffate/null9/pull/6
 ![The open passes, below the invites](desktop-guest-passes.png)
 
 - **Everyone sees their own passes** here. Whoever may manage invites sees all of them, and can end them.
+- **Ending a pass** takes its guests out of the call, and the page says so. The question before it names them.
 - **There is no "Show a code"** on a pass, unlike on an invite, because the link is gone once its window is closed.
 
 ![A pass that was used, hidden, ended or not made, and older apps in the call](desktop-guest-make-states.png)
@@ -53,7 +54,7 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 
 ![What a guest sees before joining](desktop-guest-join.png)
 
-- **All of it is on one page:** where, who invites, until when, what a guest can do, that the call can be recorded, who runs the server and the youngest age. The
+- **All of it is on one page:** where, who invites, that no account is needed, until when, what a guest can do, that the call can be recorded, who runs the server and the youngest age. The
   page asks for a name, and never for an age.
 - **"Join the call"** can be pressed once there is a name. The microphone is off at first.
 - **"Someone in the call is recording now"** stands above the button while that is so, and comes and goes while the page is open. Members see it before they join too. It
@@ -98,6 +99,7 @@ Opening the link asks first, and shows only the address. Nothing was sent until 
 ![The last minute, everyone gone, only listening, reconnecting, and each way it ends](desktop-guest-own-states.png)
 
 - **A guest isn't told** that whoever invited them was muted, or who ended the pass.
+- **Never hidden:** that someone records, what is wrong with the encryption, and what is wrong with the microphone. The guest gets the same signs in the same places as anyone.
 - **After the end** one page says so, and that the key is deleted. Closing it closes the tab.
 
 ## On Android

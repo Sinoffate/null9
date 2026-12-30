@@ -35,6 +35,9 @@ the wrong name for one that took over.
 
 - **There is no button to add one,** and the page says why. It shows the command and links the guide.
 - **Four words** say how it is: "Follows", "Copying", "Behind" and "Away". Each has a sign of its own, and color never says it alone.
+- **"Take a spare away"** stands below the machines, with its command. It says that the server gets new keys and seals the keys of authenticator apps anew, that
+  the copy stays on the other machine, and that it would have to copy everything to follow again.
+- **"Stopped"** is a machine that was in charge, came back and saw a newer takeover. It lets nobody in.
 - **"Behind"** starts at one minute.
 - **The host gets a notification** when a spare has been away for an hour, and once more after a day. Do not disturb holds it back.
 - **Members** read on the page about who runs the server that there are copies, and how many. Not where.
@@ -52,6 +55,7 @@ the wrong name for one that took over.
 ![The question before taking over](desktop-spare-take-over.png)
 
 - **The question is the largest thing** in the window, because only a person can answer it. Below it stands what happens if the answer is wrong.
+- **"It is hard to undo"** has a warning sign and stands in bold with the rest of what happens.
 - **"The copy is from 21:13:52"** and how many servers it counts for are always there.
 - **The password and the second step** are in the same window. The second field is there only for people who have one. A security key asks when the button is pressed.
 - **An account that is tied to an own login service** ([#740](https://github.com/Sinoffate/null9/pull/740)) has no Null9 password. In place of the field there is "Confirm in the
@@ -70,6 +74,7 @@ the wrong name for one that took over.
 ![The line that everyone sees](desktop-spare-after.png)
 
 - **One line for everyone,** once on each device, until "Got it". It names no person. After a planned change it says only "Null9 runs on machine 2 since 21:14."
+- **The app loads everything again** from the machine that took over, because the numbers of messages and events are new there. A line says so while it does.
 - **Someone who was in a call** gets "Join again" where the call panel was. Nothing joins by itself, and the microphone is off.
 - **If the copy was old,** everyone signs in again first, and the page says why.
 
@@ -109,6 +114,7 @@ the wrong name for one that took over.
 | | From a spare that waits: how old its copy is, and taking over. Separate answers for a wrong password, no tries left, a copy that is too old and an account that can't host |
 | | The steps while it takes over |
 | | After a takeover, for everyone: since when, and from when the copy was. For hosts, also who did it, and what was set aside on the old machine |
+| | That a machine stopped because another one took over |
 | | For each removal, which spares have it, and after a takeover, whether the machine in charge has it |
 | | How many spares there are, on the page about who runs the server |
 | The app | The list of machines, from the main |
@@ -125,4 +131,5 @@ The notices come through the shared ones above the interface. The page and the w
 2. **"Behind"** from one minute on.
 3. **The machines have numbers** as names.
 4. **Changes to one's own account** are in the list too, with a way to the right page.
-5. **"Join again"** after the call has ended, with the microphone off.
+5. **"Take a spare away"** on the page, with the command.
+6. **"Join again"** after the call has ended, with the microphone off.
