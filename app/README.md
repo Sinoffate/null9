@@ -45,7 +45,7 @@ It asks for a LiveKit address, a call token and a test key.
 | --- | --- | --- | --- | --- |
 | Voice | Not tested | Works | Not tested | Not tested |
 | Share a screen | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | Behind a switch. Android asks what to share |
-| Share a window | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | One app, from Android 14, behind the same switch |
+| Share a window | Not tested | Works | Works on GNOME and KDE Plasma 5. The desktop asks what to share | One app, from Android 15 and on some phones with Android 14, behind the same switch |
 
 [#5](https://github.com/Sinoffate/null9/issues/5) has the details of the Linux tests.
 The switch is "Try what is coming in 0.5.0" on the Updates page of test versions.

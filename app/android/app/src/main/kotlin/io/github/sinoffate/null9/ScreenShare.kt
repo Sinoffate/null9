@@ -51,8 +51,9 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
                 if (now?.trackId == call.arguments) stop()
                 result.success(null)
             }
+            // Some phones offer it since Android 14 already, but nothing tells the app which.
             "canBeOneApp" -> result.success(
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM,
             )
             else -> result.notImplemented()
         }

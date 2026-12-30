@@ -428,7 +428,8 @@ Only behind "Try what is coming in 0.5.0", until 0.4.0 is out.
 - "Share your screen" stands on the page of the call. The window after it warns that
   notifications can show in the picture, and asks to keep passwords and the bank closed.
   The person can choose the size of the picture there.
-- "Go on" opens Android's own question, every time. From Android 14 on, the person picks one
+- "Go on" opens Android's own question, every time. From Android 15 on, and
+  on some phones with Android 14, the person picks one
   app or the whole screen there. Refusing it is not an error, so the app says nothing.
 - While the share runs, a notification says so, with "Stop sharing". The page of the call has
   the same button.

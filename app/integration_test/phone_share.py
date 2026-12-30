@@ -76,7 +76,14 @@ def press(*texts, tries=15):
 
 def agree():
     picture("question")
-    if int(shell("getprop ro.build.version.sdk")) >= 34:
+    # Android 14 has the choice of a single app only on some phones.
+    whole_screen_only, one_app = {"start now"}, {"a single app", "share one app"}
+    for _ in range(15):
+        seen = whole_screen_only.union(one_app).intersection(on_screen())
+        if seen:
+            break
+        time.sleep(1)
+    if seen & one_app:
         press("A single app", "Share one app")
         press("Entire screen", "Share entire screen")
     press("Start now", "Start", "Share screen", "Next")
