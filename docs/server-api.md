@@ -965,7 +965,7 @@ Each server has a quote book, for things that its members said.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `GET /servers/{server}/quotes?before=&before_id=&limit=` | | Membership |
+| `GET /servers/{server}/quotes?before=&before_id=&limit=&only_new=` | | Membership |
 | `GET /servers/{server}/quotes/random?except=` | | Membership |
 | `PUT /messages/{message}/quote` | | `send_messages` in its channel |
 | `POST /servers/{server}/quotes` | `user_id`, `body`, `said_at`? | `send_messages` for the server |
@@ -1005,9 +1005,10 @@ Each server has a quote book, for things that its members said.
   or typed it, so that a slip can be undone first. For someone who was away, `quotes` in
   `GET /servers/{server}` has the number of `questions`, and as `new` how many quotes from their messages
   they have not seen. In the list those have `is_new`. `seen` clears both, for all their devices.
-  `any` there is `false` while the book has nothing that the person can see.
+  With `only_new=true`, the list has nothing else. `any` in the server is `false` while the book has nothing that the person can see.
 - **Taking it out.** If the person quoted removes it, that message can't be saved again by anyone, and
-  `PUT` answers `409`. If someone else does, it can. A typed quote can be typed again, because the
+  `PUT` answers `409`. If someone else does, it can, and also if they undo within 20 seconds what they
+  saved themselves. A typed quote can be typed again, because the
   server keeps nothing of it.
 - **Not wanting to be quoted.** With `allowed` set to `false`, others can't save quotes of this person in
   that server, and get `409`. Those that are there stay until someone removes them.

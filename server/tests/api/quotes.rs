@@ -318,6 +318,10 @@ async fn the_person_quoted_is_told(db: PgPool) {
     assert_eq!(news(bob.get(&quotes).await.ok(200)), [false, true]);
     assert_eq!(news(ann.get(&quotes).await.ok(200)), [false, false]);
 
+    // Also where the new ones are far down in the book.
+    let page = bob.get(&format!("{quotes}?only_new=true&limit=1")).await.ok(200);
+    assert_eq!((news(page.clone()), &page["has_more"]), (vec![true], &json!(false)));
+
     // Until one of their devices has shown them.
     ann.put(&format!("{quotes}/seen"), Value::Null).await.ok(204);
     assert_eq!(new_quotes(&bob, &id).await, 1);
@@ -358,6 +362,16 @@ async fn the_person_quoted_can_take_it_out_for_good(db: PgPool) {
     let left = ann.get(&format!("/messages/{}", text(&message["id"]))).await.ok(200);
     assert_eq!((&left["quote_id"], &left["quotable"]), (&Value::Null, &json!(false)));
     save(&ann, &bob.say(&channel, "Fine").await).await;
+
+    // Undoing what they saved themselves by mistake is not for good. Later it is.
+    let own = bob.say(&channel, "Me, me, me").await;
+    let quote = save(&bob, &own).await;
+    bob.delete(&path(&quote)).await.ok(204);
+    let quote = save(&bob, &own).await;
+    make_older(&db, "1 minute").await;
+    bob.delete(&path(&quote)).await.ok(204);
+    ann.put(&on(&own), Value::Null).await.ok(409);
+    bob.delete(&format!("/messages/{}", text(&own["id"]))).await.ok(204);
 
     // An edit does not bring it back, and nothing of it outlives the message.
     let kept = async || {

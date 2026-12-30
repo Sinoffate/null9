@@ -163,6 +163,9 @@ pub struct Page {
     before: Option<OffsetDateTime>,
     before_id: Option<Uuid>,
     limit: Option<i64>,
+    /// Only those with `is_new`, which can be anywhere in the book.
+    #[serde(default)]
+    only_new: bool,
 }
 
 #[derive(Deserialize)]
@@ -200,7 +203,7 @@ pub async fn list(
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
     let limit = page_size(page.limit);
     let mut quotes: Vec<Quote> = sqlx::query_as(select_quotes!(
-        "WHERE $4::timestamptz IS NULL OR (said_at, id) < ($4, $5)
+        "WHERE ($4::timestamptz IS NULL OR (said_at, id) < ($4, $5)) AND (is_new OR NOT $7)
          ORDER BY said_at DESC, id DESC LIMIT $6"
     ))
     .bind(caller.user_id)
@@ -209,6 +212,7 @@ pub async fn list(
     .bind(page.before)
     .bind(page.before_id)
     .bind(limit + 1)
+    .bind(page.only_new)
     .fetch_all(&mut *db)
     .await?;
     let has_more = quotes.len() as i64 > limit;
@@ -576,7 +580,13 @@ pub async fn remove(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
         }
     }
     sqlx::query("DELETE FROM quotes WHERE id = $1").bind(id).execute(&mut *tx).await?;
-    if is_about_caller && let Some(message_id) = quote.message_id {
+    // The app offers to undo it. A little longer, because that takes a moment.
+    let undo_ends = quote.saved_at + 2 * Duration::from_secs(UNDO_SECONDS);
+    let is_undo = quote.saved_by == caller.user_id && OffsetDateTime::now_utc() < undo_ends;
+    if is_about_caller
+        && !is_undo
+        && let Some(message_id) = quote.message_id
+    {
         sqlx::query("INSERT INTO refused_quotes (message_id) VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(message_id)
             .execute(&mut *tx)
