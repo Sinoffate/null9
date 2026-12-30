@@ -210,6 +210,9 @@ void main() {
       final soundKey = group.soundKey(sender: _me);
       expect(soundKey, hasLength(32));
       expect([key, shareKey], isNot(contains(soundKey)));
+      final cameraKey = group.cameraKey(sender: _me);
+      expect(cameraKey, hasLength(32));
+      expect([key, shareKey, soundKey], isNot(contains(cameraKey)));
 
       final sent = group.commit();
       expect(sent.welcome, isNull);
@@ -221,6 +224,7 @@ void main() {
       expect(group.mediaKey(sender: _me), isNot(key));
       expect(group.shareKey(sender: _me), isNot(shareKey));
       expect(group.soundKey(sender: _me), isNot(soundKey));
+      expect(group.cameraKey(sender: _me), isNot(cameraKey));
     });
 
     test('starts a whisper, which has other keys than a call', () {
@@ -293,6 +297,10 @@ void main() {
       expect(() => group.mediaKey(sender: _me), throwsA(CallKeyError.unusable));
       expect(() => group.shareKey(sender: _me), throwsA(CallKeyError.unusable));
       expect(() => group.soundKey(sender: _me), throwsA(CallKeyError.unusable));
+      expect(
+        () => group.cameraKey(sender: _me),
+        throwsA(CallKeyError.unusable),
+      );
       expect(
         () => create().setProposals(epoch: -1, proposals: []),
         throwsA(CallKeyError.unusable),

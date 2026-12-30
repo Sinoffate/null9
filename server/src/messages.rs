@@ -11,6 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    emoji,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
@@ -18,6 +19,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
+    pins,
     reactions::{self, Reaction},
     streams, text, threads,
     wall::Picture,
@@ -39,6 +41,9 @@ pub struct Message {
     pub thread_root_id: Option<Uuid>,
     /// Empty once deleted.
     pub body: String,
+    /// Which emoji the names in the body stand for, by name. Left out without any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<sqlx::types::Json<emoji::Names>>,
     /// The id the sender chose, so their app can match this to what it sent.
     pub nonce: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -52,6 +57,7 @@ pub struct Message {
     /// Filled in separately, because they depend on who gets the message.
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
+    pub pinned: bool,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -70,7 +76,7 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.nonce, m.created_at,
+                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
@@ -86,6 +92,7 @@ macro_rules! select_messages {
                      LEFT JOIN users p ON p.id = w.put_by
                      WHERE f.message_id = m.id AND (w.put_at IS NOT NULL OR w.stays_off)),
                      '[]') AS wall,
+                 EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
@@ -335,12 +342,13 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(message)));
     }
 
+    let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
     let seq = events::emit(&mut tx, access.server_id, event).await?;
     let inserted = sqlx::query(
-        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, nonce)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, emoji, nonce)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(channel_id)
@@ -348,6 +356,7 @@ pub async fn create(
     .bind(caller.user_id)
     .bind(body.thread_root_id)
     .bind(&body.body)
+    .bind(emoji)
     .bind(body.nonce)
     .execute(&mut *tx)
     .await;
@@ -391,18 +400,22 @@ pub async fn update(
         text::message(&body.body, !message.files.is_empty())?.to_owned()
     };
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
+    // The title of a stream tells nobody, and is only text.
+    let text = if message.is_stream { "" } else { &new };
+    let before = message.emoji.map(|names| names.0).unwrap_or_default();
+    let emoji = emoji::in_text(&mut tx, access.server_id, text, &before).await?;
     let changed = sqlx::query(
-        "UPDATE messages SET body = $2, edited_at = now() WHERE id = $1 AND deleted_at IS NULL",
+        "UPDATE messages SET body = $2, emoji = $3, edited_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message_id)
     .bind(&new)
+    .bind(emoji)
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    // The title of a stream tells nobody.
-    let text = if message.is_stream { "" } else { &new };
     let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
@@ -416,8 +429,8 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files and reactions at once. An empty record stays so that threads hold together
-/// and apps that were offline learn of it.
+/// Erases the text, files, reactions and pin at once. An empty record stays so that threads
+/// hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -432,7 +445,8 @@ pub async fn delete(
         return Err(Error::Conflict("That stream is still running."));
     }
     let deleted = sqlx::query(
-        "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
+        "UPDATE messages SET body = '', emoji = NULL, deleted_at = now()
+         WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message_id)
     .execute(&mut *tx)
@@ -447,6 +461,7 @@ pub async fn delete(
             .bind(message_id)
             .execute(&mut *tx)
             .await?;
+        pins::remove(&mut tx, message_id).await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         if message.author_id != caller.user_id {

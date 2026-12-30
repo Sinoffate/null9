@@ -69,6 +69,9 @@ It prints the command to run on the other machine, with keys made for that one t
 machine shows how many packets each person lost. The server listens on ports 7880 and 6789
 (TCP), 7881 (TCP), and 7882 and 3478 (UDP) while the test runs, so use a network you trust.
 
+With `--cameras 10`, ten people have a camera on, in place of the screen share. Each camera goes out
+in three sizes, and everyone asks for the size of a small tile.
+
 The load test does not cover three things. The people send voice at about 20 kbps instead
 of 96, in just as many packets. Their media is not end-to-end encrypted, because the tool
 cannot do that. The server never decrypts media, so this should cost it nothing extra. And
