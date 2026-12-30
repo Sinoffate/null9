@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../message_body/message_copying.dart';
+import '../reactions/reaction_dialogs.dart';
 import '../files/attach_files.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
@@ -109,6 +110,7 @@ class _TimelineViewState extends State<TimelineView>
       server?.ownerId,
       server?.permissions,
       server?.roles,
+      _session.emojiIn(widget.channel.id),
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
@@ -341,10 +343,15 @@ class _TimelineViewState extends State<TimelineView>
       follows: follows,
       mayReact: widget.channel.may('add_reactions'),
       mayModerate: widget.channel.may('remove_reactions'),
-      onReact: (emoji, {required reacted}) => unawaited(
+      onReact: (emoji, {required reacted, customId}) => unawaited(
         _attempt(
           () async => _timeline.apply(
-            await _session.api.react(message.id, emoji, reacted: reacted),
+            await _session.api.react(
+              message.id,
+              emoji,
+              reacted: reacted,
+              customId: customId,
+            ),
           ),
         ),
       ),
@@ -808,6 +815,27 @@ class _Composer extends StatelessWidget {
   /// Whether someone can write here as soon as it opens.
   final bool takesFocus;
 
+  Future<void> _addEmoji(BuildContext context, EmojiList own) async {
+    final chosen = await chooseEmoji(
+      context,
+      title: 'Add an emoji',
+      own: own,
+      serverName: session.server?.name,
+    );
+    if (chosen == null || !context.mounted) return;
+    final TextEditingValue(:text, :selection) = controller.value;
+    // Without a cursor, at the end.
+    final (from, to) = selection.isValid
+        ? (selection.start, selection.end)
+        : (text.length, text.length);
+    final before = '${text.substring(0, from)}${chosen.emoji} ';
+    controller.value = TextEditingValue(
+      text: before + text.substring(to),
+      selection: TextSelection.collapsed(offset: before.length),
+    );
+    focusNode.requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -862,6 +890,13 @@ class _Composer extends StatelessWidget {
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (session.emojiIn(channelId) case final own?)
+                            IconButton(
+                              tooltip: 'Add an emoji',
+                              color: palette.text,
+                              icon: const Icon(Icons.emoji_emotions_outlined),
+                              onPressed: () => _addEmoji(context, own),
+                            ),
                           if (maxFileBytes case final max?)
                             RecordVoiceButton(
                               timeline: timeline,

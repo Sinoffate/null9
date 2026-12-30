@@ -26,14 +26,16 @@ Future<void> showDeviceQuestion(BuildContext context) =>
 Future<void> showWhisperOptions(BuildContext context, String speaker) =>
     showCallWindow(context, _Options(speaker: speaker));
 
-/// Runs [change], and says so if the server did not keep it.
+/// Runs [change], and says so if the server did not keep it. Says [done] if it did.
 Future<void> keepWhisperChoice(
   BuildContext context,
-  Future<void> Function() change,
-) async {
+  Future<void> Function() change, {
+  String? done,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     await change();
+    if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
   } on ApiException catch (error) {
     messenger.showSnackBar(
       SnackBar(
@@ -105,13 +107,7 @@ class _Whisper extends StatelessWidget {
             Expanded(
               child: Semantics(
                 header: true,
-                child: Text(
-                  whisper.name,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                child: Text(whisper.name, style: context.palette.heading(17)),
               ),
             ),
             Text('Hold ${whispers.keyOf(whisper.id)}', style: muted),

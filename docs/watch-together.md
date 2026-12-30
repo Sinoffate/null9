@@ -66,6 +66,7 @@ server's time at which that was true, and a number that grows with each change.
   only has a few fixed speeds, so it is left alone there.
 - **Nobody waits for a slow viewer or an advertisement.** That person jumps ahead when their
   picture is back.
+- **A position is a number** from 0 to 24 hours. The server and the app both refuse any other.
 - The record is in the database, so a restart of the server doesn't lose the moment.
 
 ## YouTube's player
@@ -80,6 +81,8 @@ server's time at which that was true, and a number that grows with each change.
 - The player starts only while it can be seen, and only one plays at a time.
 - **The server takes only the 11 characters of a video's id** and never an address. The app makes
   the address itself, so a member can't make others open another page.
+- **The page and the app exchange only a few fixed messages:** play, pause, a position and a state.
+  The app checks each one and drops the rest.
 - The web page runs apart from the app: no sign-in, no call keys, no microphone or camera, no
   files. It keeps no cookies after the video ends. Links open in the browser.
 
@@ -87,11 +90,17 @@ server's time at which that was true, and a number that grows with each change.
 
 - **Each viewer signs in to Plex once, in their browser,** and their app gets a token. It stays in
   the system's key store. The Null9 server never gets it.
-- **The token goes only to Plex, and to Plex servers that Plex itself lists for that account.** The
-  Null9 server and other members send the id of a Plex server and of a film, never an address. So
-  a member can't lead someone's token to a computer of their own.
+- **The token of the account goes only to Plex, and never to a Plex server.** It opens the whole
+  account, and the group's Plex server usually belongs to someone else. Plex's list of the servers
+  that an account can use has another token for each of them. A server gets only its own.
+- **The app takes a server's address only from that list.** It connects over HTTPS with a checked
+  certificate, and follows no redirect. The Null9 server and other members send the id of a Plex
+  server and of a film, never an address.
+- **Ids have a fixed form,** because the app puts them into an address that it calls with a token.
+  A film's is up to 10 digits, and a server's is 40 characters from `0` to `9` and `a` to `f`. The
+  Null9 server and the app both refuse anything else.
 - **[Asking for films](media-requests.md#the-plex-sign-in) is the one exception.** It uses the same
-  sign-in, and sends the token to the group's Seerr after the person agreed to that address.
+  sign-in, and sends the account's token to the group's Seerr after the person agreed to that address.
   Watching together never does, and never needs Seerr.
 - **Someone without access** sees which person started the video and that they need access to
   that Plex server. They still have the page and the chat. Null9 never asks Plex to share a
@@ -100,7 +109,7 @@ server's time at which that was true, and a number that grows with each change.
 - **A host can name the group's Plex server** in the Null9 server's settings, by picking it from
   their own. The Null9 server keeps only its id and name. Then its films come first when someone
   starts a video, and people without access read whom to ask. Everything works without this too.
-- **A program of its own opens the video,** without any key of a call and without the token, as
+- **A program of its own opens the video,** without any key of a call and without a token, as
   with [streams that people watch](decisions/0011-own-build-of-the-media-library.md). A harmful
   file then can't reach them.
 - Each viewer picks subtitles, the language of the sound and the quality for themselves.
@@ -154,7 +163,9 @@ Each part is its own pull request. Everything that people can notice stays behin
 2. A trial of YouTube's player on Windows, Linux and Android.
 3. The server's record, its controls and its tests.
 4. YouTube in the app.
-5. A trial that signs in to Plex and plays a film on the three systems.
+5. A trial that signs in to Plex and plays a film on the three systems. It also has to show that the
+   token for a shared server doesn't open the account, and what the ids look like. If that token
+   does open it, this part needs a new design.
 6. Plex in the app.
 
 Video files on someone's computer are not part of this, because the others don't have them.
@@ -167,10 +178,11 @@ Sharing the window that plays one works today.
 2. Two people press pause at the same moment, and it stays paused.
 3. Someone without `connect`, someone who isn't watching, and a viewer while the switch is off
    can't control it.
-4. Anything but an id is refused, by the server and by the app.
+4. The server and the app refuse ids of another form, such as with `/` or `?`, and positions that
+   are no number or too large. The app drops any other message from the web page.
 5. The app contacts nothing of YouTube before the person agreed, and nothing of Plex before they
    signed in to it.
 6. The server restarts, and the video goes on at the right moment.
-7. The Plex token is in no log, no file and no request to the Null9 server. It is not sent to a
-   Plex server that Plex doesn't list for that account.
+7. No Plex token is in a log, a file or a request to the Null9 server. No request to a Plex server
+   has the account's token, or goes to an address that Plex doesn't list.
 8. Someone without access to the Plex server sees why nothing plays.

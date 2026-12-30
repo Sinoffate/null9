@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -115,6 +116,20 @@ void main() {
     expect(settings.look, mine);
     expect(find.text('Lava'), findsOneWidget);
   });
+
+  testWidgets(
+    'shows the person their own theme while an interface has its own',
+    (tester) async {
+      settings.interface = 'dive';
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      await open(tester);
+      expect(find.textContaining('has colors of its own'), findsOne);
+      settings.interface = 'command_line';
+      await tester.pumpAndSettle();
+      expect(find.textContaining('has colors of its own'), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 
   testWidgets('changes a colour by its code, and can take it back', (
     tester,

@@ -32,6 +32,7 @@ game someone plays are built already.
 | [#484](https://github.com/Sinoffate/null9/issues/484) Calls from a direct message | `network-engineer` | [#481](https://github.com/Sinoffate/null9/issues/481), [#483](https://github.com/Sinoffate/null9/issues/483); [#473](https://github.com/Sinoffate/null9/issues/473) for pictures | `server/`, `app/lib/call/` |
 | [#529](https://github.com/Sinoffate/null9/issues/529) [Watching videos together](../watch-together.md) | `software-engineer` | Its design. In `app/lib/call/`, [#484](https://github.com/Sinoffate/null9/issues/484) goes first | `server/`, `app/lib/` |
 | [#511](https://github.com/Sinoffate/null9/issues/511) A friends list | `software-engineer` | [#475](https://github.com/Sinoffate/null9/issues/475) and [#483](https://github.com/Sinoffate/null9/issues/483) for the screens | `server/src/friends.rs`, `app/lib/friends/` |
+| [#539](https://github.com/Sinoffate/null9/issues/539) [Finding a game to play together](../games-in-common.md) | `software-engineer` | Its design. The release does not wait for it | `server/`, `app/lib/activity/` |
 | [#542](https://github.com/Sinoffate/null9/issues/542) [Asking for films and series](../media-requests.md) | `software-engineer` | Its design. Shares the Plex sign-in with [#529](https://github.com/Sinoffate/null9/issues/529) | `server/src/servers.rs`, `app/lib/` |
 
 ## What can run at the same time

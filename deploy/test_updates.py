@@ -236,6 +236,24 @@ def main(work):
     for key in ("test", "main", "other"):
         minisign(KEYS, "-G", "-W", "-f", "-p", f"{key}.pub", "-s", f"/secret/{key}.key")
     (KEYS / "other.pub").unlink()
+    inner = work / "deploy"
+    inner.mkdir()
+    for name, arguments in (("setup.sh", ["localhost"]), ("app-updates.sh", ["on", "--test-versions"])):
+        shutil.copy(DEPLOY / name, inner)
+        tried = subprocess.run([inner / name, *arguments], capture_output=True, text=True)
+        check(f"{name} in a second folder names the server's own", tried.returncode == 1 and
+              f"Go there first: cd {DEPLOY}" in tried.stderr, tried.stderr)
+    check("and it makes no keys there", not (inner / "secrets").exists())
+
+    # Docker writes when an image was built in the machine's own time zone.
+    at = "2026-12-30T{}"
+    for said in ("09:48:00Z", "09:48:00.512212375Z", "01:48:00.512212375-08:00", "15:18:00+05:30"):
+        code = '. /dev/stdin; seconds "$0"'
+        seconds = re.search(r"^seconds\(\) \{.*?^\}$", (DEPLOY / "updater/update.sh").read_text(), re.M | re.S)[0]
+        found = run("docker", "run", "--rm", "-i", "--entrypoint", "sh", UPDATER, "-c", code, at.format(said),
+                    input=seconds)
+        check(f"{said} is the right moment", found == "1798624080", found)
+
     (DEPLOY / "update/request/now").write_text("")
     run("./app-updates.sh", "on", "--test-versions", cwd=DEPLOY)
     time.sleep(5)
@@ -331,6 +349,9 @@ def main(work):
         keeps_override()
 
     is_back("a version that does not start is undone", update(server), "did-not-start")
+    helper = run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={UPDATER}")
+    said = subprocess.run(["docker", "logs", helper], capture_output=True, text=True, check=True).stderr
+    check("the helper's log says why", "DROP TABLE" in said, said)
     # As when the machine stops: while it starts the new version, and while it goes back.
     for moment, press_in in (("starting", server), ("going-back", None)):
         press(press_in)

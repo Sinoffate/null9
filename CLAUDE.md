@@ -28,6 +28,8 @@ what and how work is handed over.
 ```sh
 python3 -I scripts/check_docs.py
 npx --yes markdownlint-cli2@0.25.0
+# After a change in scripts/review-comments/.
+python3 -I scripts/test_review_comments.py
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
 python3 -I deploy/test_updates.py
