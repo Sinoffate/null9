@@ -47,8 +47,10 @@ For [#592](https://github.com/Sinoffate/null9/issues/592).
 
 ![Trying effects in the settings](desktop-effect-settings.png)
 
-- "How much" is there for "Higher" and "Lower". "Higher" has "A little", "More" and "An octave", which
-  are 4, 7 and 12 half steps. "Lower" has the first two, because the trial measured only those.
+- **"How much"** is there for "Higher" and "Lower", in the menu too: "A little", "More" and "An octave", which
+  are 4, 7 and 12 half steps. Any amount works, but three are quicker to choose than a slider.
+- **"Kind of robot"** has the two that the project owner chose to keep on 2026-12-30. "With melody" follows
+  the voice up and down, and is chosen at first. "One tone" always talks at the same height.
 - **The hotkey** turns the last effect on and off. None is set at first. It never unmutes.
 - **The last line stays.** The [trial](https://github.com/Sinoffate/null9/pull/701) says that a changed
   voice can be changed back, so the app must not promise that it hides anyone.
@@ -61,9 +63,10 @@ For [#592](https://github.com/Sinoffate/null9/issues/592).
   every effect. A screen reader says "Ann, uses a voice effect".
 - **Comparing codes** turns the own effect off when the window opens, and the hotkey does nothing until it
   closes. The other person's app can't know that the window is open. So if they use an effect, the window
-  asks for it to be turned off, and "Codes match" waits.
+  asks for it to be turned off.
 - **That sign comes from the other app through the server.** It is a help and no proof: someone who
-  wants to deceive can leave it out.
+  wants to deceive can leave it out. So it never turns "Codes match" on or off. Only the code counts, and
+  the comparison can always be finished.
 - **If an effect fails,** the person is muted, as when a microphone is unplugged.
 
 ![Voice effects on Android](android-effect.png)
@@ -203,15 +206,15 @@ beside a name. The command line gets `/effect robot`, `/effect none` and `/music
 ## Beyond the plan
 
 These points came up while drawing. `planner` agreed to 1 to 7 on 2026-12-30, and the plan says the
-same. `security-engineer` has not answered on 3 yet, and 8 is for the map of places.
+same, except for 3, which changed afterwards. `ux-engineer` agreed to 8 for the map of places.
 
 1. **The test mutes the person,** and they stay muted afterwards.
 2. **An effect ends with the call.**
-3. **"Codes match" waits** while the other person shows the sign of an effect. A server that lies could
-   hold up a comparison this way, but it could also stop the whole call.
+3. **A warning, and no lock,** while the other person shows the sign of an effect. The first drawing made
+   "Codes match" wait. `security-engineer` asked that nothing from the server can hold up a comparison.
 4. **A failed effect mutes,** instead of letting the normal voice through.
 5. **Music comes before the mood.**
 6. **The question before listening,** because Plex and the owner of the Plex server learn who listens.
 7. **Starting music takes the permission to start streams.**
 8. **On Android, "Microphone" and "Speaker" are in "More".** The map of places does not name them there
-   yet. With them, "More" has the 10 entries that the map allows.
+   yet, and will. With them, "More" has the 10 entries that the map allows.
