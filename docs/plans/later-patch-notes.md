@@ -21,3 +21,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+
+## For hosts
+
+- If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
+  warning comes once, on your computer or your phone.
+- "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.

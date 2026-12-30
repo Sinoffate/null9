@@ -412,8 +412,9 @@ can also mean that "Host access to custom networks" is on in Unraid. Update, or 
 
 The server looks once a minute at how full its disks and memory are, how busy the processor and the
 network are, and how many people are in calls. It warns accounts that can create servers when a disk has 15%
-left, and again at 5%, and when memory stays short. **The app part is not built yet.** Until then, `docker compose logs
-server | grep "running short"` shows the warnings.
+left, and again at 5%, and when memory stays short. The app shows each warning once as a notification, and all the
+numbers in the server's settings, under "Health". Until version 0.5.0 is out, that needs a test version of the app with
+"Try what comes after 0.5.0" turned on. `docker compose logs server | grep "running short"` shows the warnings too.
 
 To be warned before the upload is full too, say in `deploy/settings.env` how much your line can send, in Mbit/s,
 then run `docker compose up -d`:

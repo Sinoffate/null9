@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../health/health_text.dart';
+import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
 import 'notice_text.dart';
@@ -29,6 +31,7 @@ class Notifier {
     required this._open,
     this._openDirect,
     required this._textOf,
+    this._openHealth,
     this._isHeldBack = _never,
     this._now = DateTime.now,
   });
@@ -41,6 +44,9 @@ class Notifier {
   final ValueListenable<NotificationSettings> _settings;
   final bool Function(ArrivedMessage arrival) _isOnScreen;
   final void Function(ArrivedMessage arrival) _open;
+
+  /// For a warning about the machine.
+  final void Function()? _openHealth;
 
   /// Opens the private conversation with this id.
   final void Function(String chatId)? _openDirect;
@@ -314,6 +320,22 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
+  static int _healthId(HealthPart about) => -4 - about.index;
+
+  /// Warns the person who runs the server. A newer warning about the same thing replaces
+  /// the one before.
+  Future<void> warned(HealthWarning warning) {
+    final (:title, :text) = noticeOf(warning);
+    return _inOrder(
+      () => _system.show(
+        Notice(id: _healthId(warning.about), title: title, body: text),
+      ),
+    );
+  }
+
+  Future<void> clearWarning(HealthPart about) =>
+      _inOrder(() => _system.clear(_healthId(about)));
+
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
@@ -352,6 +374,9 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (HealthPart.values.any((about) => _healthId(about) == id)) {
+      return _openHealth?.call();
+    }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);
     }

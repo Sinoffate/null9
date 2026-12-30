@@ -21,6 +21,7 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../call/whisper_agreement.dart';
 import '../direct/direct_messages.dart';
+import '../health/machine_health.dart';
 import '../permissions/models.dart';
 import '../permissions/timeouts.dart' show minutesText;
 import '../profiles/profile_pictures.dart';
@@ -421,6 +422,21 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// What the server warns about, if this person runs it. Tells its listeners each time that
+  /// the server says it.
+  final healthWarnings = ValueNotifier<List<HealthWarning>>(const []);
+  Timer? _healthIsOver;
+
+  /// The server says nothing on a new connection if there is nothing to warn about.
+  void _missHealth() {
+    _healthIsOver?.cancel();
+    if (healthWarnings.value.isEmpty) return;
+    _healthIsOver = Timer(
+      const Duration(seconds: 5),
+      () => healthWarnings.value = const [],
+    );
+  }
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -985,6 +1001,7 @@ class Session extends ChangeNotifier {
   void _onUpdate(LiveUpdate update) {
     switch (update) {
       case LiveReady(:final cursors):
+        _missHealth();
         _notificationChanges.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
@@ -996,6 +1013,9 @@ class Session extends ChangeNotifier {
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
+      case LiveHealth(:final warnings):
+        _healthIsOver?.cancel();
+        healthWarnings.value = warnings;
       case LiveCall(:final message):
         _callMessages.add(message);
       case LiveWatch(:final message):
@@ -2566,6 +2586,8 @@ class Session extends ChangeNotifier {
     typing.dispose();
     _friends.dispose();
     _startAgain?.cancel();
+    _healthIsOver?.cancel();
+    healthWarnings.dispose();
     _live.stop();
     for (final timer in [
       ..._loadLater.values,
