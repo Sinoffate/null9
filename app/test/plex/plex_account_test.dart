@@ -68,7 +68,7 @@ void main() {
 
     plex.token = 'secret';
     await done;
-    expect((mine.token, mine.page, mine.isKept), ('secret', null, true));
+    expect((mine.tokenForSeerr, mine.page, mine.isKept), ('secret', null, true));
     expect(mine.isSigningIn, isFalse);
     expect(plex.asked.first.line, 'POST /api/v2/pins?strong=true');
     expect(plex.asked.map((one) => one.clientId).toSet(), {id});
@@ -83,11 +83,11 @@ void main() {
     await again.open('bob');
     expect(again.isSignedIn, isFalse);
     await again.open('ann');
-    expect(again.token, 'secret');
+    expect(again.tokenForSeerr, 'secret');
     again.close();
-    expect(again.token, isNull);
+    expect(again.tokenForSeerr, isNull);
     await again.signIn();
-    expect(again.token, isNull);
+    expect(again.tokenForSeerr, isNull);
   });
 
   test('keeps the same name at Plex', () async {
@@ -154,13 +154,13 @@ void main() {
     await mine.signOut();
     hold.complete();
     await done;
-    expect((mine.token, store.saved), (null, null));
+    expect((mine.tokenForSeerr, store.saved), (null, null));
   });
 
   test('works without a key store until the app closes', () async {
     store.isBroken = true;
     final mine = await signedIn();
-    expect((mine.token, mine.isKept), ('secret', false));
+    expect((mine.tokenForSeerr, mine.isKept), ('secret', false));
     expect(await mine.signOut(), isTrue);
   });
 
@@ -174,12 +174,14 @@ void main() {
   Map<String, Object?> listed(
     List<Object?> connections, {
     String provides = 'server',
+    Object? token = 'for-films',
+    bool isOwn = false,
   }) => {
     'name': 'Films',
     'provides': provides,
     'clientIdentifier': 'abc',
-    'owned': false,
-    'accessToken': 'for-films',
+    'owned': isOwn,
+    'accessToken': token,
     'connections': connections,
   };
 
@@ -204,6 +206,19 @@ void main() {
     expect(server.addresses, [Uri.parse('https://films.plex.direct:32400')]);
     expect(server.relays, [Uri.parse('https://relay.plex.direct:8443')]);
     expect(plex.asked.last.token, 'secret');
+  });
+
+  test('no server of others gets the token of the account', () async {
+    final mine = await signedIn();
+    plex.resources = [
+      listed([], token: null),
+      listed([], token: ''),
+      // Plex should never do this.
+      listed([], token: 'secret'),
+      // Whoever runs this one is the person themselves.
+      listed([], token: 'secret', isOwn: true),
+    ];
+    expect((await mine.servers()).single.isOwn, isTrue);
   });
 
   test('forgets a token that Plex no longer takes', () async {

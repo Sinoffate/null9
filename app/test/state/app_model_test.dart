@@ -92,19 +92,19 @@ void main() {
     await app.start();
     await app.signIn(address, username: 'ann', password: 'long enough');
     await pumpEventQueue();
-    expect(app.plex!.token, 'secret');
+    expect(app.plex!.tokenForSeerr, 'secret');
 
     // The server ended the session, so nothing is deleted.
     api.onSignedOut!();
     await pumpEventQueue();
     expect(app.session, isNull);
-    expect((app.plex!.token, plexStore.wasSaved), (null, true));
+    expect((app.plex!.tokenForSeerr, plexStore.wasSaved), (null, true));
 
     await app.signIn(address, username: 'ann', password: 'long enough');
     await pumpEventQueue();
-    expect(app.plex!.token, 'secret');
+    expect(app.plex!.tokenForSeerr, 'secret');
     await app.signOut();
-    expect((app.plex!.token, plexStore.saved), (null, null));
+    expect((app.plex!.tokenForSeerr, plexStore.saved), (null, null));
   });
 
   test('registers with an invite', () async {

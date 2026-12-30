@@ -52,9 +52,10 @@ class PlexAccount extends ChangeNotifier {
   /// Whether the sign-in is still there after the app was closed.
   bool get isKept => _isKept;
 
-  /// Opens the whole Plex account. Decision 0019 names the one place outside Plex that may get
-  /// it, and what the person has to agree to first.
-  String? get token => _token;
+  /// Opens the whole Plex account. Only for Seerr, after the person agreed to what decision
+  /// 0019 asks. Never for a Plex server, whose owner could take over the account with it: those
+  /// get the token of their own that [servers] gives.
+  String? get tokenForSeerr => _token;
 
   /// This device's own name at Plex. It stays the same, so that the person has one entry for
   /// it in their list of devices there.

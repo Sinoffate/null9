@@ -108,7 +108,8 @@ class PlexApi {
     };
   }
 
-  /// The servers that Plex lists for this account. A token goes to no others.
+  /// The servers that Plex lists for this account. One without a token of its own is left out,
+  /// because the account's token must not go to a server of someone else.
   Future<List<PlexServer>> servers(String clientId, String token) async {
     final answer = await _send(
       'GET',
@@ -119,7 +120,12 @@ class PlexApi {
     if (answer.status == 401) throw const PlexSignedOut();
     final list = answer.json;
     if (answer.status != 200 || list is! List) throw _strange;
-    return [for (final one in list) ?_server(one)];
+    return [
+      for (final one in list)
+        if (_server(one) case final server?
+            when server.isOwn || server.token != token)
+          server,
+    ];
   }
 
   static PlexServer? _server(Object? one) {
