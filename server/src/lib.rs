@@ -25,6 +25,7 @@ mod activity;
 pub mod auth;
 mod away;
 mod batches;
+mod brackets;
 mod calls;
 mod cameras;
 mod certificates;
@@ -77,6 +78,7 @@ pub mod text;
 mod themes;
 mod threads;
 mod timeouts;
+mod tournaments;
 pub mod two_factor;
 mod typing;
 mod updates;
@@ -343,6 +345,13 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/streams", get(streams::list))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
+        .route(
+            "/tournaments/{tournament}",
+            get(tournaments::show).patch(tournaments::update).delete(tournaments::delete),
+        )
+        .route("/tournaments/{tournament}/me", delete(tournaments::leave))
+        .route("/tournaments/{tournament}/matches/{number}", put(tournaments::set_result))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect));

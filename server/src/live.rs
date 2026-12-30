@@ -84,6 +84,8 @@ enum ToApp {
         user_id: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Arc<Message>>,
+        #[serde(flatten)]
+        tournament: Option<ChangedTournament>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -111,6 +113,13 @@ enum ToApp {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedTournament {
+    channel_id: Uuid,
+    tournament_id: Uuid,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -563,7 +572,15 @@ impl Feed {
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
                 }
-                let is_message = row.channel_id.is_some();
+                let tournament = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::TOURNAMENT_CHANGED)
+                    .map(|(channel_id, tournament_id)| ChangedTournament {
+                        channel_id,
+                        tournament_id,
+                    });
+                let is_message = row.channel_id.is_some() && tournament.is_none();
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
@@ -578,8 +595,9 @@ impl Feed {
                         server_id,
                         seq: row.seq,
                         kind: row.kind.clone(),
-                        user_id: row.subject_id.filter(|_| !is_message),
+                        user_id: row.subject_id.filter(|_| row.channel_id.is_none()),
                         message,
+                        tournament,
                     })
                     .await?;
             }

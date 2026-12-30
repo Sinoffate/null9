@@ -245,7 +245,8 @@ impl Phone {
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
-            | Personal::FriendsChanged => false,
+            | Personal::FriendsChanged
+            | Personal::MatchReady { .. } => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true

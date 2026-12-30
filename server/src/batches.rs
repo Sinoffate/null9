@@ -26,7 +26,7 @@ const SHARED_FOR: Duration = Duration::from_secs(1);
 pub struct Row {
     pub seq: i64,
     pub kind: String,
-    /// Set for messages, which only people who can see the channel may get.
+    /// Set for messages and tournaments, which only people who can see the channel may get.
     pub channel_id: Option<Uuid>,
     pub subject_id: Option<Uuid>,
 }
@@ -71,7 +71,7 @@ impl Batch {
         self.rows.len() as i64 == SIZE
     }
 
-    /// Whether these are all messages, and go up to event `newest`. Anything else may
+    /// Whether these are all about messages or tournaments, and go up to event `newest`. Anything else may
     /// have changed what people can see.
     pub fn only_messages_up_to(&self, newest: i64) -> bool {
         self.rows.last().is_some_and(|row| row.seq >= newest)

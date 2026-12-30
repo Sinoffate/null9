@@ -231,6 +231,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE m.author_id = $1 LIMIT 1",
         "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
+         WHERE t.made_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -272,15 +274,15 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     }
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
-        sqlx::query(
+        for query in [
             "DELETE FROM reactions r USING messages m, channels c
              WHERE r.user_id = $1 AND m.id = r.message_id AND c.id = m.channel_id
                  AND c.server_id = $2",
-        )
-        .bind(user_id)
-        .bind(server_id)
-        .execute(&mut *tx)
-        .await?;
+            "DELETE FROM tournaments t USING channels c
+             WHERE t.made_by = $1 AND c.id = t.channel_id AND c.server_id = $2",
+        ] {
+            sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
+        }
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;

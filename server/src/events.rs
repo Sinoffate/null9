@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
+pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,6 +83,12 @@ pub enum Personal {
     WhispersChanged,
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// A match of the person's can be played now.
+    MatchReady {
+        channel_id: Uuid,
+        tournament_id: Uuid,
+        number: usize,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +111,11 @@ pub enum Event {
         channel: Uuid,
         message: Uuid,
     },
+    /// Made, changed or deleted.
+    TournamentChanged {
+        channel: Uuid,
+        tournament: Uuid,
+    },
 }
 
 impl Event {
@@ -121,6 +133,9 @@ impl Event {
             }
             Event::MessageUpdated { channel, message } => {
                 ("message_updated", Some(channel), Some(message))
+            }
+            Event::TournamentChanged { channel, tournament } => {
+                (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
         }
     }
