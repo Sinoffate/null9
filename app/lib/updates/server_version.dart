@@ -26,8 +26,9 @@ class ServerVersion {
   /// How updating it from the app stands. Null where that is off.
   final ServerUpdate? update;
 
-  /// Whether it runs test versions, or gets them from the app.
-  bool get getsTests => update?.getsTests ?? number.isTest;
+  /// Whether it runs test versions, or gets them from the app. A build from before a
+  /// release was made by hand from the newest code, as test versions are.
+  bool get getsTests => update?.getsTests ?? (number.isTest || !isReleased);
 
   /// What came out after it, newest first and each version once.
   List<Release> newerIn(Iterable<Release> releases) {
