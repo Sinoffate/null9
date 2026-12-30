@@ -238,9 +238,10 @@ opening each channel.
   invite, types a name and joins the call. No account, no password.
 - **Others see it:** the word "guest" is next to the name everywhere, and the call says when one comes. A guest can't take a
   name that a member has.
-- **What a guest can do:** hear and speak, watch shares and cameras, and write in the chat of that call if the invite says so. Not more: no list of members, no other
+- **What a guest can do:** hear and speak, and watch shares and cameras. Not more: no writing, because a voice channel has no chat of its own today, no list of members, no other
   channels, no older messages, no private messages, no whispers and no recording.
 - **The call stays encrypted.** The guest's device joins the encryption group like any other, with a code that people can compare. The keys change when the guest leaves.
+- **Never alone:** a guest can't be in a call without a member. The pass also ends if whoever made it loses that right.
 - **At the end** the app tells the guest 5 minutes before. Then the server takes them out of the call and deletes
   the guest with everything about them, except what the log keeps for 90 days for deleted accounts.
 - **Staying:** a guest can make a real account at any time, if a member with that right invites them.
@@ -278,7 +279,8 @@ opening each channel.
   with the name of the server that it belongs to. Nobody needs a second account.
 - **How we would do it:** the channel lives on one of the two servers. A member of the other goes there with a visitor's sign-in like a [guest pass](#guest-pass), for that
   channel alone. Their own server signs that they are a member, each day again. So someone who is thrown out at home is out there too, after a day at the latest.
-- **The two servers don't talk to each other.** The owners exchange a code once, and either can end it at once.
+- **The two servers don't talk to each other.** Both owners confirm the link once, and either can end it at once.
+- **Visitors read only what was written after the link.** What someone wrote is deleted once their membership wasn't renewed for 90 days.
 - **Calls stay encrypted as they are,** because each call still has one server and one encryption group.
 - **What the other server learns** about a visitor: name, picture, what they write there, and their internet address. The app says so and asks before the first visit.
 - **Moderators of the server where it lives** decide in that channel, and can shut out single visitors or the whole other server.
@@ -325,9 +327,10 @@ changes are ruled out: they would order messages and removals differently, and s
 - **What is copied, within seconds:** the database, by PostgreSQL's own
   [streaming](https://www.postgresql.org/docs/17/warm-standby.html), shared files, and the secrets that people's sign-ins depend on.
 - **The spare is a full Null9 server that waits.** It takes nobody in. It needs the same kind of processor and the same Null9 version. Updates go to the spare first.
+- **Adding a spare** works only with a command on each of the two machines, never in the app. Otherwise a stolen host account could copy everything away.
 - **Taking over:** the host presses "Take over" in the app, connected to the spare, with their password and second step, or runs one command. The apps know the
   addresses of the spares from before, and find the one in charge by themselves. Running calls end, and people join again with one press.
-- **What can be lost:** the last seconds. The app says from when. A message that the sender's app still has is sent again.
+- **What can be lost:** the last seconds. The app says from when. A message that the sender's app still has is sent again. If the copy is more than an hour old, everyone signs in again.
 - **The old machine must not come back as if nothing had happened.** Each takeover gets a higher number. A server that hears of a higher one stops serving, and so do apps. It then becomes
   the spare, after a question.
 - **Works across homes** over a private encrypted connection between the machines, such as Tailscale or WireGuard. The database is never open to the internet.
@@ -359,15 +362,15 @@ changes are ruled out: they would order messages and removals differently, and s
 - **They can only watch.** The app has no way to send a key press to someone else's terminal, not even one that is switched off.
 - **Always a new terminal.** Null9 never looks into one that is open already. Before the first
   line goes out, the app says that everything it prints can be seen, passwords and keys too.
-- **"Pause" hides what comes until you go on,** and a clear mark shows while it is live. People who come later see only the current screen, not what scrolled away.
+- **Everyone in the call sees who is watching,** as with a shared screen.
+- **"Pause" hides what comes until you go on.** Before that, you see what the others will see, and a clear mark shows while it is live. People who come later see only the current screen, not what scrolled away.
 - **Encrypted like the call,** with a key that comes from the call's encryption group. The server can't read it.
 - **The viewer takes text, colors and moving the cursor,** and drops everything else that a terminal can do, such as changing the clipboard, links or the window title. A
   harmful program must not reach the people who watch.
 - **Sharing works on Windows and Linux.** Android can watch.
 - **Building blocks:** of the known Flutter packages for this, [xterm](https://pub.dev/packages/xterm) had its last release in February 2024 and [flutter_pty](https://pub.dev/packages/flutter_pty) in January 2025, and we take
   no dependency that nobody looks after. The Rust libraries [alacritty_terminal](https://crates.io/crates/alacritty_terminal) and
-  [vt100](https://crates.io/crates/vt100) had releases in 2026. For starting the shell, [portable-pty](https://crates.io/crates/portable-pty) is from
-  February 2025, so `security-engineer` checks that one first.
+  [vt100](https://crates.io/crates/vt100) had releases in 2026. The first can start the shell too.
 - **First a trial:** a program that prints very fast must not disturb the voice.
 - **Left out:** letting others type, keeping a recording, and sharing in text channels.
 
@@ -406,8 +409,8 @@ From the project owner:
 1. Is an iPhone app worth 99 US dollars a year?
 2. For the spare server: is there a second machine, and does it stand in the same house?
 
-From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a design of their own, with a
-[decision record](../decisions/README.md) for the spare server and for guests, which linked servers build on.
+From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a security design. They are [written](https://github.com/Sinoffate/null9/pull/662) and wait for
+review. Where they say something else than this page, they count.
 
 **Nothing was tried yet.** What this page says about Discord, TeamSpeak, Apple and PostgreSQL comes from the pages linked here, read on
 30 December 2026.
