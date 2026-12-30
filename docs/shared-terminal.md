@@ -39,7 +39,7 @@ changing the size fails. Inside the app, that would end the call.
 - **It never gets a key, a token or a connection.** It gets key presses and the size from the app, and gives back finished rows. The app seals and sends them.
 - **The app doesn't trust it.** It reads the rows with the same code and limits as [a viewer's app](#what-the-viewers-app-does).
 - **It starts clean:** the app removes the `NULL9_` variables, and the program closes every file and connection it was given before it starts the shell. The only exceptions are its own pipes to the app, and the shell never gets those. In the trial, both reached the shell otherwise.
-- **It has a limit of 256 MB,** for itself and not for what runs in the shell. So the limit is set after the shell has started, or on Windows in a job object of its own. There, the program is put into its jobs before it starts the shell. Beyond it, the terminal ends, and the call goes on.
+- **It has a limit of 256 MB,** for itself and not for what runs in the shell. So the limit is set after the shell has started. On Windows, what a program starts inherits its job objects. So the program joins the one that ends everything before it starts the shell, and the one with the limit after that. Beyond it, the terminal ends, and the call goes on.
 - **On Windows it loads libraries only from the system's folder.** `alacritty_terminal` looks for `conpty.dll`, and took one from any folder in `PATH`.
 - It isn't shut off from the person's files, because their shell needs those.
 

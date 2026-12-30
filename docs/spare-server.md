@@ -34,9 +34,9 @@ members know that there are copies.
 
 - **Only with commands on the two machines,** `spare.sh add` on the main and `spare.sh join` on the spare, as root. The Null9 server has no address for it and the app no button. So someone who takes over an administrator's account,
   or the Null9 server itself, can't make it copy everything to them this way.
-- `add` prints a code for one use within 15 minutes. It holds the main's private address, the fingerprint of its certificate and a secret. `join` makes the spare's own key, which never leaves it, and the main notes its
-  certificate. From then on both sides accept only the certificate they noted.
-- `spare.sh remove` on the main ends it: the certificate is refused, and the database drops the spare's place. It then makes a new `spare-key` and a new `two-factor-key`, and seals the stored keys of authenticator apps with that. It asks before it replaces `link-key`, because that ends all links.
+- `add` prints a code for one use within 15 minutes. It holds the main's private address, the fingerprint of its certificate and a secret of 128 random bits. After 5 wrong tries it is no good any more. `join` makes the spare's own key, which never leaves it. Both machines then
+  show the fingerprint of the spare's certificate, and the main notes it **only after a yes there**. So a code that leaked is not enough. From then on both sides accept only the certificate they noted.
+- `spare.sh remove` on the main ends it: the certificate is refused, connections that are open are cut, and the database drops the spare's place. It then makes a new `spare-key` and a new `two-factor-key`, and seals the stored keys of authenticator apps with that. It asks before it replaces `link-key`, because that ends all links.
 - **The old copy is still on that machine.** The guide says how to erase it. If the machine was stolen or sold with it, people have to change passwords and set up their authenticator apps again.
 - **New keys don't end stolen ones everywhere.** Other groups trust the old `link-key` until their owner [ends the link](linked-servers.md#the-statement), so the command lists those links and says whom to ask. Apps keep
   trusting the old `spare-key` until they have reached the main once.
@@ -51,8 +51,8 @@ members know that there are copies.
   December 2026. A dependency check comes before we take it.
 - **What goes through it:** the database's own [streaming](https://www.postgresql.org/docs/17/warm-standby.html), with the role from above, and reading shared files. Nothing in it can change what the main holds. The role can still make and drop the places that the main keeps for spares. So `max_replication_slots` limits how many
   there are, and with several spares, one can force another to copy everything again. It can't do more to it.
-- **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. The secrets from the table below are handed out once, while `spare.sh join` runs and
-  against its code, and never again. `spare.sh` sends a new one the same way after a removal, with a new code for each spare that stays.
+- **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. It never sees the folder with the secrets. While `spare.sh join` runs, `spare.sh` on the main hands over the ones that the table
+  below names, once and against the code. The code is marked as used on the disk before anything goes out. `spare.sh` sends a new one the same way after a removal, with a new code for each spare that stays.
 - **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. The database holds no hash of a file.
   The tunnel already protects the way, and a spare believes its main in everything else too.
 
@@ -193,7 +193,7 @@ On two and three machines, or containers with separate networks. The trial left 
 3. A made-up record, one with an old term, one from another group and one with an unknown address change nothing.
 4. A ban while the spare is cut off, then a takeover: the moderator's app offers the ban again. The banned person's old sign-in works at most until then, and not at all if the copy is over an hour old.
 5. Someone is taken out of a call, then a takeover. If that was copied, they are in no new group after it. If it was not, the moderator's app offers it again. The same for each other kind in the list of removals.
-6. The spare's certificate, the database role and the tunnel from another device in the same private network: nobody without the noted certificate gets a byte. With it, signing in as `null9`, `postgres` and the role for copying to an ordinary database is refused, with and without a password, and nothing on the main can be changed.
+6. The spare's certificate, the database role and the tunnel from another device in the same private network: nobody without the noted certificate gets a byte. With it, signing in as `null9`, `postgres` and the role for copying to an ordinary database is refused, with and without a password, and nothing on the main can be changed. The same with a join code that was used, that is too old, that two machines use at once, or that was used just before a restart, and with a spare that is removed while it is connected.
 7. From the public side, no port of the tunnel or the database is open.
 8. A deleted message, file and account are gone from the spare within a minute.
 9. A spare that is off for a week doesn't fill the main's disk.
