@@ -178,6 +178,10 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/soundboard
         run: flutter test
+      - name: Test the voices of the computer
+        if: matrix.name != 'Android'
+        working-directory: app/packages/speech
+        run: flutter test
       - name: Test the writing of recordings
         if: matrix.name != 'Android'
         working-directory: app/packages/call_recorder

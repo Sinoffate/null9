@@ -219,6 +219,9 @@ first.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
+- `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
+  over a network. Whoever asks for the sound decides where it plays. On Linux it has no voice
+  yet.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.

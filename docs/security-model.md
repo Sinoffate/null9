@@ -261,6 +261,20 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Speech
+
+`app/packages/speech/` turns text into sound for [reading messages out
+loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
+in the app uses it yet.
+
+- **On the device.** Windows does it with its own voices, inside the app's process. On Android,
+  the app only lists and uses voices that say that they need no network. We can't check what
+  Windows or the speech service of a phone does with the text beyond that.
+- **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
+  the sound. It lies in the app's private folder, without a name from the moment that the phone
+  has it open, and is gone when the phone is done.
+- **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer

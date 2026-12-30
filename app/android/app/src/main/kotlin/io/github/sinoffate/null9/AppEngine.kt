@@ -36,6 +36,7 @@ object AppEngine {
         val messenger = made.dartExecutor.binaryMessenger
         val madeNotices = PhoneNotices(context, messenger)
         val screenOffTime = ScreenOffTime(context, messenger)
+        val speech = SpeechChannel(context, messenger)
         engine = made
         notices = madeNotices
         background = BackgroundChannel(context, messenger)
@@ -51,6 +52,7 @@ object AppEngine {
                 override fun onEngineWillDestroy() {
                     madeNotices.close()
                     screenOffTime.close()
+                    speech.close()
                     engine = null
                     notices = null
                     background = null

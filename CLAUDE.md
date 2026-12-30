@@ -64,8 +64,8 @@ to update the licence notices.
 For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 `--release` for clippy and the tests. They need no database, and download the noise model.
 
-For changes in `app/packages/soundboard/rust/`, `app/packages/call_recorder/rust/` or
-`app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
+For changes in `app/packages/soundboard/rust/`, `app/packages/speech/rust/`,
+`app/packages/call_recorder/rust/` or `app/packages/voice_messages/rust/`, run the same four there, also with `--release`. They
 need no database.
 
 For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
@@ -81,6 +81,8 @@ flutter test
 (cd packages/voice_cleaner && flutter test)
 # After a change in packages/soundboard/.
 (cd packages/soundboard && flutter test)
+# After a change in packages/speech/.
+(cd packages/speech && flutter test)
 # After a change in packages/call_recorder/.
 (cd packages/call_recorder && flutter test)
 # After a change in packages/voice_messages/.
