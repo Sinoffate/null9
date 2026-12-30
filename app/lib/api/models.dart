@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:convert';
 import 'dart:ui';
 
@@ -178,6 +179,7 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPermissionParts = false,
+    this.limits,
   });
 
   ServerDetails.fromJson(super.json)
@@ -204,6 +206,7 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      limits = json['limits'] == null ? null : limitsIn(json['limits']),
       super.fromJson();
 
   final String? ownerId;
@@ -266,6 +269,24 @@ class ServerDetails extends ServerSummary {
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
 
+  /// The most that the person's roles let them do. Null if this server is too old for that,
+  /// and then its bans can't end either.
+  final Map<String, int>? limits;
+
+  /// What this person may send of their screen: the lower of what the server and their roles
+  /// allow.
+  ScreenLimits get myScreenLimits {
+    int? lower(int? server, String name) => switch ((server, limits?[name])) {
+      (final server?, final own?) => min(server, own),
+      (final server, final own) => server ?? own,
+    };
+    return ScreenLimits(
+      maxHeight: lower(screenLimits.maxHeight, 'share_height'),
+      maxFps: lower(screenLimits.maxFps, 'share_fps'),
+      maxKbps: lower(screenLimits.maxKbps, 'share_kbps'),
+    );
+  }
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -313,6 +334,7 @@ class ServerDetails extends ServerSummary {
     knowsAway: knowsAway,
     maxViewers: maxViewers,
     hasPermissionParts: hasPermissionParts,
+    limits: limits,
   );
 }
 

@@ -22,12 +22,14 @@ abstract interface class PermissionApi {
     String serverId, {
     required String name,
     Set<String> permissions,
+    Map<String, int> limits,
   });
   Future<List<ReadyMadeRole>> readyMadeRoles();
 
   /// [expected] is what the role allowed before [permissions] was worked out.
   /// Fails with a conflict if it allows something else by now. [color] is null to
-  /// leave the colour as it is, and holds null to take it away.
+  /// leave the colour as it is, and holds null to take it away. [limits] holds only those to
+  /// change, null to take one away, and [expectedLimits] what the same ones were.
   Future<void> updateRole(
     String serverId,
     String roleId, {
@@ -36,6 +38,8 @@ abstract interface class PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    Map<String, int?> limits,
+    Map<String, int?> expectedLimits,
   });
   Future<void> deleteRole(String serverId, String roleId);
   Future<void> setMemberRole(
@@ -130,7 +134,14 @@ abstract interface class PermissionApi {
     required bool isOff,
   });
   Future<List<Ban>> bans(String serverId);
-  Future<void> ban(String serverId, String userId, {String reason});
+
+  /// For good without [minutes].
+  Future<void> ban(
+    String serverId,
+    String userId, {
+    String reason,
+    int? minutes,
+  });
   Future<void> undoBan(String serverId, String userId);
 
   /// The person's own, or everyone's if they may manage the server.

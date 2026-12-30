@@ -559,7 +559,7 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _watchTimeout(details);
         if (serverId == _callServerId) {
-          _limitShare(details.screenLimits);
+          _limitShare(details.myScreenLimits);
           if (callChannel case final channel?) {
             final before = _channel(old, channel.id)?.sound;
             if (before != null && before.mode != channel.sound.mode) {
@@ -1696,7 +1696,8 @@ class Session extends ChangeNotifier {
   /// The same for the stream of this device, which can be on another server.
   void _limitStream() {
     final channelId = calls.streaming.state.value.channelId;
-    if (_details[_serverOf(channelId ?? '')]?.screenLimits case final limits?) {
+    if (_details[_serverOf(channelId ?? '')]?.myScreenLimits
+        case final limits?) {
       unawaited(calls.streaming.limit(shareLimitsOf(limits)));
     }
   }
@@ -1789,7 +1790,7 @@ class Session extends ChangeNotifier {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
     await calls.streaming.limit(
-      shareLimitsOf(_details[serverId]!.screenLimits),
+      shareLimitsOf(_details[serverId]!.myScreenLimits),
     );
     return streams.start(
       serverId,

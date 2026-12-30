@@ -63,7 +63,11 @@ class FakePermissionApi implements PermissionApi {
     String serverId, {
     required String name,
     Set<String> permissions = const {},
-  }) async => _save('make role $name: ${_sorted(permissions)}');
+    Map<String, int> limits = const {},
+  }) async => _save(
+    'make role $name: ${_sorted(permissions)}'
+    '${limits.isEmpty ? '' : ' $limits'}',
+  );
 
   @override
   Future<List<ReadyMadeRole>> readyMadeRoles() async => offers;
@@ -77,6 +81,8 @@ class FakePermissionApi implements PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    Map<String, int?> limits = const {},
+    Map<String, int?> expectedLimits = const {},
   }) async => _save(
     [
       'change role $roleId',
@@ -89,6 +95,7 @@ class FakePermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => 'none',
         }}',
+      if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
     ].join(', '),
   );
 
@@ -270,7 +277,9 @@ class FakePermissionApi implements PermissionApi {
     String serverId,
     String userId, {
     String reason = '',
-  }) async => _save('ban $userId: $reason');
+    int? minutes,
+  }) async =>
+      _save('ban $userId${minutes == null ? '' : ' for $minutes'}: $reason');
 
   @override
   Future<void> undoBan(String serverId, String userId) async {

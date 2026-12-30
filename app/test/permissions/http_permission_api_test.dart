@@ -142,6 +142,32 @@ void main() {
     });
   });
 
+  test('sends only the limits to change, and what they were', () async {
+    await api.updateRole(
+      's1',
+      'r1',
+      limits: {'ban_minutes': 60, 'share_fps': null},
+      expectedLimits: {'ban_minutes': null, 'share_fps': 30},
+    );
+    await api.createRole('s1', name: 'new', limits: {'invite_uses': 5});
+    await api.ban('s1', 'u1', minutes: 60);
+    await api.ban('s1', 'u1');
+    expect(requests.map((request) => request.$3), [
+      {
+        'limits': {'ban_minutes': 60, 'share_fps': null},
+        'expected_limits': {'ban_minutes': null, 'share_fps': 30},
+      },
+      {
+        'name': 'new',
+        'permissions': <String>[],
+        'limits': {'invite_uses': 5},
+        'knows_parts': true,
+      },
+      {'reason': '', 'minutes': 60},
+      {'reason': ''},
+    ]);
+  });
+
   test('tells taking the color of a role away from keeping it', () async {
     await api.updateRole('s1', 'r1', name: 'new');
     await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));

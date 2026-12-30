@@ -88,8 +88,10 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  Map<String, int>? limits,
 }) => ServerDetails(
   hasPermissionParts: hasParts,
+  limits: limits,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
