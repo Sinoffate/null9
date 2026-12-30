@@ -266,6 +266,7 @@ impl Phone {
             | Personal::CallCameraStopped { .. }
             | Personal::CallCameraAllowed { .. }
             | Personal::CallRemoved { .. }
+            | Personal::HandLowered { .. }
             | Personal::CallLetIn { .. }
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
