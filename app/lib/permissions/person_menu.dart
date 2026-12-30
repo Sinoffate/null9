@@ -80,7 +80,7 @@ List<Widget> personActions(
     ],
     [
       if (isBelow &&
-          may('mute_members') &&
+          may('turn_off_join_sounds') &&
           (member.joinSound != null || member.isJoinSoundOff))
         MenuRow(
           icon: member.isJoinSoundOff
@@ -105,7 +105,7 @@ List<Widget> personActions(
           text: 'Time out',
           onPressed: () => showTimeoutDialog(context, session, userId),
         ),
-      if (may('manage_roles') && session.myRank > 1)
+      if (may('give_roles') && session.myRank > 1)
         MenuRow(
           icon: Icons.shield_outlined,
           text: 'Roles',
@@ -233,7 +233,7 @@ class _InviteCleanerState extends State<_InviteCleaner> {
   Future<void> _load() async {
     final session = widget.session;
     final may = session.server!.permissions;
-    if (!may.contains('create_invites') && !may.contains('manage_server')) {
+    if (!may.contains('create_invites') && !may.contains('manage_invites')) {
       return;
     }
     try {

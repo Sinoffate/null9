@@ -228,6 +228,14 @@ class AppModel extends ChangeNotifier {
       triesNext: () => settings.triesNext,
       games: games,
       makeDirect: makeDirect,
+      idleness: switch (idleTime) {
+        final read? => (
+          changes: settings,
+          isShared: () => settings.triesNext && settings.sharesIdle,
+          read: read,
+        ),
+        null => null,
+      },
     );
     opened.start();
   }

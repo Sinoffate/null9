@@ -11,6 +11,7 @@ import 'front_page/front_page_interface.dart';
 import 'game/game_interface.dart';
 import 'grim/grim_engine.dart';
 import 'interface_host.dart';
+import 'power/power_interface.dart';
 import 'radio/radio_interface.dart';
 
 /// Another way to lay out the whole app.
@@ -100,6 +101,7 @@ final interfaces = <AppInterface>[
   gameInterface,
   grimEngine,
   frontPageInterface,
+  powerInterface,
 ];
 
 /// Whether interfaces are drawn by their [AppInterface.phone]. That holds on a tablet too,

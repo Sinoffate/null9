@@ -32,7 +32,7 @@ use crate::{
     messages::Message,
     pokes,
     presence::Present,
-    reactions,
+    reactions, statuses,
     talking::{self, Talkers},
     typing::{self, News, Typing},
     voice_state,
@@ -130,9 +130,9 @@ impl Connections {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&user)
     }
 
-    /// Everyone with at least one open connection.
-    pub fn people(&self) -> Vec<Uuid> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect()
+    /// Everyone with at least one open connection, and how many they have.
+    pub fn people(&self) -> HashMap<Uuid, usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -267,6 +267,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         if let Frame::Text(text) = frame
                             && !talking::receive(&app, &feed.wire.caller, &text)
                             && !activity::receive(&app, &feed.wire.caller, connection, &text)
+                            && !statuses::receive(&app, &feed.wire.caller, connection, &text)
                             && !voice_state::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
                         {
@@ -299,6 +300,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let ended: Result<(), End> = work.await;
     app.talking.forget(feed.wire.caller.session_id);
     app.activities.forget(feed.wire.caller.session_id, connection);
+    app.idle.forget(connection);
     app.voice_states.forget(feed.wire.caller.session_id, connection);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {

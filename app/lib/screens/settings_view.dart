@@ -8,6 +8,7 @@ import '../notifications/notifications_page.dart';
 import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../status/status_page.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
 import '../whispers/whispers_page.dart';
@@ -79,6 +80,13 @@ final soundPage = SettingsPage(
   (settings, _, _) => SoundPage(settings: settings),
 );
 
+/// Only for who sees what comes in the next release, on a server that knows a status.
+final statusPage = SettingsPage(
+  'Status',
+  Icons.sentiment_satisfied_outlined,
+  (settings, _, _) => StatusPage(settings: settings),
+);
+
 /// Only where the app can play sounds into a call.
 final soundboardPage = SettingsPage(
   'Soundboard',
@@ -107,6 +115,7 @@ final settingsPages = [
     Icons.person_outline,
     (settings, session, _) => AccountPage(session: session, settings: settings),
   ),
+  statusPage,
   SettingsPage(
     'Look',
     Icons.palette_outlined,
@@ -151,6 +160,7 @@ class SettingsList extends StatelessWidget {
     required this.hasCardDecoding,
     required this.hasTray,
     required this.hasDirect,
+    required this.hasStatuses,
     this.selected,
   });
 
@@ -161,6 +171,7 @@ class SettingsList extends StatelessWidget {
   final bool hasCardDecoding;
   final bool hasTray;
   final bool hasDirect;
+  final bool hasStatuses;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -190,6 +201,7 @@ class SettingsList extends StatelessWidget {
               (page != soundboardPage || hasSoundboard) &&
               (page != activityPage || hasGames) &&
               (page != streamsPage || hasCardDecoding) &&
+              (page != statusPage || hasStatuses) &&
               (page != windowPage || hasTray) &&
               (page != directPage || hasDirect))
             ListButton(

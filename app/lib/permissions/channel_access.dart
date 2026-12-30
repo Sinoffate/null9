@@ -24,10 +24,10 @@ class ChannelAccess {
 
   /// Outside any group, if this person may make channels there.
   factory ChannelAccess.first(Session session) => ChannelAccess(
-    groupId: session.server!.permissions.contains('manage_channels')
+    groupId: session.server!.permissions.contains('make_channels')
         ? null
         : session.server!.groups
-              .where((group) => group.permissions.contains('manage_channels'))
+              .where((group) => group.permissions.contains('make_channels'))
               .firstOrNull
               ?.id,
   );
@@ -143,7 +143,7 @@ bool _maySet(Session session, String? groupId, String permission) {
       ? session.server!.permissions
       : session.heldIn(Place.group(groupId));
   return session.myRank > 0 &&
-      held.containsAll({'manage_roles', _view, permission});
+      held.containsAll({'change_channel_permissions', _view, permission});
 }
 
 /// Whether the person making the channel is among [allowed]. Null stands for no choice.
@@ -172,7 +172,7 @@ class ChannelGroupPicker extends StatelessWidget {
     final server = session.server!;
     final groups = [
       for (final group in server.groups)
-        if (group.permissions.contains('manage_channels')) group,
+        if (group.permissions.contains('make_channels')) group,
     ];
     if (groups.isEmpty) return const SizedBox.shrink();
     return DropdownButtonFormField<String?>(
@@ -180,7 +180,7 @@ class ChannelGroupPicker extends StatelessWidget {
       isExpanded: true,
       decoration: const InputDecoration(labelText: 'Group'),
       items: [
-        if (server.permissions.contains('manage_channels'))
+        if (server.permissions.contains('make_channels'))
           const DropdownMenuItem(value: null, child: Text('No group')),
         for (final group in groups)
           DropdownMenuItem(

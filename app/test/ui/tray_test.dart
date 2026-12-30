@@ -119,6 +119,7 @@ void main() {
               hasCardDecoding: false,
               hasTray: has,
               hasDirect: false,
+              hasStatuses: false,
             ),
           ),
         ),

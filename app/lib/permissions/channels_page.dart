@@ -45,8 +45,17 @@ class ChannelsPage extends StatelessWidget {
             .firstOrNull ??
         places.first;
     final canMakeGroups = session.server!.permissions.contains(
-      'manage_channels',
+      'arrange_channels',
     );
+    final others = [
+      for (final place in places)
+        if (place != open) place,
+    ];
+    // What a channel that follows its group says is the group's.
+    final canCopy =
+        session.server!.hasPermissionParts &&
+        others.isNotEmpty &&
+        !(session.channelOf(open.id)?.followsGroup ?? false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
@@ -69,14 +78,20 @@ class ChannelsPage extends StatelessWidget {
                   for (final place in places)
                     DropdownMenuItem(
                       value: place,
-                      child: _PlaceName(session, place),
+                      child: PlaceName(session, place),
                     ),
                 ],
                 onChanged: (place) =>
                     ServerNavigation.of(context)(ChannelsPlace(place)),
               ),
             ),
-            if (!open.isGroup)
+            if (canCopy)
+              OutlinedButton(
+                onPressed: () =>
+                    copyPermissions(context, session, open, others),
+                child: const Text('Copy from…'),
+              ),
+            if (session.explainablePlaces.contains(open) && !open.isGroup)
               OutlinedButton(
                 onPressed: () => ServerNavigation.of(context)(
                   WhyPlace(
@@ -112,8 +127,8 @@ class ChannelsPage extends StatelessWidget {
   }
 }
 
-class _PlaceName extends StatelessWidget {
-  const _PlaceName(this.session, this.place);
+class PlaceName extends StatelessWidget {
+  const PlaceName(this.session, this.place, {super.key});
 
   final Session session;
   final Place place;
@@ -213,7 +228,8 @@ class _PlacePermissions extends StatelessWidget {
             title: 'This channel has its own settings.',
             text: 'Changes to $group do not reach it.',
             buttons: [
-              if (mayChange)
+              if (mayChange &&
+                  session.heldIn(groupPlace).contains('manage_channels'))
                 OutlinedButton(
                   onPressed: () => _change(
                     context,
@@ -432,6 +448,121 @@ class _Banner extends StatelessWidget {
                 children: [about, if (buttons.isNotEmpty) actions],
               ),
       ),
+    );
+  }
+}
+
+/// Asks which of [others] to take over in [place], and says who that affects before it is
+/// saved.
+Future<void> copyPermissions(
+  BuildContext context,
+  Session session,
+  Place place,
+  List<Place> others,
+) async {
+  final choice = await showDialog<({Place from, bool withPeople})>(
+    context: context,
+    builder: (_) => _CopyDialog(session, place, others),
+  );
+  if (choice == null || !context.mounted) return;
+  final api = session.api.permissions;
+  final serverId = session.serverId!;
+  final (:from, :withPeople) = choice;
+  final isSaved = await confirmChange(
+    context,
+    session,
+    title:
+        'Copy ${session.nameOfPlace(from)} to ${session.nameOfPlace(place)}?',
+    always: true,
+    attempt: () =>
+        api.tryCopy(serverId, place, from: from, withPeople: withPeople),
+    save: (check) => api.saveCopy(
+      serverId,
+      place,
+      from: from,
+      withPeople: withPeople,
+      check: check,
+    ),
+  );
+  if (isSaved) await session.reload();
+}
+
+class _CopyDialog extends StatefulWidget {
+  const _CopyDialog(this.session, this.place, this.others);
+
+  final Session session;
+  final Place place;
+  final List<Place> others;
+
+  @override
+  State<_CopyDialog> createState() => _CopyDialogState();
+}
+
+class _CopyDialogState extends State<_CopyDialog> {
+  Place? _from;
+  bool _withPeople = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final from = _from;
+    return AlertDialog(
+      title: const Text('Copy from another channel or group'),
+      scrollable: true,
+      content: SizedBox(
+        width: 480,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              DropdownButtonFormField<Place>(
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Copy from'),
+                items: [
+                  for (final place in widget.others)
+                    DropdownMenuItem(
+                      value: place,
+                      child: PlaceName(widget.session, place),
+                    ),
+                ],
+                onChanged: (place) => setState(() => _from = place),
+              ),
+              Text(
+                'This replaces what roles have in '
+                '${widget.session.nameOfPlace(widget.place)}.',
+                style: const TextStyle(fontSize: 16),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _withPeople,
+                onChanged: (value) => setState(() => _withPeople = value!),
+                title: const Text('Also copy the exceptions for people'),
+                subtitle: const Text('Without it, those here stay'),
+              ),
+              const Muted(
+                'You see who that affects before anything is saved. Later changes '
+                'in one place do not reach the other.',
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: from == null
+              ? null
+              : () => Navigator.pop(context, (
+                  from: from,
+                  withPeople: _withPeople,
+                )),
+          child: const Text('Go on'),
+        ),
+      ],
     );
   }
 }
