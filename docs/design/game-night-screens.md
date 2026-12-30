@@ -267,31 +267,33 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
   first, and then what was used last.
 - **One for each voice channel.** While one runs, "Start a timer" is disabled, with who started it.
 
-![A timer in a call](desktop-timer.png)
+![A timer in a call, opened](desktop-timer.png)
 
-- **In the call** it stands above the people, with the time left in large numbers of equal width, so
-  that nothing jumps. Beside a shared screen it stands above the screen, and never on it.
-- **Later it shares its place.** Once counters, music or raised hands can stand above the people too,
-  they and the timer become one row of small signs, as the map in
-  [#675](https://github.com/Sinoffate/null9/pull/675) says.
+- **In the call** it is one small sign above the people, with the ring, the time left and the round. The
+  numbers have equal width, so that nothing jumps. Counters, music and raised hands join it in the same
+  row in later releases, as the map in [#675](https://github.com/Sinoffate/null9/pull/675) says.
+- **A press on the sign** opens who started it, when all of it ends, the switch for the sound, and "Stop
+  the timer" for those who may. On Android this is a sheet from the bottom.
+- **Beside a shared screen** the row stands above the screen, and never on it.
 - **On every other page** the call panel has it as a line.
 - **People outside the call** don't see it.
 
 ![For others, in a break, at the end, with teams and without a connection](desktop-timer-states.png)
 
-- **"Stop"** is there only for the person who started it and for those who may move members. It
+- **"Stop the timer"** is there only for the person who started it and for those who may move members. It
   works at once. The others read "Mako stopped the timer".
-- **The sound at the end** is short and comes from each app, never through the call. The button
-  beside the time turns it off on this device, for all timers. It is also in the settings, with
-  the other sounds. Someone who is deafened doesn't hear it. The notification for "Time is up" comes only
+- **The sound at the end** is short and comes from each app, never through the call. The switch
+  turns it off on this device, for all timers. It is also in the settings, with the other sounds. Someone who is deafened doesn't hear it. The notification for "Time is up" comes only
   if Null9 is not in front.
 - **Rounds and breaks** have two different sounds, and the ring changes its color.
+- **At the end** the sign says "Time is up" for a minute. A press on it opens "Again", for the person who
+  started it, and "Close".
 - **No blinking and no red** at the end. With reduced motion the ring moves in steps.
 - A screen reader hears "Mako started a timer, 15 minutes", "10 seconds left" and "Time is up". It
   can read the time left at any moment, and it is never announced each second.
 - **When everyone has left the channel and its teams,** the timer ends.
 
-![Starting, in a call, on another page and at the end on Android](android-timer.png)
+![Starting, opened in a call, on another page and at the end on Android](android-timer.png)
 
 | From | What |
 | --- | --- |
@@ -312,7 +314,8 @@ For [#566](https://github.com/Sinoffate/null9/issues/566).
   12 people only those who are missing stand there, and the number.
 - **People who come later** are added and asked. Those who leave go away, and the check doesn't
   wait for them. People who only watch a share are not asked.
-- It stands above the people, as the [timer](#timer) does, which comes first if both are there. Beside
+- It stands above the people, below the row with the [timer](#timer). It is a card and not a sign,
+  because it asks for an answer and is over after 2 minutes at most. Beside
   a shared screen it is one line above the screen, with the button.
 
 ### Answering from anywhere
