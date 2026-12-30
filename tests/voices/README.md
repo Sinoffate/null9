@@ -19,7 +19,7 @@ voices used two of them.
 | Pocket TTS | 2.2 s | 1.1 s | 640 MB | 98 MB | 2% | 14% |
 
 - **Ready after** is the time until a line of 10 words is complete, once the voice is loaded.
-  **First line** includes loading it. The plan allows 2 seconds until the line is heard.
+  **First line** includes loading it. The [plan](https://github.com/Sinoffate/null9/pull/561) allows 2 seconds until the line is heard.
 - **Words heard wrong** is what Whisper, which writes down speech, got wrong. The plain lines have
   61 words and the chat lines 37, with names of games, numbers and "brb". So one word is
   2 to 3%, and small differences mean nothing.
@@ -51,12 +51,13 @@ The voices it had are David, Mark and Zira, all for American English.
 - **Supertonic 3** is smaller than Kokoro and speaks 31 languages, but its licence binds everyone
   who uses it to a list of rules. We would have to put those into our own terms.
 - **Pocket TTS is out.** It put words such as "and" and "you" in front of lines, which nobody typed. It also
-  copies any voice from a recording, which the plan rules out.
+  copies any voice from a recording, which the [plan](https://github.com/Sinoffate/null9/pull/561) rules out.
 - **Kokoro needs our own way from letters to sounds.** The usual one is eSpeak NG. `voicebench/phonemes.py`
   shows that word lists are enough for English: of the twelve lines, only "gg", "brb" and "Valorant" were not in them.
   Short unknown words are spelled out. A long made-up name would be too, which sounds odd.
   Other languages would need word lists of their own.
-- **The 8-bit Kokoro is no way out.** Its download is 132 MB, but it took 3.4 seconds for the same line here.
+- **The 8-bit Kokoro is no way out.** Its download is 132 MB, but it took 3.4 seconds for the same line. That was tried
+  once by hand, and this tool doesn't have it.
 
 ## Languages and licences
 
@@ -66,7 +67,7 @@ The voices it had are David, Mark and Zira, all for American English.
 | eSpeak NG | Over 100 | GPL 3 or later | No. Only as a program that the person installed |
 | Flite, with its voice "slt" | English | BSD-like, by Carnegie Mellon University | Yes. A few build scripts are under the GPL, and none of them ends up in the program |
 | RHVoice | English, and nine more in Ubuntu | LGPL 2.1 or later, and parts of the build under the GPL. Each voice has its own licence, some without commercial use | No |
-| Kokoro 1.0, model and voices | English here. The model knows 8 more | Apache 2.0 | Yes |
+| Kokoro 1.0, model and voices | English here. The model knows 8 more | Apache 2.0 | Yes, but not the whole download. That also holds eSpeak NG's data, which is under the GPL |
 | Misaki 0.9.4, only its word lists | English | Apache 2.0 | Yes. How the larger list was made is not written down, so `security-engineer` should look at it |
 | Supertonic 3, model | 31 | OpenRAIL-M, with rules for use | Only with those rules in our terms |
 | Pocket TTS, model | English here | CC BY 4.0. Each voice has its own licence | Not recommended |
@@ -79,7 +80,7 @@ The voices it had are David, Mark and Zira, all for American English.
 
 - On Linux, each voice runs in a network of its own with nothing in it. On Windows, the firewall
   refuses every connection of the program that makes the speech. Windows itself stays connected there.
-- Each run first tries to reach the internet, and stops if it can. All voices then read every line.
+- Each run, also for a single line, first tries to reach the internet, and stops if it can.
 - The text goes to an installed program through a pipe, because every user of the computer can read
   the command line of a program.
 
@@ -100,7 +101,8 @@ The first form reads out one line, and the second compares all voices in about t
 leave the sound in `samples/`. The first run downloads up to 1.2 GB and checks it against fixed
 checksums. Without `--voice`, the first form uses every voice it finds.
 
-On Windows, the comparison stops unless the firewall refuses connections. The "Voice trial" workflow does
+On Linux, this needs `unshare --map-root-user --net`, which some systems refuse to ordinary users. On
+Windows, it stops unless the firewall refuses connections. The "Voice trial" workflow does
 that, and keeps the sound for 90 days.
 
 The unit tests are `.venv/bin/python -m unittest`. To change a package, edit `requirements.in`, then

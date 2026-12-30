@@ -88,15 +88,28 @@ def read_all(name, folder):
     print(json.dumps(result))
 
 
-def measure(name, folder):
-    command = [sys.executable, "-m", "voicebench", "--read-all", name, "--save", str(folder)]
+def closed_off(arguments, text=None):
+    """Runs this tool again as a new process that can't reach the network."""
+    command = [sys.executable, "-m", "voicebench", *arguments]
     if sys.platform != "win32":
         # A network of its own with nothing in it. On Windows, the firewall has to do it.
         command = ["unshare", "--map-root-user", "--net", *command]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=150)
+    done = subprocess.run(command, input=text, capture_output=True, encoding="utf-8", timeout=150)
     if done.returncode:
-        raise RuntimeError(f"{name}: {done.stderr.strip()[-2000:]}")
-    return json.loads(done.stdout.splitlines()[-1])
+        raise RuntimeError(f"{' '.join(arguments)}: {done.stderr.strip()[-2000:]}")
+    return done.stdout
+
+
+def measure(name, folder):
+    return json.loads(closed_off(["--read-all", name, "--save", str(folder)]).splitlines()[-1])
+
+
+def read_line(name, folder):
+    """Runs in the new process. Reads out the line that comes in through the pipe."""
+    if network_works():
+        raise SystemExit("the network is not cut off")
+    text = sys.stdin.buffer.read().decode()
+    save(Path(folder) / f"{name}-line.wav", *ENGINES[name]().say(text))
 
 
 # Different ways to write the same words, which are not mistakes of the voice.

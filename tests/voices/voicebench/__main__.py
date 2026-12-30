@@ -16,12 +16,16 @@ def main():
     parser.add_argument("--download", action="store_true", help="only fetch what is needed")
     parser.add_argument("--no-listening", action="store_true", help="skip the count of mistakes")
     parser.add_argument("--read-all", choices=ENGINES, help=argparse.SUPPRESS)
+    parser.add_argument("--read-line", choices=ENGINES, help=argparse.SUPPRESS)
     options = parser.parse_args()
 
     folder = Path(options.save)
     folder.mkdir(parents=True, exist_ok=True)
     if options.read_all:
         bench.read_all(options.read_all, folder)
+        return
+    if options.read_line:
+        bench.read_line(options.read_line, folder)
         return
     names = options.voice or [name for name, kind in ENGINES.items() if kind.available()]
     for name in names:
@@ -33,9 +37,8 @@ def main():
         return
     if options.line:
         for name in names:
-            path = folder / f"{name}-line.wav"
-            bench.save(path, *ENGINES[name]().say(options.line))
-            print(path)
+            bench.closed_off(["--read-line", name, "--save", str(folder)], options.line)
+            print(folder / f"{name}-line.wav")
         return
 
     results = {}

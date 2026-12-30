@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,7 +6,7 @@ from unittest import mock
 
 import numpy as np
 
-from voicebench import bench, engines, files
+from voicebench import __main__, bench, engines, files
 
 
 class BenchTest(unittest.TestCase):
@@ -24,6 +25,21 @@ class BenchTest(unittest.TestCase):
         with mock.patch.object(bench, "network_works", return_value=True):
             with self.assertRaises(SystemExit):
                 bench.read_all("espeak", ".")
+            with self.assertRaises(SystemExit):
+                bench.read_line("espeak", ".")
+
+    @unittest.skipIf(sys.platform == "win32", "the firewall does this on Windows")
+    def test_a_single_line_is_closed_off_too(self):
+        with (
+            mock.patch.object(sys, "argv", ["voicebench", "a secret", "--voice", "espeak"]),
+            mock.patch.object(bench.subprocess, "run") as run,
+        ):
+            run.return_value.returncode = 0
+            __main__.main()
+        command = run.call_args.args[0]
+        self.assertEqual(command[:3], ["unshare", "--map-root-user", "--net"])
+        self.assertNotIn("a secret", command)
+        self.assertEqual(run.call_args.kwargs["input"], "a secret")
 
     def test_sound_survives_a_file(self):
         with tempfile.TemporaryDirectory() as folder:
