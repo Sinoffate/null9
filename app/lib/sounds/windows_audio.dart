@@ -42,6 +42,8 @@ final class _WaveHeader extends Struct {
 const _pcm = 1;
 const _systemsChoice = 0xffffffff;
 const _done = 1;
+const _inQueue = 16;
+const _ahead = 4;
 const _queryInstanceId = 0x0811;
 const _queryInstanceIdSize = 0x0812;
 
@@ -57,18 +59,6 @@ bool playOnWindows(
   bool Function() isStopped,
 ) {
   final winmm = DynamicLibrary.open('winmm.dll');
-  final open = winmm
-      .lookupFunction<
-        Uint32 Function(
-          Pointer<IntPtr>,
-          Uint32,
-          Pointer<_WaveFormat>,
-          UintPtr,
-          UintPtr,
-          Uint32,
-        ),
-        int Function(Pointer<IntPtr>, int, Pointer<_WaveFormat>, int, int, int)
-      >('waveOutOpen');
   final prepare = winmm.lookupFunction<_HeaderC, _Header>(
     'waveOutPrepareHeader',
   );
@@ -81,19 +71,7 @@ bool playOnWindows(
 
   final device = speaker == null ? null : _findDevice(winmm, speaker);
   return using((arena) {
-    final format = arena<_WaveFormat>();
-    format.ref
-      ..formatTag = _pcm
-      ..channels = 1
-      ..samplesPerSecond = rate
-      ..bytesPerSecond = rate * 2
-      ..blockAlign = 2
-      ..bitsPerSample = 16
-      ..extraSize = 0;
-    final handle = arena<IntPtr>();
-    if (open(handle, device ?? _systemsChoice, format, 0, 0, 0) != 0) {
-      throw StateError('no sound');
-    }
+    final out = _open(winmm, arena, rate, device);
     final data = arena<Int16>(samples.length);
     data.asTypedList(samples.length).setAll(0, samples);
     final header = arena<_WaveHeader>();
@@ -101,8 +79,8 @@ bool playOnWindows(
       ..data = data.cast()
       ..length = samples.lengthInBytes;
     final size = sizeOf<_WaveHeader>();
-    prepare(handle.value, header, size);
-    if (write(handle.value, header, size) == 0) {
+    prepare(out, header, size);
+    if (write(out, header, size) == 0) {
       // Twice the length of the sound, in case the speaker is unplugged halfway.
       final limit = Stopwatch()..start();
       final longest = samples.length * 2000 ~/ rate + 1000;
@@ -115,10 +93,104 @@ bool playOnWindows(
     // The next call sets the same mark for a sound that it ends.
     final isWhole = header.ref.flags & _done != 0;
     // Windows lets go of the memory only after this.
-    act('waveOutReset')(handle.value);
-    unprepare(handle.value, header, size);
-    act('waveOutClose')(handle.value);
+    act('waveOutReset')(out);
+    unprepare(out, header, size);
+    act('waveOutClose')(out);
     return isWhole;
+  });
+}
+
+/// Throws if there is no sound.
+int _open(DynamicLibrary winmm, Arena arena, int rate, int? device) {
+  final open = winmm
+      .lookupFunction<
+        Uint32 Function(
+          Pointer<IntPtr>,
+          Uint32,
+          Pointer<_WaveFormat>,
+          UintPtr,
+          UintPtr,
+          Uint32,
+        ),
+        int Function(Pointer<IntPtr>, int, Pointer<_WaveFormat>, int, int, int)
+      >('waveOutOpen');
+  final format = arena<_WaveFormat>();
+  format.ref
+    ..formatTag = _pcm
+    ..channels = 1
+    ..samplesPerSecond = rate
+    ..bytesPerSecond = rate * 2
+    ..blockAlign = 2
+    ..bitsPerSample = 16
+    ..extraSize = 0;
+  final handle = arena<IntPtr>();
+  if (open(handle, device ?? _systemsChoice, format, 0, 0, 0) != 0) {
+    throw StateError('no sound');
+  }
+  return handle.value;
+}
+
+/// Plays sound that comes in pieces of up to [longest] samples, until [next] gives none.
+/// Windows has at most [_ahead] pieces ahead of time. False if it was not played to its end.
+bool streamToWindows(
+  Int16List? Function() next,
+  int longest,
+  int rate,
+  String? speaker,
+  bool Function() isStopped,
+) {
+  final winmm = DynamicLibrary.open('winmm.dll');
+  final device = speaker == null ? null : _findDevice(winmm, speaker);
+  return using((arena) {
+    final out = _open(winmm, arena, rate, device);
+    _Header act(String name) => winmm.lookupFunction<_HeaderC, _Header>(name);
+    final reset = winmm
+        .lookupFunction<Uint32 Function(IntPtr), int Function(int)>(
+          'waveOutReset',
+        );
+    final close = winmm
+        .lookupFunction<Uint32 Function(IntPtr), int Function(int)>(
+          'waveOutClose',
+        );
+    final write = act('waveOutWrite');
+    final size = sizeOf<_WaveHeader>();
+    final headers = [for (var i = 0; i < _ahead; i++) arena<_WaveHeader>()];
+    final sounds = [for (var i = 0; i < _ahead; i++) arena<Int16>(longest)];
+    for (final (i, header) in headers.indexed) {
+      header.ref
+        ..data = sounds[i].cast()
+        ..length = longest * 2;
+      act('waveOutPrepareHeader')(out, header, size);
+    }
+
+    // Each piece lasts far less than this, so the speaker is gone when it takes longer.
+    bool isFree(Pointer<_WaveHeader> header) {
+      final waiting = Stopwatch()..start();
+      while (header.ref.flags & _inQueue != 0) {
+        if (isStopped() || waiting.elapsedMilliseconds > 2000) return false;
+        sleep(const Duration(milliseconds: 5));
+      }
+      return !isStopped();
+    }
+
+    try {
+      for (var i = 0; ; i = (i + 1) % _ahead) {
+        if (!isFree(headers[i])) return false;
+        final piece = next();
+        if (piece == null) break;
+        sounds[i].asTypedList(piece.length).setAll(0, piece);
+        headers[i].ref.length = piece.length * 2;
+        if (write(out, headers[i], size) != 0) return false;
+      }
+      return headers.every(isFree);
+    } finally {
+      // Windows lets go of the memory only after this.
+      reset(out);
+      for (final header in headers) {
+        act('waveOutUnprepareHeader')(out, header, size);
+      }
+      close(out);
+    }
   });
 }
 

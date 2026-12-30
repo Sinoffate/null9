@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
+import '../call/call_details.dart';
+import '../state/connection_news.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -139,6 +141,15 @@ sealed class LiveUpdate {
           in (json['channels'] as Json).entries)
         channelId: {for (final id in people as List) id as String},
     }),
+    'connections' => LiveConnections(json['server_id'] as String, {
+      for (final MapEntry(key: channelId, value: people)
+          in (json['channels'] as Json).entries)
+        channelId: {
+          for (final MapEntry(key: userId, value: numbers)
+              in (people as Json).entries)
+            userId: ConnectionNews.read(numbers as Json),
+        },
+    }),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -209,6 +220,15 @@ class LiveTalking extends LiveUpdate {
 
   final String serverId;
   final Map<String, Set<String>> channels;
+}
+
+/// How the connections of the people in each call of a server do, by channel and user. Only
+/// the owner and administrators hear of it.
+class LiveConnections extends LiveUpdate {
+  const LiveConnections(this.serverId, this.channels);
+
+  final String serverId;
+  final Map<String, Map<String, CallDetails>> channels;
 }
 
 enum CallModeration { muted, unmuted, takenOut, letIn, moved }

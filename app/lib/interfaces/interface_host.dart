@@ -137,6 +137,16 @@ class InterfaceHost {
     return join(channel);
   }
 
+  /// Whether the person wants to hear nothing of [channel]. So it is taken to be while
+  /// their choices are not known yet.
+  bool isQuiet(Channel channel) =>
+      !notifications.isLoaded.value ||
+      notifications.settings.value.levelFor(
+            serverId: session.serverId ?? '',
+            channelId: channel.id,
+          ) ==
+          NotifyLevel.nothing;
+
   /// The settings and the other servers, for an edge bar, which has its own way back. Above
   /// every other interface the app shows this and [notices] itself.
   final Widget bar;
