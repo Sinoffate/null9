@@ -28,7 +28,11 @@ type State = axum::extract::State<App>;
 const MOST_ENTRANTS: usize = 32;
 const MOST_IN_A_TEAM: usize = 20;
 const MOST_IN_A_CHANNEL: i64 = 50;
+const MOST_IN_A_LIST: i64 = 100;
 const HIGHEST_SCORE: i32 = 1_000_000;
+
+/// So that everything read about a tournament fits together.
+const ONE_LOOK: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
@@ -62,20 +66,8 @@ pub struct Tournament {
     created_at: OffsetDateTime,
 }
 
-/// Selects `Tournament` from `tournaments t`. The arguments complete the query.
-macro_rules! select_tournaments {
-    ($more:literal, $rest:literal) => {
-        concat!(
-            "SELECT t.id, t.channel_id, t.title, t.kind, t.made_by, t.players_report, t.created_at",
-            $more,
-            " FROM tournaments t ",
-            $rest
-        )
-    };
-}
-
 /// Matches refer to an entrant by its place in the list.
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Clone, Serialize)]
 pub struct Entrant {
     /// Empty for one person. Without that person either, they left or took themselves out.
     name: Option<String>,
@@ -130,7 +122,7 @@ struct Stored {
 
 #[derive(Serialize)]
 pub struct List {
-    /// The newest first.
+    /// Those that are not over first, and then the newest.
     tournaments: Vec<Summary>,
 }
 
@@ -139,8 +131,20 @@ struct Summary {
     #[serde(flatten)]
     tournament: Tournament,
     /// How many there are.
-    entrants: i64,
+    entrants: usize,
+    matches: usize,
+    played: usize,
     is_over: bool,
+    /// Empty until it is over. Several can share the first place in a table.
+    winners: Vec<Entrant>,
+    /// The match that the caller can play now.
+    own_next: Option<OwnMatch>,
+}
+
+#[derive(Serialize)]
+struct OwnMatch {
+    number: usize,
+    opponent: Entrant,
 }
 
 #[derive(Deserialize)]
@@ -231,38 +235,94 @@ fn check(kind: Kind, matches: &[Shown], number: usize, result: Option<Outcome>) 
     Ok(())
 }
 
-pub async fn list(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> Result<Json<List>> {
-    #[derive(sqlx::FromRow)]
-    struct Row {
-        #[sqlx(flatten)]
-        tournament: Tournament,
-        entrants: i64,
-        decided: i64,
+impl Full {
+    fn winners(&self) -> Vec<Entrant> {
+        if self.tournament.kind == Kind::Knockout {
+            let last = self.matches.last().and_then(|m| m.result?.winner);
+            return last.map(|winner| self.entrants[winner].clone()).into_iter().collect();
+        }
+        // Wins count first, and then draws.
+        let mut points = vec![(0, 0); self.entrants.len()];
+        for shown in &self.matches {
+            let Some(result) = shown.result else { return vec![] };
+            match result.winner {
+                Some(winner) => points[winner].0 += 1,
+                None => shown.entrants().into_iter().flatten().for_each(|e| points[e].1 += 1),
+            }
+        }
+        let best = points.iter().max();
+        let all = self.entrants.iter().zip(&points);
+        all.filter(|(_, points)| Some(*points) == best).map(|(e, _)| e.clone()).collect()
     }
-    let mut db = app.db.acquire().await?;
-    access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    let rows: Vec<Row> = sqlx::query_as(select_tournaments!(
-        ", (SELECT count(*) FROM tournament_entrants e WHERE e.tournament_id = t.id) AS entrants,
-           (SELECT count(*) FROM tournament_results r
-            WHERE r.tournament_id = t.id AND r.is_decided) AS decided",
-        "WHERE t.channel_id = $1 ORDER BY t.id DESC"
-    ))
-    .bind(channel_id)
+
+    fn own_next(&self, user_id: Uuid) -> Option<OwnMatch> {
+        let own = self.entrants.iter().position(|e| e.user_ids.contains(&user_id))?;
+        self.matches.iter().filter(|m| m.is_next).find_map(|m| {
+            let opponent = match m.entrants() {
+                [Some(first), Some(second)] if first == own => second,
+                [Some(first), Some(second)] if second == own => first,
+                _ => return None,
+            };
+            Some(OwnMatch { number: m.number, opponent: self.entrants[opponent].clone() })
+        })
+    }
+
+    fn summary(self, user_id: Uuid) -> Summary {
+        let played = self.matches.iter().filter(|m| m.result.is_some()).count();
+        Summary {
+            entrants: self.entrants.len(),
+            matches: self.matches.len(),
+            played,
+            is_over: played == self.matches.len(),
+            winners: self.winners(),
+            own_next: self.own_next(user_id),
+            tournament: self.tournament,
+        }
+    }
+}
+
+/// Those of one channel.
+pub async fn list(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> Result<Json<List>> {
+    let mut tx = app.db.begin_with(ONE_LOOK).await?;
+    access::for_channel(&mut tx, channel_id, caller.user_id).await?;
+    list_in(&mut tx, &[channel_id], caller).await
+}
+
+/// Those of every channel that the person can see.
+pub async fn list_all(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<List>> {
+    let mut tx = app.db.begin_with(ONE_LOOK).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    let channels = access.visible_channels(&mut tx).await?;
+    list_in(&mut tx, &channels, caller).await
+}
+
+async fn list_in(db: &mut PgConnection, channels: &[Uuid], caller: Caller) -> Result<Json<List>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT t.id FROM tournaments t
+         CROSS JOIN LATERAL (SELECT count(*) AS n FROM tournament_entrants e
+             WHERE e.tournament_id = t.id) entrants
+         CROSS JOIN LATERAL (SELECT count(*) AS n FROM tournament_results r
+             WHERE r.tournament_id = t.id AND r.is_decided) decided
+         WHERE t.channel_id = ANY($1)
+         ORDER BY decided.n = CASE t.kind WHEN 'knockout' THEN entrants.n - 1
+             ELSE entrants.n * (entrants.n - 1) / 2 END, t.id DESC
+         LIMIT $2",
+    )
+    .bind(channels)
+    .bind(MOST_IN_A_LIST)
     .fetch_all(&mut *db)
     .await?;
-    let tournaments = rows.into_iter().map(|Row { tournament, entrants, decided }| {
-        let matches = match tournament.kind {
-            Kind::Knockout => entrants - 1,
-            Kind::Everyone => entrants * (entrants - 1) / 2,
-        };
-        Summary { tournament, entrants, is_over: decided == matches }
-    });
-    Ok(Json(List { tournaments: tournaments.collect() }))
+    let all = load_all(db, &ids).await?;
+    let tournaments = all.into_iter().map(|full| full.summary(caller.user_id)).collect();
+    Ok(Json(List { tournaments }))
 }
 
 pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Json<Full>> {
-    // One look at the database for all of it, so that the results fit together.
-    let mut tx = app.db.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY").await?;
+    let mut tx = app.db.begin_with(ONE_LOOK).await?;
     let channel_id = channel_of(&mut tx, id).await?;
     access::for_channel(&mut tx, channel_id, caller.user_id).await?;
     Ok(Json(load(&mut tx, id).await?))
@@ -495,36 +555,54 @@ async fn lock(db: &mut PgConnection, id: Uuid, caller: Caller) -> Result<(Full, 
 }
 
 async fn load(db: &mut PgConnection, id: Uuid) -> Result<Full> {
-    let tournament: Tournament = sqlx::query_as(select_tournaments!("", "WHERE t.id = $1"))
-        .bind(id)
-        .fetch_one(&mut *db)
-        .await?;
-    let entrants: Vec<Entrant> = sqlx::query_as(
-        "SELECT name, ARRAY(SELECT p.user_id FROM tournament_players p
+    load_all(db, &[id]).await?.pop().ok_or(Error::NotFound)
+}
+
+/// In the same order, without those that are gone.
+async fn load_all(db: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Full>> {
+    let tournaments: Vec<Tournament> = sqlx::query_as(
+        "SELECT id, channel_id, title, kind, made_by, players_report, created_at
+         FROM tournaments WHERE id = ANY($1) ORDER BY array_position($1, id)",
+    )
+    .bind(ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let rows: Vec<(Uuid, Option<String>, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT tournament_id, name, ARRAY(SELECT p.user_id FROM tournament_players p
              WHERE p.tournament_id = e.tournament_id AND p.number = e.number
-             ORDER BY p.user_id) AS user_ids
-         FROM tournament_entrants e WHERE tournament_id = $1 ORDER BY number",
+             ORDER BY p.user_id)
+         FROM tournament_entrants e WHERE tournament_id = ANY($1) ORDER BY number",
     )
-    .bind(id)
+    .bind(ids)
     .fetch_all(&mut *db)
     .await?;
-    type Row = (i16, i32, bool, Option<i16>, Option<i32>, Option<i32>);
+    let mut entrants: HashMap<Uuid, Vec<Entrant>> = HashMap::new();
+    for (id, name, user_ids) in rows {
+        entrants.entry(id).or_default().push(Entrant { name, user_ids });
+    }
+    type Row = (Uuid, i16, i32, bool, Option<i16>, Option<i32>, Option<i32>);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT number, version, is_decided, winner, score_first, score_second
-         FROM tournament_results WHERE tournament_id = $1",
+        "SELECT tournament_id, number, version, is_decided, winner, score_first, score_second
+         FROM tournament_results WHERE tournament_id = ANY($1)",
     )
-    .bind(id)
+    .bind(ids)
     .fetch_all(&mut *db)
     .await?;
-    let stored = rows.into_iter().map(|(number, version, is_decided, winner, first, second)| {
+    let mut results: HashMap<Uuid, HashMap<usize, Stored>> = HashMap::new();
+    for (id, number, version, is_decided, winner, first, second) in rows {
         let outcome = is_decided.then(|| Outcome {
             winner: winner.map(|winner| winner as usize),
             scores: first.zip(second).map(|(first, second)| [first, second]),
         });
-        (number as usize, Stored { version, outcome })
+        results.entry(id).or_default().insert(number as usize, Stored { version, outcome });
+    }
+    let fulls = tournaments.into_iter().map(|tournament| {
+        let entrants = entrants.remove(&tournament.id).unwrap_or_default();
+        let results = results.remove(&tournament.id).unwrap_or_default();
+        let matches = board(tournament.kind, entrants.len(), &results);
+        Full { tournament, entrants, matches }
     });
-    let matches = board(tournament.kind, entrants.len(), &stored.collect());
-    Ok(Full { tournament, entrants, matches })
+    Ok(fulls.collect())
 }
 
 async fn emit(db: &mut PgConnection, server_id: Uuid, tournament: &Tournament) -> Result<()> {

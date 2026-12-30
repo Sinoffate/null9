@@ -346,6 +346,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/tournaments", get(tournaments::list).post(tournaments::create))
+        .route("/servers/{server}/tournaments", get(tournaments::list_all))
         .route(
             "/tournaments/{tournament}",
             get(tournaments::show).patch(tournaments::update).delete(tournaments::delete),

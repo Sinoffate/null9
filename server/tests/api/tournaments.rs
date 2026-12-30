@@ -451,3 +451,56 @@ async fn a_tournament_goes_with_the_account_of_whoever_made_it(db: PgPool) {
     assert_eq!(left["entrants"][1]["user_ids"], json!([cy.id]));
     assert_eq!(left["matches"][0]["result"]["winner"], 0);
 }
+
+#[sqlx::test]
+async fn one_list_has_every_channel_that_someone_can_see(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let (ann, bob, cy, server_id, channel) = set_up(&server).await;
+    let voice = ann.voice_channel(&server_id).await;
+    let guest = json!({ "name": "A guest" });
+    let cup = json!([alone(&bob), alone(&cy), guest]);
+    let cup = text(&make(&ann, &channel, "knockout", cup).await["id"]);
+    let table = json!([alone(&cy), alone(&bob), guest]);
+    let table = text(&make(&ann, &voice, "everyone", table).await["id"]);
+    let path = format!("/servers/{server_id}/tournaments");
+    let list = async |person: &Client| person.get(&path).await.ok(200)["tournaments"].clone();
+
+    let all = list(&cy).await;
+    assert_eq!((&all[0]["id"], &all[1]["id"]), (&json!(table), &json!(cup)));
+    assert_eq!((&all[1]["played"], &all[1]["matches"]), (&json!(0), &json!(2)));
+    assert_eq!((&all[1]["is_over"], &all[1]["winners"]), (&json!(false), &json!([])));
+    assert_eq!(
+        all[1]["own_next"],
+        json!({ "number": 0, "opponent":
+        { "name": "A guest", "user_ids": [] } })
+    );
+    // Bob waits for the winner, and Ann does not play.
+    assert_eq!(list(&bob).await[1]["own_next"], Value::Null);
+    assert_eq!(list(&ann).await[1]["own_next"], Value::Null);
+
+    // Those that are over come last, with who won. In a table, that can be several.
+    for number in 0..3 {
+        enter(&ann, &table, number, Value::Null).await.ok(200);
+    }
+    enter(&ann, &cup, 0, json!(1)).await.ok(200);
+    let all = list(&bob).await;
+    assert_eq!((&all[0]["id"], &all[0]["played"]), (&json!(cup), &json!(1)));
+    let opponent = json!({ "name": null, "user_ids": [cy.id] });
+    assert_eq!(all[0]["own_next"], json!({ "number": 1, "opponent": opponent }));
+    assert_eq!((&all[1]["is_over"], &all[1]["own_next"]), (&json!(true), &Value::Null));
+    assert_eq!(all[1]["winners"].as_array().unwrap().len(), 3);
+    let first = sides(&show(&ann, &table).await, 0)[0].clone();
+    let winner = show(&ann, &table).await["entrants"][first.as_u64().unwrap() as usize].clone();
+    enter(&ann, &table, 0, first).await.ok(200);
+    enter(&ann, &cup, 1, json!(1)).await.ok(200);
+    let all = list(&bob).await;
+    assert_eq!((&all[0]["id"], &all[0]["winners"]), (&json!(table), &json!([winner])));
+    assert_eq!(all[1]["winners"], json!([{ "name": null, "user_ids": [cy.id] }]));
+
+    // One in a hidden channel does not show, and strangers see nothing.
+    let hide = json!({ "allow": [], "deny": ["view_channel"] });
+    ann.put(&format!("/channels/{voice}/overrides/members/{}", cy.id), hide).await.ok(204);
+    let all = list(&cy).await;
+    assert_eq!((all.as_array().unwrap().len(), &all[0]["id"]), (1, &json!(cup)));
+    server.admin("eve").await.get(&path).await.ok(404);
+}

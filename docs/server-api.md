@@ -937,6 +937,7 @@ see it. The server works out who meets whom, and stores only the entrants and th
 
 | Request | Body | Needs |
 | --- | --- | --- |
+| `GET /servers/{server}/tournaments` | | Membership |
 | `GET /channels/{channel}/tournaments` | | `view_channel` |
 | `POST /channels/{channel}/tournaments` | `title`, `kind`, `entrants` | `send_messages` |
 | `GET /tournaments/{tournament}` | | `view_channel` |
@@ -953,7 +954,12 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - **The order of `entrants`** counts in a knockout. If their number is not 2, 4, 8, 16 or 32, the
   first ones skip the first round. The first two can only meet in the final. An app that wants a
   draw by chance shuffles them first.
-- The list has the newest first, each with how many `entrants` it has and whether it `is_over`.
+- **The lists** are of one channel, or of every channel that the person can see. They hold up to 100:
+  first those that still go on, then the finished ones, each with the newest first. An entry says how many
+  `entrants` and `matches` there are, how many were `played`, and whether it `is_over`. `winners` has
+  the entrants who won, once it is over. In a table that is who has the most wins, then the most draws, and
+  several can share it. `own_next` is the match that the person can play now, with its `number`
+  and the `opponent`, or `null`.
   Every other answer with a body has the whole tournament, with its `entrants` and `matches`:
 
 ```json
