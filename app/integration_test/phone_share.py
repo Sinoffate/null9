@@ -36,6 +36,13 @@ def picture(name):
     (FOLDER / f"{int(time.time())}-{name}.png").write_bytes(done.stdout)
 
 
+def watch():
+    """Shows where a test hangs."""
+    while True:
+        time.sleep(25)
+        picture("now")
+
+
 def on_screen():
     """Each text on the screen, with the middle of where it stands."""
     shell("uiautomator dump /sdcard/ui.xml")
@@ -155,7 +162,8 @@ def allow():
 
 
 FOLDER.mkdir(parents=True, exist_ok=True)
-threading.Thread(target=allow, daemon=True).start()
+for work in (allow, watch):
+    threading.Thread(target=work, daemon=True).start()
 names = ["NULL9_TEST_SERVER", "NULL9_TEST_TOKEN_A", "NULL9_TEST_TOKEN_B"]
 test = subprocess.Popen(
     # The usual output holds everything back until a test has ended.

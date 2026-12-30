@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Display
 import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import com.cloudwebrtc.webrtc.utils.EglUtils
@@ -18,8 +19,10 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
+import org.webrtc.CapturerObserver
 import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoFrame
 import org.webrtc.VideoSource
 
 /**
@@ -125,6 +128,23 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
         private var isListening = false
         private var size = Point()
 
+        /** When the last picture came, or 0. Another thread sets it. */
+        @Volatile
+        private var lastPicture = 0L
+
+        /**
+         * Android sends a picture only when something on the screen changes. The first ones
+         * come before anyone may see them, so a share of a still screen would stay empty, and
+         * someone who starts watching later would wait for the next change.
+         */
+        private val repeat = object : Runnable {
+            override fun run() {
+                val isStill = SystemClock.elapsedRealtime() - lastPicture >= STILL_MS
+                if (lastPicture != 0L && isStill) helper?.forceFrame()
+                main.postDelayed(this, STILL_MS)
+            }
+        }
+
         // Both of these are told on another thread.
         private val capturer = ScreenCapturerAndroid(
             permission,
@@ -170,10 +190,21 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
             val madeHelper = checkNotNull(
                 SurfaceTextureHelper.create("null9-share", EglUtils.getRootEglBaseContext()),
             ).also { helper = it }
-            capturer.initialize(madeHelper, context, madeSource.capturerObserver)
+            val pictures = madeSource.capturerObserver
+            capturer.initialize(
+                madeHelper,
+                context,
+                object : CapturerObserver by pictures {
+                    override fun onFrameCaptured(picture: VideoFrame) {
+                        lastPicture = SystemClock.elapsedRealtime()
+                        pictures.onFrameCaptured(picture)
+                    }
+                },
+            )
             size = screenSize()
             isCapturing = true
             capturer.startCapture(size.x, size.y, 0)
+            main.postDelayed(repeat, STILL_MS)
             val track = factory.createVideoTrack(trackId, madeSource)
             // The Dart code opens it once the share may be seen.
             track.setEnabled(false)
@@ -198,6 +229,7 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
         }
 
         fun stop() {
+            main.removeCallbacks(repeat)
             if (isListening) {
                 isListening = false
                 displays.unregisterDisplayListener(onTurned)
@@ -213,5 +245,10 @@ class ScreenShare(private val context: Context, messenger: BinaryMessenger) {
             source?.dispose()
             source = null
         }
+    }
+
+    private companion object {
+        /** How long a still screen goes without a new picture. */
+        const val STILL_MS = 500L
     }
 }
