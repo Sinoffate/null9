@@ -281,6 +281,27 @@ async fn whoever_is_in_a_picture_can_undo_taking_it_off(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn undoing_it_leaves_the_other_pictures_of_the_message_alone(db: PgPool) {
+    let Group { id, channel, ann, bob, eve, server } = group(db).await;
+    let fay = server.join(&ann, &id, "fay").await;
+    let message = post_files(&bob, &channel, &["a.png", "b.png", "c.png"]).await;
+    let file = |n: usize| json!([message["files"][n]["id"]]);
+    // The first is off for good, the second is up, and the third never was.
+    for n in [0, 1] {
+        change(&ann, &message, json!({ "up": true, "file_ids": file(n) })).await.ok(200);
+    }
+    let gone = json!({ "up": false, "shows_me": true, "file_ids": file(0) });
+    change(&fay, &message, gone).await.ok(200);
+    let before = change(&ann, &message, json!({ "up": true, "file_ids": file(1) })).await.ok(200);
+
+    shows_me(&eve, &message).await.ok(200);
+    assert_eq!(wall(&bob, &id).await, [""; 0]);
+    let after = put_up(&eve, &message).await.ok(200);
+    assert_eq!(after["wall"], before["wall"]);
+    assert_eq!(wall(&bob, &id).await, ["b.png"]);
+}
+
+#[sqlx::test]
 async fn undoing_it_ends_after_a_while(db: PgPool) {
     let Group { channel, ann, bob, eve, server: _server, .. } = group(db).await;
     let message = post_files(&bob, &channel, &["a.png"]).await;

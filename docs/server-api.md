@@ -1019,9 +1019,9 @@ details is `true` on servers that have one, and missing on older ones.
   prove it. The server never tells who it was, and forgets it after 15 seconds.
 - **Staying off.** What the person who posted it took off, only they can put back. What someone took
   off with `shows_me`, nobody can put back, apart from that person themselves for 15 seconds. Then
-  it is as it was before. Otherwise the answer is `409`, or only the other pictures of the message
-  go up.
-- **`shows_me` works for 20 pictures a day.** After that the answer is `429`.
+  it is as it was before, and the other pictures of the message stay as they are. Otherwise the
+  answer is `409`, or only the other pictures of the message go up.
+- **`shows_me` works for 20 pictures, then 20 a day.** After that the answer is `429`.
 - **Telling the person who posted it.** `GET /me/wall` lists their `pictures` that someone else put
   up, each with `server_id`, `channel_id`, `message_id`, `file`, `put_by`, `put_by_name` and
   `put_at`. It starts 10 seconds after, so that a mistake can be undone. Then `wall_news` arrives

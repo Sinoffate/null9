@@ -209,7 +209,7 @@ People can put pictures from the channels of a server on its photo wall.
   it draws it, as in a channel.
 - **The person who posted it is told,** and can take it off. Nobody else can put it back then.
 - **Anyone who can see a picture can say that it shows them,** which takes it off for good. Nobody has
-  to prove it, so each person can do it for 20 pictures a day. The server keeps who it was in memory
+  to prove it, so each person can do it for 20 pictures, then 20 a day. The server keeps who it was in memory
   for 15 seconds, so that they can undo it. The server's log says that it happened, and not who it was.
 - A moderator who takes off a picture of someone else is in the server's log.
 

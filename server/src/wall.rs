@@ -238,12 +238,12 @@ pub async fn set(
     let is_poster = message.author_id == caller.user_id;
     let mut taken = Vec::new();
     let changed = if body.up {
-        let (undone, rest) = undo(&mut tx, &app.wall_undos, pictures, caller.user_id).await?;
-        if rest.is_empty() {
-            undone
+        // An undo changes nothing about the other pictures of the message.
+        if undo(&mut tx, &app.wall_undos, &pictures, caller.user_id).await? {
+            true
         } else {
             access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
-            put_up(&mut tx, &rest, caller.user_id, is_poster).await? || undone
+            put_up(&mut tx, &pictures, caller.user_id, is_poster).await?
         }
     } else {
         taken = pictures.into_iter().filter(|p| p.put_at.is_some()).collect();
@@ -311,14 +311,13 @@ async fn candidates(
 }
 
 /// Puts back those that the caller took off a moment ago because they are in them, as they were.
-/// Returns whether there were any, and the other pictures.
+/// Returns whether there were any.
 async fn undo(
     db: &mut PgConnection,
     undos: &Undos,
-    pictures: Vec<Candidate>,
+    pictures: &[Candidate],
     user_id: Uuid,
-) -> Result<(bool, Vec<Candidate>)> {
-    let mut rest = Vec::new();
+) -> Result<bool> {
     let mut undone = false;
     for picture in pictures {
         match undos.find(picture.id, user_id) {
@@ -335,10 +334,10 @@ async fn undo(
                 .await?;
                 undone = true;
             }
-            _ => rest.push(picture),
+            _ => {}
         }
     }
-    Ok((undone, rest))
+    Ok(undone)
 }
 
 /// Lets the caller undo it, and then forgets who it was.
