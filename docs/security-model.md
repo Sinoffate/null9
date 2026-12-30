@@ -23,6 +23,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
+| Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
@@ -239,10 +240,33 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Invites as links
+
+An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A
+picture code holds the same link.
+
+- **The code stands behind the `#`,** which browsers never send. So it is in no log of the server or
+  of a web proxy before it. A test opens the page in a real browser and reads all that was sent.
+- **The page loads nothing** and sends nothing. The browser allows only the one script and style that
+  belong to it. It shows a code only if it looks like one that a server made.
+- **The browser may remember the link** in its history, and share that between a person's devices. A code
+  that was used up or has ended lets nobody in.
+- **Whoever runs the server** can change the page, like everything else on it.
+- **The page opens the app** with a link of its own, `null9://voice.example.org/invite#code`. Any page or
+  program can open such a link, so the app ignores everything that is not exactly one. It then shows
+  the server's address, or in streamer mode that it is another one, and contacts nobody before the
+  person says yes.
+- **On a computer,** the system starts the app with the link, so for a moment other programs of
+  the same computer can see it in the list of running programs. A copy that runs already gets it
+  over the session's own bus on Linux. On Windows, it goes only to a window of the same program file.
+- **On Android,** another app can say that it opens these links too. Android then asks which one to use.
+- **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
+  used up or has ended, and streamer mode covers it.
+
 ## What the app contacts
 
-The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions. It asks when someone presses "Check for updates", and at most
+The app talks to the servers a person joins. The one other place that it contacts for everyone is
+GitHub, for the list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
@@ -257,6 +281,11 @@ so that strangers can't look for old ones.
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
+places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
+gets their Plex token, but only after they agreed to its exact address, and then their searches and
+requests. Opening the page alone contacts neither.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -307,13 +336,33 @@ speed and that they opened the window. The test holds only random filler, which 
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
 
+## Speech
+
+`app/packages/speech/` turns text into sound for [reading messages out
+loud](https://github.com/Sinoffate/null9/issues/611) and for typed messages in calls. Nothing
+in the app uses it yet.
+
+- **On the device.** Windows does it with its own voices, inside the app's process. On Android,
+  the app only lists and uses voices that say that they need no network. We can't check what
+  Windows or the speech service of a phone does with the text beyond that.
+- **The voice on Linux is built in.** It is Flite, C code from Carnegie Mellon University that
+  has not changed since 2022, and it runs inside the app's process. The text can come from other
+  people, and tests showed that Flite reads outside its memory on some numbers. So it only gets
+  plain letters, spaces and the signs `. , ! ? ; : ' -`, in pieces of at most 300 letters. Our
+  Rust code turns numbers and other signs into words first. With such text, memory checks found
+  nothing wrong. Flite's code for the network and sound cards is not in the app.
+- **Nothing is kept.** The text goes into no log, error or command line. Android wants a file for
+  the sound. It lies in the app's private folder, without a name from the moment that the phone
+  has it open, and is gone when the phone is done.
+- **It plays nothing.** Whoever asked gets the sound, and decides where it goes.
+
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
 could misuse, and shows no notifications of messages and no pokes. A person can also keep this
 on, for streaming with another program, or turn it off.
 
-- **Hidden:** the server's address and the host's contact, the person's own username in their
+- **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
@@ -339,10 +388,11 @@ before something runs full. Only accounts that can host see them, and they go no
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
-they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
-pick the games. Every game that the app finds starts turned off, also one installed later, and
-nobody sees anything of it until the person picks it. One switch picks all the games found so
-far, or none. A game that they add by hand counts as picked.
+they turn it on. While it is off, the app opens nothing, and looks at no programs unless the
+person turned on [settings for each game](#settings-for-each-game). Then they pick the games.
+Every game that the app finds starts turned off, also one installed later, and nobody sees
+anything of it until the person picks it. One switch picks all the games found so far, or none.
+A game that they add by hand counts as picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing
@@ -359,6 +409,28 @@ far, or none. A game that they add by hand counts as picked.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
 - The server keeps it in memory for as long as that device is connected.
+
+## Settings for each game
+
+People can give a game a talk key, a way to open the microphone and volumes of its own. Null9 uses
+them while the game runs, and the normal ones again once it ends. This has no screens yet, so
+nobody can turn it on.
+
+- **It has its own switch,** which is off on each device until the person turns it on. It does not turn
+  on showing others which game someone plays, or the other way round.
+- While it is on and a game has settings, the app compares the paths of running programs with the
+  places of just those games. It asks for nothing else of a program. While it is off, or no game has
+  settings, it does not look.
+- It tells neither the server nor anyone else. These settings stay on the device. The volumes of
+  people in them are erased with the account.
+- **A switch never opens the microphone.** If the person had to hold a key before and their voice
+  would open it now, the app mutes them first and says so. If muting fails, it does not switch.
+  After a switch outside a call, the next call starts muted, until the person unmutes themselves.
+  A restart of the app forgets that, and calls then start as the settings say. A
+  talk key that is down already counts only from the next press.
+- The switch waits while the person holds a key to talk or whisper, is deafened, or joins a call.
+- A talk key that is also a hotkey is left out, so that one press never does two things.
+- **On Wayland,** only volumes switch, because the desktop would ask about the keys each time.
 
 ## A status
 
@@ -395,6 +467,18 @@ No other company passes notifications on, so none can see them, or that there ar
   choose to show them.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+
+## Planned, not built
+
+These have a security design. Nothing of them is built yet:
+
+- [Guests](guests.md), who join one call for one evening without an account
+- [Linked servers](linked-servers.md), where two groups share a channel
+- [A spare server](spare-server.md), which holds a copy of everything the server can read
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+- [Signing in with your own login service](own-login.md), and losing the way in when removed there
+- [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
+- [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 
 ## What we do not promise
 

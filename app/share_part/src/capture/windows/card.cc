@@ -26,7 +26,7 @@ using hw_share::Failure;
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
 
-// The largest picture that every encoder for H.264 takes, whichever way it lies.
+// The largest picture that every encoder takes, whichever way it lies.
 constexpr double kLongest = 4096;
 constexpr double kMostPixels = 4096.0 * 2304;
 // How long there may be no way to capture before the share ends.
@@ -56,6 +56,17 @@ Size Fit(int width, int height, int most_lines) {
   return {even(width), even(height)};
 }
 
+hw_share::Format FormatOf(Null9Format format) {
+  switch (format) {
+    case kH265:
+      return hw_share::Format::kH265;
+    case kAv1:
+      return hw_share::Format::kAv1;
+    default:
+      return hw_share::Format::kH264;
+  }
+}
+
 std::unique_ptr<Encoder> Open(Null9Encoder which, ID3D11Device* device,
                               const hw_share::Wanted& wanted, int preset) {
   Failure failure = {};
@@ -65,7 +76,9 @@ std::unique_ptr<Encoder> Open(Null9Encoder which, ID3D11Device* device,
   }
   auto encoder = hw_share::OpenMediaFoundation(device, wanted, &failure);
 #ifdef NULL9_TEST_ENCODER
-  if (!encoder) encoder = hw_share::OpenOnProcessor(device, wanted);
+  if (!encoder && wanted.format == hw_share::Format::kH264) {
+    encoder = hw_share::OpenOnProcessor(device, wanted);
+  }
 #endif
   return encoder;
 }
@@ -187,6 +200,9 @@ struct Null9Capture {
         picture.time = frame.time_us;
         picture.data = frame.data.data();
         picture.length = frame.data.size();
+        picture.format = format_;
+        picture.encoded_width = encoded_.width;
+        picture.encoded_height = encoded_.height;
         take(context, &picture);
         patience = {};
       }
@@ -200,14 +216,19 @@ struct Null9Capture {
   void Failed() {
     encoder_.reset();
     to_nv12_.reset();
-    is_on_card_ = ++failures_ < kMostFailures;
+    if (++failures_ == kMostFailures && format_ != kH264) {
+      is_only_h264_ = true;
+      failures_ = 0;
+    }
+    is_on_card_ = failures_ < kMostFailures;
   }
 
   // Makes sure that there is an encoder for this. False if none works.
   bool Prepare(const Null9Wanted& wanted) {
     const Size size = Fit(size_.width, size_.height, wanted.height);
+    const Null9Format format = is_only_h264_ ? kH264 : wanted.format;
     const auto now = Clock::now();
-    if (encoder_ && size == encoded_ && wanted.frame_rate == frame_rate_) {
+    if (encoder_ && size == encoded_ && wanted.frame_rate == frame_rate_ && format == format_) {
       const double change = static_cast<double>(wanted.kbps) / kbps_;
       // The estimate of the connection moves a little all the time.
       if (change > 0.95 && change < 1.05) return true;
@@ -223,11 +244,22 @@ struct Null9Capture {
     frame_rate_ = wanted.frame_rate;
     kbps_ = wanted.kbps;
     opened_ = now;
+    if (Find(format)) return true;
+    if (format == kH264) return false;
+    // It would only look again for every change of the size.
+    is_only_h264_ = true;
+    return Find(kH264);
+  }
+
+  // Opens an encoder that makes this. False if there is none.
+  bool Find(Null9Format format) {
+    format_ = format;
     // NVENC comes first, unless the person chose otherwise.
     const Null9Encoder first = source_.encoder == kOtherCard ? kOtherCard : kNvenc;
     const Null9Encoder second = first == kNvenc ? kOtherCard : kNvenc;
     for (const Null9Encoder which : {first, second}) {
-      encoder_ = Open(which, device_.Get(), {size.width, size.height, frame_rate_, kbps_},
+      encoder_ = Open(which, device_.Get(),
+                      {encoded_.width, encoded_.height, frame_rate_, kbps_, FormatOf(format)},
                       source_.preset);
       if (encoder_) {
         which_ = which;
@@ -256,6 +288,9 @@ struct Null9Capture {
   std::unique_ptr<hw_share::ToNv12> to_nv12_;
   std::unique_ptr<Encoder> encoder_;
   Null9Encoder which_ = kProcessor;
+  Null9Format format_ = kH264;
+  // Once this is set, it makes nothing newer.
+  bool is_only_h264_ = false;
   Size encoded_ = {};
   int frame_rate_ = 0;
   int kbps_ = 0;
@@ -284,7 +319,7 @@ Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, 
 
 void null9_capture_close(Null9Capture* capture) { delete capture; }
 
-bool null9_encoder_works(Null9Encoder encoder) {
+bool null9_encoder_works(Null9Encoder encoder, Null9Format format) {
   try {
     // Media Foundation needs it, and only a capture sets it up otherwise.
     CO_MTA_USAGE_COOKIE cookie;
@@ -302,7 +337,10 @@ bool null9_encoder_works(Null9Encoder encoder) {
         continue;
       }
       threads->SetMultithreadProtected(TRUE);
-      if (Open(encoder, device.Get(), {1920, 1080, 60, 8000}, hw_share::kBestPreset)) return true;
+      if (Open(encoder, device.Get(), {1920, 1080, 60, 8000, FormatOf(format)},
+               hw_share::kBestPreset)) {
+        return true;
+      }
     }
   } catch (...) {
     // A driver that can't even be asked is of no use.

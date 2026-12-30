@@ -58,6 +58,17 @@ bool FlutterWindow::OnCreate() {
           tray_.Set(std::get<bool>(about.at(EncodableValue("minimizes"))),
                     std::get<bool>(about.at(EncodableValue("closes"))));
           result->Success();
+        } else if (call.method_name() == "setTrayCamera") {
+          if (std::get<bool>(*call.arguments())) {
+            tray_.SetCamera([this] {
+              if (window_channel_) {
+                window_channel_->InvokeMethod("stopCamera", nullptr);
+              }
+            });
+          } else {
+            tray_.SetCamera(nullptr);
+          }
+          result->Success();
         } else if (call.method_name() == "traySupport") {
           result->Success(EncodableValue(EncodableMap{
               {EncodableValue("canClose"), EncodableValue(true)},
@@ -84,6 +95,7 @@ bool FlutterWindow::OnCreate() {
           result->NotImplemented();
         }
       });
+  links_.Start(flutter_controller_->engine()->messenger());
   stream_windows_ = std::make_unique<StreamWindows>(
       flutter_controller_->engine(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -102,6 +114,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   tray_.Stop();
+  links_.Stop();
   stream_windows_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
@@ -117,6 +130,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   memory_.OnMessage(hwnd, message, wparam);
   if (std::optional<LRESULT> result = edge_.OnMessage(hwnd, message, wparam)) {
+    return *result;
+  }
+  if (std::optional<LRESULT> result = links_.OnMessage(message, lparam)) {
+    tray_.Open();
     return *result;
   }
   if (std::optional<LRESULT> result = tray_.OnMessage(message, wparam, lparam)) {

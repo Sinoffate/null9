@@ -132,8 +132,9 @@ log, and "Threads".
 
 - A voice channel holds only such messages and the replies to them. Anything else is
   refused, as now.
-- The message about a new stream does not make a channel unread, and tells nobody. Mentions
-  in the chat do, as in every thread.
+- The message about a new stream does not make a channel unread, and tells nobody but
+  [people who asked for it](server-api.md#following-someones-streams), if the streamer allows
+  that. Mentions in the chat do, as in every thread.
 - The chat stays when the stream ends, like any other message. If the channel is deleted, it
   is gone with it.
 - Someone who was taken out of a stream by the person who streams can still read and write

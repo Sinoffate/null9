@@ -30,13 +30,16 @@ class LockAwareWatcher implements HoldWatcher {
   Stream<void> get lost => _inner.lost;
 
   @override
-  Future<StartResult> start(HoldTrigger trigger) async {
+  Future<StartResult> start(
+    HoldTrigger trigger, {
+    bool afterRelease = false,
+  }) async {
     // Counted before any wait, so that a later stop() or start() always wins.
     final turn = ++_turn;
     const overtaken = CannotWatch(CannotWatchReason.stopped);
     await _inner.stop();
     if (turn != _turn || !await _lock.start()) return overtaken;
-    return _inner.start(trigger);
+    return _inner.start(trigger, afterRelease: afterRelease);
   }
 
   void _update() => _state.set(_inner.isHeld && !_lock.isLocked);
