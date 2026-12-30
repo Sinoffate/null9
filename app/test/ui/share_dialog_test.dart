@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/share_check/share_advice.dart';
+import 'package:null9/share_check/share_picks.dart';
 import 'package:null9/share_check/upload_check.dart';
 import 'package:null9/ui/share_dialog.dart';
 
@@ -46,6 +48,7 @@ void main() {
     SendTest? sendTest,
     bool? startsWithSound,
     EncoderChoice? startsWithEncoder,
+    SharePicks startsWithPicks = const SharePicks(),
     bool? maySpeak,
     bool maySendSound = true,
     bool offersStream = false,
@@ -68,6 +71,7 @@ void main() {
                 limits: limits,
                 startsWithSound: startsWithSound,
                 startsWithEncoder: startsWithEncoder,
+                startsWithPicks: startsWithPicks,
                 maySpeak: maySpeak,
                 maySendSound: maySendSound,
                 offersStream: offersStream,
@@ -215,6 +219,88 @@ void main() {
       (choice?.width, choice?.height, choice?.frameRate),
       (2560, 1080, 60),
     );
+  });
+
+  group('last time', () {
+    testWidgets('what they picked is there again', (tester) async {
+      const picks = SharePicks(
+        aim: ShareAim.detail,
+        size: (width: 3440, height: 1440),
+        frameRate: 90,
+      );
+      await open(tester, startsWithPicks: picks);
+      expect(find.text('3440 × 1440'), findsOneWidget);
+      expect(find.text('90'), findsOneWidget);
+      expect(find.text('Use recommended'), findsOneWidget);
+      await share(tester);
+      expect(
+        (choice?.width, choice?.height, choice?.frameRate),
+        (3440, 1440, 90),
+      );
+      expect(choice?.picks, picks);
+    });
+
+    testWidgets('what they typed is there again', (tester) async {
+      const picks = SharePicks(
+        size: (width: null, height: 1234),
+        frameRate: 75,
+      );
+      await open(tester, startsWithPicks: picks);
+      expect(find.widgetWithText(TextField, '1234'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '75'), findsOneWidget);
+      await share(tester);
+      expect(
+        (choice?.width, choice?.height, choice?.frameRate),
+        (null, 1234, 75),
+      );
+      expect(choice?.picks, picks);
+    });
+
+    testWidgets('full size is there again', (tester) async {
+      const picks = SharePicks(size: fullSize);
+      await open(tester, startsWithPicks: picks);
+      expect(find.text('Full size'), findsOneWidget);
+      await share(tester);
+      expect(choice?.height, isNull);
+      expect(choice?.picks, picks);
+    });
+
+    testWidgets('the advice stays the advice, whatever it was', (tester) async {
+      await open(tester);
+      await share(tester);
+      expect(choice?.height, 1080);
+      expect(choice?.picks, const SharePicks());
+    });
+
+    testWidgets('a size that is not in the list any more is typed in', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        startsWithPicks: const SharePicks(size: (width: 1000, height: 700)),
+      );
+      expect(find.widgetWithText(TextField, '700'), findsOneWidget);
+    });
+
+    testWidgets('what this server does not allow waits for another one', (
+      tester,
+    ) async {
+      const picks = SharePicks(
+        size: (width: 2560, height: 1440),
+        frameRate: 144,
+      );
+      await open(
+        tester,
+        startsWithPicks: picks,
+        limits: const ShareLimits(maxHeight: 1080, maxFrameRate: 60),
+      );
+      expect(find.text('Recommended (1080 lines)'), findsOneWidget);
+      expect(find.text('Recommended (30)'), findsOneWidget);
+      expect(find.text('Use recommended'), findsNothing);
+      await share(tester);
+      expect((choice?.height, choice?.frameRate), (1080, 30));
+      expect(choice?.picks, picks);
+    });
   });
 
   testWidgets('checks again only when asked', (tester) async {
@@ -426,6 +512,8 @@ void main() {
     expect(choice?.source, ShareSource.obs);
     // Without a check of the upload, there is nothing to advise.
     expect(choice?.maxKbps, isNull);
+    // So what was picked for a share of their own stays.
+    expect(choice?.picks, isNull);
   });
 
   testWidgets('offers no stream where OBS can not send one', (tester) async {
