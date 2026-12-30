@@ -133,7 +133,8 @@ built yet.** The order among everything else is on
 
 ## What needs an answer first
 
-`security-engineer` designs own login, the AI and hosting an evening before they are built
-([#645](https://github.com/Sinoffate/null9/issues/645)), and checks the feeds with the choice for link previews.
+`security-engineer` wrote a security design for [own login](../own-login.md), [the AI](../own-ai.md) and
+[hosting an evening](../host-an-evening.md) ([#645](https://github.com/Sinoffate/null9/issues/645)). Where they say
+something else than this page, they count. The same role checks the feeds with the choice for link previews.
 
 **Nothing was tried yet.** Facts about other products come from the pages linked here, read on 30 December 2026.

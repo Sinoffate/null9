@@ -126,10 +126,33 @@ void main() {
     end();
   });
 
+  testWidgets('turns all games on or off at once', (tester) async {
+    games
+      ..setAllPicked(arePicked: false)
+      ..isOn = true;
+    computer.programs = {5: '/games/hills/hills'};
+    await pass(tester, 1);
+    expect((games.pickedCount, told.length), (0, 0));
+
+    games.setAllPicked(arePicked: true);
+    expect(games.pickedCount, 2);
+    expect(names(), ['Hollow Hills']);
+
+    // A game that is not on this computer now is turned off with the others.
+    const gone = Game.inFolder('Gone Game', '/games/gone');
+    games.setPicked(gone, isPicked: true);
+    games.setAllPicked(arePicked: false);
+    expect((games.pickedCount, names().last), (0, null));
+    expect(games.isPicked(gone), isFalse);
+    expect(computer.door.say, isNull);
+    end();
+  });
+
   testWidgets('a game that is found later is off too', (tester) async {
     const later = Game.inFolder('Later Game', '/games/later');
     games.isOn = true;
     await pass(tester, 1);
+    games.setAllPicked(arePicked: true);
     computer
       ..installed = [...computer.installed, later]
       ..programs = {5: '/games/later/later'};
