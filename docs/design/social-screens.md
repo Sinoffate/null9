@@ -2,8 +2,8 @@
 
 **Status:** Proposals for release 0.5.0
 ([#472](https://github.com/Sinoffate/null9/issues/472)). The project owner has not seen them
-yet. The parts come one after the other. Direct
-messages and link previews are still missing.
+yet. [Direct messages](#direct-messages) and [link previews](#link-previews) can still change,
+because their security design is not done.
 
 The rules from [main screens](main-screens.md) and
 [encryption status](verify-screens.md) hold here too. Until 0.4.0 is out, all of this is
@@ -473,3 +473,170 @@ For [#474](https://github.com/Sinoffate/null9/issues/474).
 | --- | --- |
 | The phone | Whether Android can share a single app, and why a share ended |
 | The call | The same as for a share from a computer: viewers, limits, "Take out" |
+
+## Direct messages
+
+For [#483](https://github.com/Sinoffate/null9/issues/483) and
+[#484](https://github.com/Sinoffate/null9/issues/484). How messages are encrypted, stored and
+sent is decided in [#470](https://github.com/Sinoffate/null9/issues/470). Where these screens
+assume something about it, [the end of this part](#what-waits-for-the-security-design) says so.
+
+### Finding a conversation
+
+![A conversation of two, with the conversations above the channels](desktop-direct.png)
+
+- **"Direct messages"** stands above the channels, in every server tab of the same address. It
+  has those with something unread and the three used last. "All conversations" has the rest,
+  with a search. The heading can be folded, and then shows the number of unread messages.
+- **Unread** is a number for every message, not only for mentions.
+- A conversation can stand [beside a channel](main-screens.md#two-channels-side-by-side).
+
+### Starting one
+
+![Choosing two people for a group](desktop-direct-new.png)
+
+- "Message" in someone's profile and in their menu opens the conversation with them. The plus
+  beside the heading opens this window.
+- One person makes a conversation of two, and there is only one with each person. More make a
+  group of up to 10, the person themselves included. The button says which it will be.
+- The list has only people who share a server with this person. It does not say who can't be
+  written to, because that would tell something about them.
+- Nothing is sent before the first message, so nobody sees an empty conversation.
+
+### Writing
+
+- It is the chat of a channel, with formatted text, reactions, replies to a message, files and
+  voice messages. Threads and polls are not there.
+- **"Private"** beside the name opens what stands at the start of every conversation: who can
+  read it, and what the server knows. It is not "Encrypted" with a tick for people, because
+  nobody has compared anything yet.
+- **A new device** of someone is a line in the conversation, with "Look closer", which opens the
+  same window as [in a call](verify-screens.md). Warnings about a verified person are in coral
+  and stand above the message box until the person has looked.
+- **A message** that waits for the connection says "Waiting". One that failed says "Not sent",
+  with "Try again" and "Delete". One that was refused has only "Delete".
+- **One that can't be read** says "This message can't be opened on this device". It never shows
+  letters without meaning.
+- **Search** in the top bar has a part "On this device" for conversations. The words are not
+  sent to the server, and the page says so.
+
+### A group
+
+![A group with the list of its people and devices](desktop-direct-group.png)
+
+- **"Details"** lists everyone, with their devices and whether they are verified.
+- **Anyone** in the group can add someone and rename it. A line says who did it. Whoever is added
+  reads only what comes after that.
+- **Leaving** asks first. The messages on this device then go too, unless the person chooses to
+  keep them. The others see "Orrin left".
+- "Empty it on this device" says that the others keep theirs.
+
+### Who may write
+
+![A request, someone who is blocked, and someone who can't be written to](desktop-direct-states.png)
+
+![Choosing who may write, blocking, a group, and a locked phone, on Android](android-direct-more.png)
+
+"Who may write to you" is a page in the settings, and "Block" is in the menu of every person.
+
+| Choice | What happens with someone new |
+| --- | --- |
+| People I accept. Chosen at first | Their first message waits under "Requests". It makes no sound and never rings |
+| Everyone who shares a server with me | It arrives like any other |
+| Nobody new | They read "You can't write to Ann now" |
+
+- **A request** shows the name, the username, the servers both are on, and the text. Files,
+  pictures and links in it stay closed. "Accept", "Delete" and "Block" are the only buttons, and
+  the other person learns of none of them. Someone can send one message until it is accepted.
+- **Being added to a group** by someone new is a request too.
+- **Blocking** says what it does before it happens. There is one list, for messages, calls and
+  pokes. It can be undone in the conversation and in the settings.
+- **The one who is blocked** reads the same words as someone who wrote to a person who wants
+  nobody new. So the app never tells anyone that they were blocked.
+- **In a group** that both are in, messages of someone blocked are folded to "A message from
+  someone you blocked", with "Show".
+
+### Calls
+
+![Someone calls while this person is in a channel](desktop-direct-ring.png)
+
+- The conversation has a button for a call and one for a call with a camera. The second one
+  opens [the window with the own picture](#turning-it-on) first.
+- **It rings** for 45 seconds on every device, and stops everywhere when one answers. The window
+  stands above everything but takes no focus, so that a key meant for a game does not answer.
+  Sounds and volume are with the other sounds in the settings.
+- **Answering** joins with the microphone as in any call, and the window says so. "Answer muted"
+  is there on a phone, and in the menu of the button on a computer. It never turns on a camera.
+- **In another call** it says "You leave Workshop if you answer". During a share, answering asks
+  as [a move does](main-screens.md#joining-a-voice-channel).
+- **"Not now"** stops the ringing on all devices of this person. The caller sees "No answer",
+  the same as when nobody was there.
+- **The call itself** looks like one in a voice channel, with the name of the conversation in
+  its place. Everyone in it can share a screen and use a camera.
+- **In a group,** the call goes on while someone is in it, and the conversation shows "Call
+  running, 3 people" with "Join". It rings once for each person.
+- **Afterwards** a line says who called and how long. A missed one has "Call back".
+- With "Do not disturb", nothing rings, and a missed call is a line in the conversation.
+
+### On Android
+
+![Conversations above the channels, a conversation, a call and a request](android-direct.png)
+
+- A call fills the screen, also on a locked phone if Android allows it. Its buttons are as large
+  as a thumb and stand apart.
+- **A locked phone** shows no names and no text, unless the person turned on "Show names and text
+  on the lock screen". That holds for calls too.
+- The page for a conversation has no preview of its text in the list of recent apps.
+
+### What direct messages need
+
+| From | What |
+| --- | --- |
+| The server | The conversations of a person, with people, unread messages and the time of the last one |
+| | Who may write, the list of blocked people, and one refusal for all reasons |
+| | Requests, apart from conversations |
+| | Ringing, and that it was answered or declined on another device |
+| The app | Text, files and voice messages, opened on the device, with one state for each message |
+| | The devices of each person, new ones, and what is verified |
+| | Search in what is stored on the device |
+
+### What waits for the security design
+
+- What a new device shows of older messages. These screens assume nothing, with the line "Older
+  messages are on your other devices".
+- Whether "People I accept" can be the first choice, and whether the text of a request can show
+  before someone accepts.
+- Who may take someone out of a group. These screens have no button for it.
+- Reporting a private message ([#171](https://github.com/Sinoffate/null9/issues/171)).
+- Whether deleting a message can erase it on the devices of others, and what the app may promise.
+- What the server can say when it refuses, so that it doesn't give a block away.
+
+## Link previews
+
+For [#480](https://github.com/Sinoffate/null9/issues/480). Who fetches them, and whether they
+start turned on, is decided in [#471](https://github.com/Sinoffate/null9/issues/471).
+
+![A link with a title, a text and a picture, and one without a picture](desktop-link-preview.png)
+
+- **The card** stands below the message, with the site, the title, up to three lines of text and
+  a picture of at most 420 by 240. The site comes first, because the rest is what a stranger
+  wrote. It is plain text, with nothing to press but the card.
+- **The link** itself stays as it was typed. The card opens it with the same question as the link.
+- **At most three** cards for each message. Several links to one page are one card.
+- **The author** can remove a card, with the cross on it. It is gone for everyone and does not come
+  back when the message is edited. Whoever may delete the message can do it too.
+- **While it loads** nothing shows, so that a card never pushes away what someone reads. It
+  appears when it is complete, and the list keeps its place.
+- **If there is none,** the link stays alone, without an error.
+- **Turning them off** is in the settings for the look, with a sentence on who learns what. The
+  host's switch is in the settings of the server.
+- With "Load pictures by themselves" turned off, the picture waits for a press here too.
+- A screen reader reads "Preview from maps.example: Snow peaks, a map for 24 players", once.
+- In direct messages there are none, unless #471 finds a safe way.
+- On Android the card is as wide as the messages.
+
+| From | What |
+| --- | --- |
+| The server or the app, as #471 decides | Site, title, text and picture of a link, already checked |
+| | That a card was removed |
+| | Whether the host allows previews |
