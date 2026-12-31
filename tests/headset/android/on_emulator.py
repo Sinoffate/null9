@@ -24,8 +24,9 @@ def shell(command):
     return adb("shell", command)
 
 
-def tap(text):
-    for _ in range(10):
+def tap(text, tries=10):
+    page = xml.Element("none")
+    for _ in range(tries):
         shell("uiautomator dump /sdcard/window.xml")
         try:
             page = xml.fromstring(shell("cat /sdcard/window.xml"))
@@ -38,6 +39,7 @@ def tap(text):
                 shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
                 return
         time.sleep(1)
+    print([node.get("text") for node in page.iter("node") if node.get("text")])
     sys.exit(f'There is no "{text}" on the screen')
 
 

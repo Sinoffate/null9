@@ -23,7 +23,6 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.KeyEvent;
-import java.util.List;
 
 /**
  * Behaves like a call: it holds the microphone, plays silence, and stays with the screen off.
@@ -40,6 +39,7 @@ public final class TrialService extends Service {
     private MediaSession session;
     private ToneGenerator tones;
     private PowerManager.WakeLock awake;
+    private volatile AudioRecord recorder;
     private volatile boolean isOn;
     private boolean asPhone;
     private boolean isOpen = true;
@@ -173,9 +173,11 @@ public final class TrialService extends Service {
 
     /** Android silences apps that it doesn't let record in the background. */
     private boolean isSilenced() {
+        AudioRecord recorder = this.recorder;
         if (Build.VERSION.SDK_INT < 29) return false;
-        List<AudioRecordingConfiguration> all = audio.getActiveRecordingConfigurations();
-        return all.isEmpty() || all.get(0).isClientSilenced();
+        AudioRecordingConfiguration now =
+            recorder == null ? null : recorder.getActiveRecordingConfiguration();
+        return now == null || now.isClientSilenced();
     }
 
     @SuppressWarnings("MissingPermission")
@@ -191,9 +193,11 @@ public final class TrialService extends Service {
             Report.add("no microphone, " + error);
             return;
         }
+        this.recorder = recorder;
         // Read over and over into the same place, and never looked at.
         byte[] sound = new byte[RATE / 50 * 2];
         while (isOn && recorder.read(sound, 0, sound.length) > 0) {}
+        this.recorder = null;
         recorder.release();
     }
 
