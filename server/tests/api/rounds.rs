@@ -1,4 +1,5 @@
-//! Ready checks and wheels over real connections. How they end is tested in `src/rounds.rs`.
+//! Rounds over real connections. How they end is tested in `src/rounds.rs`, and the rules of pick
+//! and ban in `src/pick_ban.rs`.
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -254,4 +255,88 @@ async fn everyone_sees_the_same_wheel(db: PgPool) {
     let told = &s.cats.wait_for("round_changed").await["round"];
     assert_eq!(told["taken_out"], json!([started["entries"][chosen]]));
     assert_eq!((told["entries"].as_array().unwrap().len(), &told["spins"]), (2, &json!(2)));
+}
+
+/// Bob and Cat are in a team each. One ban, one pick, and the last one.
+fn two_teams(first: &Client, second: &Client) -> Value {
+    let team = |person: &Client| json!({ "people": [person.id], "decides": person.id });
+    json!({
+        "names": ["Harbor", "Mall", "Works"],
+        "teams": [team(first), team(second)],
+        "order": [{ "what": "ban", "team": "begins" }, { "what": "pick", "team": "follows" }],
+        "has_last": true,
+        "step_seconds": 30,
+    })
+}
+
+#[sqlx::test]
+async fn two_teams_pick_and_ban(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let start = s.path("/pick-and-ban");
+    let game = two_teams(&s.bob, &s.cat);
+    s.ann.post(&start, game.clone()).await.ok(409);
+    s.bob.post(&start, two_teams(&s.bob, &s.ann)).await.ok(409);
+    let mut short = game.clone();
+    short["names"] = json!(["Harbor"]);
+    s.bob.post(&start, short).await.ok(400);
+
+    let round = s.bob.post(&start, game).await.ok(201);
+    assert_eq!((&round["kind"], &round["current"]), (&json!("pick_and_ban"), &json!(0)));
+    assert_eq!(round["text"], "bob started pick and ban. Update Null9 to play.");
+    assert_eq!(round["seconds_left"], 30);
+    let (first, other) = match round["steps"][0]["team"].as_u64() {
+        Some(0) => (&s.bob, &s.cat),
+        _ => (&s.cat, &s.bob),
+    };
+    let path = |what: &str| s.path(&format!("s/{}/{what}", text(&round["id"])));
+    let choice = |step: usize, name: usize| json!({ "step": step, "name": name });
+    first.put(&path("choice"), choice(0, 1)).await.ok(409);
+    while other.get(&s.path("")).await.ok(200)["starts_in"] != 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    // "0 seconds" is there up to one second early.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+    first.put(&path("look"), choice(0, 1)).await.ok(204);
+    assert_eq!(first.get(&s.path("")).await.ok(200)["looks_at"], 1);
+    assert_eq!(other.get(&s.path("")).await.ok(200)["looks_at"], Value::Null);
+    other.put(&path("choice"), choice(0, 1)).await.ok(409);
+    s.ann.put(&path("choice"), choice(0, 1)).await.ok(409);
+    other.put(&path("decider"), Value::Null).await.ok(409);
+    first.put(&path("choice"), choice(0, 1)).await.ok(204);
+    other.put(&path("choice"), choice(1, 1)).await.ok(409);
+    other.put(&path("choice"), choice(1, 2)).await.ok(204);
+
+    for (phone, person) in [(&mut s.bobs, &s.bob), (&mut s.cats, &s.cat)] {
+        let mut last = Value::Null;
+        while last["round"]["ended"].is_null() {
+            last = phone.wait_for("round_changed").await;
+            // Nobody hears what the other team looks at.
+            assert!(person.id == first.id || last["round"]["looks_at"].is_null(), "{last}");
+        }
+        let last = &last["round"];
+        assert_eq!((&last["ended"], &last["last"]), (&json!("done"), &json!(0)));
+        assert_eq!(last["steps"][0]["by"], first.id);
+        assert_eq!((&last["steps"][1]["name"], &last["current"]), (&json!(2), &Value::Null));
+    }
+    // The next thing can start at once.
+    s.ask(&s.cat).await;
+}
+
+#[sqlx::test]
+async fn pick_and_ban_takes_the_permission_to_write(db: PgPool) {
+    let s = Scene::start(db).await;
+    let quiet = format!("/channels/{}/overrides/members/{}", s.channel, s.cat.id);
+    let start = s.path("/pick-and-ban");
+    s.ann.put(&quiet, json!({ "deny": ["send_messages"] })).await.ok(204);
+    s.cat.post(&start, two_teams(&s.bob, &s.cat)).await.ok(403);
+    // Someone who can't press anything decides for nobody.
+    s.bob.post(&start, two_teams(&s.bob, &s.cat)).await.ok(409);
+    s.ann.put(&quiet, json!({})).await.ok(204);
+    let round = s.bob.post(&start, two_teams(&s.bob, &s.cat)).await.ok(201);
+    s.ann.put(&quiet, json!({ "deny": ["send_messages"] })).await.ok(204);
+    let choice = s.path(&format!("s/{}/choice", text(&round["id"])));
+    s.cat.put(&choice, json!({ "step": 0, "name": 0 })).await.ok(403);
+    // Watching is fine.
+    assert_eq!(s.cat.get(&s.path("")).await.ok(200)["id"], round["id"]);
 }

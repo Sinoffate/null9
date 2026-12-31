@@ -13,18 +13,20 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::{
-    App, access,
+    App,
+    access::{self, Access},
     auth::Caller,
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
+    pick_ban::{self, PickBan},
     wheel::{self, NewEntry, ShownWheel, Wheel},
 };
 
 type State = axum::extract::State<App>;
 
 /// The kinds that this server knows, for apps that know more of them.
-pub const KINDS: &[&str] = &["ready_check", "wheel"];
+pub const KINDS: &[&str] = &["ready_check", "wheel", "pick_and_ban"];
 
 const READY_CHECK: Duration = Duration::from_secs(2 * 60);
 /// Everything else goes away after this long without a move.
@@ -58,6 +60,7 @@ enum Kind {
         people: BTreeMap<Uuid, bool>,
     },
     Wheel(Wheel),
+    PickAndBan(PickBan),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -65,6 +68,8 @@ enum Kind {
 enum Ended {
     EveryoneReady,
     TimeUp,
+    /// All of pick and ban is settled.
+    Done,
     /// By someone, or because too few people were left.
     Stopped,
 }
@@ -90,6 +95,7 @@ pub struct Shown {
 enum ShownKind {
     ReadyCheck { people: Vec<Answer> },
     Wheel(ShownWheel),
+    PickAndBan(pick_ban::Shown),
 }
 
 #[derive(Debug, Serialize)]
@@ -139,8 +145,21 @@ impl Round {
         }
     }
 
+    fn pick_ban(user_id: Uuid, name: &str, game: PickBan, now: Instant) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            started_by: user_id,
+            text: format!("{name} started pick and ban. Update Null9 to play."),
+            // Each step has a time of its own, which the game keeps.
+            ends_at: now,
+            ended: None,
+            ended_by: None,
+            kind: Kind::PickAndBan(game),
+        }
+    }
+
     /// Everyone in a call may see all of a ready check and a wheel. Kinds with secrets leave them out here.
-    fn seen_by(&self, _user_id: Uuid, now: Instant) -> Shown {
+    fn seen_by(&self, user_id: Uuid, now: Instant) -> Shown {
         let kind = match &self.kind {
             Kind::ReadyCheck { people } => ShownKind::ReadyCheck {
                 people: people
@@ -149,23 +168,29 @@ impl Round {
                     .collect(),
             },
             Kind::Wheel(wheel) => ShownKind::Wheel(wheel.show(now)),
+            Kind::PickAndBan(game) => ShownKind::PickAndBan(game.seen_by(user_id, now)),
+        };
+        let seconds_left = match &self.kind {
+            Kind::PickAndBan(game) => game.seconds_left(now),
+            _ => self.ends_at.saturating_duration_since(now).as_secs(),
         };
         Shown {
             id: self.id,
             started_by: self.started_by,
             text: self.text.clone(),
-            seconds_left: self.ends_at.saturating_duration_since(now).as_secs(),
+            seconds_left,
             ended: self.ended,
             ended_by: self.ended_by,
             kind,
         }
     }
 
-    /// Adds whoever came and takes out whoever left. Answers whether that changed anything.
-    fn follow(&mut self, here: &HashSet<Uuid>) -> bool {
+    /// Notices who came, who left and what time it is. Answers whether that changed anything.
+    fn follow(&mut self, here: &HashSet<Uuid>, now: Instant) -> bool {
         let people = match &mut self.kind {
             Kind::ReadyCheck { people } => people,
             Kind::Wheel(_) => return false,
+            Kind::PickAndBan(game) => return game.follow(here, now),
         };
         let before = people.len();
         people.retain(|person, _| here.contains(person));
@@ -202,6 +227,7 @@ impl Round {
             Kind::ReadyCheck { people } if people.values().all(|ready| *ready) => {
                 Some(Ended::EveryoneReady)
             }
+            Kind::PickAndBan(game) => game.is_done().then_some(Ended::Done),
             _ => (now >= self.ends_at).then_some(Ended::TimeUp),
         }
     }
@@ -277,7 +303,7 @@ impl Rounds {
             if here.is_empty() {
                 round.ended = Some(Ended::Stopped);
             }
-            Ok(round.follow(here))
+            Ok(round.follow(here, now))
         });
     }
 
@@ -312,10 +338,16 @@ fn require_in_call(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
 }
 
 /// Fails unless the caller sees the channel and this device is in its call.
-async fn enter(app: &App, caller: &Caller, channel_id: Uuid) -> Result<()> {
+async fn enter(app: &App, caller: &Caller, channel_id: Uuid) -> Result<Access> {
     let mut db = app.db.acquire().await?;
-    access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    require_in_call(app, caller, channel_id)
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    require_in_call(app, caller, channel_id)?;
+    Ok(access)
+}
+
+async fn name_of(app: &App, caller: &Caller) -> Result<String> {
+    let name = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1");
+    Ok(name.bind(caller.user_id).fetch_one(&app.db).await?)
 }
 
 /// `null` if there is none. For apps that just joined or lost their connection.
@@ -336,10 +368,7 @@ pub async fn start_ready_check(
 ) -> Result<(StatusCode, Json<Shown>)> {
     enter(&app, &caller, channel_id).await?;
     app.limits.round(caller.user_id)?;
-    let name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
-        .bind(caller.user_id)
-        .fetch_one(&app.db)
-        .await?;
+    let name = name_of(&app, &caller).await?;
     // Again, because they may have left meanwhile.
     require_in_call(&app, &caller, channel_id)?;
     let people = app.keys.accounts_in(channel_id);
@@ -433,6 +462,96 @@ pub async fn spin(
             access.require_in(channel_id, Permissions::MOVE_MEMBERS)?;
         }
         round.spin(take_out, now)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tosses the coin at once.
+pub async fn start_pick_ban(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(new): Json<pick_ban::New>,
+) -> Result<(StatusCode, Json<Shown>)> {
+    let access = enter(&app, &caller, channel_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    app.limits.round(caller.user_id)?;
+    let mut db = app.db.acquire().await?;
+    for person in new.deciders() {
+        let access = access::for_channel(&mut db, channel_id, person).await;
+        match access.and_then(|access| access.require_in(channel_id, Permissions::SEND_MESSAGES)) {
+            Err(Error::NotFound | Error::Forbidden(_)) => {
+                return Err(Error::Conflict("Whoever decides must be allowed to write here."));
+            }
+            result => result?,
+        }
+    }
+    drop(db);
+    let name = name_of(&app, &caller).await?;
+    // Again, because they may have left meanwhile.
+    require_in_call(&app, &caller, channel_id)?;
+    let now = Instant::now();
+    let here = app.keys.accounts_in(channel_id);
+    let game = PickBan::start(new, &here, pick_ban::toss_coin(), now)?;
+    let round = Round::pick_ban(caller.user_id, &name, game, now);
+    let shown = round.seen_by(caller.user_id, now);
+    app.rounds.start(channel_id, round)?;
+    Ok((StatusCode::CREATED, Json(shown)))
+}
+
+/// A name, by its place in the list, for the step that the person had in front of them.
+#[derive(Deserialize)]
+pub struct Choice<Name> {
+    step: usize,
+    name: Name,
+}
+
+/// Shows the own team what someone is about to choose.
+pub async fn look(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+    Json(Choice { step, name }): Json<Choice<Option<usize>>>,
+) -> Result<StatusCode> {
+    app.limits.round_look(caller.user_id)?;
+    play(&app, &caller, place, |game, now| game.look(caller.user_id, step, name, now)).await
+}
+
+pub async fn choose(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+    Json(Choice { step, name }): Json<Choice<usize>>,
+) -> Result<StatusCode> {
+    app.limits.round_answer(caller.user_id)?;
+    play(&app, &caller, place, |game, now| {
+        game.choose(caller.user_id, step, name, now).map(|()| true)
+    })
+    .await
+}
+
+/// Takes over from a teammate who is gone.
+pub async fn decide(
+    app: State,
+    caller: Caller,
+    Path(place): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    app.limits.round_answer(caller.user_id)?;
+    play(&app, &caller, place, |game, now| game.decide(caller.user_id, now).map(|()| true)).await
+}
+
+async fn play(
+    app: &App,
+    caller: &Caller,
+    (channel_id, round_id): (Uuid, Uuid),
+    change: impl FnOnce(&mut PickBan, Instant) -> Result<bool>,
+) -> Result<StatusCode> {
+    let access = enter(app, caller, channel_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    let now = Instant::now();
+    app.rounds.change(channel_id, now, |round| match &mut round.kind {
+        Kind::PickAndBan(game) if round.id == round_id => change(game, now),
+        _ => Err(OVER),
     })?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -621,6 +740,47 @@ mod tests {
         assert!(
             scene().rounds.all.lock().unwrap().values_mut().all(|r| r.spin(false, start).is_err())
         );
+    }
+
+    #[test]
+    fn pick_and_ban_goes_on_by_itself_and_ends_after_the_last_step() {
+        let rounds = Rounds::default();
+        let (channel, start) = (Uuid::new_v4(), Instant::now());
+        let [ann, bob] = [(); 2].map(|()| Uuid::new_v4());
+        let here = HashSet::from([ann, bob]);
+        let at = |second| start + Duration::from_secs(second);
+        let begin = || {
+            let new = serde_json::from_value(serde_json::json!({
+                "names": ["one", "two", "three"],
+                "teams": [
+                    { "people": [ann], "decides": ann },
+                    { "people": [bob], "decides": bob },
+                ],
+                "order": [{ "what": "ban", "team": "begins" }, { "what": "pick", "team": "follows" }],
+                "has_last": true,
+                "step_seconds": 300,
+            }));
+            let game = PickBan::start(new.unwrap(), &here, 0, start).unwrap();
+            rounds.start(channel, Round::pick_ban(ann, "Ann", game, start)).unwrap();
+        };
+        let mut news = rounds.subscribe();
+        begin();
+        rounds.follow(channel, &here, at(304));
+        rounds.follow(channel, &here, at(305));
+        assert_eq!(rounds.lock()[&channel].seen_by(ann, at(315)).seconds_left, 290);
+        // More than ten minutes in all.
+        rounds.follow(channel, &here, at(604));
+        assert_eq!(rounds.lock().len(), 1);
+        rounds.follow(channel, &here, at(605));
+        assert!(rounds.lock().is_empty());
+        let ends: Vec<_> =
+            std::iter::from_fn(|| news.try_recv().ok()).map(|news| news.round.ended).collect();
+        assert_eq!(ends, [None, None, Some(Ended::Done)]);
+
+        // It ends with the call.
+        begin();
+        rounds.follow(channel, &HashSet::new(), at(1));
+        assert!(rounds.lock().is_empty());
     }
 
     #[test]

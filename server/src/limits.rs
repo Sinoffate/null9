@@ -93,6 +93,7 @@ pub struct Limits {
     watch_changes: Bucket<Uuid>,
     rounds: Bucket<Uuid>,
     round_answers: Bucket<Uuid>,
+    round_looks: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
@@ -161,6 +162,7 @@ impl Default for Limits {
             watch_changes: Bucket::new(30.0, 0.2),
             rounds: Bucket::new(5.0, 1.0 / 20.0),
             round_answers: Bucket::new(20.0, 1.0),
+            round_looks: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
@@ -380,6 +382,11 @@ impl Limits {
     /// Every app in the call hears of it.
     pub fn round_answer(&self, user: Uuid) -> Result<()> {
         self.round_answers.take(user)
+    }
+
+    /// Apart from the answers, so that someone who looks at many names can still choose one.
+    pub fn round_look(&self, user: Uuid) -> Result<()> {
+        self.round_looks.take(user)
     }
 
     pub fn dice(&self, user: Uuid) -> Result<()> {

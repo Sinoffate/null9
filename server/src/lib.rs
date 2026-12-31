@@ -73,6 +73,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod pick_ban;
 mod pins;
 mod planned;
 mod png;
@@ -455,8 +456,12 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/round", get(rounds::get))
         .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
         .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
+        .route("/channels/{channel}/round/pick-and-ban", post(rounds::start_pick_ban))
         .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
+        .route("/channels/{channel}/rounds/{round}/look", put(rounds::look))
+        .route("/channels/{channel}/rounds/{round}/choice", put(rounds::choose))
+        .route("/channels/{channel}/rounds/{round}/decider", put(rounds::decide))
         .route(
             "/channels/{channel}/rounds/{round}/ready",
             put(rounds::say_ready).delete(rounds::take_back),
