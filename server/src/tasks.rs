@@ -593,14 +593,16 @@ async fn require_can_see(
     }
 }
 
-/// The text of a message and the names of its files. `None` if it is deleted or elsewhere.
-async fn words_of(
+/// The text of a message, the names of its files and the answers of its poll. `None` if it is
+/// deleted or elsewhere.
+pub async fn words_of(
     db: &mut PgConnection,
     message_id: Uuid,
     channel_id: Uuid,
 ) -> Result<Option<Vec<String>>> {
     Ok(sqlx::query_scalar(
         "SELECT ARRAY[m.body] || ARRAY(SELECT name FROM files WHERE message_id = m.id)
+             || ARRAY(SELECT text FROM poll_answers WHERE message_id = m.id)
          FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.deleted_at IS NULL",
     )
     .bind(message_id)
@@ -611,7 +613,7 @@ async fn words_of(
 
 /// Whether a title repeats part of a message, no matter how that is spaced or written. The
 /// app only suggests a title, so nobody has to say what they left of it.
-fn shares_text(title: &str, message: &str) -> bool {
+pub fn shares_text(title: &str, message: &str) -> bool {
     let bare = |text: &str| -> Vec<char> {
         let kept = text.chars().filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation());
         kept.flat_map(char::to_lowercase).collect()
