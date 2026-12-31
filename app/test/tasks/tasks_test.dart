@@ -10,7 +10,11 @@ import 'package:null9/tasks/tasks_view.dart';
 
 import '../permissions/open_app.dart';
 
-ServerDetails _server({Set<String> held = all, bool hasTasks = true}) {
+ServerDetails _server({
+  Set<String> held = all,
+  bool hasTasks = true,
+  bool hasDecisions = false,
+}) {
   final server = serverWith(held: held);
   return ServerDetails(
     id: server.id,
@@ -23,6 +27,7 @@ ServerDetails _server({Set<String> held = all, bool hasTasks = true}) {
     channels: server.channels,
     hasPins: true,
     hasTasks: hasTasks,
+    hasDecisions: hasDecisions,
   );
 }
 
@@ -116,6 +121,30 @@ void main() {
     expect(opened.api.log, isNot(contains('open tasks netcode')));
     await tapOn(tester, find.byTooltip('Message options').first);
     expect(find.text('Keep'), findsNothing);
+  });
+
+  testDesktop('decisions and tasks stand beside each other', (tester) async {
+    opened.api.serverList = [_server(hasDecisions: true)];
+    opened.api.tasks.add('Fix it');
+    final message = opened.api.post('netcode', 'Port 40000 it is', by: 'tess');
+    await opened.api.decide(message.id, line: 'We use port 40000');
+    await openList(tester);
+    expect(find.text('Fix it'), findsOneWidget);
+    expect(tester.widgetList<Tab>(find.byType(Tab)).map((tab) => tab.text), [
+      'Pins',
+      'Decisions',
+      'Tasks',
+    ]);
+
+    await tapOn(tester, find.text('Decisions'));
+    expect(find.text('We use port 40000'), findsOneWidget);
+    expect(find.text('Fix it'), findsNothing);
+
+    // One menu has both.
+    await tapOn(tester, find.byTooltip('Message options').first);
+    await tapOn(tester, find.text('Keep'));
+    expect(find.text('Show the decision'), findsOneWidget);
+    expect(find.text('Make a task'), findsOneWidget);
   });
 
   testDesktop('the tab is there once the channel has had a task', (
