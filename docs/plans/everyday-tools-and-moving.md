@@ -1,20 +1,20 @@
 # Everyday tools, and moving a server
 
 Eight features that the project owner picked on 30 December 2026. They follow the plans for [chat and hosting](chat-and-hosting.md) and for
-[the host and tools](host-and-tools.md), and the same rules hold. **The owner has not approved this plan yet, and nothing of it is built.**
+[the host and tools](host-and-tools.md), and the same rules hold. **The owner approved all eight on 31 December 2026. Nothing of it is built yet.**
 
-| Group | Feature | Size | Needs first |
-| --- | --- | --- | --- |
-| **Every day** | [Long pastes become a file](#long-pastes-become-a-file) | Small | Nothing |
-| | [Mark what was decided](#mark-what-was-decided) | Small | Nothing |
-| | [Find a time](#find-a-time) | Medium | [Events](https://github.com/Sinoffate/null9/issues/552) and [times for everyone](https://github.com/Sinoffate/null9/issues/606) |
-| **Work together** | [Forms for a channel](#forms-for-a-channel) | Medium | Nothing |
-| | [Take a channel with you](#take-a-channel-with-you) | Medium | A trial of the pages in three browsers |
-| | [Find words inside pictures](#find-words-inside-pictures) | Large | A trial of two libraries |
-| **A safe home** | [Try an update first](#try-an-update-first) | Medium for step 1, large for step 2 | A security design for step 2 |
-| | [Move the server to another machine](#move-the-server-to-another-machine) | Medium | A security design, and [taking over with a spare](https://github.com/Sinoffate/null9/issues/745) |
+| Group | Feature | Size | Needs first | Issues |
+| --- | --- | --- | --- | --- |
+| **Every day** | [Long pastes become a file](#long-pastes-become-a-file) | Small | Nothing | [#838](https://github.com/Sinoffate/null9/issues/838) |
+| | [Mark what was decided](#mark-what-was-decided) | Small | Nothing | [#839](https://github.com/Sinoffate/null9/issues/839), [#840](https://github.com/Sinoffate/null9/issues/840) |
+| | [Find a time](#find-a-time) | Medium | [Events](https://github.com/Sinoffate/null9/issues/552) and [times for everyone](https://github.com/Sinoffate/null9/issues/606) | [#841](https://github.com/Sinoffate/null9/issues/841), [#842](https://github.com/Sinoffate/null9/issues/842) |
+| **Work together** | [Forms for a channel](#forms-for-a-channel) | Medium | Nothing | [#843](https://github.com/Sinoffate/null9/issues/843), [#844](https://github.com/Sinoffate/null9/issues/844) |
+| | [Take a channel with you](#take-a-channel-with-you) | Medium | A trial of the pages in three browsers | [#845](https://github.com/Sinoffate/null9/issues/845) |
+| | [Find words inside pictures](#find-words-inside-pictures) | Large | A trial of two libraries | [#846](https://github.com/Sinoffate/null9/issues/846) |
+| **A safe home** | [Try an update first](#try-an-update-first) | Medium for step 1, large for step 2 | A security design for step 2 | [#847](https://github.com/Sinoffate/null9/issues/847), [#848](https://github.com/Sinoffate/null9/issues/848) |
+| | [Move the server to another machine](#move-the-server-to-another-machine) | Medium | A security design, and [taking over with a spare](https://github.com/Sinoffate/null9/issues/745) | [#848](https://github.com/Sinoffate/null9/issues/848) |
 
-We suggest this order: the first two and step 1 of "Try an update first" can start at once. The others follow as soon as what they need is there. In the app, all of it stays behind the switch for
+The screens for all of them are in [#836](https://github.com/Sinoffate/null9/issues/836). The order: the first two and step 1 of "Try an update first" can start at once. The others follow as soon as what they need is there. In the app, all of it stays behind the switch for
 [what comes after 0.5.0](https://github.com/Sinoffate/null9/issues/603) until 0.5.0 is out.
 
 ## Long pastes become a file
