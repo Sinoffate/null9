@@ -34,7 +34,7 @@ const NAME_CHARS: usize = 60;
 const PARTS: std::ops::RangeInclusive<usize> = 1..=30;
 /// Those of one channel that have not ended.
 const MOST: i64 = 10;
-/// The bar moves in this many steps, so that it doesn't tell how far one person is.
+/// The bar moves in this many steps. In a small club that can still be an exact count.
 const STEPS: usize = 10;
 /// In a smaller group, someone who doesn't share is not counted at all.
 const FEWEST_TO_HIDE_AMONG: usize = 4;
@@ -124,6 +124,7 @@ pub fn closed_text(title: &str) -> String {
 /// How far everyone is together, from 0 to `STEPS`, and whether those who don't share count.
 fn bar(sharing: usize, hiding: usize, done: &Done, parts: usize) -> (usize, bool) {
     // Someone who is the only one could be worked out from the rest, however many there are.
+    // Two or more can only be told apart by each other, but how far they are together shows.
     let hidden_count = hiding >= 2 && sharing + hiding >= FEWEST_TO_HIDE_AMONG;
     let (people, done) = match hidden_count {
         true => (sharing + hiding, done.sharing + done.hiding),
@@ -743,6 +744,7 @@ async fn set_sharing(
 /// Deletes how far the caller is, also in a channel that they can't see any more. The answer
 /// says nothing about whether there is such a club.
 pub async fn leave(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    app.limits.club_step(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let club: Option<Stored> = sqlx::query_as(
         "SELECT c.id, c.server_id, c.channel_id, c.version, c.title, c.made_by, c.made_at
@@ -888,7 +890,8 @@ impl Topic {
     }
 
     /// Adds the message that starts the talk. It comes from nobody, so it is unread for nobody.
-    /// Its text is made for each reader: see `seen_by`.
+    /// Its text is made for each reader: see `seen_by`. Apps hear of it as a changed message,
+    /// because they announce new ones.
     pub async fn start(
         &self,
         db: &mut PgConnection,
@@ -896,7 +899,7 @@ impl Topic {
         channel_id: Uuid,
     ) -> Result<Uuid> {
         let id = Uuid::now_v7();
-        let event = Event::MessageCreated { channel: channel_id, message: id };
+        let event = Event::MessageUpdated { channel: channel_id, message: id };
         let seq = events::emit(db, server_id, event).await?;
         sqlx::query(
             "INSERT INTO messages (id, channel_id, seq, body, nonce, is_talk)
@@ -919,17 +922,39 @@ impl Topic {
     }
 }
 
-/// Call before deleting the message that starts a talk. Fails while the club needs it, and
-/// erases the name of the part otherwise.
-pub async fn forget_talk(db: &mut PgConnection, root_id: Uuid) -> Result<()> {
-    let erased = sqlx::query(
-        "UPDATE club_parts SET name = '', name_by = NULL WHERE root_id = $1 AND removed",
+/// Call before deleting the message that starts a talk. Fails while the club needs it.
+pub async fn check_deletion(db: &mut PgConnection, root_id: Uuid) -> Result<()> {
+    let is_needed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM club_parts WHERE root_id = $1 AND NOT removed)",
     )
     .bind(root_id)
-    .execute(db)
+    .fetch_one(db)
     .await?;
-    if erased.rows_affected() == 0 {
+    if is_needed {
         return Err(Error::Conflict("The game club still needs this message."));
+    }
+    Ok(())
+}
+
+/// Call after deleting messages in talks. Of parts that were taken out and clubs that are over,
+/// this erases the names that no talk shows any more, and removes those with nothing left to read.
+pub async fn tidy(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    for query in [
+        "UPDATE club_parts p SET name = '', name_by = NULL FROM clubs c, messages m
+         WHERE c.id = p.club_id AND c.server_id = $1 AND p.removed AND m.id = p.root_id
+             AND m.deleted_at IS NOT NULL",
+        "DELETE FROM club_parts p USING clubs c, messages m
+         WHERE c.id = p.club_id AND c.server_id = $1 AND p.removed AND m.id = p.root_id
+             AND m.deleted_at IS NOT NULL AND NOT EXISTS (
+                 SELECT FROM messages r WHERE r.thread_root_id = m.id AND r.deleted_at IS NULL)",
+        "DELETE FROM clubs c WHERE server_id = $1 AND ended_at IS NOT NULL
+             AND NOT EXISTS (SELECT FROM club_parts p WHERE p.club_id = c.id)",
+        "UPDATE clubs c SET title = '', title_by = NULL
+         WHERE server_id = $1 AND ended_at IS NOT NULL AND NOT EXISTS (
+             SELECT FROM club_parts p JOIN messages m ON m.id = p.root_id
+             WHERE p.club_id = c.id AND m.deleted_at IS NULL)",
+    ] {
+        sqlx::query(query).bind(server_id).execute(&mut *db).await?;
     }
     Ok(())
 }

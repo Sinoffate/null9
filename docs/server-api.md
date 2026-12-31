@@ -1443,16 +1443,19 @@ closed for a person until they have finished that part.
 
 - **Joining** with `PUT`, and `shares` left out, shares nothing. The same request changes the choice. Whoever
   starts a club is in it, and shares nothing at first.
-- **`finished_by`** has only people who share. The server never sends others what someone who
-  doesn't share has finished, or that they don't share. It also sends nobody an event about it.
+- **`finished_by`** has only people who share. The server never sends others which parts someone who
+  doesn't share has finished, or that they don't share. Others get an event about it only if it moves the bar.
 - **`steps`** says how far everyone is together, from 0 to 10, always rounded down.
 - **People who don't share count in it as someone,** but only if there are at least two of them, in a
   club of at least 4 people. Otherwise it leaves them out. `counts` in `me` tells the
   person which it is.
-- **With exactly two such people,** each of them can estimate the other's progress from the bar and their
-  own. Ten steps keep that rough.
-- **Leaving** with `DELETE` deletes what the server knows about how far the person is. It always
-  answers `204`, also for someone who can't see the channel any more. Leaving the server or
+- **The bar can tell how far those people are together.** It names nobody. But whoever compares it with
+  `finished_by` can work out how much the others have finished, and `club_changed` tells when a step was
+  reached. In a small club that can be exact, and it can show that all of them are through. With exactly two such
+  people, each can work out the other's part of it. The app has to say this before someone joins, and where they choose
+  whether to share.
+- **Leaving** with `DELETE` deletes what the server knows about how far the person is. It
+  answers `204` whether or not there is such a club, also for someone who can't see the channel any more. Leaving the server or
   deleting the account does the same, so load clubs again after `member_left`.
 - **Ending** a club deletes it for everyone. Taking a part out deletes it for that part.
 - **Nothing reminds anyone.** The server keeps no time at which someone finished a part.
@@ -1461,7 +1464,8 @@ closed for a person until they have finished that part.
 
 - **A talk is a [thread](#messages).** To write the first message, send `club_part_id` instead of
   `thread_root_id`. The server then makes the message that starts the thread. It comes from no person:
-  its `author_id` is the nil id and its `author_name` is "Game club". It makes nothing unread. `talk` in
+  its `author_id` is the nil id and its `author_name` is "Game club". It makes nothing unread, and arrives live as
+  `message_updated`, so that no app announces it. `talk` in
   a part then has its `root_id`. `club_part_id` works for later messages too.
 - **Every message of a talk** has `talk`, with `club_id`, `club_title`, `part_id`, `closed` and
   `mentions_you`.
@@ -1474,11 +1478,13 @@ closed for a person until they have finished that part.
   without playing along. Nobody else learns of it. `false` closes the talk again, unless the part is finished.
 - **It hides no secrets.** Anyone who can see the channel can open every talk. It only keeps people from
   reading something by accident.
-- **While it is closed,** `replies` and `unread` in the `talk` of a part are `null`.
+- **While it is closed,** `replies` and `unread` in the `talk` of a part are `null`. The numbers are no secret: `reply_count`
+  of the message and the list of threads still have them.
 - **After the end,** or once the part is taken out, its talk stays as a thread. It is closed for everyone
   until they open it, and people can go on writing there.
 - **Deleting the message that starts a talk** answers `409` while the part is in the club. Later a
-  moderator can do it, which also erases the name of the part.
+  moderator can do it, which also erases the name of the part. The title of a club that ended goes with the
+  last of these messages. Once every message of its talks is deleted, nothing is left of the club.
 
 ### News about clubs
 
@@ -2468,7 +2474,7 @@ nobody else, not even the person themselves:
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
 | Game clubs started, changed or ended by one person | 10, then 1 every 20 seconds |
-| Joining a game club, finishing parts and opening talks by one person, together | 40, then 1 a second |
+| Joining and leaving game clubs, finishing parts and opening talks by one person, together | 40, then 1 a second |
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |

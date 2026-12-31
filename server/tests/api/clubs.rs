@@ -327,7 +327,16 @@ async fn everything_around_a_message_in_a_closed_talk_is_hidden_too(db: PgPool) 
         assert_eq!((&seen["poll"], &seen["roll"]), (&Value::Null, &Value::Null));
         assert_eq!(s.bob.get(&format!("{path}/reactions")).await.ok(200), json!([]));
     }
-    s.bob.get(&format!("/messages/{}/votes", text(&poll["id"]))).await.ok(404);
+    let path = format!("/messages/{}", text(&poll["id"]));
+    s.bob.get(&format!("{path}/votes")).await.ok(404);
+    // Someone who votes or reacts blindly is told nothing either.
+    let seen = s.bob.put(&format!("{path}/vote"), json!({ "answers": [0] })).await.ok(200);
+    tells_nothing(&seen);
+    assert_eq!(seen["poll"], Value::Null);
+    let reaction = json!({ "emoji": "👍", "reacted": true });
+    let seen = s.bob.put(&format!("{path}/reactions"), reaction).await.ok(200);
+    tells_nothing(&seen);
+    assert_eq!((&seen["poll"], &seen["reactions"]), (&Value::Null, &json!([])));
     let pins = s.bob.get(&format!("/channels/{}/pins", s.channel)).await.ok(200);
     assert_eq!(pins["pins"].as_array().unwrap().len(), 3);
     tells_nothing(&pins);
@@ -355,8 +364,9 @@ async fn live_updates_and_mentions_give_nothing_away(db: PgPool) {
     let words = format!("<@{}> the dragon dies", s.bob.id);
     let said = s.talk(&s.ann, &club.parts[0], &words).await;
 
-    // First the message that starts the talk, then what Ann wrote.
-    let start = bobs.next_of("message_created").await;
+    // First the message that starts the talk, then what Ann wrote. Not as a new message, which
+    // apps would announce, also to Ann.
+    let start = bobs.next_of("message_updated").await;
     assert_eq!(start["message"]["id"], said["thread_root_id"]);
     tells_nothing(&start);
     loop {
@@ -379,6 +389,19 @@ async fn live_updates_and_mentions_give_nothing_away(db: PgPool) {
         }
     }
 
+    // The same when she changes it.
+    let path = format!("/messages/{}", text(&said["id"]));
+    let edited = format!("{words} twice");
+    s.ann.patch(&path, json!({ "body": edited })).await.ok(200);
+    loop {
+        let news = bobs.next().await;
+        tells_nothing(&news);
+        if news["message"]["id"] == said["id"] && !news["message"]["edited_at"].is_null() {
+            assert_eq!(news["message"]["talk"]["closed"], true);
+            break;
+        }
+    }
+
     // On a phone, and in the list of threads that the mention brought it into.
     let notices = s.bob.quiet().await.next().await;
     let notice = &notices["notices"][0];
@@ -392,7 +415,7 @@ async fn live_updates_and_mentions_give_nothing_away(db: PgPool) {
 
     open(&s.bob, &said["thread_root_id"], true).await.ok(204);
     let notices = s.bob.quiet().await.next().await;
-    assert_eq!(notices["notices"][0]["body"], json!(words));
+    assert_eq!(notices["notices"][0]["body"], json!(edited));
     assert!(notices["notices"][0].get("closed_in").is_none());
 }
 
@@ -503,11 +526,36 @@ async fn ending_a_club_deletes_every_stage_and_closes_its_talks(db: PgPool) {
     open(&s.bob, root, false).await.ok(204);
     tells_nothing(&s.bob.get(&replies).await.ok(200)["messages"][0]);
 
+    let title: String = sqlx::query_scalar("SELECT title FROM clubs").fetch_one(&db).await.unwrap();
+    assert_eq!(title, "", "it goes with the start of the last talk");
+    // Once every message is deleted, nothing is left of the club.
+    for message in page["messages"].as_array().unwrap() {
+        s.ann.delete(&format!("/messages/{}", text(&message["id"]))).await.ok(204);
+    }
+    let last = s.bob.get(&replies).await.ok(200)["messages"][0].clone();
+    s.ann.delete(&format!("/messages/{}", text(&last["id"]))).await.ok(204);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM clubs").fetch_one(&db).await.unwrap();
+    assert_eq!(left, 0);
+
     // One where nobody wrote leaves nothing behind.
     let quiet = s.start().await;
     quiet.end(&s.ann).await.ok(204);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM clubs").fetch_one(&db).await.unwrap();
-    assert_eq!(left, 1);
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn a_club_goes_with_its_channel(db: PgPool) {
+    let s = Scene::new(db.clone()).await;
+    let club = s.start().await;
+    let said = s.talk(&s.ann, &club.parts[0], "hello").await;
+    open(&s.bob, &said["thread_root_id"], true).await.ok(204);
+    club.join(&s.bob, true).await;
+    club.finish(&s.bob, 1, true).await;
+    s.ann.delete(&format!("/channels/{}", s.channel)).await.ok(204);
+    s.bob.get(&format!("/clubs/{}", club.id)).await.ok(404);
+    club.leave(&s.bob).await;
+    assert_eq!(stages(&db).await, (0, 0, 0));
 }
 
 #[sqlx::test]

@@ -540,7 +540,7 @@ pub async fn delete(
         return Err(Error::Conflict("That stream is still running."));
     }
     if message.is_talk {
-        clubs::forget_talk(&mut tx, message_id).await?;
+        clubs::check_deletion(&mut tx, message_id).await?;
     }
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', emoji = NULL, roll = NULL, deleted_at = now()
@@ -563,6 +563,9 @@ pub async fn delete(
         polls::remove(&mut tx, message_id).await?;
         for (channel, task) in tasks::forget_messages(&mut tx, &[message_id]).await? {
             events::emit(&mut tx, access.server_id, Event::TaskChanged { channel, task }).await?;
+        }
+        if message.talk.is_some() {
+            clubs::tidy(&mut tx, access.server_id).await?;
         }
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
