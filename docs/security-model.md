@@ -259,6 +259,25 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Text files
+
+The app shows the start of every text file that people share, and all of it when someone presses it.
+What is in it can be anything.
+
+- **It is only text.** Nothing in it is a link, has formatting or runs. A sign that hides something or
+  turns text around shows as a mark. That goes for characters that a terminal acts on, too.
+- **The app loads at most 1 MB of it,** and none by itself for people who turned off "Load pictures by
+  themselves". A larger file shows its start. In a private conversation, a larger one shows only its
+  name, because all of a file has to be there before the app can tell that nobody changed it.
+- **"Copy" leaves out the characters that a terminal acts on,** and the last line break, so that
+  pasting the text presses no keys. "Save" gives the file as it was sent.
+- **A link to a line** has the server's address and the ids of the message and the file, and for a
+  private conversation its id. It has no name and no text, and gives nobody access: the server answers only
+  people who can see the message, and a private one opens only on a device that has it. Only the app's own
+  messages open such a link. The app leaves it alone when another program or a page opens it.
+- **A long paste becomes a file on the device.** It is sent like any other file, and encrypted in a
+  private conversation. Nothing of it is written to the disk before.
+
 ## Invites as links
 
 An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A

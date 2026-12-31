@@ -13,6 +13,12 @@ without the switch "Try what comes after 0.5.0", which
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
   and on are under Hotkeys. They work during a call.
 
+- **Long pastes become a file.** Paste more than 25 lines or 2,000 characters, and they go with your
+  message as a text file. "Keep it as text" undoes that, if the text fits into a message. You can also
+  give the file another name.
+- **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
+  copy it. Press a line number to copy a link that leads others to that line.
+
 ## New people
 
 - **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says

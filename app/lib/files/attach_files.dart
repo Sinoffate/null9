@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 import 'file_list.dart';
 import 'file_picker.dart';
+import 'file_saver.dart';
 import 'file_settings.dart';
+import 'long_paste.dart';
 import 'outgoing_file.dart';
 
 /// As many as the server takes with one message.
@@ -115,9 +118,78 @@ class _AttachButtonState extends State<AttachButton> {
 
 /// The files that go with the message someone is writing.
 class AttachedFiles extends StatelessWidget {
-  const AttachedFiles({super.key, required this.files});
+  const AttachedFiles({super.key, required this.files, this.asText});
 
   final ValueNotifier<List<OutgoingFile>> files;
+
+  /// Puts what was pasted back into the message. Answers null if it doesn't fit there.
+  final VoidCallback? Function(OutgoingFile file)? asText;
+
+  void _replace(OutgoingFile file, OutgoingFile? by) => files.value = [
+    for (final other in files.value)
+      if (other != file) other else ?by,
+  ];
+
+  Future<void> _rename(BuildContext context, OutgoingFile file) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameDialog(file.name),
+    );
+    if (name != null) _replace(file, pastedFile(file.pastedText!, name: name));
+  }
+
+  Widget _paste(BuildContext context, OutgoingFile file) {
+    final palette = context.palette;
+    final asText = this.asText?.call(file);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        key: ObjectKey(file),
+        constraints: const BoxConstraints(maxWidth: 640),
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        decoration: BoxDecoration(
+          color: palette.panel,
+          border: Border.all(color: palette.line),
+          borderRadius: palette.corners,
+        ),
+        child: Row(
+          spacing: 12,
+          children: [
+            Icon(Icons.description_outlined, color: palette.muted),
+            Expanded(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text('${file.name}, ${sizeText(file.size)}'),
+                  // Below the name together, where they don't fit beside it.
+                  Wrap(
+                    children: [
+                      TextButton(
+                        onPressed: () => unawaited(_rename(context, file)),
+                        child: const Text('Rename'),
+                      ),
+                      if (asText != null)
+                        TextButton(
+                          onPressed: asText,
+                          child: const Text('Keep it as text'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Remove ${file.name}',
+              icon: const Icon(Icons.close),
+              onPressed: () => _replace(file, null),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -126,11 +198,13 @@ class AttachedFiles extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
+        for (final file in all)
+          if (file.pastedText != null) _paste(context, file),
         Wrap(
           spacing: 8,
           runSpacing: 4,
           children: [
-            for (final file in all)
+            for (final file in all.where((file) => file.pastedText == null))
               InputChip(
                 key: ObjectKey(file),
                 label: ConstrainedBox(
@@ -141,10 +215,7 @@ class AttachedFiles extends StatelessWidget {
                   ),
                 ),
                 deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
-                onDeleted: () => files.value = [
-                  for (final other in files.value)
-                    if (other != file) other,
-                ],
+                onDeleted: () => _replace(file, null),
               ),
           ],
         ),
@@ -157,4 +228,140 @@ class AttachedFiles extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog(this.name);
+
+  final String name;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  /// As long as the server takes.
+  static const _longest = 200;
+
+  late final _name = TextEditingController(text: widget.name)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.name.contains('.')
+          ? widget.name.lastIndexOf('.')
+          : widget.name.length,
+    );
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final name = _name.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, safeFileName(name));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Name of the file'),
+    content: SizedBox(
+      width: 420,
+      child: TextField(
+        controller: _name,
+        autofocus: true,
+        maxLength: _longest,
+        onSubmitted: (_) => _done(),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      ListenableBuilder(
+        listenable: _name,
+        builder: (context, _) => FilledButton(
+          onPressed: _name.text.trim().isEmpty ? null : _done,
+          child: const Text('Rename'),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Has a long text that someone pastes into the field in [builder] go with the message as a
+/// file. It stays text if the file could not be sent.
+class LongPastes extends StatefulWidget {
+  const LongPastes({
+    super.key,
+    required this.files,
+    required this.text,
+    required this.maxFileBytes,
+    required this.fits,
+    required this.builder,
+  });
+
+  /// Null where nobody can write.
+  final ValueNotifier<List<OutgoingFile>>? files;
+  final TextEditingController text;
+
+  /// Null when no files can be shared here.
+  final int? maxFileBytes;
+
+  /// Whether a message can hold this text.
+  final bool Function(String text) fits;
+
+  /// Gets what the field needs, and what [AttachedFiles.asText] is.
+  final Widget Function(
+    BuildContext context,
+    List<TextInputFormatter> formatters,
+    VoidCallback? Function(OutgoingFile file) asText,
+  )
+  builder;
+
+  @override
+  State<LongPastes> createState() => _LongPastesState();
+}
+
+class _LongPastesState extends State<LongPastes> {
+  late final _formatters = [LongPasteFormatter(_take)];
+
+  bool _take(String pasted) {
+    final LongPastes(:files, :maxFileBytes) = widget;
+    if (files == null || maxFileBytes == null) return false;
+    if (!FileSettings.takesPastes(context)) return false;
+    if (files.value.length >= filesPerMessage) return false;
+    final file = pastedFile(pasted);
+    if (file.size > maxFileBytes) return false;
+    files.value = [...files.value, file];
+    return true;
+  }
+
+  VoidCallback? _asText(OutgoingFile file) {
+    final files = widget.files!;
+    final text = widget.text;
+    final TextEditingValue(text: before, :selection) = text.value;
+    // Without a cursor, at the end.
+    final (from, to) = selection.isValid
+        ? (selection.start, selection.end)
+        : (before.length, before.length);
+    final pasted = file.pastedText!;
+    final all = before.replaceRange(from, to, pasted);
+    if (!widget.fits(all)) return null;
+    return () {
+      files.value = [
+        for (final other in files.value)
+          if (other != file) other,
+      ];
+      text.value = TextEditingValue(
+        text: all,
+        selection: TextSelection.collapsed(offset: from + pasted.length),
+      );
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _formatters, _asText);
 }

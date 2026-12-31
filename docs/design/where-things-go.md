@@ -156,7 +156,8 @@ emoji. In the plus, with a line between the groups:
 4. Add a task, Add a counter
 5. Something broke…
 
-What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A file that is too large for the
+What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A long paste becomes a file by
+itself, and stands above the box with "Rename" and "Keep it as text". A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
 
 ## Menu of a message
