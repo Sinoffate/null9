@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../cameras/camera_signs.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../screens/call_bar.dart';
@@ -680,15 +681,19 @@ class _EdgeBarViewState extends State<EdgeBarView> {
               ),
             ),
           sign(EncryptionSign(state: state, onTap: openCall)),
+          sign(CameraProblems(session: session)),
           sign(WhoSign(checks: session.codeChecks)),
           if (state.phase == CallPhase.inCall)
             _microphone(palette, (child) => sign(child, isIcon: hasIcons)),
+          if (session.isCameraOn)
+            sign(SeenSign(session: session), isIcon: hasIcons),
           for (final control in callControls(
             _host.call,
             session,
             session.callChannel!,
             // A folded bar has only what must be in reach.
             hasShare: !_isFolded,
+            hasCamera: !_isFolded || session.isCameraOn,
           ))
             Padding(
               padding: EdgeInsets.symmetric(horizontal: _isFolded ? 4 : 8),

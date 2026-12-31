@@ -42,7 +42,7 @@ class LinuxNotices implements SystemNotices {
     title: notice.title,
     body: _readsMarkup ? escapeMarkup(notice.body) : notice.body,
     notificationDetails: LinuxNotificationDetails(
-      suppressSound: notice.isSilent,
+      suppressSound: notice.isSilent || !notice.alerts,
       urgency: notice.isSilent ? LinuxNotificationUrgency.low : null,
       actions: [
         for (final NoticeAction(:id, :label) in notice.actions)
@@ -92,7 +92,9 @@ class WindowsNotices implements SystemNotices {
     body: notice.body,
     payload: '${notice.id}',
     notificationDetails: WindowsNotificationDetails(
-      audio: notice.isSilent ? WindowsNotificationAudio.silent() : null,
+      audio: notice.isSilent || !notice.alerts
+          ? WindowsNotificationAudio.silent()
+          : null,
       actions: [
         for (final NoticeAction(:id, :label) in notice.actions)
           WindowsAction(content: label, arguments: '${notice.id} $id'),

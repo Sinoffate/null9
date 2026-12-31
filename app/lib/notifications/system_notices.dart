@@ -15,8 +15,7 @@ class Notice {
   final String title;
   final String body;
 
-  /// Whether to make a sound. Only phones listen to this, because computers only get
-  /// notices that should.
+  /// Whether to make a sound.
   final bool alerts;
 
   /// Whether a locked phone hides the words, unless the person chose otherwise. False only

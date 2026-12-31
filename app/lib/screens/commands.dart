@@ -40,8 +40,8 @@ class Command {
     this.about,
     FutureOr<Said> Function() this.run, {
     this.isOffered = true,
-  }) : takes = '',
-       options = null;
+    this.options,
+  }) : takes = '';
 
   /// Needs more words, which [options] finds for what was typed of them.
   const Command.about(
@@ -58,6 +58,8 @@ class Command {
   final String takes;
   final String about;
   final FutureOr<Said> Function()? run;
+
+  /// The ways to go on after the name. With [run], nothing has to follow.
   final List<Suggestion> Function(String typed)? options;
 
   /// Whether it is of use now. If not, only its whole name finds it, and then it says why.
@@ -135,6 +137,8 @@ class CommandPlaces {
     required this.close,
     required this.mute,
     required this.deafen,
+    required this.camera,
+    required this.stopCamera,
     required this.share,
     required this.stopSharing,
     required this.leave,
@@ -163,6 +167,10 @@ class CommandPlaces {
   /// Each of these turns it on or off.
   final Future<void> Function()? mute;
   final Future<void> Function()? deafen;
+
+  /// Shows the person their own camera first.
+  final Future<void> Function()? camera;
+  final Future<void> Function()? stopCamera;
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
   final Future<void> Function() leave;
@@ -413,6 +421,28 @@ List<Command> commandsFor(
     ];
   }
 
+  Future<Said> openCamera() async {
+    if (!isIn) return _cannot(outside);
+    if (to.stopCamera != null) {
+      return _cannot('Your camera is on already. Type /camera off.');
+    }
+    final camera = to.camera;
+    if (camera == null) {
+      return _cannot(
+        '${session.cameraRefusal ?? 'That does not work until the call is connected'}.',
+      );
+    }
+    await camera();
+    return _did('');
+  }
+
+  Future<Said> stopCamera() async {
+    final stop = to.stopCamera;
+    if (stop == null) return _cannot('Your camera is not on.');
+    await stop();
+    return _did('Your camera is off.');
+  }
+
   final isSharing = to.stopSharing != null;
   return [
     Command.about(
@@ -494,6 +524,23 @@ List<Command> commandsFor(
         'person',
         'Set how loud someone is for you',
         volume,
+      ),
+    if (session.callCameraLimits != null)
+      Command(
+        'camera',
+        'Look at your camera, and turn it on',
+        openCamera,
+        isOffered: to.camera != null || to.stopCamera != null,
+        options: (typed) => [
+          if (typed.isEmpty)
+            Suggestion(
+              '/camera',
+              'Look at your camera, and turn it on',
+              openCamera,
+            ),
+          if ('off'.startsWith(typed.trimRight().toLowerCase()))
+            Suggestion('/camera off', 'Turn your camera off', stopCamera),
+        ],
       ),
     Command('share', 'Choose a screen or window to share', () async {
       if (!isIn) return _cannot(outside);

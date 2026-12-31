@@ -13,6 +13,7 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/backdrop.dart';
 import 'app_interface.dart';
+import 'title_trims.dart';
 import 'interface_host.dart';
 import 'scene_theme.dart';
 
@@ -29,6 +30,7 @@ final commandLineInterface = AppInterface(
     showsText: true,
   ),
   pages: _linesOf,
+  trim: lineTrim,
   hasOwnColours: false,
   showsPages: true,
   leastSize: const Size(800, 600),
@@ -109,6 +111,11 @@ class _CommandLineViewState extends State<CommandLineView> {
         close: beside.close,
         mute: call.mute,
         deafen: call.deafen,
+        camera: switch (call.camera) {
+          final camera? => () => _host.pick(camera),
+          null => null,
+        },
+        stopCamera: call.stopCamera,
         share: switch (call.share) {
           final share? => () => _host.pick(share),
           null => null,
