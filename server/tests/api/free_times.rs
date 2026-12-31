@@ -19,14 +19,14 @@ fn at(moment: OffsetDateTime) -> String {
 }
 
 /// Two evenings from 18:00 to 20:00.
-fn evenings() -> Value {
+pub fn evenings() -> Value {
     json!([
         { "starts_at": at(evening(2)), "half_hours": 4 },
         { "starts_at": at(evening(4)), "half_hours": 4 },
     ])
 }
 
-fn question(days: Value) -> Value {
+pub fn question(days: Value) -> Value {
     json!({ "body": "Finish the last dungeon", "free_times": { "days": days } })
 }
 

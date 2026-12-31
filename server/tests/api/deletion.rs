@@ -74,6 +74,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("mentions.user_id", "goes with the row"),
     ("messages.author_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
+    ("messages.form", "emptied"),
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
@@ -146,7 +147,7 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level muted
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color sound_mode sound_kbps slow_mode_seconds
+        emoji color sound_mode sound_kbps slow_mode_seconds form_only
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for
     counters: id channel_id name number
@@ -165,6 +166,7 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+    forms: id channel_id name fields version
     file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at
     free_times: message_id starts_at half_hours ends_at event_id
@@ -334,6 +336,11 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let marks = json!(["2222", "0000"]);
         free_times::answer(voter, &question, marks, &Value::Null).await.ok(200);
     }
+    let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "What" }] });
+    let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
+    let answer = json!({ "field_id": form["fields"][0]["id"], "value": "zanzibar" });
+    let form = json!({ "id": form["id"], "version": 1, "answers": [answer] });
+    zan.post_message(channel, json!({ "form": form })).await.ok(201);
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
