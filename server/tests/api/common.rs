@@ -91,7 +91,7 @@ pub fn machine_with(free: impl Fn() -> u64 + Send + Sync + 'static) -> Machine {
         let free = free();
         let disk = Some(Space { used: 100 - free, free });
         let counters = Counters { at: Instant::now(), processor: None, network: None };
-        Look { files: disk, database: disk, same_disk: true, memory: None, counters }
+        Look { files: disk, database: disk, same_disk: true, memory: None, counters, backups: None }
     };
     Machine { look: Arc::new(look), every: Duration::from_millis(50), upload_mbps: None }
 }

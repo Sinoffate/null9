@@ -116,12 +116,13 @@ impl Config {
             Some(_) => return Err("NULL9_GUESTS must be on or off".into()),
         };
         let database_disk = setting("NULL9_DATABASE_DISK")?.map(PathBuf::from);
+        let backups = setting("NULL9_BACKUP_STATUS")?.map(PathBuf::from);
         let upload_mbps = match setting("NULL9_UPLOAD_MBPS")? {
             Some(_) => Some(amount("NULL9_UPLOAD_MBPS", 1)?),
             None => None,
         };
         let files_dir = files.as_ref().map(|files| files.dir.clone());
-        let machine = Machine::real(files_dir, database_disk, upload_mbps);
+        let machine = Machine::real(files_dir, database_disk, backups, upload_mbps);
         let spare = spare()?;
         Ok(Self {
             listen,

@@ -11,7 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query, present},
-    guests,
+    forms, guests,
     log::{self, Entry},
     order,
     overrides::{self, Override, Place},
@@ -72,6 +72,10 @@ pub struct Channel {
     /// How many seconds this person still has to wait before they can write here.
     #[sqlx(skip)]
     slow_mode_wait: i32,
+    /// Its forms, without their fields.
+    forms: sqlx::types::Json<Vec<forms::Short>>,
+    /// Whether a new message outside threads needs one of them.
+    form_only: bool,
     /// Whether it uses its group's overrides instead of having its own.
     follows_group: bool,
     /// The newest message this person has read.
@@ -142,6 +146,8 @@ pub struct Update {
     color: Option<Option<Color>>,
     /// 0 turns slow mode off.
     slow_mode_seconds: Option<i32>,
+    /// Whether a new message needs a form. Only for a channel that has one.
+    form_only: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -181,7 +187,10 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     let mut channels: Vec<Channel> = sqlx::query_as(
         "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.emoji, c.color,
              c.sound_mode, c.sound_kbps, c.slow_mode_seconds,
-             c.follows_group,
+             c.follows_group, c.form_only,
+             coalesce((SELECT json_agg(json_build_object('id', f.id, 'version', f.version,
+                     'name', f.name) ORDER BY f.id)
+                 FROM forms f WHERE f.channel_id = c.id), '[]') AS forms,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
          JOIN members m ON m.server_id = c.server_id AND m.user_id = $2
@@ -422,6 +431,8 @@ pub async fn create(
         color: None,
         slow_mode_seconds: 0,
         slow_mode_wait: 0,
+        forms: sqlx::types::Json(Vec::new()),
+        form_only: false,
         follows_group: in_group && !own,
         read_seq: 0,
         unread: 0,
@@ -458,14 +469,21 @@ pub async fn update(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
-    let (old_emoji, old_color, old_slow_mode): (Option<String>, Option<Color>, i32) =
-        sqlx::query_as("SELECT emoji, color, slow_mode_seconds FROM channels WHERE id = $1")
-            .bind(channel_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (old_emoji, old_color, old_slow_mode, old_form_only): (
+        Option<String>,
+        Option<Color>,
+        i32,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT emoji, color, slow_mode_seconds, form_only FROM channels WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *tx)
+    .await?;
     let emoji = emoji.unwrap_or_else(|| old_emoji.clone());
     let color = body.color.unwrap_or(old_color);
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
+    let form_only = body.form_only.unwrap_or(old_form_only);
     let before = Settings::of_channel(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
@@ -477,7 +495,8 @@ pub async fn update(
     let mut needed = Permissions::NONE;
     let is_renamed = name.as_ref().is_some_and(|name| *name != old_name)
         || topic.as_ref().is_some_and(|topic| *topic != old_topic);
-    if is_renamed || emoji != old_emoji || color != old_color {
+    let is_restyled = emoji != old_emoji || color != old_color;
+    if is_renamed || is_restyled || form_only != old_form_only {
         needed = needed | Permissions::MANAGE_CHANNELS;
     }
     if sound != old_sound {
@@ -503,6 +522,9 @@ pub async fn update(
     require_changes(access.channel(channel_id), needed, any)?;
     if sets_sound {
         require_voice(kind)?;
+    }
+    if form_only && !old_form_only {
+        forms::require_some(&mut tx, channel_id).await?;
     }
 
     if moved || follow != followed {
@@ -547,7 +569,8 @@ pub async fn update(
              color = $8,
              sound_mode = $9,
              sound_kbps = $10,
-             slow_mode_seconds = $11
+             slow_mode_seconds = $11,
+             form_only = $12
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -561,6 +584,7 @@ pub async fn update(
     .bind(sound.mode())
     .bind(sound.kbps())
     .bind(slow_mode)
+    .bind(form_only)
     .execute(&mut *tx)
     .await?;
     let mut reordered = false;
@@ -583,6 +607,7 @@ pub async fn update(
         .change("sound_mode", old_sound.mode(), sound.mode())
         .change("sound_kbps", old_sound.kbps(), sound.kbps())
         .change("slow_mode_seconds", old_slow_mode, slow_mode)
+        .change("form_only", old_form_only, form_only)
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;

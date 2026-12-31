@@ -17,6 +17,7 @@ use crate::{
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
+    reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -120,10 +121,16 @@ pub struct Details {
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
+    /// The same, for streams that people plan.
+    has_stream_plans: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// The same for forms of a channel.
+    has_forms: bool,
+    /// The same for messages that ask when people are free.
+    has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
     /// The same, for messages that are marked as decisions.
@@ -132,6 +139,8 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for who picks next.
+    has_picks: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
 }
@@ -276,12 +285,16 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_permission_parts: true,
         has_tournaments: true,
         has_events: true,
+        has_stream_plans: true,
         has_pins: true,
         has_polls: true,
+        has_forms: true,
+        has_free_times: true,
         has_tasks: true,
         has_decisions: true,
         has_dice: true,
         has_counters: true,
+        has_picks: true,
         away,
     })
 }
@@ -438,6 +451,7 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    reports::before_deleting_server(&mut tx, id).await?;
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
     tx.commit().await?;
@@ -474,6 +488,7 @@ pub async fn set_owner(
         .bind(new_owner)
         .execute(&mut *db)
         .await?;
+    reports::owner_changed(db, id, new_owner).await?;
     Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
     events::emit(db, id, Event::ServerUpdated).await?;
     events::emit(db, id, Event::AccessChanged).await?;

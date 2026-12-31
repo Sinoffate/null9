@@ -42,6 +42,8 @@ pub struct Place {
     pub line: Option<u64>,
     /// It is in the call's group, and not only on its way in.
     pub member: bool,
+    /// Someone without an account.
+    pub guest: bool,
 }
 
 struct Whisper {

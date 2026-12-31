@@ -23,6 +23,8 @@ use tokio::{
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
+use reports::handling;
+
 pub mod about;
 mod access;
 pub mod accounts;
@@ -50,8 +52,10 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod forms;
 #[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod four;
+mod free_times;
 mod friends;
 mod guests;
 pub mod health;
@@ -73,6 +77,7 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod picks;
 mod pins;
 mod place_roles;
 mod planned;
@@ -87,8 +92,10 @@ mod quality;
 #[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod quiz;
 mod reactions;
+pub mod reports;
 mod role_limits;
 mod roles;
+mod rounds;
 mod security_keys;
 mod seerr;
 mod servers;
@@ -117,6 +124,7 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod wheel;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -142,6 +150,7 @@ pub struct Shared {
     signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
+    passes: picks::Passes,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -149,6 +158,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    rounds: rounds::Rounds,
     tables: table::Tables,
     signs: call_signs::Signs,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -181,6 +191,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            rounds: rounds::Rounds::default(),
             tables: table::Tables::default(),
             signs: call_signs::Signs::default(),
             presence: watch::Sender::default(),
@@ -210,6 +221,7 @@ impl App {
             signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
+            passes: picks::Passes::default(),
             erase: Notify::new(),
             guests: guests::Guests::default(),
             started: Instant::now(),
@@ -230,6 +242,7 @@ impl App {
                 tracing::warn!("no accounts yet: make the first one with create-admin");
             }
         }
+        reports::host::announce_if_waiting(&self.db).await?;
         tracing::info!(listen = %self.config.listen, "ready");
         Ok(())
     }
@@ -260,9 +273,11 @@ pub async fn serve(
     background.spawn(streams::watch(app.clone()));
     background.spawn(direct::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
+    background.spawn(rounds::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(picks::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -391,6 +406,20 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/reports", get(handling::list).post(reports::send))
+        .route("/servers/{server}/reports/sent", get(reports::list_sent))
+        .route("/servers/{server}/reports/readers", get(reports::readers))
+        .route(
+            "/servers/{server}/reports/{code}/taken",
+            put(handling::take).delete(handling::let_go),
+        )
+        .route(
+            "/servers/{server}/reports/{code}/hidden",
+            put(handling::hide).delete(handling::show_again),
+        )
+        .route("/servers/{server}/reports/{code}/pass-on", post(handling::pass_on))
+        .route("/servers/{server}/reports/{code}/close", post(handling::close))
+        .route("/servers/{server}/reports/{code}/reopen", post(handling::reopen))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
             "/servers/{server}/sound-packs/{pack}",
@@ -457,6 +486,15 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
+        .route("/channels/{channel}/round", get(rounds::get))
+        .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
+        .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
+        .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
+        .route(
+            "/channels/{channel}/rounds/{round}/ready",
+            put(rounds::say_ready).delete(rounds::take_back),
+        )
         .route("/channels/{channel}/table", get(table::get))
         .route("/channels/{channel}/table/rolls", post(table::roll))
         .route(
@@ -503,11 +541,14 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
+        .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
         .route("/channels/{channel}/decisions", get(decisions::list))
         .route("/messages/{message}/decision", put(decisions::set))
         .route("/decisions/{decision}", delete(decisions::remove))
@@ -541,6 +582,11 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/picks", get(picks::list))
+        .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
+        .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))
+        .route("/channels/{channel}/picks/me/pass", put(picks::pass).delete(picks::take_back_pass))
+        .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/files/{file}/have", post(direct::has_file))
