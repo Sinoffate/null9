@@ -17,7 +17,9 @@ abstract interface class HoldWatcher {
 
   /// Starts watching [trigger] instead of any earlier one. On Wayland this can show a
   /// prompt and then waits for the person.
-  Future<StartResult> start(HoldTrigger trigger);
+  ///
+  /// With [afterRelease], a key that is down already counts only from its next press.
+  Future<StartResult> start(HoldTrigger trigger, {bool afterRelease = false});
 
   Future<void> stop();
 }

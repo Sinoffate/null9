@@ -8,6 +8,7 @@ import '../theme/palette.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'parts.dart';
+import '../ui/phone_sheet.dart';
 
 /// Leads from the windows about a call to the rest of the app.
 class CallPlaces extends InheritedWidget {
@@ -23,6 +24,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    this.sheet,
     required super.child,
   });
 
@@ -49,15 +51,20 @@ class CallPlaces extends InheritedWidget {
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
 
-  static CallPlaces of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<CallPlaces>()!;
+  /// What a phone opens above the call panel. Null in a window of its own.
+  final PhoneSheet? sheet;
+
+  static CallPlaces? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CallPlaces>();
+
+  static CallPlaces of(BuildContext context) => maybeOf(context)!;
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
-Future<void> showCallWindow(
+Future<T?> showCallWindow<T>(
   BuildContext context,
   Widget window, {
   bool replaces = false,
@@ -70,7 +77,7 @@ Future<void> showCallWindow(
   }
 
   if (replaces) navigator.pop();
-  return showDialog<void>(
+  return showDialog<T>(
     context: navigator.context,
     builder: (_) => CallPlaces(
       session: places.session,
@@ -134,8 +141,9 @@ class CallWindow extends StatelessWidget {
         spacing: 12,
         children: buttons,
       );
-      // Large text needs the room for what is above.
-      final scrolls = hasLargeText(context);
+      // Large text and the keyboard need the room for what is above.
+      final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final scrolls = hasLargeText(context) || isTyping;
       return Dialog.fullscreen(
         backgroundColor: palette.main,
         child: SafeArea(
@@ -180,6 +188,7 @@ class CallWindow extends StatelessWidget {
                   onOpen: places.openCall,
                   onWatch: places.openWatched,
                   isPhone: true,
+                  isTyping: isTyping,
                   isCallOpen: false,
                 ),
               ),

@@ -97,10 +97,31 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.poll case final poll?)
+    'poll': {
+      'question': poll.question,
+      'several': poll.several,
+      'ends_at': poll.endsAt.toUtc().toIso8601String(),
+      'ended': poll.isEnded,
+      'voters': poll.voters,
+      'answers': [
+        for (final answer in poll.answers)
+          {
+            'text': answer.text,
+            'votes': answer.votes,
+            'mine': answer.mine,
+            'people': [
+              for (final person in answer.people)
+                {'user_id': person.id, 'name': person.name},
+            ],
+          },
+      ],
+    },
   if (message.isStream) ...{
     'is_stream': true,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
   },
+  'pinned': message.isPinned,
   'files': [
     for (final file in message.files)
       {'id': file.id, 'name': file.name, 'size': file.size},

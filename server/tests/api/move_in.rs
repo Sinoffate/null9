@@ -360,3 +360,76 @@ async fn the_largest_one_fits_and_a_larger_one_does_not(db: PgPool) {
         sqlx::query_scalar(count).bind(text(&made["id"])).fetch_one(&db).await.unwrap();
     assert_eq!(count, 2_000);
 }
+
+#[sqlx::test]
+async fn it_follows_the_rules_for_always_and_never(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let path = format!("/servers/{id}/move-in");
+    let everyone = async || {
+        let details = details(&ann, &id).await;
+        named(&details, "roles", "everyone").clone()
+    };
+    let role_path = format!("/servers/{id}/roles/{}", text(&everyone().await["id"]));
+    let says = json!({
+        "permissions": ["view_channel", "send_messages"], "knows_parts": true,
+        "always": ["view_channel"], "never": ["record_calls"],
+    });
+    ann.patch(&role_path, says).await.ok(200);
+
+    // A role that moves in can't say either.
+    for word in ["always", "never"] {
+        let role = json!({ "name": "R", "permissions": ["speak"], word: ["speak"] });
+        ann.post(&path, json!({ "from": "discord", "roles": [role] })).await.ok(400);
+    }
+    let role = json!({ "name": "R", "permissions": ["speak"] });
+    ann.post(&path, json!({ "from": "discord", "roles": [role] })).await.ok(201);
+    let moved = details(&ann, &id).await;
+    let moved = named(&moved, "roles", "R");
+    assert_eq!((&moved["always"], &moved["never"]), (&json!([]), &json!([])));
+
+    // Someone who may manage roles, but is no administrator.
+    let bob = server.join(&ann, &id, "bob").await;
+    let holds = ["manage_roles", "view_channel", "send_messages", "record_calls"];
+    ann.give_role(&id, &bob, json!(holds)).await;
+    let before = everything(&db).await;
+    let wanted = |permissions: Value| json!({ "from": "discord", "everyone": permissions });
+    // It would end what is always allowed.
+    bob.post(&path, wanted(json!(["send_messages"]))).await.ok(403);
+    // It would lift a "never", which counts for Bob too.
+    let lifts = wanted(json!(["view_channel", "record_calls"]));
+    bob.post(&path, lifts.clone()).await.ok(403);
+    assert_eq!(everything(&db).await, before);
+    bob.post(&path, wanted(json!(["view_channel"]))).await.ok(201);
+    let now = everyone().await;
+    assert_eq!(now["always"], json!(["view_channel"]));
+    assert_eq!(now["never"], json!(["record_calls"]));
+
+    ann.post(&path, lifts).await.ok(201);
+    assert_eq!(everyone().await["never"], json!([]));
+    let log = ann.get(&format!("/servers/{id}/log?action=role_updated")).await.ok(200);
+    let change = json!({ "from": ["record_calls"], "to": [] });
+    assert_eq!(log["entries"][0]["details"]["never"], change);
+}
+
+/// Permissions that are newer than the app come only from someone who picks them here.
+#[sqlx::test]
+async fn it_gives_nothing_that_was_not_sent(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    // These were split or joined by others later. An older app that sends them gets the parts.
+    let broad = json!(["manage_server", "manage_channels", "manage_messages", "manage_roles"]);
+    let body = json!({
+        "from": "discord", "everyone": ["view_channel"],
+        "roles": [{ "name": "Mods", "permissions": broad }],
+    });
+    let made = ann.post("/servers", json!({ "name": "New", "move_in": body })).await.ok(201);
+    let set = |role: &str| {
+        let list = named(&made, "roles", role)["permissions"].as_array().unwrap().clone();
+        list.iter().map(|p| text(p).to_owned()).collect::<std::collections::BTreeSet<_>>()
+    };
+    let sent = broad.as_array().unwrap().iter().map(|p| text(p).to_owned()).collect();
+    assert_eq!(set("Mods"), sent);
+    assert_eq!(set("everyone"), ["view_channel".to_owned()].into());
+}

@@ -87,6 +87,7 @@ fn message(
         Purpose::Change(_) => 2,
         Purpose::Add(_) => 3,
         Purpose::Update(_) => 4,
+        Purpose::StartOver(_) => 5,
     };
     let length = u16::try_from(host.len()).map_err(|_| NOT_SET_UP)?;
     Ok([

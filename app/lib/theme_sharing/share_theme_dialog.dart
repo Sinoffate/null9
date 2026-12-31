@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../files/outgoing_file.dart';
 import '../state/session.dart';
-import '../state/timeline.dart';
 import '../theme/look.dart';
 import 'theme_attachment.dart';
 
@@ -17,6 +17,36 @@ List<Channel> channelsForThemes(Session session) => [
           channel.may('attach_files'))
         channel,
 ];
+
+/// Posts [file] in [channel], and says how that went. [what] is what it is called.
+void postInChannel(
+  ScaffoldMessengerState messenger,
+  Session session,
+  Channel channel,
+  OutgoingFile file, {
+  required String what,
+  String words = '',
+}) {
+  final timeline = session.timelineOf(channel);
+  final before = timeline.pending.toSet();
+  final sending = timeline.send(words, files: [file]);
+  final message = timeline.pending.firstWhere((m) => !before.contains(m));
+  final name = channel.name;
+  unawaited(
+    sending.then((_) {
+      if (!messenger.mounted) return;
+      final text = switch (message.problem) {
+        final problem? => '$what was not posted in #$name. $problem',
+        _ when timeline.pending.contains(message) =>
+          '$what is posted in #$name once the connection is back.',
+        _ => '$what is posted in #$name.',
+      };
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(text)));
+    }),
+  );
+}
 
 /// Asks for a channel, and posts [theme] there.
 class ShareThemeDialog extends StatefulWidget {
@@ -51,35 +81,15 @@ class _ShareThemeDialogState extends State<ShareThemeDialog> {
   }
 
   void _send() {
-    final messenger = ScaffoldMessenger.of(context);
-    final name = _channel.name;
-    final timeline = widget.session.timelineOf(_channel);
-    final before = timeline.pending.toSet();
-    final sending = timeline.send(
-      _words.text.trim(),
-      files: [themeAttachment(widget.theme)],
+    postInChannel(
+      ScaffoldMessenger.of(context),
+      widget.session,
+      _channel,
+      themeAttachment(widget.theme),
+      what: 'The theme',
+      words: _words.text.trim(),
     );
-    final message = timeline.pending.firstWhere((m) => !before.contains(m));
-    unawaited(sending.then((_) => _tell(messenger, timeline, message, name)));
     Navigator.pop(context);
-  }
-
-  static void _tell(
-    ScaffoldMessengerState messenger,
-    Timeline timeline,
-    PendingMessage message,
-    String channel,
-  ) {
-    if (!messenger.mounted) return;
-    final text = switch (message.problem) {
-      final problem? => 'The theme was not posted in #$channel. $problem',
-      _ when timeline.pending.contains(message) =>
-        'The theme is posted in #$channel once the connection is back.',
-      _ => 'The theme is posted in #$channel.',
-    };
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override

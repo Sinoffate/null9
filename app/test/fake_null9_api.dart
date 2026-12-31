@@ -3,12 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
 import 'package:null9/two_factor/models.dart';
@@ -20,6 +23,21 @@ import 'permissions/fake_permission_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
+
+/// A poll as [FakeNull9Api] keeps it.
+class FakePoll {
+  FakePoll(this.question, this.asked)
+    : endsAt = DateTime.now().add(Duration(minutes: asked.minutes)),
+      votes = [for (final _ in asked.answers) []];
+
+  final String question;
+  final NewPoll asked;
+  DateTime endsAt;
+  bool isEnded = false;
+
+  /// Who chose each answer.
+  final List<List<String>> votes;
+}
 
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api {
@@ -144,7 +162,12 @@ class FakeNull9Api implements Null9Api {
     String? nonce,
     String? root,
     List<SharedFile> files = const [],
+    NewPoll? poll,
   }) {
+    if (poll != null) {
+      _polls['m${seq + 1}'] = FakePoll(body, poll);
+      body = '$body\n\nUpdate Null9 to vote.';
+    }
     final names = {
       ...?emojiList?.byName.map((name, one) => MapEntry(name, one.id)),
     };
@@ -159,6 +182,7 @@ class FakeNull9Api implements Null9Api {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      poll: _pollOf('m$seq'),
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -695,6 +719,48 @@ class FakeNull9Api implements Null9Api {
     themeList = [...themeList!.where((theme) => theme.id != themeId)];
   }
 
+  /// Null for a server that is too old to keep any.
+  List<ServerSoundPack>? packList = [];
+  final Map<String, Uint8List> packFiles = {};
+
+  @override
+  Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {
+    _check('sound packs of $serverId');
+    return packList;
+  }
+
+  @override
+  Future<ServerSoundPack> shareSoundPack(
+    String serverId,
+    Uint8List pack,
+  ) async {
+    _check('share a sound pack on $serverId');
+    final shared = ServerSoundPack(
+      id: 'p${packFiles.length + 1}',
+      name: readSoundPackHere(pack).name,
+      sharedBy: account.id,
+    );
+    packFiles[shared.id] = pack;
+    packList = [shared, ...packList!];
+    return shared;
+  }
+
+  @override
+  Future<Uint8List> readServerSoundPack(
+    String serverId,
+    String packId, {
+    required int limit,
+  }) async {
+    _check('sound pack $packId of $serverId');
+    return packFiles[packId]!;
+  }
+
+  @override
+  Future<void> removeServerSoundPack(String serverId, String packId) async {
+    _check('remove sound pack $packId of $serverId');
+    packList = [...packList!.where((pack) => pack.id != packId)];
+  }
+
   @override
   Future<List<ServerSummary>> servers() async {
     _check('servers');
@@ -745,6 +811,22 @@ class FakeNull9Api implements Null9Api {
     return version;
   }
 
+  /// Null for a server from before it could say.
+  MachineHealth? health;
+  List<HealthRow> healthRows = const [];
+
+  @override
+  Future<MachineHealth?> machineHealth() async {
+    _check('health');
+    return health;
+  }
+
+  @override
+  Future<List<HealthRow>> healthHistory() async {
+    _check('health history');
+    return healthRows;
+  }
+
   /// Runs when the server is asked to update.
   void Function()? onUpdateServer;
 
@@ -754,6 +836,11 @@ class FakeNull9Api implements Null9Api {
     _checkProof(proof);
     onUpdateServer?.call();
   }
+
+  bool invitePage = true;
+
+  @override
+  Future<bool> hasInvitePage() async => invitePage;
 
   @override
   Future<HostInfo> about() async {
@@ -1039,19 +1126,100 @@ class FakeNull9Api implements Null9Api {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) async {
     _check('send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
-    return post(
+    final sent = post(
       channelId,
       body,
       by: account.id,
       nonce: nonce,
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
+      poll: poll,
     );
+    if (losesNextAnswer) {
+      losesNextAnswer = false;
+      throw const ApiException(ApiProblem.offline, 'No answer.');
+    }
+    return sent;
+  }
+
+  final Map<String, FakePoll> _polls = {};
+
+  /// Takes the next message, but fails as if the answer never came.
+  bool losesNextAnswer = false;
+
+  /// Holds back the answers to votes until it completes.
+  Completer<void>? holdVotes;
+
+  Poll? _pollOf(String messageId) {
+    final poll = _polls[messageId];
+    if (poll == null) return null;
+    return Poll(
+      question: poll.question,
+      several: poll.asked.several,
+      endsAt: poll.endsAt,
+      isEnded: poll.isEnded,
+      voters: {...poll.votes.expand((people) => people)}.length,
+      answers: [
+        for (final (at, text) in poll.asked.answers.indexed)
+          PollAnswer(
+            text: text,
+            votes: poll.votes[at].length,
+            mine: poll.votes[at].contains(account.id),
+            people: [
+              for (final id in poll.votes[at])
+                (
+                  id: id,
+                  name: memberList.firstWhere((m) => m.id == id).displayName,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// As if [userId] chose this in the poll of a message.
+  Message castVote(String messageId, String userId, Set<int> answers) {
+    for (final (at, people) in _polls[messageId]!.votes.indexed) {
+      if (!answers.contains(at)) {
+        people.remove(userId);
+      } else if (!people.contains(userId)) {
+        people.add(userId);
+      }
+    }
+    return _change(messageId, null);
+  }
+
+  Message closePoll(String messageId, {DateTime? at}) {
+    _polls[messageId]!
+      ..isEnded = true
+      ..endsAt = at ?? DateTime.now();
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) async {
+    _check('vote $messageId ${(answers.toList()..sort()).join(' ')}'.trim());
+    await holdVotes?.future;
+    if (failure case final failure?) throw failure;
+    return castVote(messageId, account.id, answers);
+  }
+
+  @override
+  Future<Poll> votes(String messageId) async {
+    _check('votes $messageId');
+    return _pollOf(messageId)!;
+  }
+
+  @override
+  Future<Message> endPoll(String messageId) async {
+    _check('end poll $messageId');
+    return closePoll(messageId);
   }
 
   /// Who reacted with what to each message.
@@ -1117,8 +1285,45 @@ class FakeNull9Api implements Null9Api {
     return _reactions(messageId);
   }
 
-  /// Without a [body], only the reactions are different.
+  /// What is pinned, the newest pin first, and who did it.
+  final List<({String messageId, String by})> pinned = [];
+
+  /// Holds back every list of pins until it completes.
+  Completer<void>? holdPins;
+
+  /// Pins or unpins a message as if [userId] had done it.
+  Message setPinned(String messageId, String userId, {required bool isPinned}) {
+    pinned.removeWhere((pin) => pin.messageId == messageId);
+    if (isPinned) pinned.insert(0, (messageId: messageId, by: userId));
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> pin(String messageId, {required bool pinned}) async {
+    _check('${pinned ? 'pin' : 'unpin'} $messageId');
+    return setPinned(messageId, account.id, isPinned: pinned);
+  }
+
+  @override
+  Future<List<Pin>> pins(String channelId) async {
+    _check('pins $channelId');
+    final now = [
+      for (final (:messageId, :by) in pinned)
+        if (posted.firstWhere((m) => m.id == messageId) case final message
+            when message.channelId == channelId)
+          Pin(
+            message,
+            by: by,
+            byName: memberList.firstWhere((m) => m.id == by).displayName,
+          ),
+    ];
+    await holdPins?.future;
+    return now;
+  }
+
+  /// Without a [body], only the reactions and the pin are different.
   Message _change(String messageId, String? body, {bool isDeleted = false}) {
+    if (isDeleted) pinned.removeWhere((pin) => pin.messageId == messageId);
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -1139,6 +1344,8 @@ class FakeNull9Api implements Null9Api {
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
+      isPinned: pinned.any((pin) => pin.messageId == messageId),
+      poll: isDeleted ? null : _pollOf(messageId),
     );
   }
 
@@ -1300,6 +1507,23 @@ class FakeNull9Api implements Null9Api {
     required bool blocked,
   }) async => _check('whispers blocked $userId $blocked');
 
+  /// Null as on a server that is too old for friends.
+  FriendLists? friendLists;
+
+  @override
+  Future<FriendLists> friends() async {
+    _check('friends');
+    return friendLists ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<void> addFriend(String userId) async => _check('add friend $userId');
+
+  @override
+  Future<void> removeFriend(String userId) async =>
+      _check('remove friend $userId');
+
   @override
   Future<WhisperGrant> whisperTo(String channelId) async {
     _check('whisper $channelId');
@@ -1368,6 +1592,18 @@ class FakeNull9Api implements Null9Api {
   ) async {
     _check('notify $channelId ${level?.name}');
     notifications = notifications.withChannel(channelId, level);
+  }
+
+  @override
+  Future<void> muteServer(String serverId, bool on) async {
+    _check('mute $serverId $on');
+    notifications = notifications.withServerMuted(serverId, on);
+  }
+
+  @override
+  Future<void> muteChannel(String channelId, bool on) async {
+    _check('mute $channelId $on');
+    notifications = notifications.withChannelMuted(channelId, on);
   }
 
   @override
