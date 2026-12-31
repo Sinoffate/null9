@@ -41,11 +41,20 @@ class TerminalKeyboard extends StatefulWidget {
 }
 
 class _TerminalKeyboardState extends State<TerminalKeyboard>
-    with TextInputClient {
+    with TextInputClient, DeltaTextInputClient {
   TextInputConnection? _input;
 
   /// What an input method has not finished yet, such as for Chinese.
-  TextEditingValue _value = TextEditingValue.empty;
+  String _unfinished = '';
+
+  /// Where that begins in the text that the system has.
+  int _unfinishedAt = 0;
+
+  /// How many keys were pressed whose text is still to come. The system sends text a little later
+  /// than keys, so an Enter could overtake the last letter of a command.
+  int _owed = 0;
+  final _waiting = <TerminalKey>[];
+  Timer? _patience;
 
   @override
   void initState() {
@@ -65,6 +74,7 @@ class _TerminalKeyboardState extends State<TerminalKeyboard>
   void dispose() {
     widget.focus.removeListener(_focusChanged);
     widget.terminal.hasKeyboard = false;
+    _patience?.cancel();
     _input?.close();
     super.dispose();
   }
@@ -74,9 +84,10 @@ class _TerminalKeyboardState extends State<TerminalKeyboard>
     if (widget.focus.hasFocus) {
       _open();
     } else {
+      _pressWaiting();
       _input?.close();
       _input = null;
-      _value = TextEditingValue.empty;
+      _unfinished = '';
     }
     setState(() {});
   }
@@ -90,10 +101,11 @@ class _TerminalKeyboardState extends State<TerminalKeyboard>
         inputType: TextInputType.multiline,
         inputAction: TextInputAction.newline,
         autocorrect: false,
+        enableDeltaModel: true,
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
       ),
-    )..setEditingState(_value = TextEditingValue.empty);
+    )..setEditingState(TextEditingValue.empty);
     _input!.show();
     _place();
   }
@@ -141,12 +153,30 @@ class _TerminalKeyboardState extends State<TerminalKeyboard>
       }
     }
     // An input method that is not done needs them itself, such as Enter and the arrows.
-    if (_value.text.isNotEmpty) return KeyEventResult.skipRemainingHandlers;
+    if (_unfinished.isNotEmpty) return KeyEventResult.skipRemainingHandlers;
     final pressed = _keyOf(event, ctrl: ctrl, shift: shift);
-    if (pressed == null) return KeyEventResult.skipRemainingHandlers;
-    widget.terminal.press(pressed);
-    widget.text.currentState?.backToNow();
+    if (pressed == null) {
+      if (event.character?.isNotEmpty ?? false) {
+        _owed++;
+        // An input method can keep a key for itself.
+        _patience?.cancel();
+        _patience = Timer(const Duration(milliseconds: 100), _pressWaiting);
+      }
+      return KeyEventResult.skipRemainingHandlers;
+    }
+    _waiting.add(pressed);
+    if (_owed == 0) _pressWaiting();
     return KeyEventResult.handled;
+  }
+
+  void _pressWaiting() {
+    _patience?.cancel();
+    _owed = 0;
+    if (_waiting.isEmpty) return;
+    _waiting
+      ..forEach(widget.terminal.press)
+      ..clear();
+    widget.text.currentState?.backToNow();
   }
 
   static final _names = {
@@ -241,20 +271,58 @@ class _TerminalKeyboardState extends State<TerminalKeyboard>
   // Text
 
   @override
-  TextEditingValue get currentTextEditingValue => _value;
+  TextEditingValue get currentTextEditingValue => TextEditingValue.empty;
+
+  /// Unused. It has the whole text. We empty that each time, but more can be typed before the
+  /// system hears of that, and would then come twice.
+  @override
+  void updateEditingValue(TextEditingValue value) {}
 
   @override
-  void updateEditingValue(TextEditingValue value) {
-    if (value.isComposingRangeValid && !value.composing.isCollapsed) {
-      setState(() => _value = value);
-      return;
+  void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
+    final typed = StringBuffer();
+    for (final delta in deltas) {
+      typed.write(_take(delta));
     }
-    final text = value.text;
-    setState(() => _value = TextEditingValue.empty);
-    if (text.isEmpty) return;
-    widget.terminal.type(text);
-    widget.text.currentState?.backToNow();
-    _input?.setEditingState(_value);
+    setState(() {});
+    if (typed.isNotEmpty) {
+      widget.terminal.type('$typed');
+      widget.text.currentState?.backToNow();
+      if (_unfinished.isEmpty) _input?.setEditingState(TextEditingValue.empty);
+    }
+    if (_owed > 0 && --_owed == 0) _pressWaiting();
+  }
+
+  /// The text that is done with this change. The rest waits in [_unfinished].
+  String _take(TextEditingDelta delta) {
+    final old = delta.oldText;
+    final text = delta.apply(TextEditingValue(text: old)).text;
+    final start = _unfinishedAt;
+    // Whether this is about what an input method has begun, and not about other text.
+    final goesOn = _unfinished.isNotEmpty && old.startsWith(_unfinished, start);
+    final composing = delta.composing;
+    if (composing.isValid &&
+        !composing.isCollapsed &&
+        composing.end <= text.length) {
+      _unfinished = composing.textInside(text);
+      _unfinishedAt = composing.start;
+      // Korean goes on with the next sign without saying that the last one is done.
+      return goesOn && composing.start > start
+          ? text.substring(start, composing.start)
+          : '';
+    }
+    final length = _unfinished.length;
+    _unfinished = '';
+    _unfinishedAt = 0;
+    if (goesOn) {
+      final end = start + length + text.length - old.length;
+      return end > start ? text.substring(start, end) : '';
+    }
+    return switch (delta) {
+      TextEditingDeltaInsertion(:final textInserted) => textInserted,
+      TextEditingDeltaReplacement(:final replacementText) => replacementText,
+      _ => '',
+    };
   }
 
   @override
@@ -276,7 +344,7 @@ class _TerminalKeyboardState extends State<TerminalKeyboard>
 
   @override
   Widget build(BuildContext context) {
-    final unfinished = _value.text;
+    final unfinished = _unfinished;
     return Focus(
       focusNode: widget.focus,
       autofocus: true,

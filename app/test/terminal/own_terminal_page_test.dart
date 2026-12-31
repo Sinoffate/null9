@@ -39,6 +39,11 @@ void main() {
     await app.settle();
   }
 
+  List<Object?> typed() => [
+    for (final one in program().heard)
+      if (one case {'text': final text}) text,
+  ];
+
   Future<void> goLive(WidgetTester tester, {bool isWatched = true}) async {
     await tester.tap(showIt);
     program().say(6, pictureBytes(1, 'cargo test', whole: true));
@@ -105,7 +110,7 @@ void main() {
   ) async {
     await openTerminal(tester);
     program().takeHeard();
-    tester.testTextInput.enterText('ls -l');
+    await app.change('', (0, 0), 'ls -l');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -153,22 +158,72 @@ void main() {
   testPage('text of an input method comes once it is done', (tester) async {
     await openTerminal(tester);
     program().takeHeard();
-    tester.testTextInput.updateEditingValue(
-      const TextEditingValue(
-        text: 'ni',
-        composing: TextRange(start: 0, end: 2),
-      ),
-    );
+    await app.change('', (0, 0), 'ni', composing: (0, 2));
     await tester.pump();
     expect(find.text('ni'), findsOneWidget);
     expect(jsonEncode(program().heard), isNot(contains('text')));
     // It chooses with Enter.
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect(jsonEncode(program().heard), isNot(contains('enter')));
-    tester.testTextInput.updateEditingValue(const TextEditingValue(text: '你'));
+    await app.change('ni', (0, 2), '你');
     await app.settle();
     expect(program().heard, contains(equals({'text': '你'})));
     expect(find.text('ni'), findsNothing);
+
+    // Windows says only at the end that what it showed was right.
+    program().takeHeard();
+    await app.change('', (0, 0), '你好', composing: (0, 2));
+    await app.change('你好', (-1, -1), '');
+    // Korean goes on with the next sign at once.
+    await app.change('', (0, 0), '한', composing: (0, 1));
+    await app.change('한', (1, 1), 'ㄱ', composing: (1, 2));
+    await app.change('한ㄱ', (1, 2), '글', composing: (1, 2));
+    await app.change('한글', (-1, -1), '');
+    // One that was given up.
+    await app.change('', (0, 0), 'x', composing: (0, 1));
+    await app.change('x', (0, 1), '');
+    // A word that only got longer, and one that is right as it is.
+    await app.change('', (0, 0), 'ka', composing: (0, 2));
+    await app.change('ka', (0, 2), 'kana');
+    await app.change('', (0, 0), 'ok', composing: (0, 2));
+    await app.change('ok', (0, 2), 'ok');
+    await app.settle();
+    expect(typed(), ['你好', '한', '글', 'kana', 'ok']);
+  });
+
+  testPage('fast typing comes once and in order', (tester) async {
+    await openTerminal(tester);
+    program().takeHeard();
+    // The system had not heard yet that we took the first ones.
+    await app.change('', (0, 0), 'l');
+    await app.change('l', (1, 1), 's');
+    await app.change('ls', (2, 2), 's');
+    // Keys come before the text of the keys before them.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyX, character: 'x');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyY, character: 'y');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.change('', (0, 0), 'x');
+    expect(jsonEncode(program().heard), isNot(contains('enter')));
+    await app.change('', (0, 0), 'y');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyX);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyY);
+    await app.settle();
+    expect(
+      program().heard.where((one) => !jsonEncode(one).contains('picture')),
+      [
+        for (final text in ['l', 's', 's', 'x', 'y']) {'text': text},
+        {
+          'key': {'name': 'enter'},
+        },
+      ],
+    );
+
+    // An input method can keep a key, and then nothing comes.
+    program().takeHeard();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ, character: 'z');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.settle();
+    expect(jsonEncode(program().heard), contains('enter'));
   });
 
   testPage('shows what the call would see, and Enter agrees to nothing', (

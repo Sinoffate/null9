@@ -127,6 +127,42 @@ class TerminalApp {
     await tester.pumpAndSettle();
   }
 
+  /// The system changes a part of the text that it has, as when someone types.
+  Future<void> change(
+    String old,
+    (int, int) range,
+    String text, {
+    (int, int) composing = (-1, -1),
+  }) async {
+    final end = range.$1 < 0 ? old.length : range.$1 + text.length;
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.textInput.name,
+      SystemChannels.textInput.codec.encodeMethodCall(
+        MethodCall('TextInputClient.updateEditingStateWithDeltas', [
+          -1,
+          {
+            'deltas': [
+              {
+                'oldText': old,
+                'deltaText': text,
+                'deltaStart': range.$1,
+                'deltaEnd': range.$2,
+                'selectionBase': end,
+                'selectionExtent': end,
+                'selectionAffinity': 'TextAffinity.downstream',
+                'selectionIsDirectional': false,
+                'composingBase': composing.$1,
+                'composingExtent': composing.$2,
+              },
+            ],
+          },
+        ]),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+  }
+
   Future<void> press(String text) async {
     await tester.tap(find.text(text).last);
     await tester.pumpAndSettle();

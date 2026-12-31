@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -395,5 +397,24 @@ void main() {
     expect((terminal.isReconnecting, changes), (true, 1));
     await tester.pump(const Duration(seconds: 1));
     expect((terminal.isReconnecting, changes), (false, 2));
+  });
+
+  testTerminal('4: nothing that comes from others reaches the shell', (
+    tester,
+  ) async {
+    program.say(0);
+    await goLive(tester);
+    program.takeHeard();
+    for (final message in ['{"text":"ls"}', '{"key":{"name":"enter"}}', '']) {
+      host.sockets['g']!.last.incoming.add(
+        Uint8List.fromList(utf8.encode(message)),
+      );
+    }
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      program.takeHeard().where((one) => !jsonEncode(one).contains('picture')),
+      isEmpty,
+    );
+    expect(terminal.phase, OwnTerminalPhase.live);
   });
 }
