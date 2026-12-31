@@ -51,8 +51,8 @@ Future<Message?> startStream(
       builder: (_) => StatefulBuilder(
         builder: (context, setState) => ShareDialog(
           calls: session.calls,
-          limits: Session.shareLimitsOf(server.screenLimits),
-          limitsInWords: limitsInWords(server.screenLimits),
+          limits: Session.shareLimitsOf(server.myScreenLimits),
+          limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),

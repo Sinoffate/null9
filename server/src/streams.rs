@@ -17,13 +17,14 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    counters,
     error::{Error, Result, is_duplicate},
     events::{self, Event},
     extract::{Json, Path, Query},
     keys,
     messages::{self, Message, NONCE_USED},
     permissions::Permissions,
-    text,
+    stream_follows, text,
 };
 
 type State = axum::extract::State<App>;
@@ -40,6 +41,10 @@ pub struct Create {
     title: String,
     /// As for a message.
     nonce: Uuid,
+    /// Whether people who follow this person hear of it. An app that doesn't know of this
+    /// never asked its user, so then nobody does.
+    #[serde(default)]
+    tell_followers: bool,
 }
 
 #[derive(Serialize)]
@@ -160,6 +165,15 @@ pub async fn create(
     let message = messages::by_id(&mut tx, id, caller.user_id).await?;
     tx.commit().await?;
     app.keys.end_streams(&before);
+    if body.tell_followers {
+        let stream = stream_follows::Started {
+            streamer: caller.user_id,
+            server_id: access.server_id,
+            channel_id,
+            message_id: id,
+        };
+        stream_follows::tell(&app, stream);
+    }
     Ok((StatusCode::CREATED, Json(Started { message, server_key })))
 }
 
@@ -232,6 +246,7 @@ async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<()> {
     .fetch_optional(&mut *db)
     .await?;
     if let Some((channel, server_id)) = ended {
+        counters::take_off_stream(db, id).await?;
         events::emit(db, server_id, Event::MessageUpdated { channel, message: id }).await?;
     }
     Ok(())

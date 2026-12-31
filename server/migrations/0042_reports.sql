@@ -98,6 +98,9 @@ CREATE TABLE hidden_messages (
     body text NOT NULL,
     -- As in `messages`.
     emoji jsonb,
+    roll jsonb,
+    -- What was asked, but no votes. Empty for a message without a poll.
+    poll jsonb,
     -- The rows in `files`, as they were. If a later migration adds a column there that can't be
     -- empty, it has to add it in here too, or these can't be shown again.
     files jsonb NOT NULL

@@ -6,6 +6,7 @@ use null9_server::{
     App,
     config::{Config, FileConfig},
     deletion,
+    health::Machine,
     reports::host::{self, Action},
 };
 use serde_json::{Value, json};
@@ -112,6 +113,8 @@ impl Scene {
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            guests: true,
+            machine: Machine::real(None, None, None),
         };
         App::new(self.server.db.clone(), config)
     }
@@ -442,6 +445,81 @@ async fn hiding_ends_a_pin_and_showing_again_brings_back_the_emoji(db: PgPool) {
     s.mo.put(&hidden, json!({})).await.ok(204);
     s.mo.delete(&hidden).await.ok(204);
     assert!(s.bob.get(&format!("/messages/{plain}")).await.ok(200).get("emoji").is_none());
+}
+
+#[sqlx::test]
+async fn showing_again_brings_back_a_roll_and_a_poll_that_nobody_can_edit(db: PgPool) {
+    let s = Scene::start(db).await;
+    let hide_and_show = async |message: &str| {
+        let code = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
+        let reported = s.list(&s.mo).await[0]["body"].clone();
+        let hidden = s.path(&format!("/{code}/hidden"));
+        s.mo.put(&hidden, json!({})).await.ok(204);
+        let gone = s.bob.get(&format!("/messages/{message}")).await.ok(200);
+        s.mo.delete(&hidden).await.ok(204);
+        let edit = json!({ "body": "something else" });
+        let refused = s.dan.patch(&format!("/messages/{message}"), edit).await.status;
+        assert!([403, 409].contains(&refused), "{refused}");
+        (text(&reported), gone, s.bob.get(&format!("/messages/{message}")).await.ok(200))
+    };
+
+    let sent = s.dan.post_message(&s.channel, json!({ "roll": "3d6" })).await.ok(201);
+    let (_, gone, shown) = hide_and_show(&text(&sent["id"])).await;
+    assert_eq!((&gone["body"], &gone["roll"]), (&json!(""), &Value::Null));
+    assert!(sent["roll"].is_object());
+    assert_eq!((&shown["body"], &shown["roll"]), (&sent["body"], &sent["roll"]));
+
+    let poll = json!({ "answers": ["Yes", "No"], "several": true, "minutes": 60 });
+    let sent = s.dan.post_message(&s.channel, json!({ "body": "Raid?", "poll": poll })).await;
+    let sent = sent.ok(201);
+    let message = text(&sent["id"]);
+    let vote = json!({ "answers": [1] });
+    s.bob.put(&format!("/messages/{message}/vote"), vote).await.ok(200);
+    let task = json!({ "title": "Raid? Yes or no", "message_id": message });
+    let task = s.cy.post(&format!("/channels/{}/tasks", s.channel), task).await.ok(201);
+    let (reported, gone, shown) = hide_and_show(&message).await;
+    assert_eq!(reported, "Raid?\n\n- Yes\n- No\n");
+    assert_eq!((&gone["body"], &gone["poll"]), (&json!(""), &Value::Null));
+    // As it was, but nobody has voted.
+    assert_eq!((&shown["body"], &shown["poll"]), (&sent["body"], &sent["poll"]));
+    let task = s.cy.get(&format!("/tasks/{}", text(&task["id"]))).await.ok(200);
+    assert_eq!((&task["title"], &task["message_deleted"]), (&json!(""), &json!(true)));
+}
+
+#[sqlx::test]
+async fn a_role_that_says_never_keeps_reports_away(db: PgPool) {
+    let s = Scene::start(db).await;
+    let roles = format!("/servers/{}/roles", s.id);
+    let readers = async |who: &Client| {
+        let answer = s.bob.get(&s.path(&format!("/readers?user_id={}", who.id))).await.ok(200);
+        text(&answer["readers"])
+    };
+    // They rank above dan, and only mo ranks as low as mo.
+    assert_eq!(readers(&s.mo).await, "above");
+    let on_dan = json!({ "user_id": s.dan.id, "reason": "harassment" });
+    let code = s.report(&s.bob, on_dan).await;
+    assert_eq!(s.codes(&s.mo).await, std::slice::from_ref(&code));
+
+    let body = json!({ "name": "never", "permissions": [], "never": ["handle_reports"],
+        "knows_parts": true });
+    let never = text(&s.ann.post(&roles, body).await.ok(201)["id"]);
+    let path = format!("/servers/{}/members/{}/roles/{never}", s.id, s.mo.id);
+    s.ann.put(&path, json!({})).await.ok(204);
+    s.mo.get(&s.path("")).await.ok(403);
+    s.mo.put(&s.path(&format!("/{code}/taken")), json!({})).await.ok(403);
+    // Everyone who still handles them ranks above mo.
+    assert_eq!(readers(&s.mo).await, "moderators");
+
+    let [mut mos, mut mias] = [connect(&s.mo).await, connect(&s.mia).await];
+    let on_cy = json!({ "user_id": s.cy.id, "reason": "harassment" });
+    s.report(&s.bob, on_cy).await;
+    s.message(&s.dan, "hi").await;
+    assert_eq!(mias.next().await["type"], "reports_changed");
+    assert_eq!(mos.next().await["kind"], "message_created");
+
+    // It takes nothing from an administrator.
+    s.ann.give_role(&s.id, &s.mo, json!(["administrator"])).await;
+    assert_eq!(s.codes(&s.mo).await.len(), 2);
 }
 
 #[sqlx::test]

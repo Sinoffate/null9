@@ -20,7 +20,7 @@ use crate::{
     messages::{self, Message},
     overrides::{self, Place},
     permissions::Permissions,
-    text,
+    polls, text,
 };
 
 type State = axum::extract::State<App>;
@@ -475,22 +475,25 @@ async fn find_message(db: &mut PgConnection, id: Option<Uuid>) -> Result<Option<
     Ok(messages::by_ids(db, &[id], None).await?.pop())
 }
 
-/// Deletes a message, but keeps what it takes to bring it back. Its reactions and pin are gone for good.
+/// Deletes a message, but keeps what it takes to bring it back. Its reactions,
+/// votes and pin are gone for good.
 async fn put_away(
     db: &mut PgConnection,
     server_id: Uuid,
     report_id: Uuid,
     message: &Message,
 ) -> Result<()> {
+    let poll = polls::put_away(db, message.id).await?;
     // The report's own copy may be from before the last edit.
     sqlx::query(
-        "INSERT INTO hidden_messages (message_id, report_id, body, emoji, files)
-         SELECT m.id, $2, m.body, m.emoji,
+        "INSERT INTO hidden_messages (message_id, report_id, body, emoji, roll, poll, files)
+         SELECT m.id, $2, m.body, m.emoji, m.roll, $3,
              coalesce((SELECT jsonb_agg(to_jsonb(f)) FROM files f WHERE f.message_id = m.id), '[]')
          FROM messages m WHERE m.id = $1",
     )
     .bind(message.id)
     .bind(report_id)
+    .bind(poll)
     .execute(&mut *db)
     .await?;
     messages::erase(db, server_id, message).await?;
@@ -537,26 +540,30 @@ pub(super) async fn bring_back(
     server_id: Uuid,
     report_id: Uuid,
 ) -> Result<()> {
-    type Kept = (Uuid, String, Option<JsonValue>, JsonValue);
+    type Kept = (Uuid, String, Option<JsonValue>, Option<JsonValue>, Option<JsonValue>, JsonValue);
     let found: Option<Kept> = sqlx::query_as(
         "DELETE FROM hidden_messages WHERE report_id = $1
-         RETURNING message_id, body, emoji, files",
+         RETURNING message_id, body, emoji, roll, poll, files",
     )
     .bind(report_id)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((message_id, body, emoji, files)) = found else { return Ok(()) };
+    let Some((message_id, body, emoji, roll, poll, files)) = found else { return Ok(()) };
     let channel_id: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = $2, emoji = $3, deleted_at = NULL
+        "UPDATE messages SET body = $2, emoji = $3, roll = $4, deleted_at = NULL
          WHERE id = $1 AND author_id IS NOT NULL RETURNING channel_id",
     )
     .bind(message_id)
     .bind(&body)
     .bind(emoji)
+    .bind(roll)
     .fetch_optional(&mut *db)
     .await?;
     let Some(channel_id) = channel_id else { return Ok(()) };
     messages::set_mentions(db, server_id, message_id, &body).await?;
+    if let Some(poll) = poll {
+        polls::bring_back(db, message_id, poll).await?;
+    }
     let files: Vec<Uuid> = sqlx::query_scalar(
         "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
          WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept) RETURNING id",

@@ -4,7 +4,8 @@ use std::ptr::{self, NonNull};
 use std::slice;
 use std::time::Duration;
 
-use crate::protocol::Encoder;
+use crate::capture::number_of;
+use crate::protocol::{Encoder, Format};
 
 // As in card.cc.
 const YES: i32 = 0;
@@ -18,6 +19,7 @@ struct RawWanted {
     frame_rate: i32,
     kbps: i32,
     preset: i32,
+    format: i32,
 }
 
 #[repr(C)]
@@ -58,6 +60,7 @@ pub struct Failed;
 pub struct Shape {
     pub size: (u32, u32),
     pub frame_rate: u32,
+    pub format: Format,
 }
 
 /// Where to write a picture, as NV12.
@@ -119,6 +122,7 @@ impl Card for DriverCard {
             frame_rate: number(shape.frame_rate),
             kbps: number(kbps),
             preset: preset.into(),
+            format: number_of(shape.format),
         };
         // SAFETY: it only reads the settings, before it returns.
         let raw = NonNull::new(unsafe { null9_card_open(&raw const wanted) })?;
@@ -180,32 +184,33 @@ impl Drop for DriverCard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::obs::h264::Rebuilder;
+    use crate::rebuild::Rebuilder;
 
     /// GitHub's machines have no graphics card, so there this only tries to open one.
     #[test]
     fn encodes_wherever_there_is_a_card() {
         for encoder in [Encoder::Nvenc, Encoder::Card] {
-            let shape = Shape { size: (640, 362), frame_rate: 60 };
-            let Some(mut card) = DriverCard::open(encoder, shape, 4000, 5) else {
-                println!("There is no {encoder:?}.");
-                continue;
-            };
-            assert_eq!(card.set_bitrate(3000), Ok(true));
-            let mut rebuilder = Rebuilder::default();
-            for i in 0..20 {
-                let sent = card.send(i * 1000, i == 9, |planes| {
-                    planes.y.fill(50 + u8::try_from(i).unwrap());
-                    planes.uv.fill(128);
-                });
-                assert_eq!(sent, Ok(true));
-                let (data, time) = card.take(Duration::from_secs(2)).unwrap().unwrap();
-                assert_eq!(time, i * 1000);
-                let frame = rebuilder.rebuild(data).ok().flatten().unwrap();
-                assert_eq!(frame.is_key, i == 0 || i == 9);
-                assert_eq!(rebuilder.size, Some((640, 362)));
+            for format in [Format::H264, Format::H265, Format::Av1] {
+                let shape = Shape { size: (640, 362), frame_rate: 60, format };
+                let Some(mut card) = DriverCard::open(encoder, shape, 4000, 5) else {
+                    println!("There is no {encoder:?} for {format:?}.");
+                    continue;
+                };
+                assert_eq!(card.set_bitrate(3000), Ok(true));
+                let mut rebuilder = Rebuilder::new(format);
+                for i in 0..20 {
+                    let sent = card.send(i * 1000, i == 9, |planes| {
+                        planes.y.fill(50 + u8::try_from(i).unwrap());
+                        planes.uv.fill(128);
+                    });
+                    assert_eq!(sent, Ok(true));
+                    let (data, time) = card.take(Duration::from_secs(2)).unwrap().unwrap();
+                    assert_eq!(time, i * 1000);
+                    let frame = rebuilder.rebuild(data).ok().flatten().unwrap();
+                    assert_eq!(frame.is_key, i == 0 || i == 9);
+                }
+                assert_eq!(card.take(Duration::ZERO), Ok(None));
             }
-            assert_eq!(card.take(Duration::ZERO), Ok(None));
         }
     }
 }

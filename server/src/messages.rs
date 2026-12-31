@@ -11,6 +11,8 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    counters,
+    dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
@@ -19,9 +21,9 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    pins,
+    pins, polls,
     reactions::{self, Reaction},
-    slow_mode, streams, text, threads,
+    slow_mode, streams, tasks, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -43,6 +45,9 @@ pub struct Message {
     /// Which emoji the names in the body stand for, by name. Left out without any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emoji: Option<sqlx::types::Json<emoji::Names>>,
+    /// The dice that this server rolled for it. The body then says the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roll: Option<sqlx::types::Json<Outcome>>,
     /// The id the sender chose, so their app can match this to what it sent.
     pub nonce: Uuid,
     #[serde(with = "time::serde::rfc3339")]
@@ -55,6 +60,11 @@ pub struct Message {
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    #[serde(skip)]
+    pub has_poll: bool,
+    /// Filled in with the reactions. `body` is the poll as text then, for older apps.
+    #[sqlx(skip)]
+    pub poll: Option<polls::Poll>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -64,6 +74,24 @@ pub struct Message {
     /// Empty while it is running.
     #[serde(with = "time::serde::rfc3339::option")]
     pub stream_ended_at: Option<OffsetDateTime>,
+    /// The counter that apps draw over the picture. Left out without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
+}
+
+impl Message {
+    /// Whether it says something that depends on who gets it.
+    pub fn is_personal(&self) -> bool {
+        !self.reactions.is_empty() || self.poll.is_some()
+    }
+
+    /// Turns a copy that people share into the one for this person.
+    pub fn seen_by(&mut self, viewer: Uuid) {
+        reactions::seen_by(&mut self.reactions, viewer);
+        if let Some(poll) = &mut self.poll {
+            poll.seen_by(viewer);
+        }
+    }
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -73,14 +101,17 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.nonce, m.created_at,
+                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.emoji, m.roll, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
-                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
+                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
+                 (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
+                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
              LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (
@@ -116,9 +147,13 @@ pub struct Create {
     body: String,
     nonce: Uuid,
     thread_root_id: Option<Uuid>,
+    /// Dice to roll, instead of a body and files.
+    roll: Option<String>,
     /// Files uploaded to this channel beforehand.
     #[serde(default)]
     file_ids: Vec<Uuid>,
+    /// With the body as its question.
+    poll: Option<polls::Create>,
 }
 
 #[derive(Deserialize)]
@@ -223,11 +258,18 @@ async fn load_page(
     if !forwards {
         messages.reverse();
     }
-    reactions::fill(db, &mut messages, Some(viewer)).await?;
+    fill(db, &mut messages, Some(viewer)).await?;
     Ok(Messages { messages, has_more })
 }
 
-/// `viewer` is the person who gets to see them. See `reactions::fill` for None.
+/// Adds what depends on who gets the messages. None is for a copy that people share:
+/// `Message::seen_by` then has to follow for each of them.
+async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
+    reactions::fill(db, messages, viewer).await?;
+    polls::fill(db, messages, viewer).await
+}
+
+/// `viewer` is the person who gets to see them. See `fill` for None.
 pub async fn by_ids(
     db: &mut PgConnection,
     ids: &[Uuid],
@@ -237,7 +279,7 @@ pub async fn by_ids(
         .bind(ids)
         .fetch_all(&mut *db)
         .await?;
-    reactions::fill(db, &mut messages, viewer).await?;
+    fill(db, &mut messages, viewer).await?;
     Ok(messages)
 }
 
@@ -274,9 +316,26 @@ pub async fn create(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
-    Json(body): Json<Create>,
+    Json(mut body): Json<Create>,
 ) -> Result<(StatusCode, Json<Message>)> {
     app.limits.message(caller.user_id)?;
+    let poll = body.poll.take().map(|poll| poll.check(&body.body)).transpose()?;
+    if let Some(poll) = &poll {
+        if !body.file_ids.is_empty() {
+            return invalid("A poll holds no files.");
+        }
+        body.body.clone_from(&poll.question);
+    }
+    let roll = match &body.roll {
+        None => None,
+        Some(_) if !body.body.is_empty() || !body.file_ids.is_empty() => {
+            return invalid("A roll has no other text and no files.");
+        }
+        Some(dice) => Some(Dice::read(dice)?.roll()),
+    };
+    if let Some(roll) = &roll {
+        body.body = roll.to_string();
+    }
     text::message(&body.body, !body.file_ids.is_empty())?;
     text::at_most("The number of files", body.file_ids.len(), files::FILES_PER_MESSAGE)?;
     let mut tx = app.db.begin().await?;
@@ -336,8 +395,9 @@ pub async fn create(
     let event = Event::MessageCreated { channel: channel_id, message: id };
     let seq = events::emit(&mut tx, access.server_id, event).await?;
     let inserted = sqlx::query(
-        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, emoji, nonce)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, emoji, nonce,
+             roll)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(channel_id)
@@ -347,6 +407,7 @@ pub async fn create(
     .bind(&body.body)
     .bind(emoji)
     .bind(body.nonce)
+    .bind(roll.map(sqlx::types::Json))
     .execute(&mut *tx)
     .await;
     match inserted {
@@ -354,6 +415,9 @@ pub async fn create(
         Err(e) if is_duplicate(&e) => return Err(NONCE_USED),
         other => other?,
     };
+    if let Some(poll) = &poll {
+        poll.add(&mut tx, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -382,6 +446,10 @@ pub async fn update(
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the author can edit a message."));
+    }
+    polls::refuse_edit(&message)?;
+    if message.roll.is_some() {
+        return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
     let new = if message.is_stream {
         streams::title(&body.body)?
@@ -418,8 +486,8 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, files, reactions and pin at once. An empty record stays so that threads
-/// hold together and apps that were offline learn of it.
+/// Erases the text, files, reactions, pin and poll at once, and what tasks copied from it. An
+/// empty record stays so that threads hold together and apps that were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -465,7 +533,7 @@ pub fn deletion_entry(message: &Message) -> Entry {
 /// message was already deleted.
 pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) -> Result<bool> {
     let deleted = sqlx::query(
-        "UPDATE messages SET body = '', emoji = NULL, deleted_at = now()
+        "UPDATE messages SET body = '', emoji = NULL, roll = NULL, deleted_at = now()
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message.id)
@@ -481,6 +549,10 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
         sqlx::query(query).bind(message.id).execute(&mut *db).await?;
     }
     pins::remove(db, message.id).await?;
+    polls::remove(db, message.id).await?;
+    for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
+        events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
+    }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
     events::emit(db, server_id, event).await?;
     Ok(true)
@@ -545,7 +617,7 @@ pub async fn search(
     .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
-    reactions::fill(&mut db, &mut messages, Some(caller.user_id)).await?;
+    fill(&mut db, &mut messages, Some(caller.user_id)).await?;
     Ok(Json(Messages { messages, has_more }))
 }
 

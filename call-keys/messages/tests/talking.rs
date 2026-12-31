@@ -292,7 +292,7 @@ fn a_lost_group_is_made_again_with_the_same_people() {
     let new = ann.messages.start_again(id, &offered, server.key()).unwrap();
     let last = server.last(id) + 1_000_000;
     server.put_group(id, ann.identity, Kind::Group, &new, last);
-    ann.messages.started(new.nonce, id, new.group_id, last).unwrap();
+    ann.messages.started(new.nonce, id, new.group_id, last, NOW).unwrap();
     assert_eq!(ann.say(&mut server, id, "after"), Next::Nothing);
     tess.run(&mut server, id);
     bo.run(&mut server, id);
@@ -383,4 +383,26 @@ fn nobody_can_block_a_message_by_using_its_id() {
     assert_eq!(ann.run(&mut server, id), Next::Nothing);
     assert_eq!(ann.heard(), ["not mine"]);
     assert_eq!(ann.say(&mut server, id, "more"), Next::Nothing);
+}
+
+#[test]
+fn a_message_keeps_the_id_that_the_app_chose() {
+    let mut server = Server::new();
+    let mut ann = person(&mut server, ANN, 1).1.remove(0);
+    let mut tess = person(&mut server, TESS, 1).1.remove(0);
+    let id = talk(&mut server, PAIR, &mut ann, &[&tess]);
+    let message = uuid::Uuid::new_v4();
+    let write = |ann: &mut App| {
+        ann.messages.write_as(id, message, &Content::text("chosen"), NOW).unwrap();
+        ann.messages.outgoing(id).unwrap()
+    };
+    assert_eq!(write(&mut ann)[0].id, message);
+    // An app that isn't sure whether it did that before a crash does it again.
+    assert_eq!(write(&mut ann).len(), 1);
+    ann.run(&mut server, id);
+    assert!(write(&mut ann).is_empty());
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert!(app.messages.message(id, message).unwrap().is_some());
+    }
 }

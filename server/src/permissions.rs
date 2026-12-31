@@ -69,7 +69,10 @@ permissions! {
     USE_CAMERA = 47, "use_camera";
     MANAGE_EMOJI = 48, "manage_emoji";
     HANDLE_REPORTS = 49, "handle_reports";
+    MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
+    TURN_OFF_BANNERS = 53, "turn_off_banners";
+    INVITE_GUESTS = 56, "invite_guests";
 }
 
 impl Permissions {
@@ -107,7 +110,12 @@ impl Permissions {
         (Self::SHARE_SCREEN, Self(Self::START_STREAMS.0 | Self::SHARE_SOUND.0)),
         (
             Self::MANAGE_MESSAGES,
-            Self(Self::REMOVE_REACTIONS.0 | Self::REMOVE_THEMES.0 | Self::PIN_MESSAGES.0),
+            Self(
+                Self::REMOVE_REACTIONS.0
+                    | Self::REMOVE_THEMES.0
+                    | Self::PIN_MESSAGES.0
+                    | Self::TURN_OFF_BANNERS.0,
+            ),
         ),
         (Self::ATTACH_FILES, Self::SHARE_THEMES),
     ];
@@ -138,6 +146,7 @@ impl Permissions {
             | Self::REMOVE_REACTIONS.0
             | Self::PIN_MESSAGES.0
             | Self::REMOVE_THEMES.0
+            | Self::TURN_OFF_BANNERS.0
             | Self::MUTE_MEMBERS.0
             | Self::TURN_OFF_JOIN_SOUNDS.0
             | Self::MOVE_MEMBERS.0
@@ -146,7 +155,8 @@ impl Permissions {
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
             | Self::HANDLE_REPORTS.0
-            | Self::VIEW_LOG.0,
+            | Self::VIEW_LOG.0
+            | Self::MAKE_EVENTS.0,
     );
 
     /// The ones that can be changed for a single channel.
@@ -175,6 +185,7 @@ impl Permissions {
             | Self::MANAGE_ROLES.0
             | Self::CHANGE_CHANNEL_PERMISSIONS.0
             | Self::EXPLAIN_ACCESS.0
+            | Self::INVITE_GUESTS.0
             | Self::ANY_OF_CHANNELS.0,
     );
 
@@ -236,7 +247,11 @@ impl Rules {
     pub fn read_older_app(self, stored: Self, settable: Permissions) -> Self {
         // These came later and are no part of anything. An app that doesn't know them sends them
         // back as they were, so for these the names do say what the person meant.
-        let later = Permissions::POKE | Permissions::HANDLE_REPORTS | Permissions::GIVE_BADGES;
+        let later = Permissions::POKE
+            | Permissions::HANDLE_REPORTS
+            | Permissions::GIVE_BADGES
+            | Permissions::MAKE_EVENTS
+            | Permissions::INVITE_GUESTS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -312,19 +327,23 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 51);
+        assert_eq!(Permissions::ALL.each().count(), 54);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
             | Permissions::USE_CAMERA
             | Permissions::POKE;
+        // Planning events is new too, but it also lets someone change those of others.
+        let new = everyone | Permissions::MAKE_EVENTS;
         // Nobody but the owner and administrators has these until someone gives them.
-        let nobody = Permissions::HANDLE_REPORTS | Permissions::GIVE_BADGES;
-        let new = Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p));
-        for (permission, name) in new {
+        let nobody =
+            Permissions::HANDLE_REPORTS | Permissions::GIVE_BADGES | Permissions::INVITE_GUESTS;
+        for (permission, name) in
+            Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
+        {
             let origins =
                 Permissions::PARTS.iter().filter(|(_, parts)| parts.contains(permission)).count();
-            assert_eq!(origins + usize::from(everyone.contains(permission)), 1, "{name}");
+            assert_eq!(origins + usize::from(new.contains(permission)), 1, "{name}");
         }
         // Nobody would get less from a new server or role than before the split.
         for (broad, parts) in Permissions::PARTS {
@@ -334,6 +353,7 @@ mod tests {
             }
         }
         assert!(Permissions::DEFAULT.contains(everyone));
+        assert!(!Permissions::DEFAULT.contains(Permissions::MAKE_EVENTS));
     }
 
     #[test]

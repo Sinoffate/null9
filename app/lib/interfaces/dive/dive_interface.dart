@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../title_trims.dart';
 import '../../api/models.dart';
 import '../../recording/recording_parts.dart';
 import '../../theme/backdrop.dart';
@@ -34,6 +35,7 @@ final diveInterface = AppInterface(
     page: (_) => DiveLook.letter,
   ),
   pages: DiveLook.pages.of,
+  trim: diveTrim,
   fonts: const [SceneFont.baloo2],
 );
 

@@ -273,7 +273,7 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
         channel_id: Some(message.channel_id),
         message_id: Some(message_id),
         file_id: body.file_id,
-        body: message.body,
+        body: message.poll.map_or(message.body, |poll| poll.written()),
         sent_at: Some(message.created_at),
     })
 }
@@ -534,7 +534,8 @@ pub struct Readers {
 }
 
 /// Who would read an ordinary report about this person: "moderators", only those "above" them,
-/// or the "host". It follows from roles and the owner, which every member sees anyway.
+/// or the "host". It follows from who has which role and from the owner, which every member sees
+/// anyway.
 pub async fn readers(
     app: State,
     caller: Caller,
@@ -544,13 +545,8 @@ pub async fn readers(
     let mut db = app.db.acquire().await?;
     Access::load(&mut db, server_id, caller.user_id).await?;
     let person = Access::find(&mut db, server_id, about.user_id).await?;
-    let lowest: Option<i32> = sqlx::query_scalar(
-        "SELECT min(position) FROM roles WHERE server_id = $1 AND permissions & $2 <> 0",
-    )
-    .bind(server_id)
-    .bind(Permissions::HANDLE_REPORTS | Permissions::ADMINISTRATOR)
-    .fetch_one(&mut *db)
-    .await?;
+    let handlers = handlers(&mut db, server_id).await?;
+    let lowest = handlers.iter().filter(|h| !h.is_owner).map(|h| h.highest_role).min();
     let rank = person.as_ref().map_or(0, |person| person.highest_role);
     let readers = if person.is_some_and(|person| person.is_owner) {
         "host"
@@ -560,6 +556,38 @@ pub async fn readers(
         "above"
     };
     Ok(Json(Readers { readers }))
+}
+
+/// Someone who handles reports.
+#[derive(sqlx::FromRow)]
+struct Handler {
+    user_id: Uuid,
+    is_owner: bool,
+    /// The position of their highest role.
+    highest_role: i32,
+}
+
+/// Everyone who has the permission. As everywhere, one role that says never is enough to take it
+/// away, but not from the owner and administrators.
+async fn handlers(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Handler>> {
+    let handlers = sqlx::query_as(
+        "SELECT m.user_id, m.user_id = s.owner_id AS is_owner, max(r.position) AS highest_role
+         FROM servers s
+         JOIN members m ON m.server_id = s.id
+         JOIN roles r ON r.server_id = s.id AND (r.position = 0 OR EXISTS (
+             SELECT FROM member_roles h
+             WHERE h.server_id = s.id AND h.user_id = m.user_id AND h.role_id = r.id))
+         WHERE s.id = $1
+         GROUP BY m.user_id, s.owner_id
+         HAVING m.user_id = s.owner_id OR bit_or(r.permissions) & $2 <> 0
+             OR bit_or(r.permissions) & ~bit_or(r.never) & $3 <> 0",
+    )
+    .bind(server_id)
+    .bind(Permissions::ADMINISTRATOR)
+    .bind(Permissions::HANDLE_REPORTS)
+    .fetch_all(db)
+    .await?;
+    Ok(handlers)
 }
 
 /// The reports of a server that someone may know about, or only `one` if they may know about
@@ -643,17 +671,8 @@ async fn tell_readers(
     report_id: Uuid,
     is_new: bool,
 ) -> Result<()> {
-    let candidates: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT m.user_id FROM members m JOIN servers s ON s.id = m.server_id
-         WHERE s.id = $1 AND (s.owner_id = m.user_id OR EXISTS (SELECT FROM roles r
-             WHERE r.server_id = s.id AND r.permissions & $2 <> 0
-                 AND (r.position = 0 OR EXISTS (SELECT FROM member_roles h
-                     WHERE h.server_id = s.id AND h.user_id = m.user_id AND h.role_id = r.id))))",
-    )
-    .bind(server_id)
-    .bind(Permissions::HANDLE_REPORTS | Permissions::ADMINISTRATOR)
-    .fetch_all(&mut *db)
-    .await?;
+    let candidates: Vec<Uuid> =
+        handlers(db, server_id).await?.into_iter().map(|h| h.user_id).collect();
     for access in Access::find_all(db, server_id, &candidates).await?.into_values() {
         if !readable(db, &access, Some(report_id)).await?.is_empty() {
             let change = Personal::ReportsChanged { server_id, is_new };

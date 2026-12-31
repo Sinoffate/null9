@@ -20,6 +20,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/capture/` | Pictures of what the person chose |
 | `src/capture/linux/` | The same under Wayland, encoded on the graphics card if it can |
 | `src/capture/windows/` | The same on Windows |
+| `src/rebuild.rs` | Rebuilds each frame of a graphics card, with `src/obs/h264.rs`, `src/h265.rs` or `src/av1.rs` |
 | `src/previews.rs` | Small pictures for the person who shares, only while the app asks. They never hold up the share |
 | `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
@@ -63,7 +64,8 @@ The tests start the server themselves and run real calls. Those in `tests/calls.
 speaker, which can be a made-up one: `pactl load-module module-null-sink`. All of them use a
 program with a made-up picture, `examples/made_up_picture.rs`, because a test can't choose
 something in the desktop's window. It can also pretend that a graphics card encodes, and then
-fails. `cargo test --test calls` or any other single file does not build that program again
+fails. `tests/older_server.rs` has a media server that takes nothing newer than H.264. The kit
+can't decode H.265, so the tests only see that such a share is sent encrypted. `cargo test --test calls` or any other single file does not build that program again
 after a change, so run `cargo build --examples` first.
 
 `tests/obs.rs` has a made-up OBS. To try a real one, set it up as follows, start this test, and
@@ -96,6 +98,9 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 
 - If the chosen encoder does not work, the other one is tried, and then the processor, which
   makes VP8. The program has no H.264 encoder of its own.
+- The app can also ask for H.265 or AV1 in place of H.264, before a share or during one
+  (`format`). If neither encoder makes that, or it fails twice, or the media server does not take
+  it, the card makes H.264. A change of the format needs another connection too.
 - If the card fails during a share, its encoder starts again once. After that, the processor
   takes over. That needs another track, so the connection ends as if it had broken. The app
   gives a new token, and every check starts from the beginning.
@@ -107,7 +112,7 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 - On a Windows computer with two graphics cards, it uses the one that the shared screen is connected
   to. If that one lacks the chosen encoder, the next best does it. On Linux, it uses the first card that can encode.
 - Pictures with more than 4096 pixels on a side, or more than 4096 x 2304 in all, are made
-  smaller, because not every H.264 encoder takes more.
+  smaller, because not every encoder takes more.
 
 GitHub's machines have no graphics card. `tests/windows.rs` runs there with Windows' own
 encoder in its place: `cargo test --features test_encoder`. Never build the app with that. On

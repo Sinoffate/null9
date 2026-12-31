@@ -33,6 +33,8 @@ class HttpPermissionApi implements PermissionApi {
     bool? isRecordingAllowed,
     (Away?,)? away,
     int? maxViewers,
+    CameraLimits? cameraLimits,
+    (String?,)? seerrAddress,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -42,6 +44,8 @@ class HttpPermissionApi implements PermissionApi {
       'recording_allowed': ?isRecordingAllowed,
       if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
+      'camera_limits': ?cameraLimits?.toJson(),
+      if (seerrAddress case (final address,)?) 'seerr_address': address,
     },
   );
 
@@ -50,12 +54,14 @@ class HttpPermissionApi implements PermissionApi {
     String serverId, {
     required String name,
     Set<String> permissions = const {},
+    Map<String, int> limits = const {},
   }) => _ask(
     'POST',
     '/servers/$serverId/roles',
     body: {
       'name': name,
       'permissions': [...permissions],
+      if (limits.isNotEmpty) 'limits': limits,
       ..._knowsParts,
     },
   );
@@ -73,6 +79,8 @@ class HttpPermissionApi implements PermissionApi {
     Set<String>? expected,
     int? position,
     ({Color? to})? color,
+    Map<String, int?> limits = const {},
+    Map<String, int?> expectedLimits = const {},
   }) => _ask(
     'PATCH',
     '/servers/$serverId/roles/$roleId',
@@ -87,6 +95,10 @@ class HttpPermissionApi implements PermissionApi {
           final to? => writeColour(to),
           null => null,
         },
+      if (limits.isNotEmpty) ...{
+        'limits': limits,
+        'expected_limits': expectedLimits,
+      },
     },
   );
 
@@ -317,8 +329,16 @@ class HttpPermissionApi implements PermissionApi {
       readAnswers(_ask('GET', '/servers/$serverId/bans'), Ban.fromJson);
 
   @override
-  Future<void> ban(String serverId, String userId, {String reason = ''}) =>
-      _ask('PUT', '/servers/$serverId/bans/$userId', body: {'reason': reason});
+  Future<void> ban(
+    String serverId,
+    String userId, {
+    String reason = '',
+    int? minutes,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/bans/$userId',
+    body: {'reason': reason, 'minutes': ?minutes},
+  );
 
   @override
   Future<void> undoBan(String serverId, String userId) =>
@@ -362,7 +382,12 @@ class HttpPermissionApi implements PermissionApi {
 
   @override
   Future<List<CallLimit>> callLimits(String channelId) => readAnswers(
-    _ask('GET', '/channels/$channelId/call/limits'),
+    _ask(
+      'GET',
+      '/channels/$channelId/call/limits',
+      // An older server knows nothing of them, and ignores this.
+      query: {'cameras': 'true'},
+    ),
     CallLimit.fromJson,
   );
 
@@ -372,6 +397,16 @@ class HttpPermissionApi implements PermissionApi {
     String userId, {
     required bool isMuted,
   }) => _ask(isMuted ? 'PUT' : 'DELETE', '${_inCall(channelId, userId)}/mute');
+
+  @override
+  Future<void> setCameraStopped(
+    String channelId,
+    String userId, {
+    required bool isStopped,
+  }) => _ask(
+    isStopped ? 'PUT' : 'DELETE',
+    '${_inCall(channelId, userId)}/camera-stop',
+  );
 
   @override
   Future<void> setTakenOut(

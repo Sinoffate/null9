@@ -6,7 +6,9 @@ on:
       - "app/native/window_place.h"
       - "app/windows/runner/**"
       - "app/lib/ui/edge_window.dart"
+      - "app/lib/ui/window_frame.dart"
       - "app/integration_test/edge_window_test.dart"
+      - "app/integration_test/window_frame_test.dart"
       - ".github/workflows/edge-bar.yml"
   push:
     branches: [main]
@@ -14,7 +16,9 @@ on:
       - "app/native/window_place.h"
       - "app/windows/runner/**"
       - "app/lib/ui/edge_window.dart"
+      - "app/lib/ui/window_frame.dart"
       - "app/integration_test/edge_window_test.dart"
+      - "app/integration_test/window_frame_test.dart"
       - ".github/workflows/edge-bar.yml"
   workflow_dispatch:
 
@@ -49,3 +53,6 @@ jobs:
       # This machine has a real screen and taskbar.
       - name: Make the window a bar and put it back
         run: flutter test integration_test/edge_window_test.dart -d windows
+      # With the mouse of the system, as a person would.
+      - name: Move and maximize the window by the app's own title bar
+        run: flutter test integration_test/window_frame_test.dart -d windows

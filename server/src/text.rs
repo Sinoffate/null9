@@ -28,21 +28,21 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     Ok(value.to_owned())
 }
 
-/// What someone says about themselves: a few lines, or nothing.
+/// What someone says about themselves.
 pub fn about(value: &str) -> Result<String> {
     lines("The text about you", value, 300, 10)
 }
 
-/// Like `line`, but with line breaks.
-pub fn lines(field: &str, value: &str, max_chars: usize, max_lines: usize) -> Result<String> {
+/// A few lines, or nothing.
+pub fn lines(field: &str, value: &str, max: usize, most_lines: usize) -> Result<String> {
     let lines: Vec<&str> = value.trim().lines().map(str::trim_end).collect();
     if lines.iter().any(|line| hides_something(line)) {
         return invalid(format!("{field} contains characters that are not allowed."));
     }
     let value = lines.join("\n");
-    at_most(field, value.chars().count(), max_chars)?;
-    if lines.len() > max_lines {
-        return invalid(format!("{field} has more than {max_lines} lines."));
+    at_most(field, value.chars().count(), max)?;
+    if lines.len() > most_lines {
+        return invalid(format!("{field} has more than {most_lines} lines."));
     }
     Ok(value)
 }
