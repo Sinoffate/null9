@@ -10,6 +10,7 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -92,6 +93,7 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  bool hasTournaments = false,
   bool hasEvents = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
@@ -104,6 +106,7 @@ ServerDetails serverWith({
   hasEvents: hasEvents,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasTournaments: hasTournaments,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -306,10 +309,13 @@ class OpenApp {
   }) async {
     await open(tester, size: size);
     await tapOn(tester, find.text('Server settings'));
-    await tapOn(tester, find.text(part).first);
+    await tapOn(tester, settingsPage(part));
     api.log.clear();
   }
 }
+
+/// The entry of a page in the list of settings. A heading can have the same name.
+Finder settingsPage(String title) => find.widgetWithText(ListButton, title);
 
 Finder field(String label) => find.descendant(
   of: find.byWidgetPredicate((w) => w is LabelledField && w.label == label),

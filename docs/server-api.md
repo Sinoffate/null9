@@ -11,8 +11,9 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
-  [sound pack](#sound-packs) or an [emoji](#emoji), or
-  [testing the upload](#testing-the-upload).
+  [sound pack](#sound-packs) or an [emoji](#emoji),
+  [testing the upload](#testing-the-upload), or [moving in](#moving-in) with `POST /servers` or
+  `move-in`.
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -488,7 +489,8 @@ see it, in the account, the profile and the list of members:
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers` | | |
-| `POST /servers` | `name` | `is_admin` |
+| `POST /servers` | `name`, `move_in`? | `is_admin`. `move_in` is what [moves in](#moving-in) |
+| `POST /servers/{server}/move-in` | [See below](#moving-in) | A permission for each kind of thing in it |
 | `GET /servers/{server}` | | Membership |
 | `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `away`?, `seerr_address`? | `manage_server` for the name and Seerr's address, `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `DELETE /servers/{server}` | | Being the owner |
@@ -670,6 +672,7 @@ or name of a person.
 | `member_joined` | `invite_id`. `user_id` is who made the invite |
 | `member_left`, `member_kicked` | `joined_at`, `roles` (names, the highest first), `invites_deleted`. Deleting an account adds no entry |
 | `owner_changed`, `server_created` | |
+| `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
@@ -1151,6 +1154,57 @@ the `channels` they can see.
 All of these leave out channels that the person asking cannot see. Apps say so every
 time, because saying it only sometimes would give a hidden channel away.
 
+### Moving in
+
+`POST /servers/{server}/move-in` makes roles, groups, channels and spacers in one step, for a
+group that comes from Discord or TeamSpeak. All of it is made, or nothing. `POST /servers`
+takes the same as `move_in`, and the new server then starts with it instead of its first
+two channels.
+
+The app reads the old server and sends only the result. This server never gets an address,
+key or password of the old one.
+
+```json
+{
+  "from": "discord",
+  "everyone": ["view_channel", "connect"],
+  "roles": [{ "name": "Raiders", "permissions": ["speak"], "color": "#ffd24d" }],
+  "rows": [
+    { "channel": { "name": "welcome", "kind": "text", "topic": "Say hi" } },
+    { "spacer": { "style": "heading", "kind": "text", "text": "Games" } }
+  ],
+  "groups": [
+    {
+      "name": "Raids",
+      "overrides": [
+        { "to": "everyone", "deny": ["view_channel"] },
+        { "to": { "role": 0 }, "allow": ["view_channel"] }
+      ],
+      "rows": [{ "channel": { "name": "Raid 1", "kind": "voice", "overrides": [] } }]
+    }
+  ]
+}
+```
+
+- `from` is `discord` or `teamspeak`, and only the log uses it. Everything else is optional.
+- `everyone` replaces what every member may do. Left out, that stays as it is.
+- `roles` has the highest first. They come above "everyone" and below every role that is there.
+  Nobody has them yet. `{ "role": 0 }` means the first of them.
+- `rows` are channels and spacers in order, outside every group or in one. They come after those
+  that are there, and so do the groups. A spacer has the same fields as [elsewhere](#spacers).
+- A channel in a group follows it if `overrides` is left out. Otherwise it has exactly those, even
+  when there are none, and gets nothing from its group. A voice channel can have a `sound`.
+- An override always says who it is for. The same role twice in one place is refused.
+- It takes `manage_roles` for `everyone` and `roles`, `make_channels` for channels,
+  `arrange_channels` for groups and spacers, `change_channel_sound` for a sound other than the
+  normal one, and `change_channel_permissions` for overrides. These count in the server as a whole.
+  Nobody can give a role or allow in a channel what they can't do themselves.
+- `administrator` is refused everywhere in it. Someone has to give that by hand.
+- Names, topics and colors have the same rules as elsewhere, and the server's largest numbers of
+  roles, groups, channels and spacers apply. At most 2,000 overrides and 1 MB fit in one request.
+
+The answer to `move-in` has the ids of the new `roles`, in the same order.
+
 ## Messages
 
 | Request | Body | Needs |
@@ -1476,12 +1530,13 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - **Whoever made it runs it,** and so does anyone with `manage_messages` in the channel.
 - `kind` is `knockout`, where the loser is out, or `everyone`, where everyone plays everyone.
 - **Entrants** each have a `name`, `user_ids`, or both. One person needs no name, and is shown with
-  their own. Teams have up to 20 people. A name without people is a guest without an account.
-  Everyone has to be able to see the channel, and can be in it only once.
+  their own. A name has up to 40 characters. Teams have up to 20 people. A name without people is
+  a guest without an account. Everyone has to be able to see the channel, and can be in it only
+  once.
 - **The order of `entrants`** counts in a knockout. If their number is not 2, 4, 8, 16 or 32, the
   first ones skip the first round. The first two can only meet in the final. An app that wants a
   draw by chance shuffles them first.
-- **The lists** are of one channel, or of every channel that the person can see. They hold up to 100:
+- **The lists** are of one channel, or of every channel that the person can see. They hold up to 50:
   first those that still go on, then the finished ones, each with the newest first. An entry says how many
   `entrants` and `matches` there are, how many were `played`, and whether it `is_over`. `winners` has
   the entrants who won, once it is over. In a table that is who has the most wins, then the most draws, and
@@ -1518,7 +1573,7 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - A channel holds up to 50 tournaments. Creating one, changing it and entering results
   count as [messages](#limits).
 - **Live,** everyone who can see the channel gets `tournament_changed`, and the players of a match that
-  can now be played get `match_ready`. Phones with only the quiet connection hear of neither.
+  can now be played get `match_ready`, unless they [blocked](#blocked-people) whoever made that happen. Phones with only the quiet connection hear of neither.
 - `has_tournaments` in the server's details is missing on servers that don't know them.
 
 ## Private messages
@@ -1541,7 +1596,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -2513,6 +2568,7 @@ nobody else, not even the person themselves:
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
+| Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |

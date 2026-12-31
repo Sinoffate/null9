@@ -12,22 +12,7 @@ import '../theme/reading.dart';
 import 'event_clock.dart';
 import 'event_parts.dart';
 import 'event_words.dart';
-import 'plan_window.dart';
 import 'planned_event.dart';
-
-/// Opens the window to plan an event.
-class PlanButton extends StatelessWidget {
-  const PlanButton(this.session, {super.key});
-
-  final Session session;
-
-  @override
-  Widget build(BuildContext context) => FilledButton.icon(
-    onPressed: () => unawaited(showPlanWindow(context, session)),
-    icon: const Icon(Icons.add, size: 20),
-    label: const Text('Plan an event'),
-  );
-}
 
 /// The events of the server on screen, the next one first.
 class EventsView extends StatelessWidget {
@@ -36,15 +21,11 @@ class EventsView extends StatelessWidget {
     required this.session,
     required this.onOpen,
     required this.onJoin,
-    this.hasButton = false,
   });
 
   final Session session;
   final ValueChanged<PlannedEvent> onOpen;
   final ValueChanged<Channel> onJoin;
-
-  /// Whether the button to plan one stands below the events. The title has it otherwise.
-  final bool hasButton;
 
   static const _widest = 820.0;
 
@@ -157,14 +138,6 @@ class EventsView extends StatelessWidget {
                 ? const Center(child: Text('Loading events…'))
                 : const SizedBox.shrink(),
           ),
-          if (hasButton && session.canPlanEvents)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: context.palette.line)),
-              ),
-              child: PlanButton(session),
-            ),
         ],
       );
     },

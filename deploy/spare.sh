@@ -173,6 +173,11 @@ BEGIN
             UPDATE public.machines SET last_seen = this_moment, told = 0, dropped_at = NULL WHERE number = machine.number;
             CONTINUE;
         END IF;
+        -- The place is new, for a spare that is copying everything again. Its time starts now.
+        IF machine.dropped_at IS NOT NULL AND place.wal_status IS DISTINCT FROM 'lost' AND place.wal_status IS NOT NULL THEN
+            UPDATE public.machines SET last_seen = this_moment, dropped_at = NULL WHERE number = machine.number;
+            CONTINUE;
+        END IF;
         IF place.wal_status = 'lost' OR (place.wal_status IS NOT NULL AND machine.last_seen < this_moment - interval '7 days') THEN
             PERFORM pg_drop_replication_slot('machine_' || machine.number);
             UPDATE public.machines SET dropped_at = this_moment WHERE number = machine.number;

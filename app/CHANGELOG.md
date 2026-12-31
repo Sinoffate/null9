@@ -62,6 +62,10 @@ The first version of the app, for testing calls between a few people.
   there. A name is enough.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
+- Find your own call in a long list of channels: when you join, the list scrolls to your channel
+  and the first people in it, unless you scroll away.
+- Find a page of the settings faster: they stand under headings, in Null9 settings and in the
+  settings of a server.
 - Find your way in menus faster: they are smaller, say at the top who or what they are about,
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.

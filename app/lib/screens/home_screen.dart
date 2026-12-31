@@ -57,6 +57,9 @@ import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../tournaments/events_tabs.dart';
+import '../tournaments/match_notices.dart';
+import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import '../ui/phone_sheet.dart';
 import '../ui/tray.dart';
@@ -180,6 +183,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
+  late final StreamSubscription<ReadyMatch> _fromMatches;
+  late final StreamSubscription<String> _fromLostChannels;
+  late final StreamSubscription<ReadyMatch> _fromMatchNotices;
+
+  /// A match that the person could play while others saw their screen.
+  ReadyMatch? _heldMatch;
+
+  /// The one that a note tells of now.
+  ReadyMatch? _shownMatch;
+  Timer? _matchGoes;
   late final StreamSubscription<LivePoke> _fromPokes;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
@@ -251,6 +264,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromWindows = _session.chatRequests.listen(showChat);
     _fromChatNotices = widget.notifications.openedChats.listen(showChat);
     _fromEventNotices = widget.notifications.openedEvents.listen(_openNews);
+    _fromMatches = _session.readyMatches.listen(_onMatch);
+    _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
+    _fromMatchNotices = widget.notifications.openedMatches.listen(_openMatch);
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
@@ -321,16 +337,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Shows the event that a notification was about.
   void _openNews(EventNotice notice) {
-    if (!mounted ||
-        !_session.servers.any((server) => server.id == notice.serverId)) {
-      return;
+    if (_goToServer(notice.serverId)) _showEvents(notice.eventId);
+  }
+
+  /// Shows a server, and nothing in front of it. False if the person is no longer on it.
+  bool _goToServer(String serverId) {
+    if (!mounted || !_session.servers.any((server) => server.id == serverId)) {
+      return false;
     }
     // A dialog would cover it.
     Navigator.of(context).popUntil((route) => route.isFirst);
-    if (_session.serverId != notice.serverId) {
-      _session.selectServer(notice.serverId);
+    if (_session.serverId != serverId) _session.selectServer(serverId);
+    return true;
+  }
+
+  /// Tells the person that they can play, unless they see it already.
+  void _onMatch(ReadyMatch match) {
+    if (!mounted) return;
+    if (widget.app.streamerMode.holdsBack) {
+      _heldMatch = match;
+      return;
     }
-    _showEvents(notice.eventId);
+    if (widget.notifications.store.settings.value.doNotDisturb) return;
+    final isOpen =
+        _pane == _Pane.events &&
+        _session.serverId == match.serverId &&
+        _session.tournaments.isOnTab &&
+        _session.tournaments.openOn(match.serverId) == match.id;
+    if (isOpen) return;
+    _matchGoes?.cancel();
+    _matchGoes = Timer(const Duration(seconds: 30), _hideMatch);
+    setState(() => _shownMatch = match);
+  }
+
+  void _hideMatch() {
+    _matchGoes?.cancel();
+    if (mounted && _shownMatch != null) setState(() => _shownMatch = null);
+  }
+
+  /// It can be over by now.
+  Future<void> _showHeld(ReadyMatch match) async {
+    final now = await _session.stillReady(match);
+    if (now != null) _onMatch(now);
+  }
+
+  void _onLostChannel(String channelId) {
+    if (_heldMatch?.channelId == channelId) _heldMatch = null;
+    if (_shownMatch?.channelId == channelId) _hideMatch();
+  }
+
+  /// Shows the tournament of a match.
+  void _openMatch(ReadyMatch match) {
+    _hideMatch();
+    if (!_goToServer(match.serverId)) return;
+    _session.tournaments.open(match.serverId, match.id);
+    _showEvents();
   }
 
   /// Whether this person's camera was on when we last looked.
@@ -373,6 +434,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onStreamerMode() {
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     if (mounted) _showPokes();
+    if (_shownMatch case final match? when _pokes.isHeldBack) {
+      _heldMatch = match;
+      _hideMatch();
+    }
+    if (_heldMatch case final match? when !_pokes.isHeldBack) {
+      _heldMatch = null;
+      unawaited(_showHeld(match));
+    }
   }
 
   void _showPokes() {
@@ -444,6 +513,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
+    unawaited(_fromMatches.cancel());
+    unawaited(_fromLostChannels.cancel());
+    unawaited(_fromMatchNotices.cancel());
+    _matchGoes?.cancel();
     unawaited(_fromPokes.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _pokes.dispose();
@@ -466,7 +539,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onSettings() {
     _session.lookForEvents();
-    if (_pane == _Pane.events && !_session.showsEvents) {
+    if (_pane == _Pane.events && !_session.hasEventsPage) {
       setState(() => _pane = _Pane.channel);
     }
     final chosen = widget.settings.interface;
@@ -810,6 +883,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ => null,
   };
 
+  /// The tournament on the page "Events". Null for the list, and for the events.
+  String? get _shownTournament => _session.tournaments.isOnTab
+      ? _session.tournaments.openOn(_session.serverId ?? '')
+      : null;
+
   void _showEvents([String? eventId]) => setState(() {
     _pane = _Pane.events;
     _openedEvent = eventId == null ? null : (_session.serverId!, eventId);
@@ -1023,6 +1101,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showStreams();
     } else if (_shownEventId != null) {
       _showEvents();
+    } else if (_shownTournament case final _? when _pane == _Pane.events) {
+      _session.tournaments.close(_session.serverId!);
     } else if (_pane != _Pane.channel) {
       _closePane();
     } else if (_pinsChannel != null) {
@@ -1083,6 +1163,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               if (_whispers case final whispers?)
                 WhisperNotes(whispers: whispers),
+              if (_shownMatch case final match?)
+                ReadyMatchNote(
+                  match,
+                  onShow: () => _openMatch(match),
+                  onLater: _hideMatch,
+                ),
               for (final (notice, onDismiss) in [
                 (widget.app.notice, widget.app.dismissNotice),
                 (_session.voice.notice, _session.voice.dismissNotice),
@@ -1506,11 +1592,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       _Pane.events => (
         'Events',
-        'Times are in your time zone',
-        EventsView(
+        _session.showsTournaments && _session.tournaments.isOnTab
+            ? 'in $name'
+            : 'Times are in your time zone',
+        EventsTabs(
           session: _session,
-          onOpen: (event) => _showEvents(event.id),
-          onJoin: _choose,
+          events: EventsView(
+            session: _session,
+            onOpen: (event) => _showEvents(event.id),
+            onJoin: _choose,
+          ),
           hasButton: !_hasWideHeader,
         ),
       ),
@@ -1554,7 +1645,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               EventMenu(_session, event)
             else if (_pane == _Pane.events &&
                 _hasWideHeader &&
-                _session.canPlanEvents)
+                mayPlanAnything(_session))
               PlanButton(_session),
             if (_pane == _Pane.friends)
               TextButton.icon(
@@ -2202,7 +2293,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       body: ListenableBuilder(
-        listenable: Listenable.merge([_session, widget.settings]),
+        listenable: Listenable.merge([
+          _session,
+          _session.tournaments,
+          widget.settings,
+        ]),
         builder: (context, _) => ServerNavigation(
           open: _openServer,
           child: PinsScope(

@@ -66,6 +66,7 @@ mod looks;
 mod media;
 mod members;
 mod messages;
+mod move_in;
 mod names;
 mod notifications;
 mod order;
@@ -355,7 +356,14 @@ fn router(app: App) -> Router {
         .route("/me/blocks", get(whispers::blocks))
         .route("/me/blocks/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
-        .route("/servers", get(servers::list).post(servers::create))
+        .route(
+            "/servers",
+            get(servers::list).post(servers::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
+        .route(
+            "/servers/{server}/move-in",
+            post(move_in::create).layer(DefaultBodyLimit::max(move_in::BYTES)),
+        )
         .route(
             "/servers/{server}",
             get(servers::get).patch(servers::update).delete(servers::delete),

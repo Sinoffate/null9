@@ -1,7 +1,8 @@
 # Shared saves, looks and extensions
 
 Six more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Nothing of it is built.** Each feature gets its issues when its turn comes. The
+the same day. **Only the [unpacking of a shared save](../security-model.md#shared-saves) is
+built.** Each feature gets its issues when its turn comes. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
