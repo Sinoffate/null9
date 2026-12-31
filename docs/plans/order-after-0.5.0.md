@@ -18,8 +18,8 @@ These plans say what each feature does:
 - **S:** [shared saves, looks and extensions](saves-looks-and-extensions.md)
 - **N:** [club nights and backgrounds](club-nights-and-backgrounds.md)
 - **Q:** [quiz nights, campaigns and easier reading](quiz-nights-and-reading.md)
-- **C:** [calls and streams](calls-and-streams.md) and [more of them](more-calls-and-streams.md). The newest seven follow in
-  a plan of their own
+- **C:** [calls and streams](calls-and-streams.md) and [more of them](more-calls-and-streams.md), and the [newest
+  seven](https://github.com/Sinoffate/null9/pull/837)
 - **H:** [chat and hosting](chat-and-hosting.md), [the host and tools](host-and-tools.md), and [everyday tools and moving a
   server](https://github.com/Sinoffate/null9/pull/815)
 
