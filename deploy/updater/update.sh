@@ -25,11 +25,17 @@ archive=null9-server-linux-x64.tar.gz
 most=1073741824
 version=
 problem=
+# How many seconds the database took to change on the copy.
+took=
+# The version that was not tried because there was no space for a copy of the database.
+untried=
 
 # What the app shows. Only fixed words, versions and times.
 tell() {
     jq -n --arg channel "$NULL9_CHANNEL" --arg state "$1" --arg detail "${2:-}" --arg version "$version" \
-        '{channel: $channel, state: $state, detail: $detail, version: $version, at: (now | floor)}' \
+        --arg took "$took" \
+        '{channel: $channel, state: $state, detail: $detail, version: $version, at: (now | floor)}
+            + if $took == "" then {} else {change_seconds: ($took | tonumber)} end' \
         > "$status/new"
     chmod 644 "$status/new"
     mv "$status/new" "$status/status.json"
@@ -155,6 +161,29 @@ fetch() {
     while read -r other; do
         docker image inspect "$other" > /dev/null 2>&1 || docker pull -q "$other" < /dev/null >&2 || return 1
     done < "$work/images"
+}
+
+# Starts the version on a copy of the database, while the real server runs. Nothing it could
+# reach there is real.
+try_out() {
+    tell working checking
+    problem=failed
+    took=$(NULL9_DIR=$dir /bin/sh /try-update.sh for-helper "null9-server:$version" "$work/new/deploy/compose.yaml")
+    case $? in
+        0) return 0 ;;
+        3) problem=check-failed ;;
+        4)
+            problem=check-space
+            # Whoever pressed again after reading that wants it without the check.
+            if [ "$untried" = "$version" ]; then
+                log "going on without trying $version"
+                return 0
+            fi
+            ;;
+    esac
+    docker image rm "null9-server:$version" > /dev/null 2>&1
+    took=
+    return 1
 }
 
 # Runs the setup.sh that is in the folder now, with the answers from before. It gets a
@@ -328,15 +357,18 @@ undo_or_say() {
 }
 
 update() {
-    version=
+    version='' took=''
+    untried=$(jq -r 'select(.state == "failed" and .detail == "check-space") | .version' "$status/status.json" 2> /dev/null)
     tell working looking
     clear_work
     if mkdir "$work" && running=$(compose ps -aq server) && [ -n "$running" ] &&
         old=$(docker inspect --format '{{.Image}}' "$running") && docker tag "$old" "$image:before" &&
-        fetch "$old"; then
+        fetch "$old" && try_out; then
         install || undo_or_say "$problem"
         last=$(date +%s)
     else
+        # A try is a lot of work too, and the next one would end the same.
+        [ "$problem" != check-failed ] || last=$(date +%s)
         clear_work
         tell failed "${problem:-failed}"
     fi
@@ -356,6 +388,8 @@ mkdir -p "$status" && chmod 755 "$dir/update" "$status"
 beat=$!
 trap 'kill "$beat"; exit 0' TERM INT
 
+# A copy of the database from a check that was cut short.
+NULL9_DIR=$dir /bin/sh /try-update.sh clear
 # A press from while this was off counts for nothing.
 rm -rf "${request:?}/now"
 last=0

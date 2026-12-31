@@ -146,6 +146,7 @@ class CommandPlaces {
     required this.search,
     required this.threads,
     required this.streams,
+    required this.events,
     required this.people,
     required this.soundboard,
     required this.sleepTimer,
@@ -178,6 +179,7 @@ class CommandPlaces {
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
+  final void Function() events;
   final void Function() people;
   final void Function()? soundboard;
 
@@ -609,6 +611,16 @@ List<Command> commandsFor(
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
+    if (session.hasEventsPage)
+      Command('events', 'See what is planned', () {
+        session.tournaments.isOnTab = false;
+        return go(to.events, '');
+      }),
+    if (session.showsTournaments)
+      Command('tournaments', 'See who plays whom', () {
+        session.tournaments.isOnTab = true;
+        return go(to.events, '');
+      }),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (session.servers.length > 1)
       Command.about(

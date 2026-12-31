@@ -29,6 +29,7 @@ use crate::{
     guests::{self, GuestCaller},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
+    rounds,
     servers::ScreenLimits,
     temporary::{self, EMPTY_FOR, Guest},
 };
@@ -52,6 +53,9 @@ pub struct Call {
     /// calls of guests, who have neither.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_signs: bool,
+    /// The kinds of rounds that this server knows. Left out in the same cases.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    rounds: &'static [&'static str],
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -117,6 +121,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let mut call = let_in(config, channel_id, device, name, access.channel(channel_id))?;
     call.screen_limits = Some(screen_limits);
     call.has_signs = true;
+    call.rounds = rounds::KINDS;
     Ok(Json(call))
 }
 
@@ -149,7 +154,8 @@ fn let_in(
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Call { url: config.public_url.clone(), room, token, screen_limits: None, has_signs: false })
+    let url = config.public_url.clone();
+    Ok(Call { url, room, token, screen_limits: None, has_signs: false, rounds: &[] })
 }
 
 /// The same for a guest, for the only call that they may be in.
