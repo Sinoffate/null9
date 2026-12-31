@@ -953,3 +953,26 @@ async fn someone_who_is_deleting_their_account_is_not_named(db: PgPool) {
     let page = s.mo.get(&s.path("")).await.ok(200);
     assert_eq!((page["reports"].as_array().unwrap().len(), &page["people"]), (1, &json!([])));
 }
+
+/// Handling reports is for the whole server, so roles held in one channel change neither who may
+/// nor who ranks above whom.
+#[sqlx::test]
+async fn a_role_in_one_channel_does_not_count_for_reports(db: PgPool) {
+    let s = Scene::start(db).await;
+    let may = json!({ "name": "Here", "permissions": ["handle_reports"], "knows_parts": true });
+    let made = s.ann.post(&format!("/servers/{}/roles", s.id), may).await.ok(201);
+    let top = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200)["roles"].clone();
+    let top = top.as_array().unwrap().iter().map(|r| r["position"].as_i64().unwrap()).max();
+    let role = text(&made["id"]);
+    let path = format!("/servers/{}/roles/{role}", s.id);
+    s.ann.patch(&path, json!({ "position": top })).await.ok(200);
+    for person in [&s.bob, &s.cy] {
+        let path = format!("/channels/{}/members/{}/roles/{role}", s.channel, person.id);
+        s.ann.put(&path, Value::Null).await.ok(204);
+    }
+    let message = s.message(&s.bob, "rude").await;
+    let body = json!({ "message_id": message, "reason": "harassment" });
+    let code = s.report(&s.dan, body).await;
+    assert_eq!(s.codes(&s.mo).await, [code]);
+    assert_eq!(s.cy.get(&s.path("")).await.status, 403);
+}
