@@ -1,0 +1,19 @@
+{
+  "name": "picture-words-trial",
+  "private": true,
+  "description": "Draws the made-up screenshots for the trial of reading words in pictures",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fontsource/bebas-neue": "6.0.1",
+    "@fontsource/cascadia-code": "6.0.2",
+    "@fontsource/cinzel": "6.0.1",
+    "@fontsource/exo-2": "6.0.2",
+    "@fontsource/fira-code": "6.0.1",
+    "@fontsource/noto-sans": "6.0.2",
+    "@fontsource/open-sans": "6.0.2",
+    "@fontsource/rajdhani": "6.0.0",
+    "@fontsource/roboto": "6.0.1",
+    "@fontsource/ubuntu-mono": "6.0.1",
+    "@fontsource/vt323": "6.0.2"
+  }
+}
