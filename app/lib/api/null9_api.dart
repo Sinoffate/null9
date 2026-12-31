@@ -11,6 +11,7 @@ import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../status/person_status.dart';
+import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -24,6 +25,7 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  TournamentApi get tournaments;
 
   /// Private messages.
   DirectApi get direct;

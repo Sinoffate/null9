@@ -91,6 +91,7 @@ sealed class LiveUpdate {
         _ => null,
       },
       userId: json['user_id'] as String?,
+      tournamentId: json['tournament_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -171,6 +172,11 @@ sealed class LiveUpdate {
       name: json['user_name'] as String,
       username: json['username'] as String?,
       message: json['message'] as String,
+    ),
+    'match_ready' => LiveMatchReady(
+      channelId: json['channel_id'] as String,
+      tournamentId: json['tournament_id'] as String,
+      number: json['number'] as int,
     ),
     'event_notice' => switch (EventNotice.read(json)) {
       final notice? => LiveEventNotice(notice),
@@ -309,6 +315,7 @@ class LiveEvent extends LiveUpdate {
     required this.kind,
     this.message,
     this.userId,
+    this.tournamentId,
   });
 
   final String serverId;
@@ -318,6 +325,9 @@ class LiveEvent extends LiveUpdate {
 
   /// Whom it is about, if it is about someone.
   final String? userId;
+
+  /// The tournament that it is about, if it is about one.
+  final String? tournamentId;
 }
 
 /// Too much was missed: load the server again.
@@ -391,6 +401,19 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// This person can play a match of a tournament now.
+class LiveMatchReady extends LiveUpdate {
+  const LiveMatchReady({
+    required this.channelId,
+    required this.tournamentId,
+    required this.number,
+  });
+
+  final String channelId;
+  final String tournamentId;
+  final int number;
 }
 
 /// News for whoever comes to an event that people planned.
