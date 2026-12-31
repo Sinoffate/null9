@@ -359,10 +359,12 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
-        // They left the page before, at the latest a day after they were called off.
+        // They left the page before, at the latest a day after they were called off. A planned
+        // stream did so an hour after its start.
         "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM planned_events
-             WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
+             WHERE coalesce(called_off_at, ends_at, starts_at + CASE
+                 WHEN streamer_id IS NULL THEN interval '4 hours' ELSE interval '1 hour' END)
                  < now() - interval '1 day' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(

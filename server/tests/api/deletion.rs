@@ -81,6 +81,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
+    ("planned_events.streamer_id", "goes with the row, and the planned stream for everyone"),
     ("planned_events.title", "goes with the row"),
     ("planned_events.words", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
@@ -178,6 +179,7 @@ const OTHERS: &str = "
     overrides: server_id channel_id group_id role_id allow deny
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
+        stream_id
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
     poll_answers: message_id position
@@ -356,6 +358,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let mut theirs = plan(&voice, "Zanzibar's night", 2);
     theirs["words"] = json!("Zanzibar brings food");
     make(zan, id, theirs).await.ok(201);
+    let mut stream = plan(&voice, "Zanzibar streams", 2);
+    stream["is_stream"] = json!(true);
+    make(zan, id, stream).await.ok(201);
     let event = text(&make(ann, id, plan(&voice, "Raid", 2)).await.ok(201)["id"]);
     zan.put(&format!("/events/{event}/answer"), json!({ "coming": true })).await.ok(200);
     ann.put(&format!("/events/{event}"), plan(&voice, "Raid", 3)).await.ok(200);
