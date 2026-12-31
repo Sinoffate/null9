@@ -1599,6 +1599,70 @@ void main() {
     });
   });
 
+  test('reads and changes the games with news', () async {
+    const game = {
+      'id': 'g1',
+      'app_id': 252490,
+      'name': 'Rust',
+      'channel_id': 'c1',
+      'only_updates': true,
+      'works': null,
+    };
+    answer = (request, _) => switch (request.method) {
+      'GET' => reply(request, 200, {
+        'is_on': true,
+        'games': [
+          game,
+          {...game, 'id': 'g2', 'works': false},
+        ],
+      }),
+      'DELETE' => reply(request, 204),
+      _ => reply(request, request.method == 'POST' ? 201 : 200, game),
+    };
+    final list = await api.gameNews.list('s1');
+    expect(list.isOn, isTrue);
+    expect([for (final one in list.games) one.works], [null, false]);
+    expect(list.games.first.name, 'Rust');
+    await api.gameNews.add(
+      's1',
+      appId: 252490,
+      name: 'Rust',
+      channelId: 'c1',
+      onlyUpdates: false,
+    );
+    await api.gameNews.change(
+      'g1',
+      name: 'Rust 2',
+      channelId: 'c2',
+      onlyUpdates: true,
+    );
+    await api.gameNews.remove('g1');
+    expect(
+      [
+        for (final (method, path, body, _) in requests) [method, path, body],
+      ],
+      [
+        ['GET', '/api/v1/servers/s1/game-news', null],
+        [
+          'POST',
+          '/api/v1/servers/s1/game-news',
+          {
+            'app_id': 252490,
+            'name': 'Rust',
+            'channel_id': 'c1',
+            'only_updates': false,
+          },
+        ],
+        [
+          'PATCH',
+          '/api/v1/game-news/g1',
+          {'name': 'Rust 2', 'channel_id': 'c2', 'only_updates': true},
+        ],
+        ['DELETE', '/api/v1/game-news/g1', null],
+      ],
+    );
+  });
+
   test('reads and changes tournaments', () async {
     const base = '/api/v1/tournaments/t1';
     final about = {

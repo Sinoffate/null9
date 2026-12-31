@@ -165,6 +165,9 @@ without the switch "Try what comes after 0.5.0", which
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
+- **Game news.** When a game gets an update on Steam, a post in a channel says so, with a button to read it in
+  your browser. Whoever manages the server chooses the games and their channels under "Game news" in its
+  settings. The app offers the Steam games on your computer, and only the one that you choose leaves it.
 
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
@@ -246,6 +249,8 @@ without the switch "Try what comes after 0.5.0", which
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
 - The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
   when there was no good backup for 3 days.
+- News of games is off until you turn it on at the machine. "Health" says how, and what Steam then sees: the
+  internet address of your server and the chosen games, and nothing about people.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as

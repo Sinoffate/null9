@@ -161,13 +161,16 @@ class AppNotifications {
   /// The channel whose copy the last notice was about.
   String? _copyShown;
 
-  String _textOf(ArrivedMessage arrival) => readMoments(
-    readMentions(
-      arrival.message.words,
-      (id) => _session?.nameOf(id, serverId: arrival.serverId),
-    ),
-    isLocal: _device.triesLater,
-  );
+  String _textOf(ArrivedMessage arrival) => arrival.message.news != null
+      // A stranger wrote it, so none of it means anything.
+      ? arrival.message.words
+      : readMoments(
+          readMentions(
+            arrival.message.words,
+            (id) => _session?.nameOf(id, serverId: arrival.serverId),
+          ),
+          isLocal: _device.triesLater,
+        );
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;
