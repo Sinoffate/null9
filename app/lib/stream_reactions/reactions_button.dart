@@ -39,7 +39,7 @@ class ReactionsButton extends StatelessWidget {
       context,
       title: 'React to the stream',
       own: session.emojiIn(channelId),
-      serverName: session.server?.name,
+      serverName: session.serverNameOf(channelId),
     );
     if (chosen == null) return;
     if (!_first.contains(chosen.emoji)) reactions.picked = chosen;

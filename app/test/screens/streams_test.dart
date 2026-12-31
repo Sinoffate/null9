@@ -138,6 +138,7 @@ void main() {
     addTearDown(tester.view.reset);
     final settings = Settings(FakeSettingsStore())
       ..isTestVersion = true
+      ..triesNext = triesLater
       ..triesLater = triesLater;
     app = AppModel(
       store: FakeSessionStore()
@@ -365,6 +366,37 @@ void main() {
     expect(find.text('7'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.text('7'), findsNothing);
+  });
+
+  _testDesktop('emoji are named after the server of the stream', (
+    tester,
+  ) async {
+    api
+      ..putEmoji('raid', Uint8List(1))
+      ..serverList = [
+        ...api.serverList,
+        const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
+      ]
+      ..posted.add(stream('hills', 102));
+    await open(
+      tester,
+      windows: StreamWindows(FakeWindows(tester)),
+      triesLater: true,
+    );
+    final name = api.serverList.first.name;
+    await present(tester, ['hills']);
+    await openList(tester);
+    await tapOn(tester, button('Watch'));
+    await show(tester, [share()]);
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    await tapOn(tester, find.text('Friday raids').first);
+    await tapOn(tester, reactions);
+    await tapOn(tester, find.byTooltip('More emoji'));
+    final dialog = find.byType(AlertDialog);
+    Finder inDialog(String text) =>
+        find.descendant(of: dialog, matching: find.text(text));
+    expect(inDialog(name), findsOneWidget);
+    expect(inDialog('Friday raids'), findsNothing);
   });
 
   _testDesktop('someone who turns reactions off sees none', (tester) async {

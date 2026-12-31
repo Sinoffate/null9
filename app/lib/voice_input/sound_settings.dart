@@ -22,6 +22,7 @@ class SoundSettings extends StatefulWidget {
     this.callLevel,
     this.isForMusic = false,
     this.sounds,
+    this.appSounds,
     this.usesButton = false,
   });
 
@@ -41,6 +42,9 @@ class SoundSettings extends StatefulWidget {
   /// Plays the sounds for muting, deafening, joining and leaving. Null where the system can't.
   final TonePlayer? sounds;
 
+  /// Shown in place of those sounds, for who can share them.
+  final Widget? appSounds;
+
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
   final bool usesButton;
 
@@ -54,7 +58,7 @@ class _SoundSettingsState extends State<SoundSettings> {
 
   /// The devices that the test plays through. It ends when one of them is gone, because
   /// the system may go on with another one.
-  List<(AudioDevice, DeviceWatch)> _tested = const [];
+  List<(AudioDevice, DeviceWatch<AudioDevice>)> _tested = const [];
   StreamSubscription<double>? _callLevel;
   Timer? _testLevel;
   final _level = ValueNotifier<double>(0);
@@ -105,7 +109,7 @@ class _SoundSettingsState extends State<SoundSettings> {
     setState(() {});
   }
 
-  AudioDevice? _find(DeviceWatch watch, String? id) =>
+  AudioDevice? _find(DeviceWatch<AudioDevice> watch, String? id) =>
       watch.devices.where((device) => device.id == id).firstOrNull;
 
   void _startTest() {
@@ -314,7 +318,9 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         ],
-        if (widget.sounds case final player?) ...[
+        if (widget.appSounds case final sounds?)
+          sounds
+        else if (widget.sounds case final player?) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Play a sound when I mute or deafen'),

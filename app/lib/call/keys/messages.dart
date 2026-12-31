@@ -8,12 +8,33 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `device`, `id`, `ids`, `kind`, `library`, `number`, `offered`, `read`, `read`, `read`, `server`, `signed`, `texts`, `write`
+// These functions are ignored because they are not marked as `pub`: `device`, `id`, `ids`, `kind`, `library`, `number`, `offered`, `read`, `read`, `read`, `server`, `signed`, `texts`, `typed_code`, `write`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+
+/// Whether this can be the code of a locked backup. Only opening one shows if it is right.
+bool canBeBackupCode({required String typed}) =>
+    RustLib.instance.api.crateMessagesCanBeBackupCode(typed: typed);
 
 /// How large a file is once it was sealed.
 PlatformInt64 sealedFileSize({required PlatformInt64 size}) =>
     RustLib.instance.api.crateMessagesSealedFileSize(size: size);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BackupCode>>
+abstract class BackupCode implements RustOpaqueInterface {
+  /// Whether this is the group at `place`, counted from 0.
+  bool isGroup({required int place, required String typed});
+
+  factory BackupCode() => RustLib.instance.api.crateMessagesBackupCodeNew();
+
+  /// Eight groups of four. Show it once, and keep it nowhere.
+  String text();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BackupDraft>>
+abstract class BackupDraft implements RustOpaqueInterface {
+  /// Upload them as they are, and then delete the files.
+  List<DraftPart> parts();
+}
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<FileOpener>>
 abstract class FileOpener implements RustOpaqueInterface {
@@ -66,6 +87,14 @@ abstract class MessageStore implements RustOpaqueInterface {
     required PlatformInt64 now,
   });
 
+  /// The parts to load. `typed` is the code from the person, or nothing for the key that this
+  /// device has. A wrong one gives `wrongKey`.
+  Future<List<BackupPart>> backupParts({
+    required String own,
+    String? typed,
+    required List<int> index,
+  });
+
   Future<void> caughtUp({
     required String conversation,
     required PlatformInt64 last,
@@ -88,6 +117,9 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<StoredConversation>> conversations();
 
+  /// Oldest first. Read every line that has a welcome for this device before taking one.
+  Future<List<HistoryCopy>> copies({required String own});
+
   /// Deletes the file of a store that is closed. Delete its key first.
   static Future<void> delete({required String path}) =>
       RustLib.instance.api.crateMessagesMessageStoreDelete(path: path);
@@ -95,6 +127,8 @@ abstract class MessageStore implements RustOpaqueInterface {
   Future<Uint8List> deviceKey();
 
   Future<void> discard({required String conversation, required String message});
+
+  Future<void> dropCopy({required String own, required PlatformInt64 number});
 
   Future<void> empty({required String conversation});
 
@@ -107,6 +141,10 @@ abstract class MessageStore implements RustOpaqueInterface {
   Future<void> forget({required String conversation});
 
   Future<void> forgetOldPackages({required PlatformInt64 now});
+
+  /// Whether this device can add to the locked backup. Not after a device was revoked,
+  /// until there is a new code.
+  Future<bool> hasBackup({required String own});
 
   /// Whether the person approved this device of theirs before, with the same key.
   Future<bool> isKnown({required OfferedDevice device});
@@ -157,9 +195,30 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<WaitingMessage>> outgoing({required String conversation});
 
+  /// Seals what is new into files in `folder`. `old` are the parts that the plan asked for,
+  /// as far as they could be loaded.
+  Future<BackupDraft> packBackup({
+    required String own,
+    Uint8List? index,
+    required List<LoadedPart> old,
+    required String folder,
+  });
+
+  /// Packs the history for another device of this person into a new file at `path`. It is
+  /// sealed already, so upload it as it is.
+  Future<PackedHistory> packHistory({
+    required String own,
+    required String other,
+    required String path,
+  });
+
   Future<NewPackages> packages({required int left, required PlatformInt64 now});
 
   Future<void> packagesKept();
+
+  /// `index` is the sealed one from the server, if it has one. Fails with `wrongKey` if
+  /// this device can't open it. Never replace it then without asking the person.
+  Future<BackupPlan> planBackup({required String own, Uint8List? index});
 
   Future<List<LineEvent>> receive({
     required String conversation,
@@ -184,12 +243,27 @@ abstract class MessageStore implements RustOpaqueInterface {
     required bool evenIfBehind,
   });
 
+  /// `ids` are those that the server gave to the parts of the draft, in the same order. The
+  /// draft can't be used again.
+  Future<SealedIndex> sealBackupIndex({
+    required String own,
+    required BackupDraft draft,
+    required List<String> ids,
+  });
+
   Future<List<FoundMessage>> search({required String words, required int most});
 
   Future<void> sendAnyway({
     required String conversation,
     required String other,
     required List<int> deviceKey,
+  });
+
+  Future<void> sendHistory({
+    required String own,
+    required String other,
+    required SealedFile file,
+    required PlatformInt64 now,
   });
 
   Future<void> setNote({required String name, String? text});
@@ -225,9 +299,36 @@ abstract class MessageStore implements RustOpaqueInterface {
     required PlatformInt64 now,
   });
 
+  /// Takes everything from the sealed part at `path`, or nothing after an error.
+  Future<TakenBack> takeBackup({
+    required String own,
+    String? typed,
+    required List<int> index,
+    required String part_,
+    required String path,
+  });
+
+  /// Takes everything from the sealed file at `path`, or nothing after an error. Answers how
+  /// many messages are new.
+  Future<PlatformInt64> takeCopy({
+    required String own,
+    required PlatformInt64 number,
+    required String path,
+  });
+
   Future<void> takeOut({required String conversation, required String userId});
 
   Future<void> tryAgain({required String conversation});
+
+  Future<void> turnOffBackup({required String own, required PlatformInt64 now});
+
+  /// Only after the person wrote the code down. Refuses one that they typed. Make a whole
+  /// new backup then, without an index.
+  Future<void> turnOnBackup({
+    required String own,
+    required BackupCode code,
+    required PlatformInt64 now,
+  });
 
   Future<List<StartedGroup>> unanswered();
 
@@ -265,6 +366,47 @@ abstract class MessageStore implements RustOpaqueInterface {
     required WrittenText text,
     required PlatformInt64 now,
   });
+}
+
+/// A part of the locked backup on the server.
+class BackupPart {
+  final String id;
+  final PlatformInt64 size;
+
+  const BackupPart({required this.id, required this.size});
+
+  @override
+  int get hashCode => id.hashCode ^ size.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BackupPart &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          size == other.size;
+}
+
+/// What there is to do for the locked backup.
+class BackupPlan {
+  /// The parts to load first, because they are packed again.
+  final List<String> again;
+
+  /// Whether this device has something that isn't in the backup.
+  final bool hasNew;
+
+  const BackupPlan({required this.again, required this.hasNew});
+
+  @override
+  int get hashCode => again.hashCode ^ hasNew.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BackupPlan &&
+          runtimeType == other.runtimeType &&
+          again == other.again &&
+          hasNew == other.hasNew;
 }
 
 /// What kind of conversation it is.
@@ -323,6 +465,25 @@ enum DeviceStanding {
   ownUnknown,
 }
 
+/// A sealed file for the server.
+class DraftPart {
+  final String path;
+  final PlatformInt64 size;
+
+  const DraftPart({required this.path, required this.size});
+
+  @override
+  int get hashCode => path.hashCode ^ size.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DraftPart &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          size == other.size;
+}
+
 class FoundMessage {
   final String conversationId;
   final StoredMessage message;
@@ -339,6 +500,38 @@ class FoundMessage {
           runtimeType == other.runtimeType &&
           conversationId == other.conversationId &&
           message == other.message;
+}
+
+/// A copy of the history that waits for this device.
+class HistoryCopy {
+  /// Its entry in the own conversation.
+  final PlatformInt64 number;
+  final PlatformInt64 sentAt;
+
+  /// `<user id>:<session id>`.
+  final String from;
+  final SealedFile file;
+
+  const HistoryCopy({
+    required this.number,
+    required this.sentAt,
+    required this.from,
+    required this.file,
+  });
+
+  @override
+  int get hashCode =>
+      number.hashCode ^ sentAt.hashCode ^ from.hashCode ^ file.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryCopy &&
+          runtimeType == other.runtimeType &&
+          number == other.number &&
+          sentAt == other.sentAt &&
+          from == other.from &&
+          file == other.file;
 }
 
 /// One entry of the line, as the server gives it. Times are milliseconds since 1970.
@@ -454,6 +647,25 @@ enum LineEventKind {
 
 enum LineKind { proposal, commit, message, erased }
 
+/// A part of the locked backup that was loaded into a file.
+class LoadedPart {
+  final String id;
+  final String path;
+
+  const LoadedPart({required this.id, required this.path});
+
+  @override
+  int get hashCode => id.hashCode ^ path.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoadedPart &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          path == other.path;
+}
+
 /// Why something was not done, as far as the app has to know.
 enum MessageError {
   /// The key does not open the file, or the file is damaged.
@@ -486,6 +698,9 @@ enum MessageError {
 
   /// A sealed file was changed, or cut short.
   damaged,
+
+  /// A copy of the history was packed by a later version of the app.
+  newerApp,
 
   /// The file can't be written, such as when the disk is full. Nothing changed.
   failed,
@@ -608,6 +823,34 @@ class OfferedDevice {
           keyPackage == other.keyPackage;
 }
 
+/// A copy of the history that was packed for another device.
+class PackedHistory {
+  /// Goes into the message to that device, and nowhere else.
+  final Uint8List key;
+
+  /// Of the readable file.
+  final PlatformInt64 size;
+  final PlatformInt64 messages;
+
+  const PackedHistory({
+    required this.key,
+    required this.size,
+    required this.messages,
+  });
+
+  @override
+  int get hashCode => key.hashCode ^ size.hashCode ^ messages.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PackedHistory &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          size == other.size &&
+          messages == other.messages;
+}
+
 /// What `GET /conversations/{id}/welcome` gave.
 class ReceivedWelcome {
   final String groupId;
@@ -680,6 +923,27 @@ class SealedFile {
           key == other.key;
 }
 
+/// What to put in place of the old index.
+class SealedIndex {
+  final Uint8List index;
+
+  /// The ids of all parts that it names.
+  final List<String> parts;
+
+  const SealedIndex({required this.index, required this.parts});
+
+  @override
+  int get hashCode => index.hashCode ^ parts.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SealedIndex &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          parts == other.parts;
+}
+
 /// A `group` for the server, with its `nonce`.
 class StartedGroup {
   final String nonce;
@@ -719,6 +983,9 @@ class StartedGroup {
 class StoredConversation {
   final String id;
   final ConversationKind kind;
+
+  /// Both people of a pair. Empty for the other kinds.
+  final List<String> people;
   final ConversationState state;
   final PlatformInt64 number;
   final String name;
@@ -728,6 +995,7 @@ class StoredConversation {
   const StoredConversation({
     required this.id,
     required this.kind,
+    required this.people,
     required this.state,
     required this.number,
     required this.name,
@@ -739,6 +1007,7 @@ class StoredConversation {
   int get hashCode =>
       id.hashCode ^
       kind.hashCode ^
+      people.hashCode ^
       state.hashCode ^
       number.hashCode ^
       name.hashCode ^
@@ -752,6 +1021,7 @@ class StoredConversation {
           runtimeType == other.runtimeType &&
           id == other.id &&
           kind == other.kind &&
+          people == other.people &&
           state == other.state &&
           number == other.number &&
           name == other.name &&
@@ -925,6 +1195,28 @@ class StoredReaction {
           runtimeType == other.runtimeType &&
           emoji == other.emoji &&
           userIds == other.userIds;
+}
+
+/// What came back from one part.
+class TakenBack {
+  /// How many messages are new here.
+  final PlatformInt64 messages;
+
+  /// When the newest one in it was sent.
+  final PlatformInt64? newest;
+
+  const TakenBack({required this.messages, this.newest});
+
+  @override
+  int get hashCode => messages.hashCode ^ newest.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TakenBack &&
+          runtimeType == other.runtimeType &&
+          messages == other.messages &&
+          newest == other.newest;
 }
 
 /// Someone whom the person verified in calls.

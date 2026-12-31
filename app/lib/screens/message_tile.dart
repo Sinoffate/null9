@@ -21,6 +21,7 @@ import '../theme/people_look.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
+import 'pins_view.dart';
 
 String timeOf(BuildContext context, DateTime time) =>
     TimeOfDay.fromDateTime(time).format(context);
@@ -42,6 +43,7 @@ class MessageTile extends StatefulWidget {
     this.mayModerate = false,
     required this.onReact,
     this.onEdit,
+    this.onPin,
     this.onDelete,
   });
 
@@ -59,6 +61,9 @@ class MessageTile extends StatefulWidget {
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
+
+  /// Pins the message to its channel, or takes that back.
+  final VoidCallback? onPin;
   final VoidCallback? onDelete;
 
   @override
@@ -154,6 +159,14 @@ class _MessageTileState extends State<MessageTile> {
           ),
       ],
       [
+        if (widget.onPin case final pin? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.push_pin_outlined,
+            text: message.isPinned ? 'Unpin' : 'Pin to this channel',
+            onPressed: pin,
+          ),
+      ],
+      [
         if (widget.onDelete case final delete? when !message.isDeleted)
           MenuRow(
             icon: Icons.delete_outline,
@@ -243,6 +256,7 @@ class _MessageTileState extends State<MessageTile> {
           ),
           time: message.createdAt,
           detail: message.isEdited && !message.isDeleted ? 'edited' : null,
+          isPinned: message.isPinned && PinsScope.of(context) != null,
           follows: widget.follows,
           trailing: _menu(),
           children: [
@@ -305,7 +319,7 @@ class MessageContent extends StatelessWidget {
           style: const TextStyle(fontSize: 16),
         )
       else if (message.body.isNotEmpty)
-        _Readable(
+        ReadableWidth(
           child: MessageBody(
             text: message.body,
             mentionName: session.nameOf,
@@ -323,8 +337,8 @@ class MessageContent extends StatelessWidget {
 }
 
 /// Keeps lines of text short enough to read in a wide window.
-class _Readable extends StatelessWidget {
-  const _Readable({required this.child});
+class ReadableWidth extends StatelessWidget {
+  const ReadableWidth({super.key, required this.child});
 
   final Widget child;
 
@@ -346,6 +360,7 @@ class MessageFrame extends StatelessWidget {
     this.nameColour,
     required this.time,
     this.detail,
+    this.isPinned = false,
     this.trailing,
     this.follows = false,
     required this.children,
@@ -358,12 +373,34 @@ class MessageFrame extends StatelessWidget {
   final Color? nameColour;
   final DateTime time;
   final String? detail;
+
+  /// Whether it says that the message is pinned.
+  final bool isPinned;
   final Widget? trailing;
 
   /// Whether it goes under the picture and name of the message above. Only a screen reader
   /// gets [name] and [time] then.
   final bool follows;
   final List<Widget> children;
+
+  bool get _hasSigns => detail != null || isPinned;
+
+  /// What stands beside the time.
+  List<Widget> _signs(TextStyle small) => [
+    if (detail case final detail?) Text(detail, style: small),
+    if (isPinned)
+      // Nobody wants to copy it.
+      SelectionContainer.disabled(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(Icons.push_pin_outlined, size: 14, color: small.color),
+            Text('Pinned', style: small),
+          ],
+        ),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -413,12 +450,12 @@ class MessageFrame extends StatelessWidget {
                               ),
                     ),
                     Text(timeOf(context, time), style: small),
-                    if (detail case final detail?) Text(detail, style: small),
+                    ..._signs(small),
                   ],
                 ),
               ...children,
-              if (detail case final detail? when follows)
-                Text(detail, style: small),
+              if (follows && _hasSigns)
+                Wrap(spacing: 10, children: [..._signs(small)]),
             ],
           ),
         ),
@@ -452,7 +489,7 @@ class MessageFrame extends StatelessWidget {
       spacing: palette.nameGap,
       children: [
         ...children,
-        if (detail case final detail?) Text(detail, style: small),
+        if (_hasSigns) Wrap(spacing: 10, children: [..._signs(small)]),
       ],
     );
     // On a phone, columns would leave a word or two for each line.
@@ -590,7 +627,7 @@ class PendingTile extends StatelessWidget {
         follows: follows,
         children: [
           if (message.body.isNotEmpty)
-            _Readable(
+            ReadableWidth(
               child: MessageBody(
                 text: message.body,
                 mentionName: session.nameOf,

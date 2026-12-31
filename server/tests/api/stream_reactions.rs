@@ -45,6 +45,21 @@ impl Scene {
         Self { server, id, lounge, ann, stream, sharer, viewer, other }
     }
 
+    /// Bob watches Ann from now on, because nothing can be taken from an owner. He is still the
+    /// `sharer`, and she the `viewer`.
+    async fn ann_streams(&mut self) {
+        let body = json!({ "title": "", "nonce": Uuid::new_v4() });
+        let path = format!("/channels/{}/streams", self.lounge);
+        self.stream = text(&self.ann.post(&path, body).await.ok(201)["id"]);
+        let about = json!({ "stream_id": self.stream, "outside": true });
+        self.viewer.start_with(&self.lounge, about).await;
+        self.viewer.hear_of("watch_started").await;
+        self.sharer.ask(&self.viewer.group).await;
+        self.viewer.let_in().await;
+        self.viewer.commit(false).await;
+        self.sharer.welcome(&self.viewer).await;
+    }
+
     fn press(&self, emoji: &str) -> Value {
         json!({ "type": "stream_reaction", "stream_id": self.stream, "emoji": emoji })
     }
@@ -59,7 +74,7 @@ impl Scene {
 }
 
 /// The next reactions that someone hears of, or null if there are none for a while.
-async fn heard(live: &mut Live) -> Value {
+pub async fn heard(live: &mut Live) -> Value {
     let wait = async {
         loop {
             let message = live.next().await;
@@ -110,18 +125,7 @@ async fn only_people_who_watch_can_react(db: PgPool) {
 #[sqlx::test]
 async fn it_takes_the_permission_to_react(db: PgPool) {
     let mut s = Scene::new(db).await;
-    // Bob watches Ann, because nothing can be denied to an owner.
-    let body = json!({ "title": "", "nonce": Uuid::new_v4() });
-    let path = format!("/channels/{}/streams", s.lounge);
-    let stream = s.ann.post(&path, body).await.ok(201)["id"].clone();
-    s.viewer.start_with(&s.lounge, json!({ "stream_id": stream, "outside": true })).await;
-    s.viewer.hear_of("watch_started").await;
-    s.sharer.ask(&s.viewer.group).await;
-    s.viewer.let_in().await;
-    s.viewer.commit(false).await;
-    s.sharer.welcome(&s.viewer).await;
-    s.stream = text(&stream);
-
+    s.ann_streams().await;
     s.sharer.live.say(s.press("🔥")).await;
     assert_eq!(heard(&mut s.viewer.live).await["reactions"][0]["count"], 1);
     let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
@@ -172,4 +176,15 @@ async fn pressing_fast_makes_a_number_and_not_more_messages(db: PgPool) {
     s.viewer.say("watch_leave", json!({})).await;
     s.sharer.hear_of("watch_proposals").await;
     drop(s.server);
+}
+
+/// Like reactions to messages. Only words are left to moderators.
+#[sqlx::test]
+async fn a_lockdown_that_stops_writing_leaves_them(db: PgPool) {
+    let mut s = Scene::new(db).await;
+    s.ann_streams().await;
+    let body = json!({ "minutes": 60, "read_only": true });
+    s.ann.post(&format!("/servers/{}/lockdown", s.id), body).await.ok(201);
+    s.sharer.live.say(s.press("🔥")).await;
+    assert_eq!(heard(&mut s.viewer.live).await["reactions"][0]["count"], 1);
 }

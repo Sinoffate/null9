@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axum::http::StatusCode;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -9,10 +10,16 @@ use uuid::Uuid;
 use crate::{
     error::{Error, Result},
     events,
-    layers::{Layer, Layers},
+    layers::{Layer, Layers, Settled},
     permissions::Permissions,
     role_limits::{Limit, Limits, limit_columns},
 };
+
+const READ_ONLY: Error = Error::Refused(
+    StatusCode::FORBIDDEN,
+    "read_only",
+    "Only moderators can write in this server for now. Try again later.",
+);
 
 pub struct Access {
     pub server_id: Uuid,
@@ -32,9 +39,14 @@ pub struct Access {
     removed_from: Vec<Uuid>,
     /// Those where a moderator stopped their camera.
     no_camera_in: Vec<Uuid>,
+    /// Whether a lockdown leaves writing to moderators.
+    is_read_only: bool,
     /// What their roles allow, without regard to a timeout.
     from_roles: Permissions,
-    /// The overrides that apply to this person, by the id of the channel or group.
+    /// What their roles say about always and never, which counts everywhere. Empty for the
+    /// owner and administrators.
+    no_overrides: Layers,
+    /// The same with the overrides that apply to this person, by the id of the channel or group.
     overrides: HashMap<Uuid, Layers>,
     roles: Vec<Held>,
 }
@@ -45,6 +57,10 @@ struct Held {
     id: Uuid,
     position: i32,
     permissions: Permissions,
+    /// Those of `permissions` that no override can deny.
+    always: Permissions,
+    /// Whatever else allows them.
+    never: Permissions,
     #[sqlx(flatten)]
     limits: Limits,
 }
@@ -86,9 +102,11 @@ impl Access {
         server_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
-        type Found = (Uuid, bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+        type Found = (Uuid, bool, Option<OffsetDateTime>, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
+                 EXISTS (SELECT FROM lockdowns d WHERE d.server_id = s.id AND d.read_only
+                       AND d.until > clock_timestamp()),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
                        AND l.user_id = m.user_id AND l.kind = 'muted'),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
@@ -109,7 +127,7 @@ impl Access {
         }
 
         let roles: Vec<WithHolders> = sqlx::query_as(concat!(
-            "SELECT r.id, r.position, r.permissions, ",
+            "SELECT r.id, r.position, r.permissions, r.always, r.never, ",
             limit_columns!(),
             ", ARRAY(SELECT mr.user_id FROM member_roles mr WHERE mr.server_id = r.server_id
                        AND mr.role_id = r.id AND mr.user_id = ANY($2)) AS holders
@@ -126,8 +144,11 @@ impl Access {
         });
         let built = Self::build(db, server_id, people.collect()).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
-            let (user_id, is_owner, until, muted_in, removed_from, no_camera_in) = found;
+            let (user_id, is_owner, until, is_read_only, muted_in, removed_from, no_camera_in) =
+                found;
             if !is_owner {
+                access.is_read_only = is_read_only;
+                access.server = access.server & !access.closed(access.server);
                 if until.is_some() {
                     access.timed_out_until = until;
                     access.server = access.server & Permissions::TIMED_OUT;
@@ -144,7 +165,7 @@ impl Access {
     /// What a member would have with only this role, and the one everybody has.
     pub async fn of_role(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Self> {
         let roles: Vec<Held> = sqlx::query_as(concat!(
-            "SELECT id, position, permissions, ",
+            "SELECT id, position, permissions, always, never, ",
             limit_columns!(),
             " FROM roles WHERE server_id = $1 AND (position = 0 OR id = $2)",
         ))
@@ -194,7 +215,8 @@ impl Access {
         for access in &mut limited {
             for &(place, role_id, user_id, allow, deny) in &rows {
                 if let Some(layer) = access.layer_of(role_id, user_id) {
-                    access.overrides.entry(place).or_default().add(layer, allow, deny);
+                    let all = access.no_overrides;
+                    access.overrides.entry(place).or_insert(all).add(layer, allow, deny);
                 }
             }
         }
@@ -203,10 +225,11 @@ impl Access {
 
     fn without_overrides(server_id: Uuid, person: Person) -> Self {
         let Person { user_id, is_owner, roles } = person;
-        let server = everywhere(
-            is_owner,
-            roles.iter().fold(Permissions::NONE, |all, r| all | r.permissions),
-        );
+        let all = |of: fn(&Held) -> Permissions| {
+            roles.iter().fold(Permissions::NONE, |all, role| all | of(role))
+        };
+        let (always, never) = (all(|r| r.always), all(|r| r.never));
+        let (server, no_overrides) = everywhere(is_owner, all(|r| r.permissions), always, never);
         let highest_role =
             if is_owner { i32::MAX } else { roles.iter().map(|r| r.position).max().unwrap_or(0) };
         let limits = if server == Permissions::ALL {
@@ -222,10 +245,12 @@ impl Access {
             server,
             limits,
             timed_out_until: None,
+            is_read_only: false,
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
             removed_from: Vec::new(),
             from_roles: server,
+            no_overrides,
             overrides: HashMap::new(),
             roles,
         }
@@ -246,13 +271,29 @@ impl Access {
         self.at(channel_id)
     }
 
+    /// Whether someone inside may let them into the call here although they lack `connect`.
+    pub fn may_visit(&self, channel_id: Uuid) -> bool {
+        self.can_view(channel_id)
+            && self.timed_out_until.is_none()
+            && !self.is_removed_from(channel_id)
+    }
+
+    /// Whether they may be in the call here. `is_let_in` is for someone who was let in for this
+    /// visit, in a channel that allows that. Ask this only for joining, staying in, and holding
+    /// the keys of the call itself: `channel` never has such a visit, so that it opens nothing
+    /// else and can't be passed on.
+    pub fn may_be_in_call(&self, channel_id: Uuid, is_let_in: bool) -> bool {
+        self.channel(channel_id).contains(Permissions::CONNECT)
+            || is_let_in && self.may_visit(channel_id)
+    }
+
     /// What they may do in a channel group, and so in every channel that follows it.
     ///
     /// Someone whose roles do not let them view channels may still manage the group
     /// itself, unless its own overrides keep them out. That was so before groups had
     /// overrides. It does not let them see or change those overrides.
     pub fn group(&self, group_id: Uuid) -> Permissions {
-        let layers = self.overrides.get(&group_id).copied().unwrap_or_default();
+        let layers = self.layers(group_id);
         let settled = layers.decides(Permissions::VIEW_CHANNEL).is_some();
         if self.can_view(group_id) || settled || self.timed_out_until.is_some() {
             return self.at(group_id);
@@ -268,13 +309,48 @@ impl Access {
         self.require_in(group_id, permission)
     }
 
+    fn keeps_quiet(&self, held: Permissions) -> bool {
+        self.is_read_only && !held.contains(Permissions::MANAGE_MESSAGES)
+    }
+
+    /// What a lockdown takes from someone who would hold these permissions in a place.
+    fn closed(&self, held: Permissions) -> Permissions {
+        if self.keeps_quiet(held) { held & Permissions::WRITING } else { Permissions::NONE }
+    }
+
+    /// Refuses words in a channel that `send_messages` does not cover, such as the title of a
+    /// stream, to someone whom a lockdown keeps from writing there.
+    pub fn require_open(&self, channel_id: Uuid) -> Result<()> {
+        let lost = self.closed(self.without_lockdown(channel_id));
+        if lost.contains(Permissions::SEND_MESSAGES) { Err(READ_ONLY) } else { Ok(()) }
+    }
+
+    /// Refuses what takes no permission but to read, such as a vote, to everyone but moderators
+    /// while a lockdown leaves writing to them.
+    pub fn require_not_read_only(&self, channel_id: Uuid) -> Result<()> {
+        if self.keeps_quiet(self.without_lockdown(channel_id)) { Err(READ_ONLY) } else { Ok(()) }
+    }
+
+    fn layers(&self, place: Uuid) -> Layers {
+        self.overrides.get(&place).copied().unwrap_or(self.no_overrides)
+    }
+
+    /// What they may do in a channel or group once a timeout, a mute and the like are over.
+    pub fn lasting_in(&self, place: Uuid) -> Permissions {
+        if self.from_roles == Permissions::ALL {
+            return Permissions::ALL;
+        }
+        self.layers(place).apply(self.from_roles)
+    }
+
     /// Only for the id of a channel or group that is known to be in this server.
     fn at(&self, place: Uuid) -> Permissions {
-        let held = if self.from_roles == Permissions::ALL {
-            Permissions::ALL
-        } else {
-            self.overrides.get(&place).copied().unwrap_or_default().apply(self.from_roles)
-        };
+        let held = self.without_lockdown(place);
+        held & !self.closed(held)
+    }
+
+    fn without_lockdown(&self, place: Uuid) -> Permissions {
+        let held = self.lasting_in(place);
         if self.timed_out_until.is_some() {
             return held & Permissions::TIMED_OUT;
         }
@@ -318,12 +394,8 @@ impl Access {
 
     /// What settles one permission in a channel, using the same data as `channel`.
     pub fn reason(&self, channel_id: Uuid, permission: Permissions) -> Reason {
-        let holders = |wanted| {
-            self.roles
-                .iter()
-                .filter(|r| r.permissions.contains(wanted))
-                .map(|r| r.id)
-                .collect::<Vec<_>>()
+        let saying = |of: fn(&Held) -> Permissions, wanted| -> Vec<Uuid> {
+            self.roles.iter().filter(|r| of(r).contains(wanted)).map(|r| r.id).collect()
         };
         if self.is_owner {
             return Reason::Owner;
@@ -333,6 +405,9 @@ impl Access {
             && self.can_view(channel_id)
         {
             return Reason::Timeout;
+        }
+        if self.closed(self.without_lockdown(channel_id)).contains(permission) {
+            return Reason::Lockdown;
         }
         if self.can_view(channel_id) {
             if permission == Permissions::SPEAK && self.is_muted_in(channel_id) {
@@ -349,15 +424,16 @@ impl Access {
             }
         }
         if self.from_roles == Permissions::ALL {
-            return Reason::Administrator(holders(Permissions::ADMINISTRATOR));
+            return Reason::Administrator(saying(|r| r.permissions, Permissions::ADMINISTRATOR));
         }
         if permission != Permissions::VIEW_CHANNEL && !self.can_view(channel_id) {
             return Reason::CannotView;
         }
-        let layers = self.overrides.get(&channel_id).copied().unwrap_or_default();
-        match layers.decides(permission) {
-            Some((layer, _)) => Reason::Override(layer),
-            None => Reason::Roles(holders(permission)),
+        match self.layers(channel_id).decides(permission) {
+            Some(Settled::Never) => Reason::Never(saying(|r| r.never, permission)),
+            Some(Settled::Always) => Reason::Always(saying(|r| r.always, permission)),
+            Some(Settled::By(layer, _)) => Reason::Override(layer),
+            None => Reason::Roles(saying(|r| r.permissions, permission)),
         }
     }
 
@@ -420,6 +496,11 @@ impl Access {
     }
 
     pub fn require(&self, permission: Permissions) -> Result<()> {
+        let lost = self.closed(self.from_roles);
+        let is_the_reason = lost.has_any(permission) && self.from_roles.contains(permission);
+        if is_the_reason && self.timed_out_until.is_none() {
+            return Err(READ_ONLY);
+        }
         require(self.server, permission)
     }
 
@@ -430,7 +511,22 @@ impl Access {
         if !held.contains(Permissions::VIEW_CHANNEL) {
             return Err(Error::NotFound);
         }
+        if !held.contains(permission) && self.without_lockdown(place).contains(permission) {
+            return Err(READ_ONLY);
+        }
         require(held, permission)
+    }
+
+    /// Checks that they have these permissions in every channel, whatever its overrides say.
+    pub fn require_always(&self, permissions: Permissions) -> Result<()> {
+        let everywhere = self.from_roles == Permissions::ALL
+            || self.no_overrides.apply_unseen(Permissions::NONE).contains(permissions);
+        if everywhere {
+            return Ok(());
+        }
+        Err(Error::Forbidden(
+            "This role always allows something in every channel, and yours do not.",
+        ))
     }
 
     /// People can only change roles and members below their own highest role.
@@ -463,14 +559,31 @@ pub enum Reason {
     Removed,
     /// They are timed out, whatever else would apply.
     Timeout,
+    /// Only moderators can write now.
+    Lockdown,
+    /// These roles say never.
+    Never(Vec<Uuid>),
+    /// These roles say always.
+    Always(Vec<Uuid>),
     Override(Layer),
     /// These roles allow it. None of them means that it was never given.
     Roles(Vec<Uuid>),
 }
 
-/// What someone may do in the server as a whole, from what their roles add up to.
-pub fn everywhere(is_owner: bool, roles: Permissions) -> Permissions {
-    if is_owner || roles.contains(Permissions::ADMINISTRATOR) { Permissions::ALL } else { roles }
+/// What someone may do in the server as a whole, from what their roles add up to, and what
+/// counts in a channel without overrides. Never and always change nothing for the owner and
+/// administrators.
+pub fn everywhere(
+    is_owner: bool,
+    roles: Permissions,
+    always: Permissions,
+    never: Permissions,
+) -> (Permissions, Layers) {
+    if is_owner || roles.contains(Permissions::ADMINISTRATOR) {
+        (Permissions::ALL, Layers::default())
+    } else {
+        (roles & !never, Layers::new(always, never))
+    }
 }
 
 /// Nobody can give away, or take away, a permission they lack.
@@ -700,9 +813,9 @@ mod tests {
     async fn splitting_permissions_changes_nobodys_access(db: PgPool) {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
-        // `Access` reads the limits of roles, which came later and change no permission.
-        let limits = crate::MIGRATOR.iter().find(|m| m.version == 44).unwrap();
-        for migration in before.into_iter().chain([limits]) {
+        // `Access` reads these of roles, and lockdowns. They came later and are empty at first.
+        let later = crate::MIGRATOR.iter().filter(|m| [44, 49, 79].contains(&m.version));
+        for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }
         set_up(&db).await;
@@ -714,8 +827,8 @@ mod tests {
         let old: Vec<Permissions> = Permissions::ALL.each().map(|(p, _)| p).take(22).collect();
         assert_eq!(old[LAST_OLD as usize], Permissions::PRIORITY_SPEAKER);
         let old_ones = old.iter().fold(Permissions::NONE, |all, p| all | *p);
-        // Added since, by a migration of its own.
-        let later = Permissions::MANAGE_EMOJI;
+        // Added since, by migrations of their own.
+        let later = Permissions::MANAGE_EMOJI | Permissions::TURN_OFF_BANNERS;
         let parts = Permissions::PARTS.map(|(broad, parts)| (broad, parts & !later));
 
         // Different settings each time, the same in every run.

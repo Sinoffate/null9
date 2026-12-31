@@ -43,6 +43,8 @@ pub struct Call {
     phase: Phase,
     seats: BTreeMap<Device, Seat>,
     strikes: Vec<Strike>,
+    /// The people here who are guests. They only do the work that no member can do.
+    guests: HashSet<Uuid>,
     /// Those who may not be in the call any more, until the keys have changed.
     taken_out: HashSet<Device>,
     outbox: Vec<(u64, Say)>,
@@ -116,6 +118,8 @@ struct Strike {
 #[derive(Serialize, Deserialize)]
 pub struct Saved {
     strikes: Vec<Strike>,
+    #[serde(default)]
+    guests: HashSet<Uuid>,
     open: Option<SavedGroup>,
 }
 
@@ -158,6 +162,7 @@ impl Call {
             phase: Phase::Empty,
             seats: BTreeMap::new(),
             strikes: Vec::new(),
+            guests: HashSet::new(),
             taken_out: HashSet::new(),
             outbox: Vec::new(),
             hold: None,
@@ -168,7 +173,8 @@ impl Call {
     /// Carries on after a restart. A damaged copy means a new group for everyone.
     pub fn load(server: Arc<ServerKey>, saved: Saved, now: Instant) -> Self {
         let hold = Some(now + SETTLE);
-        let mut call = Self { strikes: saved.strikes, hold, ..Self::new(server) };
+        let (strikes, guests) = (saved.strikes, saved.guests);
+        let mut call = Self { strikes, guests, hold, ..Self::new(server) };
         let Some(saved) = saved.open else { return call };
         let Some(group) = Group::load(saved.id, &saved.state.0) else {
             tracing::warn!("a saved call was damaged");
@@ -229,6 +235,11 @@ impl Call {
         self.seats.keys().copied().collect()
     }
 
+    /// Those with a connection at this moment.
+    pub fn connected(&self) -> impl Iterator<Item = &Device> {
+        self.seats.iter().filter(|(_, seat)| seat.connection.is_some()).map(|(device, _)| device)
+    }
+
     /// Everyone in the call and on their way in, for the whispers.
     pub fn places(&self) -> HashMap<Device, Place> {
         let members = match &self.phase {
@@ -252,6 +263,11 @@ impl Call {
         if self.is_over() {
             return Some(None);
         }
+        let mut here: HashSet<Uuid> = self.seats.keys().map(|device| device.user).collect();
+        if let Phase::Open(open) = &self.phase {
+            here.extend(open.members().iter().map(|device| device.user));
+        }
+        self.guests.retain(|user| here.contains(user));
         let open = match &self.phase {
             Phase::Open(open) => open.group.save().map(|state| SavedGroup {
                 id: open.id,
@@ -267,12 +283,21 @@ impl Call {
             }),
             _ => None,
         };
-        Some(Some(Saved { strikes: self.strikes.clone(), open }))
+        Some(Some(Saved { strikes: self.strikes.clone(), guests: self.guests.clone(), open }))
     }
 
     /// Messages to send, each to one connection.
     pub fn take_outbox(&mut self) -> Vec<(u64, Say)> {
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Call this before anything else that a guest's app asks for.
+    pub fn note_guest(&mut self, user: Uuid) {
+        self.unsaved |= self.guests.insert(user);
+    }
+
+    fn is_guest(&self, user: Uuid) -> bool {
+        self.guests.contains(&user)
     }
 
     // What apps ask for. The caller has checked who they are and that they may be here.
@@ -608,6 +633,7 @@ impl Call {
         }
         self.seats.clear();
         self.strikes.clear();
+        self.guests.clear();
         self.hold = None;
         self.phase = Phase::Empty;
         self.unsaved = true;
@@ -660,11 +686,14 @@ impl Call {
         let mut culprits = Vec::new();
         let mut leftovers = Vec::new();
         for past in open.past.iter_mut().filter(|past| !past.decided) {
-            // People, not devices, and without the sender and anyone on the way in or out.
+            // People, not devices, and without the sender and anyone on the way in or out. A
+            // guest has no say about a member, or a broken app of theirs could stop the call.
             let counts = |device: &&Device| {
                 members.contains(device)
                     && !past.added.contains(device)
                     && device.user != past.sender.user
+                    && (!self.guests.contains(&device.user)
+                        || self.guests.contains(&past.sender.user))
                     && self.seats.get(device).is_some_and(|seat| !seat.stranded)
             };
             let voters: BTreeSet<Uuid> = members.iter().filter(counts).map(|d| d.user).collect();
@@ -795,6 +824,8 @@ impl Call {
             seat.package.is_some()
                 && seat.connection.is_some()
                 && !people.contains(&device.user)
+                // A member would be asked to start the next group too.
+                && (!self.is_guest(device.user) || people.iter().all(|user| self.is_guest(*user)))
                 && !self.has_lost_the_job(device.user)
         };
         people.len() == 1
@@ -815,6 +846,7 @@ impl Call {
         let by = self.seats.keys().copied().min_by_key(|device| {
             let place = order.iter().position(|member| member == device);
             let avoid = (
+                self.is_guest(device.user),
                 Some(device.user) == not_by,
                 self.has_lost_the_job(device.user),
                 self.seen_failing(device.user),
@@ -862,7 +894,10 @@ impl Call {
         if able.iter().any(|device| !self.has_lost_the_job(device.user)) {
             able.retain(|device| !self.has_lost_the_job(device.user));
         }
-        able.sort_by_key(|device| Some(device.user) == open.goes_last);
+        // Guests come after every member who can do it.
+        able.sort_by_key(|device| {
+            (self.is_guest(device.user), Some(device.user) == open.goes_last)
+        });
         able
     }
 
@@ -900,6 +935,9 @@ impl Call {
         broke_the_group: bool,
     ) {
         if reporter == Some(user) {
+            return;
+        }
+        if reporter.is_some_and(|reporter| self.is_guest(reporter)) && !self.is_guest(user) {
             return;
         }
         self.unsaved = true;
