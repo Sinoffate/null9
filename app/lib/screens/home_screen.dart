@@ -895,6 +895,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isCallOpen = true,
     bool isStreamOpen = false,
     bool hasButtons = true,
+    bool hasShares = true,
   }) => CallBar(
     session: _session,
     settings: widget.settings,
@@ -911,6 +912,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     isCallOpen: isCallOpen,
     isStreamOpen: isStreamOpen,
     hasButtons: hasButtons,
+    hasShares: hasShares,
   );
 
   Future<void> _openMessage(Message message, {bool keepsPins = false}) async {
@@ -1826,6 +1828,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         hasTopic: hasTopic,
       ),
       callBar: _callBar,
+      callShares: () => CallShares(
+        session: _session,
+        settings: widget.settings,
+        priority: _priority,
+        onWatch: _openWatched,
+      ),
       notifications: widget.notifications.store,
       bar: InterfaceBar(
         session: _session,

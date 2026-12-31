@@ -52,6 +52,7 @@ class InterfaceHost {
     required this.channels,
     required this.channelPart,
     required this.callBar,
+    required this.callShares,
     required this.notifications,
     required this.bar,
     required this.notices,
@@ -124,8 +125,13 @@ class InterfaceHost {
   channelPart;
 
   /// The call as the normal view has it, with every sign and warning about it. An interface
-  /// that shows the buttons in its own way, from [callControls], leaves those out here.
-  final Widget Function({bool hasButtons}) callBar;
+  /// that shows the buttons in its own way, from [callControls], leaves those out here. One
+  /// that leaves out the shared screens must show [callShares].
+  final Widget Function({bool hasButtons, bool hasShares}) callBar;
+
+  /// What the [callBar] says about shared screens and streams during a call, for another
+  /// place.
+  final Widget Function() callShares;
 
   /// What the person wants to be told about, with news of its own.
   final NotificationSettingsStore notifications;
