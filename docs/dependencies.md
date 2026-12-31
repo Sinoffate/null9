@@ -196,8 +196,10 @@ app gets another WebRTC version. Then:
    and FFmpeg's commit in the file.
 3. Update the address and the hash in `scripts/opus_notice.sh`. Opus 1.6.1 has the same text.
 
-The notice of Opus is not in the repository, because the owner wants to keep its text out.
-`scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
+The notices of Opus and `seccompiler` are not in the repository, because the owner wants to keep
+their texts out. `scripts/opus_notice.sh` downloads them, checks their hashes and puts them into the app.
+After an update of `seccompiler`, update its address and hash there, and the hash in
+`scripts/rust_notices.py`. The builds on
 GitHub run it. Run it yourself before giving anyone a build of your own, and don't commit the
 change.
 
