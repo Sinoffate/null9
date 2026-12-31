@@ -60,16 +60,18 @@ class LiveCards extends StatelessWidget {
       final hasRoom = box.maxWidth >= _narrowest;
       onRoom(hasRoom);
       // The lower half has the buttons of a call, which nothing may cover.
-      final room = (box.maxHeight - _top) / 2;
+      final edges = MediaQuery.paddingOf(context);
+      final top = _top + edges.top;
+      final room = (box.maxHeight - top) / 2;
       return Stack(
         fit: StackFit.expand,
         children: [
           child,
           if (hasRoom)
             Positioned(
-              top: _top,
-              right: 12,
-              width: min(400, box.maxWidth - 24),
+              top: top,
+              right: 12 + edges.right,
+              width: min(400, box.maxWidth - 24 - edges.horizontal),
               child: ValueListenableBuilder(
                 valueListenable: news,
                 builder: (context, all, _) {

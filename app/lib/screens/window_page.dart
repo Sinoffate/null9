@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../ui/tray.dart';
+import '../ui/window_frame.dart';
 
 /// The page of the settings about the app's window.
 class WindowPage extends StatefulWidget {
@@ -74,6 +75,14 @@ class _WindowPageState extends State<WindowPage> {
         onChanged: hasNoTray
             ? null
             : (value) => Tray.setCloses(settings, value),
+      ),
+      _switch(
+        title: "Use the system's title bar",
+        text:
+            'Otherwise the title bar of the window has the colors of your '
+            'theme, or the look of the interface you chose.',
+        value: WindowFrame.usesSystemFrame(settings),
+        onChanged: (value) => WindowFrame.setUsesSystemFrame(settings, value),
       ),
     ];
   }

@@ -68,7 +68,7 @@ const EVENTS_ARE_NEEDED: &str = "
             ['overrides', 'INSERT OR UPDATE OR DELETE'],
             ['members', 'INSERT OR DELETE'],
             ['member_roles', 'INSERT OR UPDATE OR DELETE'],
-            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, position,
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never, position,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],
@@ -116,6 +116,10 @@ impl TestServer {
         Self::start_with(db, 200_000, url, true, roomy()).await
     }
 
+    pub async fn start_without_guests(db: PgPool, url: &str) -> Self {
+        Self::start_as(db, 200_000, url, true, roomy(), false).await
+    }
+
     pub async fn start_on(db: PgPool, machine: Machine) -> Self {
         Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
     }
@@ -126,6 +130,17 @@ impl TestServer {
         url: &str,
         two_factor: bool,
         machine: Machine,
+    ) -> Self {
+        Self::start_as(db, max_file_bytes, url, two_factor, machine, true).await
+    }
+
+    async fn start_as(
+        db: PgPool,
+        max_file_bytes: i64,
+        url: &str,
+        two_factor: bool,
+        machine: Machine,
+        guests: bool,
     ) -> Self {
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
@@ -155,6 +170,7 @@ impl TestServer {
             two_factor_key: two_factor.then_some([8; 32]),
             update_dir: Some(files.join("update")),
             domain: Some(DOMAIN.into()),
+            guests,
             machine,
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
@@ -351,6 +367,11 @@ impl Client {
         Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
     }
 
+    pub async fn set_banner(&self, image: Vec<u8>) -> Reply {
+        let response = self.raw(Method::PUT, "/me/banner").body(image).send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
     pub async fn set_join_sound(&self, samples: Vec<u8>) -> Reply {
         let request = self.raw(Method::PUT, "/me/join-sound").body(samples);
         let response = request.send().await.unwrap();
@@ -461,7 +482,7 @@ impl Live {
         assert!(news.is_err(), "{news:?}");
     }
 
-    async fn next_of_any(&mut self) -> Value {
+    pub async fn next_of_any(&mut self) -> Value {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {

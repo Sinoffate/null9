@@ -59,6 +59,14 @@ class LogPlace extends ServerPlace {
   const LogPlace();
 }
 
+/// How the machine of the server does, for the people who run it.
+class HealthPlace extends ServerPlace {
+  const HealthPlace({this.showsWeek = false});
+
+  /// Whether a phone shows the charts, which have a page of their own there.
+  final bool showsWeek;
+}
+
 /// Which version the server runs, for the people who run it.
 class UpdatesPlace extends ServerPlace {
   const UpdatesPlace();
@@ -134,6 +142,7 @@ extension Openable on Session {
     LogPlace() => _mayAny(const {'view_log'}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
+    HealthPlace() => account.isAdmin && triesLater,
     ChannelsPlace() => manageablePlaces.isNotEmpty,
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
@@ -148,6 +157,7 @@ extension Openable on Session {
     EmojiPlace() => 'Emoji',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
+    HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     UpdatesPlace() => 'Updates',
   };
 
@@ -165,6 +175,7 @@ extension Openable on Session {
       'Pictures for messages and reactions on this server. The limit is about '
           'space on its disk, and whoever runs the server can change it.',
     InvitesPlace() => 'Ways to join that still work.',
+    HealthPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '

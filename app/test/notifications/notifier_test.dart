@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/health/machine_health.dart';
+import 'package:null9/notifications/direct_notice.dart';
 import 'package:null9/notifications/notifier.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/state/session.dart';
@@ -92,10 +94,25 @@ void main() {
       textOf: (arrival) => arrival.message.body,
       open: opened.add,
       now: () => _now,
-      isHeldBack: (arrival) => arrival.isStream ? holdsStreams : isHeldBack,
+      isHeldBack: () => isHeldBack,
+      isLiveHeldBack: () => holdsStreams,
       namesNobody: () => namesNobody,
     );
     await notifier.start();
+  });
+
+  test('no kind of notification takes the place of another', () async {
+    await notifier.tookOutOfCall();
+    await notifier.askedToWatch();
+    await notifier.askStillThere(isHeard: true);
+    await notifier.poked('Ana', '');
+    await notifier.leavingToSleep(isWholeMinute: true);
+    for (final about in HealthPart.values) {
+      await notifier.warned(
+        HealthWarning(about: about, id: about.name, level: HealthState.act),
+      );
+    }
+    expect(system.visible, hasLength(5 + HealthPart.values.length));
   });
 
   Future<bool> shows(ArrivedMessage arrival) async {
@@ -171,6 +188,19 @@ void main() {
       final notice = system.visible.values.single;
       expect(notice.title, 'Someone you follow is live');
       expect(notice.body, 'Open Null9 to see who.');
+      const private = DirectNotice(
+        chatId: 'chat',
+        number: 1,
+        author: 'Ana',
+        isGroup: false,
+        isRequest: false,
+      );
+      await notifier.directArrived(private, _now);
+      await notifier.replace([_stream(seq: 11)], const {}, direct: [private]);
+      expect(system.visible.values.single.title, 'Someone you follow is live');
+      isHeldBack = false;
+      await notifier.replace([_stream(seq: 11)], const {}, direct: [private]);
+      expect(system.visible, hasLength(1), reason: 'it does not come later');
       holdsStreams = true;
       await notifier.replace([_stream(seq: 12)], const {});
       expect(system.visible, isEmpty);

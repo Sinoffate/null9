@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../screens/call_places.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
 import '../state/line_writer.dart';
@@ -12,6 +13,7 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/backdrop.dart';
 import 'app_interface.dart';
+import 'title_trims.dart';
 import 'interface_host.dart';
 import 'scene_theme.dart';
 
@@ -28,6 +30,7 @@ final commandLineInterface = AppInterface(
     showsText: true,
   ),
   pages: _linesOf,
+  trim: lineTrim,
   hasOwnColours: false,
   showsPages: true,
   leastSize: const Size(800, 600),
@@ -123,8 +126,12 @@ class _CommandLineViewState extends State<CommandLineView> {
         search: opens(InterfacePage.search),
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
+        events: opens(InterfacePage.events),
         people: opens(InterfacePage.people),
         soundboard: _host.toggleSoundboard,
+        sleepTimer: _host.settings.triesLater
+            ? CallPlaces.of(context).sleepTimer
+            : null,
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
       ),

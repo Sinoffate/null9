@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../direct/direct_parts.dart';
+import '../friends/friend_actions.dart';
 import '../live_alerts/live_follows.dart';
 import '../pokes/poke_dialog.dart';
 import '../profiles/person_picture.dart';
@@ -12,6 +14,8 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../whispers/whisper_windows.dart';
 import 'call_moderation.dart';
+import 'limit_fields.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
@@ -38,6 +42,14 @@ List<Widget> personActions(
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return menuGroups([
+    directActions(
+      context,
+      session,
+      userId,
+      member.displayName,
+      username: member.username,
+    ),
+    friendActions(context, session, userId, member.displayName),
     [
       if (session.mayPoke(userId))
         MenuRow(
@@ -53,7 +65,9 @@ List<Widget> personActions(
             ),
           ),
         ),
-      if (session.whisperChoices?.blocked.contains(userId) ?? false)
+      // The menu of private messages has its own way to do this.
+      if (session.readyDirect == null &&
+          (session.whisperChoices?.blocked.contains(userId) ?? false))
         MenuRow(
           icon: Icons.lock_open,
           text: 'Unblock pokes and whispers',
@@ -334,6 +348,9 @@ class _BanDialog extends StatefulWidget {
 class _BanDialogState extends State<_BanDialog> {
   final _reason = TextEditingController();
 
+  /// Null for good, which someone with a limit can't choose.
+  int? _minutes;
+
   @override
   void dispose() {
     _reason.dispose();
@@ -345,6 +362,12 @@ class _BanDialogState extends State<_BanDialog> {
     final session = widget.session;
     final server = session.server!;
     final name = session.nameOf(widget.userId);
+    final canEnd = server.limits != null;
+    final most = server.limits?[RoleLimit.ban.id];
+    final choices = choicesUpTo(RoleLimit.ban.choices, most);
+    final minutes = _minutes == null && most == null
+        ? null
+        : closestTo(_minutes ?? most!, choices);
     return ActionDialog(
       session: session,
       title: 'Ban $name?',
@@ -355,15 +378,34 @@ class _BanDialogState extends State<_BanDialog> {
           server.id,
           widget.userId,
           reason: _reason.text.trim(),
+          minutes: minutes,
         );
         await session.reload();
       },
       children: [
         Text(
           '$name leaves ${server.name} and any call there now. Their account '
-          'cannot come back until someone undoes the ban, on the People page.',
+          'cannot come back until ${minutes == null ? '' : 'the ban ends, or '}'
+          'someone undoes the ban, on the People page.',
           style: const TextStyle(fontSize: 16),
         ),
+        if (canEnd)
+          DropdownButtonFormField<int?>(
+            key: ValueKey(most),
+            initialValue: minutes,
+            decoration: const InputDecoration(labelText: 'For how long'),
+            items: [
+              if (most == null)
+                const DropdownMenuItem(value: null, child: Text('For good')),
+              for (final minutes in choices)
+                DropdownMenuItem(
+                  value: minutes,
+                  child: Text(minutesText(minutes)),
+                ),
+            ],
+            onChanged: (minutes) => setState(() => _minutes = minutes),
+          ),
+        OwnLimitNote(RoleLimit.ban, most),
         LabelledField(
           label: 'Reason, if you want to give one',
           controller: _reason,

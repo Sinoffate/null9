@@ -17,6 +17,7 @@ class NotificationSettings {
     this.doNotDisturb = false,
     this.hideText = false,
     this.acceptsPokes,
+    this.eventReminders,
     this.servers = const {},
     this.channels = const {},
     this.mutes,
@@ -28,6 +29,7 @@ class NotificationSettings {
     : doNotDisturb = json['do_not_disturb'] as bool,
       hideText = false,
       acceptsPokes = json['accepts_pokes'] as bool?,
+      eventReminders = json['event_reminders'] as bool?,
       servers = _levels(json['servers'] as Json),
       channels = _levels(json['channels'] as Json),
       mutes = switch ((json['muted_servers'], json['muted_channels'])) {
@@ -54,6 +56,10 @@ class NotificationSettings {
 
   /// Whether others can poke this person. Null on a server that knows no pokes.
   final bool? acceptsPokes;
+
+  /// Whether this person is reminded of events that they come to. Null on a server that
+  /// knows no events.
+  final bool? eventReminders;
 
   /// Levels by server id. A server that is not listed is on [NotifyLevel.mentions].
   final Map<String, NotifyLevel> servers;
@@ -89,6 +95,7 @@ class NotificationSettings {
     bool? doNotDisturb,
     bool? hideText,
     bool? acceptsPokes,
+    bool? eventReminders,
     Map<String, NotifyLevel>? servers,
     Map<String, NotifyLevel>? channels,
     ({Set<String> servers, Set<String> channels})? mutes,
@@ -97,6 +104,7 @@ class NotificationSettings {
     doNotDisturb: doNotDisturb ?? this.doNotDisturb,
     hideText: hideText ?? this.hideText,
     acceptsPokes: acceptsPokes ?? this.acceptsPokes,
+    eventReminders: eventReminders ?? this.eventReminders,
     servers: servers ?? this.servers,
     channels: channels ?? this.channels,
     mutes: mutes ?? this.mutes,
@@ -153,6 +161,8 @@ abstract interface class NotificationSettingsStore {
   Future<void> setHideText(bool on);
 
   Future<void> setAcceptsPokes(bool on);
+
+  Future<void> setEventReminders(bool on);
 
   Future<void> setServer(String serverId, NotifyLevel level);
 

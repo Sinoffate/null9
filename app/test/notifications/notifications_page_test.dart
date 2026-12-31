@@ -35,6 +35,10 @@ class FakeStore implements NotificationSettingsStore {
       _save(settings.value.copyWith(acceptsPokes: on));
 
   @override
+  Future<void> setEventReminders(bool on) =>
+      _save(settings.value.copyWith(eventReminders: on));
+
+  @override
   Future<void> setHideText(bool on) =>
       _save(settings.value.copyWith(hideText: on));
 
@@ -235,6 +239,7 @@ void main() {
       device: Settings(FakeSettingsStore()),
       connect: (_, _, {required withStreams}) => throw UnimplementedError(),
       onNotices: (_, _) {},
+      onEvents: (_) {},
       onTurnedOff: () {},
     );
     addTearDown(choices.dispose);

@@ -251,6 +251,19 @@ void main() {
       });
     }
 
+    testDesktop('a card stays clear of the camera and the clock of a phone', (
+      tester,
+    ) async {
+      tester.view.padding = const FakeViewPadding(top: 30, right: 44);
+      addTearDown(tester.view.resetPadding);
+      await it.open(tester, size: const Size(844, 390));
+      await goLive(tester);
+      final card = tester.getRect(find.byType(LiveCard));
+      expect(card.right, 844 - 44 - 12);
+      expect(card.top, 30 + 62);
+      expect(card.bottom, lessThanOrEqualTo(92 + (390 - 92) / 2));
+    });
+
     testDesktop('the system says it beside a game, in the edge bar', (
       tester,
     ) async {

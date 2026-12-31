@@ -16,6 +16,7 @@ import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
+import '../health/health_samples.dart';
 import 'fake_notices.dart';
 import 'fake_phone.dart';
 
@@ -124,6 +125,57 @@ void main() {
     expect(live.sockets, hasLength(2));
   });
 
+  test('warnings about the machine come while the app is closed too', () async {
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await start();
+    live.ready({'s1': 100});
+    await go(AppLifecycleState.paused);
+    quiet.push({
+      'notices': <Json>[],
+      'warnings': [warningJson()],
+    });
+    await pumpEventQueue();
+    expect(
+      system.visible.values.single.title,
+      'Your Null9 server runs short of space',
+    );
+    // A ping says nothing about them.
+    quiet.push({});
+    await pumpEventQueue();
+    expect(system.visible, hasLength(1));
+
+    // The same one on the other connection makes no second notification.
+    system.visible.clear();
+    await go(AppLifecycleState.resumed);
+    live.push({
+      'type': 'health',
+      'warnings': [warningJson()],
+    });
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+    await go(AppLifecycleState.paused);
+    await show([]);
+    expect(system.visible, isEmpty);
+  });
+
+  test('a phone without notifications gets no warning either', () async {
+    device
+      ..isTestVersion = true
+      ..triesLater = true
+      ..setChoice('phone_notifications', false);
+    await start();
+    live
+      ..ready({'s1': 100})
+      ..push({
+        'type': 'health',
+        'warnings': [warningJson()],
+      });
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+  });
+
   group('someone who was quiet in a call for long', () {
     test('counts as away only if the phone can ask them first', () async {
       const off = Duration(minutes: 30);
@@ -204,7 +256,7 @@ void main() {
       expect(notice.title, 'Ben is live');
       expect(notice.body, 'The last boss. In Workshop');
       expect(notice.isPrivate, isTrue);
-      expect(notice.hiddenTitle, 'Someone you follow is live');
+      expect(notice.lockedTitle, 'Someone you follow is live');
       expect(notice.lockedBody, 'In Workshop');
       expect(system.visible.values.last.body, 'In Workshop');
       await show([_stream(1002, title: '')]);

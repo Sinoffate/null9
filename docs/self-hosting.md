@@ -395,6 +395,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Let in someone who lost their authenticator app, security key or smart card, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
+| See how the nightly backups do | `./backups.sh status`. See [Back up every night](#back-up-every-night) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
 ### Check that it keeps running
@@ -411,8 +412,9 @@ can also mean that "Host access to custom networks" is on in Unraid. Update, or 
 
 The server looks once a minute at how full its disks and memory are, how busy the processor and the
 network are, and how many people are in calls. It warns accounts that can create servers when a disk has 15%
-left, and again at 5%, and when memory stays short. **The app part is not built yet.** Until then, `docker compose logs
-server | grep "running short"` shows the warnings.
+left, and again at 5%, and when memory stays short. The app shows each warning once as a notification, and all the
+numbers in the server's settings, under "Health". Until version 0.5.0 is out, that needs a test version of the app with
+"Try what comes after 0.5.0" turned on. `docker compose logs server | grep "running short"` shows the warnings too.
 
 To be warned before the upload is full too, say in `deploy/settings.env` how much your line can send, in Mbit/s,
 then run `docker compose up -d`:
@@ -486,7 +488,7 @@ docker compose exec -T server /null9-server delete-account theirname
 ```
 
 It shows how much will go, and waits until you type the username again. This erases their
-name, messages, files and reactions for everyone, and can't be undone.
+name, messages, files, reactions and votes for everyone, and can't be undone.
 
 - If they own servers here, it lists them and stops. Add `--give-servers-to anothername` to
   hand them to someone who is a member of all of them.
@@ -494,6 +496,16 @@ name, messages, files and reactions for everyone, and can't be undone.
   `create-admin`.
 - Backups you made before still hold everything. Delete old ones when you no longer need
   them. If you restore one, the account is back, so delete it again.
+
+### Guests
+
+Members with the right to do so can let someone without an account into [one call](guests.md) for up to a day.
+To turn that off for the whole machine, and to end every open pass, put this line in `deploy/settings.env`,
+then run `docker compose up -d`:
+
+```sh
+NULL9_GUESTS=off
+```
 
 ### Shared files
 
@@ -512,8 +524,93 @@ If another web proxy is in front, it may have an upload limit of its own.
 The emoji that people add to a server are in the database, with 50 MB for each server. The
 line `NULL9_MAX_EMOJI_MB=50` changes that.
 
+### Back up every night
+
+A small program next to the server can back it up every night, and once a week try whether the
+newest backup works. It is off until you turn it on. Update the server first, if it is from
+before 31 December 2026. Then, in the `deploy` folder:
+
+```sh
+./backups.sh on
+```
+
+**A backup on the same disk is lost with that disk.** So name a second folder too, on another
+disk or a network drive:
+
+| Machine | For example |
+| --- | --- |
+| Ubuntu or another Linux | `./backups.sh on --copy-to /mnt/backupdisk` |
+| Unraid, a disk or share of its own | `cd /mnt/user/appdata/null9/deploy`, then `./backups.sh on --copy-to /mnt/disks/backupdisk` |
+| Unraid, another machine's share | The same with `/mnt/remotes/NAS_backups` |
+
+On Unraid, a disk or share that Null9 is not on has to be connected first, with the Unassigned
+Devices plugin. A share under `/mnt/user` also works, if its files are on another disk than
+`appdata`. The warning about the same disk can be wrong there, because Unraid shows all of them as one.
+
+The backups go into a folder `null9-backups` in there, which only the server's own user and root can read. If
+a drive can't keep others out, the command stops and says with which options to connect it.
+
+To see how it went, or to do it now:
+
+```sh
+./backups.sh status
+./backups.sh now
+./backups.sh test
+```
+
+What it does:
+
+- **Every night at 3** by the machine's clock, it backs up the database and the shared files to
+  `deploy/nightly`. If that fails, it tries again every hour. Files that didn't change take no more space.
+- **It keeps 7 days and 4 weeks:** the newest backup of each of the last 7 days, and of each of
+  the last 4 weeks.
+- **Once a week it tests the newest backup.** It restores it into an empty database of its own, compares the number of
+  rows in every table, checks each shared file, and starts the Null9 server on it. Then it deletes
+  that database. The real one is never touched.
+- **It never fills a disk.** When less than 2 GB would stay free, it makes no backup and says so. A test
+  needs about three times the size of the database for a few minutes, on the disk where Docker keeps its data.
+- **It has no network and no control over Docker.** It leaves out the same things as
+  [a backup by hand](#back-up-and-restore), and the keys in `deploy/secrets/`. **Keep a copy of
+  `secrets/two-factor-key` yourself.**
+
+Good to know:
+
+- **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
+  accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
+  off, nobody deletes the old ones but you.
+- **Look at `./backups.sh status` now and then.** The app doesn't warn you yet when a backup fails.
+- If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
+  copied within the hour.
+- If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,
+  turn that on again after updating by hand. Otherwise the weekly test uses the old version of the server until
+  you run `./backups.sh on` again.
+- To change the numbers, put any of these lines in `deploy/settings.env`, then run `./backups.sh on`. With
+  0 weeks, nothing is kept longer than the days.
+
+```sh
+NULL9_BACKUP_DAYS=7
+NULL9_BACKUP_WEEKS=4
+NULL9_BACKUP_HOUR=3
+NULL9_BACKUP_SPARE_MB=2048
+```
+
+**To restore one,** give `restore.sh` its folder, from `deploy/nightly/backups` or from
+`null9-backups/backups` in the second folder. The name is the time, in UTC. What
+[restoring](#back-up-and-restore) means is below:
+
+```sh
+ls nightly/backups
+./restore.sh nightly/backups/2027-01-31T020000Z
+```
+
+On a new machine, first [install the server](#start-it) with your copy of `two-factor-key`.
+
+`./backups.sh on --no-copy` stops using the second folder, and `./backups.sh off` turns it all off.
+Neither deletes a backup.
+
 ### Back up and restore
 
+[Backups every night](#back-up-every-night) are easier. This is how to make one by hand.
 Back up before every update. This works while the server is running:
 
 ```sh
@@ -550,6 +647,132 @@ though call encryption is designed to keep the sound from them.
 To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
+### Keep a copy on a second machine
+
+A second machine, the **spare**, can follow your server all the time: accounts, messages, shared
+files and the keys that sign-ins need. If your server breaks, nothing but the last seconds is gone.
+**The spare can't take over yet.** That comes with
+[a later version](https://github.com/Sinoffate/null9/issues/745). Until then it only keeps the copy.
+
+**First, know what you hand over:**
+
+- **Whoever has the spare can read everything that your server can:** messages in channels, shared
+  files, password hashes and the keys of authenticator apps. They can't hear calls or read private
+  messages. So use a machine that only you, or someone you trust as much, controls. Encrypt its disk
+  if it stands in someone else's home. Tell your members that there is a copy.
+- **It is no backup.** A mistake is on the spare within seconds, and what people delete is gone there
+  within a minute. Keep [making backups](#back-up-every-night), on your server. On a spare, `backups.sh`
+  refuses.
+
+What you need:
+
+- A second Linux machine with the same kind of processor and at least as much disk space, with no
+  Null9 server on it.
+- Docker 28 or newer on both. `docker version` shows it. Unraid has it since 7.2.5.
+- A private network between the two, such as [Tailscale](https://tailscale.com/) or WireGuard, on the
+  machines themselves and not in containers. Two machines in the same home can use their local
+  addresses. `spare.sh` refuses public addresses.
+- If your server has a firewall, let the other machine reach its private address on TCP ports 7885 to
+  7887. Never forward these in the router.
+
+#### Add a spare
+
+Run everything as root, or with `sudo`. On Unraid, the folder is `/mnt/user/appdata/null9/deploy`.
+
+**1. Update your server,** with the [steps for updating](#update).
+
+**2. Get Null9 on the second machine,** in the same version, but don't start it. Give `setup.sh` the name
+of **your server**, and the public address of **the second machine**. If your server has `--proxy-port`, use
+it here too.
+
+On Ubuntu or Arch, [install Docker](#install-docker), then:
+
+```sh
+git clone https://github.com/Sinoffate/null9.git
+cd null9/deploy
+./setup.sh voice.example.org 203.0.113.9
+docker compose build server
+```
+
+On Unraid, with **Compose Manager Plus** installed:
+
+```sh
+mkdir -p /mnt/user/appdata/null9
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+docker build -t null9-server -f server/Dockerfile .
+cd deploy
+./setup.sh --proxy-port 8480 voice.example.org 203.0.113.9
+```
+
+Leave out the `docker compose up -d` that `setup.sh` speaks of, and ignore its setup code.
+
+**3. On your server,** go to its `deploy` folder and ask for a code. It finds Tailscale by itself. For any
+other private network, add the address that your server has in it, such as `./spare.sh add 10.8.0.1`:
+
+```sh
+./spare.sh add
+```
+
+The first time, the server is away for a few seconds. Leave the window open.
+
+**4. On the second machine,** in its `deploy` folder, run this and paste the code:
+
+```sh
+./spare.sh join
+```
+
+Both machines now show a fingerprint. **Compare them, and type `yes` on your server only if they are the
+same.** Then the second machine copies everything and says when it is done. The code works once, for 15
+minutes. Don't send it to anyone.
+
+**5. Look now and then** whether the copy is fresh, on either machine:
+
+```sh
+./spare.sh status
+```
+
+#### Look after a spare
+
+- **If the spare is away,** your server goes on without waiting for it. `status` says so, and so does
+  `docker compose logs spare-beat` after an hour and again after a day. The app doesn't yet.
+- **After 7 days, or 5 GB of changes,** your server stops keeping what the spare missed, so that its own
+  disk can't fill up. Then run `./spare.sh copy` on the spare, which copies everything again.
+- **Update the spare first,** then your server. On Unraid, do steps 2 to 4 of
+  [Update on Unraid](#update-on-unraid) on the spare, with the addresses from above. On other machines, run
+  `git pull`, `setup.sh` with those addresses, `docker compose build server` and then
+  `docker compose up -d --force-recreate`. None of that starts a server there. The button in the app updates only your server. If you use it, run `./app-updates.sh on` once
+  more after you update by hand to this version, so that it also restarts the tunnel.
+- **After a new main version of PostgreSQL,** run `./spare.sh copy` on the spare.
+- **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
+- **If the private address of your server changes,** remove the spare and add it again.
+
+#### Remove a spare
+
+On your server, with the number that `./spare.sh status` shows:
+
+```sh
+./spare.sh remove 2
+```
+
+It shuts the spare out and replaces the keys that it had. The server is away for a few seconds, and nobody has
+to sign in again.
+
+- **Save the new `secrets/two-factor-key`** as you did with the first one. Keep the old one with the backups you
+  made before, because they need it.
+- **Other spares need the new keys.** The command says what to run.
+- **The copy is still on the old machine.** Erase it there, in its `deploy` folder:
+
+  ```sh
+  docker compose down --volumes
+  cd ../.. && rm -r null9
+  ```
+
+  That deletes the files, but they can stay readable on the disk for a while. Before you sell the machine or
+  give it away, erase the whole disk.
+- **If someone else has the machine now,** ask everyone to change their password and to set up their authenticator
+  app again.
+
 ## What runs
 
 | Part | Why | Licence |
@@ -561,7 +784,12 @@ To replace the other keys, delete everything in `deploy/secrets/` but `two-facto
 
 LiveKit has to know the machine's real addresses, so the servers use the machine's
 own network. The database has no network at all: only the Null9 server can reach it,
-through a shared folder. The [update helper](#update-from-the-app) runs only if you turn it on.
+through a shared folder. With [a spare](#keep-a-copy-on-a-second-machine), it also has an inner network with
+only a tunnel in it. That tunnel, [Ghostunnel](https://github.com/ghostunnel/ghostunnel) under the Apache 2.0
+licence, lets in only your spares, and the database lets them do nothing but copy.
+The [update helper](#update-from-the-app) runs only if you turn it on.
+So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
+Null9 server that sees only the database of a test. Neither has a network.
 LiveKit's admin API is reachable only from the machine
 itself. Logs leave out access tokens, but they do contain the network addresses of
 callers. Callers can see the server's private network address as well as its public
@@ -575,8 +803,11 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 `deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
 
-`deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
+`deploy/test.sh` starts a throwaway server, signs in, restores a backup, damages some, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
 refuses to run while a Null9 server is set up in that folder or running on the machine.
 The test also needs Python 3, which a server does not.
+
+`deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with two servers on one machine.
+Run it as root: `python3 -I deploy/test_spare.py`.
