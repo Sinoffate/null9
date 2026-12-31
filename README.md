@@ -51,6 +51,8 @@ permission to reuse it beyond what GitHub's terms allow.
 | How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
+| How a quiz with buzzers, bingo, pick and ban, who picks next and the campaign journal look | [Screens for quiz nights, bingo and campaigns](docs/design/quiz-night-screens.md) |
+| How easier reading and a theme for each server look | [Screens for easier reading](docs/design/easier-reading-screens.md) |
 | How voice effects, placing people, moods and music look | [Screens for sound](docs/design/sound-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
 | How name effects, sound packs, settings for each game and arranging the app look | [Screens to make Null9 yours](docs/design/make-it-yours-screens.md) |
@@ -59,6 +61,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How the health of the machine and what takes up space look | [Screens for the host](docs/design/host-screens.md) |
 | How the game shelf and shared saves look | [Screens for the game shelf and shared saves](docs/design/game-shelf-screens.md) |
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
+| How news of games and choosing them look | [Screens for patch day](docs/design/patch-day-screens.md) |
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |

@@ -15,6 +15,7 @@ use crate::{
     files::wait_until_empty,
     free_times,
     looks::banner,
+    picks,
     planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
@@ -80,6 +81,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
+    ("picks.choice", "goes with the row"),
+    ("picks.user_id", "goes with the row"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("poll_answers.text", "goes with their poll"),
@@ -197,6 +200,7 @@ const OTHERS: &str = "
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
     overrides: server_id channel_id group_id role_id allow deny
+    picks: channel_id server_id place last_turn
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         stream_id
@@ -377,6 +381,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let done = json!({ "version": sweep["version"], "done": true });
     zan.patch(&format!("/tasks/{}", text(&sweep["id"])), done).await.ok(200);
     zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
+    zan.put(&format!("/channels/{voice}/picks/me"), Value::Null).await.ok(200);
+    picks::choose(zan, &voice, "Zanzibar's film").await.ok(200);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);

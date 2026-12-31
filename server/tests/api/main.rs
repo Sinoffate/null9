@@ -37,6 +37,7 @@ mod own_login;
 mod parts;
 mod permissions;
 mod phones;
+mod picks;
 mod pins;
 mod planned;
 mod pokes;

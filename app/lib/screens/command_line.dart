@@ -14,6 +14,7 @@ import '../state/closed.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../voice_messages/record_voice.dart';
 import 'commands.dart';
 import 'mention_picker.dart';
@@ -187,7 +188,7 @@ class _CommandLineState extends State<CommandLine> {
       constraints: BoxConstraints(
         // Eight and a half of them. The half says that there are more.
         maxHeight: min(
-          MediaQuery.textScalerOf(context).scale(252),
+          ReadingScope.room(context, 252),
           MediaQuery.sizeOf(context).height * 0.4,
         ),
       ),
@@ -275,8 +276,7 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     // The bar above has a button for it too.
-    if (widget.isPhone &&
-        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3) {
+    if (widget.isPhone && ReadingScope.room(context, 14) > 14 * 1.3) {
       return const SizedBox.shrink();
     }
     return Text(
