@@ -457,6 +457,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
       return;
     }
+    // The run timer hears about its own.
+    if (use is RunHotkey) return;
     switch (use as HotkeyAction) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
