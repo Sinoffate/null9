@@ -1,0 +1,51 @@
+name: Never show trial
+
+on:
+  pull_request:
+    paths: ["tests/never_show/**", ".github/workflows/never-show-trial.yml"]
+  push:
+    branches: [main, claude/project-thread-f5yhld]
+    paths: ["tests/never_show/**", ".github/workflows/never-show-trial.yml"]
+  workflow_dispatch:
+    inputs:
+      times:
+        description: How many times the app comes and goes, in each of the two jobs
+        default: "100"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: tests/never_show
+
+jobs:
+  windows:
+    name: The app runs as ${{ matrix.who }}
+    runs-on: windows-2025
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        who: [ordinary, administrator]
+    env:
+      RUST_VERSION: 1.100.1
+      TIMES: ${{ inputs.times || '100' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --component clippy,rustfmt
+          rustup default $env:RUST_VERSION
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      # This machine has a screen, but no graphics card.
+      - name: Open, move, switch and close it
+        run: target\release\never-show-trial.exe act $env:TIMES ${{ matrix.who }}
+      - name: What the check costs
+        if: ${{ !cancelled() }}
+        run: ./cost.ps1
