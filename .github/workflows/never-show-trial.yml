@@ -28,9 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         who: [ordinary, administrator]
+        seed: [1, 2, 3]
     env:
       RUST_VERSION: 1.100.1
-      TIMES: ${{ inputs.times || '50' }}
+      TIMES: ${{ inputs.times || '1667' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +57,7 @@ jobs:
           Stop-Process -Name SystemSettings
       # This machine has a screen, but no graphics card.
       - name: Open, move, switch and close it
-        run: target\release\never-show-trial.exe act $env:TIMES ${{ matrix.who }} 1
+        run: target\release\never-show-trial.exe act $env:TIMES ${{ matrix.who }} ${{ matrix.seed }}
       - name: What the check costs
         if: ${{ !cancelled() }}
         run: ./cost.ps1
