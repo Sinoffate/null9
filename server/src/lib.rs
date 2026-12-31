@@ -50,6 +50,8 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
+mod four;
 mod friends;
 mod guests;
 pub mod health;
@@ -80,6 +82,8 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
+#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
+mod quiz;
 mod reactions;
 mod role_limits;
 mod roles;
