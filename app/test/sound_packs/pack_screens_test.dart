@@ -77,11 +77,25 @@ void main() {
     }
   }
 
-  Future<void> tapOn(WidgetTester tester, Finder finder) async {
+  /// Taps on [finder], and waits for what comes of it. A busy machine takes its time to put sounds
+  /// on the disk, so [until] says when the test can go on.
+  Future<void> tapOn(
+    WidgetTester tester,
+    Finder finder, {
+    bool Function()? until,
+  }) async {
     await tester.ensureVisible(finder);
     await tester.pump();
     await tester.tap(finder);
     await settle(tester);
+    for (var turn = 0; until != null && !until() && turn < 50; turn++) {
+      await settle(tester);
+    }
+  }
+
+  Future<void> useThem(WidgetTester tester) {
+    final button = find.text('Use these sounds');
+    return tapOn(tester, button, until: () => button.evaluate().isEmpty);
   }
 
   Future<void> show(
@@ -184,7 +198,7 @@ void main() {
       expect(player.started.last.samples.reduce(max), greaterThan(1000));
 
       expect(tones(), before);
-      await tapOn(tester, find.text('Use these sounds'));
+      await useThem(tester);
       expect(player.started.last.isStopped, isTrue);
       expect(find.text('You use Glass workshop now.'), findsOneWidget);
       expect(find.text('In use'), findsOneWidget);
@@ -289,7 +303,7 @@ void main() {
       await showSounds(tester);
       expect(find.text('The original sounds'), findsOneWidget);
       await tapOn(tester, find.text('Open a file'));
-      await tapOn(tester, find.text('Use these sounds'));
+      await useThem(tester);
       expect(find.text('3 of 8 sounds'), findsOneWidget);
       // The card and three rows.
       expect(find.text('Glass workshop'), findsNWidgets(4));
@@ -417,7 +431,7 @@ void main() {
 
       // Using it closes the list, because "Undo" is behind it.
       await tapOn(tester, find.text('Listen'));
-      await tapOn(tester, find.text('Use these sounds'));
+      await useThem(tester);
       expect(find.text('Sound packs on nullHybrid'), findsNothing);
       await tapOn(tester, find.text('Packs on nullHybrid'));
       expect(find.text('In use'), findsOneWidget);
@@ -427,11 +441,21 @@ void main() {
       files.opened = writeSoundPack(glass);
       await showSounds(tester);
       await tapOn(tester, find.text('Open a file'));
-      await tapOn(tester, find.text('Use these sounds'));
+      await useThem(tester);
       await tapOn(tester, find.text('Packs on nullHybrid'));
       expect(find.text('Nobody shared a pack here yet.'), findsOneWidget);
-      await tapOn(tester, find.text('Share the sounds you use'));
-      await tapOn(tester, find.widgetWithText(FilledButton, 'Share'));
+      final share = find.widgetWithText(FilledButton, 'Share');
+      await tapOn(
+        tester,
+        find.text('Share the sounds you use'),
+        until: () =>
+            tester.widgetList<FilledButton>(share).any((one) => one.enabled),
+      );
+      await tapOn(
+        tester,
+        share,
+        until: () => find.text('Shared by you').evaluate().isNotEmpty,
+      );
       expect(find.text('Shared by you'), findsOneWidget);
       final sent = readSoundPackHere(it.api.packFiles.values.single);
       expect(sent.name, glass.name);
