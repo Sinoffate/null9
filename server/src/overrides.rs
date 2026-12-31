@@ -72,6 +72,11 @@ pub struct Override {
 }
 
 impl Override {
+    /// From an app that knows the parts.
+    pub fn of_role(role_id: Uuid, Rules { allow, deny }: Rules) -> Self {
+        Self::new(Subject::Role(role_id), Body { allow, deny, knows_parts: true })
+    }
+
     fn new(subject: Subject, Body { allow, deny, knows_parts }: Body) -> Self {
         let (role_id, user_id) = match subject {
             Subject::Role(id) => (Some(id), None),
@@ -345,12 +350,7 @@ pub async fn write(
 ) -> Result<()> {
     let subject = change.subject()?;
     let mut new = Rules { allow: change.allow, deny: change.deny };
-    if !(new.allow & new.deny).is_empty() {
-        return invalid("A permission cannot be both allowed and denied.");
-    }
-    if !Permissions::CHANNEL.contains(new.allow | new.deny) {
-        return invalid("One of those permissions cannot be set for a channel or group.");
-    }
+    require_possible(new)?;
     let (channel_id, group_id) = place.ids();
     let old: Option<Rules> = sqlx::query_as(
         "SELECT allow, deny FROM overrides
@@ -413,14 +413,74 @@ pub async fn write(
         .execute(&mut *db)
         .await?;
     }
+    changed(place, change, old, new).add_if_changed(db, access).await
+}
+
+/// For the log.
+fn changed(place: Place, change: &Override, old: Rules, new: Rules) -> Entry {
     Entry::new("override_changed")
         .place(place)
         .role(change.role_id)
         .person(change.user_id)
         .change("allow", old.allow, new.allow)
         .change("deny", old.deny, new.deny)
-        .add_if_changed(db, access)
-        .await
+}
+
+pub fn require_possible(rules: Rules) -> Result<()> {
+    if !(rules.allow & rules.deny).is_empty() {
+        return invalid("A permission cannot be both allowed and denied.");
+    }
+    if !Permissions::CHANNEL.contains(rules.allow | rules.deny) {
+        return invalid("One of those permissions cannot be set for a channel or group.");
+    }
+    Ok(())
+}
+
+/// What a role gets in a place that was just made, so that nothing is stored there yet.
+pub struct Fresh {
+    pub place: Place,
+    pub role_id: Uuid,
+    pub rules: Rules,
+}
+
+/// Saves many at once, with the checks of `write`. Nothing is in force there yet, so it
+/// takes having the permissions in the server. Returns what to put in the log.
+pub async fn insert_fresh(
+    db: &mut PgConnection,
+    access: &Access,
+    mut all: Vec<Fresh>,
+) -> Result<Vec<Entry>> {
+    // The rank of a role counts the same everywhere, so it is looked up once.
+    let mut ranked = HashSet::new();
+    for Fresh { role_id, rules, .. } in &all {
+        require_possible(*rules)?;
+        let subject = Subject::Role(*role_id);
+        if ranked.insert(*role_id) {
+            require_change(db, access, access.server, subject, Rules::default(), *rules).await?;
+        } else {
+            require_grantable(access.server, rules.allow | rules.deny)
+                .map_err(|error| blocked(error, subject))?;
+        }
+    }
+    // One that says nothing is not stored, as in `write`.
+    all.retain(|fresh| fresh.rules != Rules::default());
+    let (channels, groups): (Vec<_>, Vec<_>) = all.iter().map(|fresh| fresh.place.ids()).unzip();
+    sqlx::query(
+        "INSERT INTO overrides (server_id, channel_id, group_id, role_id, allow, deny)
+         SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::bigint[], $6::bigint[])",
+    )
+    .bind(access.server_id)
+    .bind(channels)
+    .bind(groups)
+    .bind(all.iter().map(|fresh| fresh.role_id).collect::<Vec<_>>())
+    .bind(all.iter().map(|fresh| fresh.rules.allow).collect::<Vec<_>>())
+    .bind(all.iter().map(|fresh| fresh.rules.deny).collect::<Vec<_>>())
+    .execute(db)
+    .await?;
+    let entry = |Fresh { place, role_id, rules }| {
+        changed(place, &Override::of_role(role_id, rules), Rules::default(), rules)
+    };
+    Ok(all.into_iter().map(entry).collect())
 }
 
 /// Checks that the caller may change what is stored about one role or person. A refusal
@@ -434,7 +494,11 @@ async fn require_change(
     new: Rules,
 ) -> Result<()> {
     let checked = check_change(db, access, held, subject, old, new).await;
-    checked.map_err(|error| match (error, subject) {
+    checked.map_err(|error| blocked(error, subject))
+}
+
+fn blocked(error: Error, subject: Subject) -> Error {
+    match (error, subject) {
         (Error::Forbidden(message), Subject::Role(id)) => {
             Error::Blocked { message, role_id: Some(id), user_id: None }
         }
@@ -442,7 +506,7 @@ async fn require_change(
             Error::Blocked { message, role_id: None, user_id: Some(id) }
         }
         (error, _) => error,
-    })
+    }
 }
 
 async fn check_change(
