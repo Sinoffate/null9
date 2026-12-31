@@ -52,9 +52,23 @@ def tap(text, tries=10):
     sys.exit(f'There is no "{text}" on the screen')
 
 
+def ahead():
+    """How many seconds the clock of the emulator is ahead."""
+    best = (9.0, 0.0)
+    for _ in range(5):
+        before = time.time()
+        there = float(shell("date +%s.%N"))
+        after = time.time()
+        # The shorter the way, the less it can be wrong.
+        best = min(best, (after - before, there - (before + after) / 2))
+    return best[1]
+
+
 def news(what, seconds=2, since=None):
     """What the trial wrote since the last time, and how long after [since]."""
     time.sleep(seconds)
+    if since is not None:
+        since += ahead()
     log = adb("logcat", "-d", "-v", "epoch", "-s", "HeadsetTrial")
     lines = re.findall(r"([\d.]+) .*HeadsetTrial: (.*)", log)
     adb("logcat", "-c")

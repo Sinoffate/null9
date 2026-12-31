@@ -2,8 +2,11 @@ package io.github.sinoffate.null9.headsettrial;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.telecom.CallAudioState;
 import android.telecom.Connection;
 import android.telecom.ConnectionRequest;
@@ -39,7 +42,7 @@ public final class PhoneWay extends ConnectionService {
     @Override
     public Connection onCreateOutgoingConnection(
         PhoneAccountHandle account, ConnectionRequest request) {
-        call = new TrialCall();
+        call = new TrialCall(getSystemService(AudioManager.class));
         call.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
         // Without this, Android ends the call when the person answers their phone.
         call.setConnectionCapabilities(
@@ -57,9 +60,18 @@ public final class PhoneWay extends ConnectionService {
     }
 
     private static final class TrialCall extends Connection {
+        private static final int LOOK_MS = 1000;
+
+        private final AudioManager audio;
+        private final Handler main = new Handler(Looper.getMainLooper());
         private Boolean wasMuted;
 
+        TrialCall(AudioManager audio) {
+            this.audio = audio;
+        }
+
         void finish() {
+            main.removeCallbacks(goOn);
             setDisconnected(new DisconnectCause(DisconnectCause.LOCAL));
             destroy();
             call = null;
@@ -81,7 +93,22 @@ public final class PhoneWay extends ConnectionService {
         public void onHold() {
             Report.add("phone: hold");
             setOnHold();
+            main.postDelayed(goOn, LOOK_MS);
         }
+
+        /** Android doesn't say when the other call is over, and leaves this one on hold. */
+        private final Runnable goOn = new Runnable() {
+            @Override
+            public void run() {
+                if (getState() != STATE_HOLDING) return;
+                if (TrialService.isPhoneBusy(audio)) {
+                    main.postDelayed(this, LOOK_MS);
+                } else {
+                    Report.add("phone: goes on by itself");
+                    setActive();
+                }
+            }
+        };
 
         @Override
         public void onUnhold() {

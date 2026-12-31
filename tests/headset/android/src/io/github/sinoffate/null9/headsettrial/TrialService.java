@@ -85,6 +85,7 @@ public final class TrialService extends Service {
         awake = getSystemService(PowerManager.class)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "null9:headset-trial");
         awake.acquire(30 * 60 * 1000L);
+        Report.add("sound mode before: " + audio.getMode());
         Report.add("began " + (asPhone ? "as a phone call" : "as a player") + ", Android "
             + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL);
         if (asPhone) {
@@ -162,12 +163,15 @@ public final class TrialService extends Service {
         session.setActive(true);
     }
 
-    private void onPress(String from) {
+    static boolean isPhoneBusy(AudioManager audio) {
         int mode = audio.getMode();
-        boolean isPhoneBusy = mode == AudioManager.MODE_RINGTONE
+        return mode == AudioManager.MODE_RINGTONE
             || mode == AudioManager.MODE_IN_CALL
             || mode == AudioManager.MODE_CALL_SCREENING;
-        if (isPhoneBusy) {
+    }
+
+    private void onPress(String from) {
+        if (isPhoneBusy(audio)) {
             Report.add("left alone, because the phone is busy (" + from + ")");
             return;
         }

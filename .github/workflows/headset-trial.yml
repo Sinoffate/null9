@@ -51,16 +51,16 @@ jobs:
           done
           tail -20 /tmp/emulator.log
           exit 1
+      - name: Press the buttons
+        if: ${{ !cancelled() }}
+        run: timeout 900 python3 -uI tests/headset/android/on_emulator.py out/headset-trial.apk
       - name: Press the buttons of Bluetooth headphones
         if: ${{ !cancelled() }}
         run: |
           python3 -m venv /tmp/bumble
           /tmp/bumble/bin/pip install --quiet --no-deps --require-hashes -r tests/headset/android/requirements.txt
-          adb install -g out/headset-trial.apk
+          adb install -r -g out/headset-trial.apk
           timeout 600 /tmp/bumble/bin/python -u tests/headset/android/bluetooth_on_emulator.py
-      - name: Press the buttons
-        if: ${{ !cancelled() }}
-        run: timeout 900 python3 -uI tests/headset/android/on_emulator.py out/headset-trial.apk
 
   windows:
     runs-on: windows-2025
