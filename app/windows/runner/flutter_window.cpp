@@ -86,6 +86,8 @@ bool FlutterWindow::OnCreate() {
       });
   stream_windows_ = std::make_unique<StreamWindows>(
       flutter_controller_->engine(), GetHandle());
+  headset_buttons_ = std::make_unique<HeadsetButtons>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -102,6 +104,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   tray_.Stop();
+  headset_buttons_ = nullptr;
   stream_windows_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
@@ -121,6 +124,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
   if (std::optional<LRESULT> result = tray_.OnMessage(message, wparam, lparam)) {
     return *result;
+  }
+
+  if (headset_buttons_) {
+    if (std::optional<LRESULT> result = headset_buttons_->OnMessage(message)) {
+      return *result;
+    }
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

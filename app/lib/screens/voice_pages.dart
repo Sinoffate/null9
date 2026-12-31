@@ -2,6 +2,8 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../headset/headset_buttons.dart';
+import '../headset/headset_settings.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../soundboard/soundboard_page.dart';
@@ -20,17 +22,33 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
     super.key,
     required VoiceInput voice,
     this.hotkeys,
+    this.headset,
+    this.onHotkeys,
     required super.child,
   }) : super(notifier: voice);
 
   /// Null where the app can't watch keys.
   final Hotkeys? hotkeys;
 
+  /// Null where the app can't ask for the buttons of headsets.
+  final HeadsetButtons? headset;
+
+  /// Opens the page of the hotkeys.
+  final VoidCallback? onHotkeys;
+
   static VoiceInput of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.notifier!;
 
   static Hotkeys? hotkeysOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.hotkeys;
+
+  static (HeadsetButtons, VoidCallback?)? headsetOf(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<VoiceScope>()!;
+    return switch (scope.headset) {
+      null => null,
+      final headset => (headset, scope.onHotkeys),
+    };
+  }
 }
 
 class SoundPage extends StatefulWidget {
@@ -95,6 +113,11 @@ class _SoundPageState extends State<SoundPage> {
             sounds: TonePlayer.forThisSystem(),
             usesButton: voice.usesButton,
           ),
+          if (VoiceScope.headsetOf(context) case (
+            final headset,
+            final onHotkeys,
+          ))
+            HeadsetSettings(buttons: headset, onHotkeys: onHotkeys),
           PrioritySettings(settings: widget.settings),
           SoundboardHearing(settings: widget.settings),
         ],

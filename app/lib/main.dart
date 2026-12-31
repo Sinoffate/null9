@@ -17,6 +17,8 @@ import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
+import 'headset/headset_buttons.dart';
+import 'headset/headset_system.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
@@ -25,6 +27,7 @@ import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
+import 'sounds/own_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
@@ -100,6 +103,8 @@ Future<void> main() async {
   final sounds = CallSounds(
     voice: voice,
     player: tones,
+    headsetPlayer:
+        tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -145,6 +150,15 @@ Future<void> main() async {
             save: (choices) => saveHotkeys(settings, choices),
             choices: loadHotkeys(settings),
           ),
+    headset: switch (HeadsetSystem.forThisSystem()) {
+      null => null,
+      final system => HeadsetButtons(
+        calls: calls,
+        system: system,
+        settings: settings,
+        withSign: sounds.withHeadsetSign,
+      ),
+    },
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),

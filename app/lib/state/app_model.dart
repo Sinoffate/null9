@@ -13,6 +13,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkeys.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
@@ -38,6 +39,7 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.headset,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.voiceOutput,
@@ -71,6 +73,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// Null where Null9 can't ask for the buttons of headsets.
+  final HeadsetButtons? headset;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;

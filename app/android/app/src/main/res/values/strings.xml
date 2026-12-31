@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app">Null9</string>
+    <string name="call">Calls</string>
+    <string name="call_title">You are in a call</string>
+    <string name="call_open">Your microphone is open</string>
+    <string name="call_muted">You are muted</string>
+    <string name="viewers_title">Viewers hear you</string>
     <string name="messages">Messages</string>
     <string name="new_message">New message</string>
     <string name="connection">Background connection</string>

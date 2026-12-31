@@ -9,6 +9,7 @@ import 'package:null9/sounds/tone_choice.dart';
 import 'package:null9/sounds/tone_player.dart';
 import 'package:null9/sounds/tones.dart';
 import 'package:null9/voice_input/voice_input.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
 import '../fake_voice.dart';
@@ -279,6 +280,66 @@ void main() {
       voice.change(voice.settings.withSounds(false));
       calls.setMuted(true);
       expect(played(time), isEmpty);
+    });
+  });
+
+  group('the button on a headset', () {
+    late FakePlayer headset;
+
+    void press(
+      void Function(FakeAsync time, CallSounds sounds) body, {
+      bool hasSounds = true,
+    }) => fakeAsync((time) {
+      calls = FakeCallService();
+      voice = voiceFor(calls, settings: VoiceSettings(sounds: hasSounds));
+      headset = FakePlayer();
+      final sounds = CallSounds(
+        voice: voice,
+        player: null,
+        headsetPlayer: headset,
+      );
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      time.elapse(const Duration(seconds: 3));
+      headset.played.clear();
+      body(time, sounds);
+      sounds.dispose();
+      voice.dispose();
+      time.flushMicrotasks();
+    });
+
+    List<Tone> heard(FakeAsync time) {
+      time.elapse(const Duration(seconds: 1));
+      final tones = [for (final (tone, _) in headset.played) tone];
+      headset.played.clear();
+      return tones;
+    }
+
+    test('always gives one sound, also on a phone and with sounds off', () {
+      press((time, sounds) {
+        sounds.withHeadsetSign(() => calls.setMuted(true));
+        expect(heard(time), [Tone.mute]);
+        sounds.withHeadsetSign(() => calls.setMuted(false));
+        expect(heard(time), [Tone.unmute]);
+        // Another way of muting stays silent.
+        calls.setMuted(true);
+        expect(heard(time), isEmpty);
+      }, hasSounds: false);
+    });
+
+    test('gives the sound for muted when a moderator muted the person', () {
+      press((time, sounds) {
+        sounds.withHeadsetSign(null);
+        expect(heard(time), [Tone.mute]);
+      });
+    });
+
+    test('says that the microphone stayed closed when opening it failed', () {
+      press((time, sounds) {
+        calls.setMuted(true);
+        heard(time);
+        sounds.withHeadsetSign(() async {});
+        expect(heard(time), [Tone.mute]);
+      });
     });
   });
 }

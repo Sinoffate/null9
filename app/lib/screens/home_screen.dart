@@ -12,6 +12,7 @@ import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../call/card_decoding.dart';
 import '../call/watching.dart';
+import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -180,6 +181,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     widget.app.streamerMode.addListener(_onStreamerMode);
+    widget.app.headset?.actions = _headsetActions;
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
@@ -314,6 +316,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    if (widget.app.headset case final headset?
+        when identical(headset.actions, _headsetActions)) {
+      headset.actions = null;
+    }
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromPokes.cancel());
@@ -373,6 +379,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Does what the button for [action] does, with the same limits.
+  /// Kept, so that a newer screen's are not taken away.
+  late final HeadsetActions _headsetActions = (
+    mute: () => _callActions.mute,
+    leave: () => _callActions.leave(),
+  );
+
+  CallActions get _callActions =>
+      CallActions(context, _session, widget.settings, _priority);
+
   void _onHotkey(HotkeyUse use) {
     final call = CallActions(context, _session, widget.settings, _priority);
     if (use case SoundHotkey(:final soundId)) {
@@ -1096,6 +1111,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         VoiceScope(
           voice: _session.voice,
           hotkeys: _hotkeys,
+          headset: _session.triesLater ? widget.app.headset : null,
+          onHotkeys: _hotkeys == null ? null : () => _showSettings(hotkeysPage),
           child: page.build(widget.settings, _session, widget.notifications),
         ),
       ),

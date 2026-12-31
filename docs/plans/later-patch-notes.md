@@ -6,4 +6,10 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
-Nothing yet.
+## Voice calls
+
+- Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
+  Null9 settings, under Voice and sound, what it does. There you can also try what your headset
+  sends. It does nothing until you choose.
+- On Android, a call keeps going while the screen is off or another app is in front, and shows a
+  notification meanwhile.
