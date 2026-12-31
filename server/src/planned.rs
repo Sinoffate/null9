@@ -23,10 +23,11 @@ use crate::{
     channels::Kind,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal, Wake},
-    extract::{Json, Path},
+    extract::{Json, Path, present},
     log,
     overrides::Place,
     permissions::Permissions,
+    spots::{self, StandBy, Wanted},
     text,
 };
 
@@ -46,6 +47,7 @@ macro_rules! is_over {
         "coalesce(e.ends_at, e.starts_at + interval '4 hours') <= now()"
     };
 }
+pub(crate) use is_over;
 
 /// Whether there is still a point in telling someone `n` about event `e`.
 macro_rules! is_news {
@@ -67,6 +69,8 @@ pub struct Plan {
     #[serde(default, with = "time::serde::rfc3339::option")]
     ends_at: Option<OffsetDateTime>,
     channel_id: Uuid,
+    /// Left out in a change: the same as before.
+    spots: Option<Vec<Wanted>>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +84,9 @@ pub struct Create {
 #[derive(Deserialize)]
 pub struct Answer {
     coming: bool,
+    /// The spot to take, or null for none. Left out: the one that they have.
+    #[serde(default, deserialize_with = "present")]
+    spot_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +129,9 @@ pub struct Shown {
     called_off_by: Option<Uuid>,
     /// Who comes, in the order in which they said so.
     people: Vec<Uuid>,
+    /// Who plays what. Some people can come without a spot.
+    #[serde(flatten)]
+    spots: spots::Spots,
     /// Whether this person wants a reminder of it. Null if they don't come.
     reminder: Option<bool>,
     /// Whether this person may change it or call it off.
@@ -144,7 +154,8 @@ impl Plan {
         if ends_at.is_some_and(|end| end <= starts_at.max(now) || end > starts_at + LONGEST) {
             return invalid("An event has to end after it starts, and within a week.");
         }
-        Ok(Self { title, words, starts_at, ends_at, ..self })
+        let spots = self.spots.map(spots::checked).transpose()?;
+        Ok(Self { title, words, starts_at, ends_at, spots, ..self })
     }
 }
 
@@ -182,9 +193,10 @@ async fn show(db: &mut PgConnection, access: &Access, found: Vec<Stored>) -> Res
         "SELECT event_id, user_id, wants_reminder FROM event_people
          WHERE event_id = ANY($1) ORDER BY said_at, user_id",
     )
-    .bind(ids)
-    .fetch_all(db)
+    .bind(&ids)
+    .fetch_all(&mut *db)
     .await?;
+    let mut spots = spots::load(db, &ids).await?;
     let mut people = HashMap::<Uuid, Vec<(Uuid, bool)>>::new();
     for (event, user, reminder) in answers {
         people.entry(event).or_default().push((user, reminder));
@@ -195,6 +207,7 @@ async fn show(db: &mut PgConnection, access: &Access, found: Vec<Stored>) -> Res
             may_change: event.may_be_changed_by(access),
             reminder: people.iter().find(|p| p.0 == access.user_id).map(|p| p.1),
             people: people.into_iter().map(|p| p.0).collect(),
+            spots: spots.remove(&event.id).unwrap_or_default(),
             id: event.id,
             channel_id: event.channel_id,
             made_by: event.made_by,
@@ -331,6 +344,7 @@ pub async fn create(
         Err(e) if is_duplicate(&e) => return Err(USED),
         other => other?,
     };
+    spots::add(&mut tx, spots::Plan::Event(id), &plan.spots.unwrap_or_default()).await?;
     events::emit(&mut tx, server_id, Event::PlansChanged { channel: plan.channel_id }).await?;
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;
@@ -355,7 +369,14 @@ pub async fn update(
         check_channel(&mut tx, &access, plan.channel_id).await?;
     }
     let has_moved = plan.starts_at != old.starts_at;
+    let of_event = spots::Plan::Event(id);
+    let open = spots::open(&mut tx, of_event).await?;
+    let has_new_spots = match &plan.spots {
+        Some(wanted) => spots::replace(&mut tx, of_event, wanted).await?,
+        None => false,
+    };
     let has_changed = has_moved
+        || has_new_spots
         || (&plan.title, &plan.words, plan.ends_at, plan.channel_id)
             != (&old.title, &old.words, old.ends_at, old.channel_id);
     if !has_changed {
@@ -375,6 +396,7 @@ pub async fn update(
     .bind(plan.starts_at)
     .execute(&mut *tx)
     .await?;
+    spots::tell_opened(&mut tx, of_event, &open, None).await?;
     if has_moved {
         no_late_reminder(&mut tx, id, None).await?;
         tell_everyone(&mut tx, id, caller.user_id, "moved", Some(old.starts_at)).await?;
@@ -444,7 +466,9 @@ pub async fn answer(
     if body.coming && access.timed_out_until.is_some() {
         return Err(Error::Forbidden("You can't do that during a timeout."));
     }
-    let changed = if body.coming {
+    let of_event = spots::Plan::Event(id);
+    let open = spots::open(&mut tx, of_event).await?;
+    let answered = if body.coming {
         sqlx::query(
             "INSERT INTO event_people (event_id, server_id, user_id) VALUES ($1, $2, $3)
              ON CONFLICT (event_id, user_id) DO NOTHING",
@@ -461,14 +485,63 @@ pub async fn answer(
             .execute(&mut *tx)
             .await?
     };
-    if changed.rows_affected() > 0 {
+    let mut has_changed = answered.rows_affected() > 0;
+    if has_changed {
         no_late_reminder(&mut tx, id, Some(caller.user_id)).await?;
+    }
+    if !body.coming {
+        has_changed |= spots::stop_waiting(&mut tx, of_event, caller.user_id).await?;
+    } else if let Some(spot) = body.spot_id {
+        has_changed |= spots::take(&mut tx, of_event, caller.user_id, spot).await?;
+    }
+    if has_changed {
+        spots::tell_opened(&mut tx, of_event, &open, Some(caller.user_id)).await?;
         let change = Event::PlansChanged { channel: event.channel_id };
         events::emit(&mut tx, event.server_id, change).await?;
     }
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;
     Ok(shown)
+}
+
+/// Says that the caller wants to hear when a spot opens, or takes that back. They need not come.
+pub async fn stand_by(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<StandBy>,
+) -> Result<Json<Shown>> {
+    app.limits.plan_answer(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let (event, access) = lock(&mut tx, id, caller.user_id).await?;
+    if spots::stand_by(&mut tx, spots::Plan::Event(id), &access, &body).await? {
+        let change = Event::PlansChanged { channel: event.channel_id };
+        events::emit(&mut tx, event.server_id, change).await?;
+    }
+    let shown = show_one(&mut tx, &access, id).await?;
+    tx.commit().await?;
+    Ok(shown)
+}
+
+/// For someone who is leaving a server, before their membership goes: they give back their
+/// spots. Lock the server first. Apps load the events again when someone leaves.
+pub async fn forget_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<()> {
+    let events: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT event_id FROM event_people
+         WHERE server_id = $1 AND user_id = $2 AND spot_id IS NOT NULL ORDER BY event_id",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    for id in events {
+        let of_event = spots::Plan::Event(id);
+        spots::stop_waiting(db, of_event, user_id).await?;
+        let open = spots::open(db, of_event).await?;
+        spots::take(db, of_event, user_id, None).await?;
+        spots::tell_opened(db, of_event, &open, Some(user_id)).await?;
+    }
+    Ok(())
 }
 
 /// Whoever hears of an event, or of its new time, within its last 15 minutes needs no
@@ -631,6 +704,8 @@ pub struct Notice {
     /// Only for `moved`.
     #[serde(with = "time::serde::rfc3339::option")]
     old_starts_at: Option<OffsetDateTime>,
+    /// The spot that they have, if any.
+    spot_name: Option<String>,
 }
 
 /// Gives all of a person's devices what they have not been told, if they may see it. Call it
@@ -676,7 +751,9 @@ pub async fn notices(
 ) -> Result<Vec<Notice>> {
     let mut found: Vec<Notice> = sqlx::query_as(concat!(
         "SELECT n.id, e.server_id, s.name AS server_name, e.id AS event_id, e.channel_id,
-             c.name AS channel_name, e.title, n.kind, e.starts_at, n.old_starts_at
+             c.name AS channel_name, e.title, n.kind, e.starts_at, n.old_starts_at,
+             (SELECT t.name FROM event_people p JOIN spots t ON t.id = p.spot_id
+              WHERE p.event_id = e.id AND p.user_id = n.user_id) AS spot_name
          FROM event_notices n JOIN planned_events e ON e.id = n.event_id
          JOIN servers s ON s.id = e.server_id JOIN channels c ON c.id = e.channel_id
          WHERE n.user_id = $1 AND ($2::uuid IS NULL OR n.id = $2) AND ",
@@ -740,7 +817,7 @@ mod tests {
         let hour = time::Duration::HOUR;
         let plan = |starts_at, ends_at| {
             let (title, words) = (" Raid ".into(), "Bring food.\r\nAnd axes. ".into());
-            Plan { title, words, starts_at, ends_at, channel_id: Uuid::nil() }
+            Plan { title, words, starts_at, ends_at, channel_id: Uuid::nil(), spots: None }
         };
         let tidy = plan(now + hour + time::Duration::MILLISECOND, None).checked(now, None).unwrap();
         assert_eq!((&*tidy.title, &*tidy.words), ("Raid", "Bring food.\nAnd axes."));

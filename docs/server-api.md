@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -1084,7 +1084,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
-| `PUT /messages/{message}/players` | `in` | `view_channel`. To be in, also `connect` where people will meet, and no timeout |
+| `PUT /messages/{message}/players` | `in`, `spot_id`? | `view_channel`. To be in, also `connect` where people will meet, and no timeout |
+| `PUT /messages/{message}/players/spots` | [`spots`](#spots) | Having asked |
+| `PUT /messages/{message}/players/stand-by` | `on`, `spot_id`? | As for being in |
 | `POST /messages/{message}/players/start` | `channel_id`? | Having asked |
 | `POST /messages/{message}/players/take-back` | | Having asked |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
@@ -1215,6 +1217,7 @@ channel for them. Send it like any other message, with the game as its `body` an
 | --- | --- |
 | `places` | How many can play, from 2 to 25 with whoever asks |
 | `starts_at` | When, later than now and within 7 days. Left out: now |
+| `spots`, `spot` | Who plays what. See [spots](#spots) |
 | `channel_id` | A voice channel that exists. Left out: a new [temporary channel](#temporary-channels) in the group of the text channel |
 
 The game has up to 100 characters on one line. It counts as unread and is searched like other text.
@@ -1235,6 +1238,8 @@ A message that asks has this in `players`, and `null` stands there in any other:
   "new_channel": true,
   "needs_channel": false,
   "people": [{ "user_id": "<user id>", "name": "Ann" }],
+  "spots": null,
+  "standing_by_any": [],
   "mine": false,
   "may_join": true,
   "channel_id": null
@@ -1289,6 +1294,54 @@ get one, or else the first that connects, and an app remembers the `id`. A newer
 message replaces one that was not told yet. The server checks what the person may see when it tells
 them, so nobody hears of a voice channel that is hidden from them. A muted channel or server does
 not hold them back, because the person asked for them by being in.
+
+### Spots
+
+An ask for players or an event can have spots, such as two healers and a tank, so that everyone
+sees who plays what. Without them, both stay as they are above.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/spot-sets` | | Being able to ask for players in some channel |
+| `POST /servers/{server}/spot-sets` | `game`, `name`, `spots` | The same |
+| `DELETE /spot-sets/{set}` | | The same |
+
+`spots` is a list of up to 10 kinds, each with its own `name` of up to 30 characters and with
+`places`, how many people can have it. When it changes, those that stay carry their `id`.
+
+- **In an ask,** `spot` says which one whoever asks takes, counted from 0. The number of players is
+  the sum of all `places`, from 2 to 25, so `places` beside `spots` can be left out. An ask that
+  was sent without spots gets none later.
+- **In an event,** `spots` stands beside the title. There can be up to 100 of each. Leaving it out
+  when changing the event keeps the spots, and an empty list removes them.
+- An ask and an event then have `spots`, or `null` without any. Each has `id`, `name`, `places`,
+  `people` who have it and `standing_by`, both with `user_id` and `name`. `standing_by_any` has those
+  who take any of them.
+- **Taking one** is saying that one is in, or comes, with a `spot_id`. Whoever has another spot moves,
+  and that one is open again. A person has one at most. The server takes one press after the other: if
+  someone was faster, the answer is a `409` with the code `spot_full`, and nothing changed.
+- Everyone who is in an ask with spots has one. Without a `spot_id`, as from an app that does not know
+  spots, someone new gets the first that is open. People come to an event without a spot as well:
+  there a `spot_id` of `null` gives the spot back, and leaving it out changes nothing.
+- **Changing them** takes no spot from anyone. Fewer `places` than people who have it, or leaving out
+  one that someone has, answers `409`.
+- **Standing by** is for one `spot_id` that is taken, or without it for any, when all are taken and the
+  person has none. Another choice replaces the first, and `on` as `false` ends it. Nobody has to be in
+  or to come for it. It ends when they get the spot, say that they are not in, or leave the server, and
+  for everyone when an ask starts or ends.
+- **When one opens,** everyone who stands by for it is told at once, on `/live` as a `spot_notice` and on
+  [the quiet connection](#the-quiet-connection-for-phones) in `spots`. It is held for nobody: the first
+  press takes it, and the others go on standing by.
+- A notice has `id`, `server_id`, `server_name`, `message_id` or `event_id` with `null` in the other,
+  `channel_id` and `channel_name` of the message or the event, `title`, `starts_at` or `null` for now,
+  `spot_id`, `spot_name`, and `freed_by` with `user_id` and `name`, or `null` for a new spot.
+- Notices wait for the first device, as [those about events](#notices-about-events) do. Nobody is told
+  of a spot that is taken again, of something that is over, or in a channel that they can't see.
+- **Saved sets** spare people from typing the spots of a game again. Each has `id`, `game`, `name` and
+  `spots`. The list has all of the server, sorted by game, and capitals make no difference in it. Saving
+  one with the same name for the same game replaces it. There are up to 5 for a game and 500 in a server,
+  and another one answers `409`. Everyone who may ask for players can read and delete them, whoever saved
+  them. A set goes when the person who saved it last deletes their account.
 
 ### Tasks
 
@@ -1632,6 +1685,8 @@ kind of message, at the start and whenever it changes:
   once the event starts, and a day after it was called off. Do not disturb holds them back.
 - `players` is there only if there is something to tell about [a game](#notices-about-players) that
   the person is in for. It has the same notices as `players_notice`, by the same rules as `events`.
+- `spots` is there only while a [spot](#spots) is open that the person stands by for. It has the same
+  notices as `spot_notice`, by the same rules.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -1650,10 +1705,11 @@ list of who comes. Live updates also carry an `event`, which is something else.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/events` | | Membership |
-| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, `nonce` | `make_events` |
+| `POST /servers/{server}/events` | `title`, `words`?, `starts_at`, `ends_at`?, `channel_id`, [`spots`](#spots)?, `nonce` | `make_events` |
 | `PUT /events/{event}` | The same without `nonce` | Having planned it, or `make_events` |
 | `DELETE /events/{event}` | | The same |
-| `PUT /events/{event}/answer` | `coming` | |
+| `PUT /events/{event}/answer` | `coming`, `spot_id`? | |
+| `PUT /events/{event}/stand-by` | `on`, `spot_id`? | |
 | `PUT /events/{event}/reminder` | `on` | Coming to it |
 
 **All of these also need `view_channel` in the event's voice channel.** Whoever can't see that
@@ -1676,6 +1732,8 @@ An event looks like this:
   "called_off": false,
   "called_off_by": null,
   "people": ["<user id>"],
+  "spots": null,
+  "standing_by_any": [],
   "reminder": true,
   "may_change": false
 }
@@ -1712,7 +1770,7 @@ People who come are told three things, on `/live` as an `event_notice` and on
 | `called_off` | At once | Everyone but whoever called it off |
 
 Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_name`, `title`,
-`starts_at` and `old_starts_at`.
+`starts_at` and `old_starts_at`. `spot_name` is the [spot](#spots) that the person has, or `null`.
 
 - **Once.** All devices with a live connection at that moment get it. If there is none, it waits for
   the first one that connects, as long as the event has not started. A restart of the server
@@ -2188,6 +2246,7 @@ start from now. The server then sends:
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
 | `players_notice` | Something about a game that the person is in for | Tell them, with a button to join when it started. See [Notices about players](#notices-about-players) |
+| `spot_notice` | A spot opened that the person stands by for | Tell them, with a button to take it. See [Spots](#spots) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
@@ -2464,7 +2523,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins, votes and answers to games added or removed by one person, together | 20, then 1 a second |
+| Reactions, pins, votes, answers to games, changes to their spots and saved sets by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

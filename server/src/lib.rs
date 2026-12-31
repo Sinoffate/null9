@@ -86,6 +86,8 @@ mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
+mod spot_sets;
+mod spots;
 mod statuses;
 mod stream_follows;
 mod streams;
@@ -440,6 +442,8 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
         .route("/messages/{message}/players", put(players::answer))
+        .route("/messages/{message}/players/spots", put(players::change_spots))
+        .route("/messages/{message}/players/stand-by", put(players::stand_by))
         .route("/messages/{message}/players/start", post(players::start))
         .route("/messages/{message}/players/take-back", post(players::take_back))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
@@ -454,6 +458,9 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))
         .route("/events/{event}/answer", put(planned::answer))
+        .route("/events/{event}/stand-by", put(planned::stand_by))
+        .route("/servers/{server}/spot-sets", get(spot_sets::list).post(spot_sets::save))
+        .route("/spot-sets/{set}", delete(spot_sets::delete))
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))

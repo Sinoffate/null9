@@ -122,6 +122,8 @@ pub struct Details {
     has_polls: bool,
     /// Whether people can ask for players here. That also takes calls.
     has_players: bool,
+    /// Whether asks for players and events can have spots.
+    has_spots: bool,
     /// The same, for tasks.
     has_tasks: bool,
     /// Whether this server rolls dice, in calls and in messages.
@@ -258,6 +260,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_pins: true,
         has_polls: true,
         has_players: app.media.is_some(),
+        has_spots: true,
         has_tasks: true,
         has_dice: true,
         has_counters: true,

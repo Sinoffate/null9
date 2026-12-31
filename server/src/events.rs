@@ -15,6 +15,7 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const PLANS_CHANGED: &str = "planned_events_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
@@ -117,7 +118,7 @@ pub enum Personal {
     EventReminderChanged {
         event_id: Uuid,
     },
-    /// There is something new to tell about events, or about games that the person is in for.
+    /// There is something new to tell about events, games that the person is in for, or spots.
     /// The live connections take it from here, and it never reaches an app: see
     /// `planned::tell_devices`.
     EventNews,
@@ -128,6 +129,10 @@ pub enum Personal {
     },
     /// The same for a game that the person is in for.
     PlayersNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a spot that the person stands by for.
+    SpotNotice {
         notice_id: Uuid,
     },
     /// Someone whom the person follows started to stream.
@@ -203,7 +208,7 @@ impl Event {
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
-            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
+            Event::PlansChanged { channel } => (PLANS_CHANGED, Some(channel), None),
         }
     }
 }

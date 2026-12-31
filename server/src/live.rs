@@ -35,7 +35,7 @@ use crate::{
     planned, players, pokes,
     presence::Present,
     quality::{self, Qualities},
-    statuses, table,
+    spots, statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -133,6 +133,11 @@ enum ToApp {
     PlayersNotice {
         #[serde(flatten)]
         notice: players::Notice,
+    },
+    /// A spot opened that this person stands by for.
+    SpotNotice {
+        #[serde(flatten)]
+        notice: spots::Notice,
     },
 }
 
@@ -469,6 +474,16 @@ impl Feed {
                 }
                 Ok(())
             }
+            Personal::SpotNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = spots::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::SpotNotice { notice }).await?;
+                }
+                Ok(())
+            }
             change => self.wire.send(&change).await,
         }
     }
@@ -476,7 +491,8 @@ impl Feed {
     async fn tell_devices(&self) -> Result<(), End> {
         let (app, user_id) = (&self.app, self.wire.caller.user_id);
         planned::tell_devices(&app.db, &app.wakes, user_id).await?;
-        Ok(players::tell_devices(&app.db, &app.wakes, user_id).await?)
+        players::tell_devices(&app.db, &app.wakes, user_id).await?;
+        Ok(spots::tell_devices(&app.db, &app.wakes, user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.

@@ -28,12 +28,13 @@ use crate::{
     extract::{Json, Path},
     messages::{self, Message},
     permissions::Permissions,
+    spots::{self, Person, Plan, StandBy, Wanted},
     text,
 };
 
 type State = axum::extract::State<App>;
 
-const GAME_CHARS: usize = 100;
+pub const GAME_CHARS: usize = 100;
 /// With whoever asks.
 const PLACES: std::ops::RangeInclusive<i16> = 2..=25;
 /// Anything later is an event.
@@ -48,6 +49,7 @@ const JOIN: Permissions = Permissions::VIEW_CHANNEL.and(Permissions::CONNECT);
 
 const NOT_CHANGED: Error = Error::Conflict("This can't be changed once it is sent.");
 const OVER: Error = Error::Conflict("That is over.");
+const NOT_ALLOWED: Error = Error::Forbidden("You may not join voice channels there.");
 const FULL: Error = Error::Refused(StatusCode::CONFLICT, "full", "It is full now.");
 const NO_CHANNEL: Error = Error::Conflict("Choose a voice channel to start in.");
 
@@ -57,6 +59,7 @@ macro_rules! is_past {
         "(a.starts_at + interval '2 hours' <= clock_timestamp())"
     };
 }
+pub(crate) use is_past;
 
 /// The state of an ask `a`.
 macro_rules! state {
@@ -97,6 +100,9 @@ pub struct Players {
     needs_channel: bool,
     /// Whoever asked, and then the others in the order in which they said so.
     people: Vec<Person>,
+    /// Who plays what, if whoever asked wants to know. Then everyone who is in has a spot.
+    #[serde(flatten)]
+    spots: spots::Spots,
     /// Nothing until `seen_by`, so that forgetting it shows nobody a hidden channel.
     #[serde(flatten)]
     own: Own,
@@ -118,12 +124,6 @@ struct Own {
     may_join: bool,
     /// The voice channel, if there is one and they can see it.
     channel_id: Option<Uuid>,
-}
-
-#[derive(Clone, PartialEq, Serialize)]
-struct Person {
-    user_id: Uuid,
-    name: String,
 }
 
 fn people(ids: Vec<Uuid>, names: Vec<String>) -> Vec<Person> {
@@ -150,11 +150,17 @@ impl Players {
     /// What an app that does not know this shows, because it only knows the text of a message.
     fn as_text(&self) -> String {
         let when = if self.starts_at.is_some() { "Later" } else { "Now" };
-        let then = match self.state {
-            Stage::Open => "Update Null9 to join in.",
-            Stage::Started => "It has started.",
-            Stage::Ended | Stage::TakenBack => "It has ended.",
+        let then = match (self.state, &self.spots.spots) {
+            (Stage::Open, None) => "Update Null9 to join in.",
+            (Stage::Open, Some(_)) => "Update Null9 to take a spot.",
+            (Stage::Started, _) => "It has started.",
+            (Stage::Ended | Stage::TakenBack, _) => "It has ended.",
         };
+        if let Some(spots) = &self.spots.spots {
+            let spots: Vec<_> = spots.iter().map(|s| format!("{} {}", s.name, s.places)).collect();
+            let spots = spots.join(", ");
+            return format!("Who's up for {}? {when}.\n{spots}. {then}", self.game);
+        }
         format!("Who's up for {}? {when}, {} players.\n{then}", self.game, self.places)
     }
 }
@@ -162,7 +168,12 @@ impl Players {
 /// One as an app sends it. The game is the body of the message.
 #[derive(Deserialize)]
 pub struct Create {
-    places: i16,
+    /// With spots it is their sum, and can be left out.
+    places: Option<i16>,
+    #[serde(default)]
+    spots: Vec<Wanted>,
+    /// Which of them whoever asks takes, counted from 0.
+    spot: Option<usize>,
     /// Left out: now.
     #[serde(default, with = "time::serde::rfc3339::option")]
     starts_at: Option<OffsetDateTime>,
@@ -174,19 +185,41 @@ pub struct Create {
 pub struct New {
     pub game: String,
     places: i16,
+    spots: Vec<Wanted>,
+    spot: usize,
     starts_at: Option<OffsetDateTime>,
     channel_id: Option<Uuid>,
+}
+
+fn check_places(places: i16) -> Result<()> {
+    if PLACES.contains(&places) { Ok(()) } else { invalid("2 to 25 people can play, with you.") }
 }
 
 impl Create {
     pub fn check(self, game: &str) -> Result<New> {
         let game = text::name("The game", game, GAME_CHARS)?;
-        if !PLACES.contains(&self.places) {
-            return invalid("2 to 25 people can play, with you.");
-        }
+        let spots = spots::checked(self.spots)?;
+        let (places, spot) = if spots.is_empty() {
+            if self.spot.is_some() {
+                return invalid("There are no spots.");
+            }
+            (self.places.unwrap_or_default(), 0)
+        } else {
+            let sum = spots::sum(&spots);
+            if self.places.is_some_and(|places| places != sum) {
+                return invalid("As many people play as there are spots.");
+            }
+            match self.spot {
+                Some(spot) if spot < spots.len() => (sum, spot),
+                _ => return invalid("Choose the spot that you take."),
+            }
+        };
+        check_places(places)?;
         Ok(New {
             game,
-            places: self.places,
+            places,
+            spots,
+            spot,
             starts_at: self.starts_at,
             channel_id: self.channel_id,
         })
@@ -238,7 +271,12 @@ impl New {
         .bind(self.channel_id)
         .execute(&mut *db)
         .await?;
-        put_in(db, message_id, access).await
+        put_in(db, message_id, access).await?;
+        let plan = Plan::Ask(message_id);
+        if let Some(spot) = spots::add(db, plan, &self.spots).await?.get(self.spot) {
+            spots::take(db, plan, access.user_id, Some(*spot)).await?;
+        }
+        Ok(())
     }
 }
 
@@ -288,11 +326,40 @@ fn check_group(access: &Access, group_id: Option<Uuid>) -> Result<Uuid> {
     Ok(group_id)
 }
 
+/// Fails for someone who can't ask for players in any channel of this server at the moment.
+pub async fn require_asking(app: &App, db: &mut PgConnection, access: &Access) -> Result<()> {
+    const ASK: Permissions = Permissions::VIEW_CHANNEL.and(Permissions::SEND_MESSAGES);
+    let channels: Vec<(Uuid, Kind, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, kind, group_id FROM channels WHERE server_id = $1")
+            .bind(access.server_id)
+            .fetch_all(db)
+            .await?;
+    let has_channel = channels
+        .iter()
+        .any(|(id, kind, _)| *kind == Kind::Voice && access.channel(*id).contains(JOIN));
+    let may_ask = channels.iter().any(|(id, kind, group_id)| {
+        *kind == Kind::Text
+            && access.channel(*id).contains(ASK)
+            && (has_channel || check_group(access, *group_id).is_ok())
+    });
+    if app.media.is_some() && may_ask {
+        return Ok(());
+    }
+    Err(Error::Forbidden("You do not have permission to do that."))
+}
+
 #[derive(Deserialize)]
 pub struct Answer {
     /// Whether the caller is in.
     #[serde(rename = "in")]
     is_in: bool,
+    /// The one to take. Left out: the one that they have, or the first that is open.
+    spot_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct Change {
+    spots: Vec<Wanted>,
 }
 
 #[derive(Deserialize)]
@@ -318,6 +385,7 @@ struct Ask {
     channel_id: Option<Uuid>,
     needs_channel: bool,
     told_of_time: bool,
+    has_spots: bool,
     /// Whoever is in.
     user_ids: Vec<Uuid>,
 }
@@ -331,6 +399,7 @@ impl Ask {
             state!(),
             " AS state, a.starts_at <= clock_timestamp() AS is_time, a.makes_channel,
                  a.channel_id, a.needs_channel, a.told_of_time,
+                 EXISTS (SELECT FROM spots s WHERE s.message_id = a.message_id) AS has_spots,
                  ARRAY(SELECT user_id FROM player_ask_people p
                        WHERE p.message_id = a.message_id) AS user_ids
              FROM player_asks a JOIN messages m ON m.id = a.message_id
@@ -342,8 +411,16 @@ impl Ask {
         Ok(found)
     }
 
+    fn plan(&self) -> Plan {
+        Plan::Ask(self.message_id)
+    }
+
     fn is_full(&self) -> bool {
         self.user_ids.len() >= self.places as usize
+    }
+
+    fn may_be_joined_by(&self, access: &Access) -> bool {
+        may_join(access, self.channel_id, self.group_id.filter(|_| self.makes_channel))
     }
 
     async fn tell_apps(&self, db: &mut PgConnection) -> Result<()> {
@@ -393,6 +470,7 @@ impl Ask {
         .bind(channel_id)
         .execute(&mut *db)
         .await?;
+        spots::close(db, self.plan()).await?;
         leave_notice(db, self.message_id, "started", &self.user_ids).await
     }
 
@@ -467,25 +545,33 @@ pub async fn answer(
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let (ask, access) = lock(&mut tx, message_id, caller.user_id).await?;
+    let was_in = ask.user_ids.contains(&caller.user_id);
+    let has = spots::of(&mut tx, ask.plan(), caller.user_id).await?;
+    let is_same_spot = !body.is_in || body.spot_id.is_none() || body.spot_id == has;
     // First, because it may have started with this very answer and the app did not hear back.
-    if ask.user_ids.contains(&caller.user_id) == body.is_in {
+    if was_in == body.is_in && is_same_spot {
         return Ok(Json(messages::by_id(&mut tx, message_id, caller.user_id).await?));
     }
     if ask.state != Stage::Open {
         return Err(OVER);
     }
+    let open = spots::open(&mut tx, ask.plan()).await?;
     if body.is_in {
         if access.timed_out_until.is_some() {
             return Err(Error::Forbidden("You can't do that during a timeout."));
         }
-        let group_id = ask.group_id.filter(|_| ask.makes_channel);
-        if !may_join(&access, ask.channel_id, group_id) {
-            return Err(Error::Forbidden("You may not join voice channels there."));
+        if !ask.may_be_joined_by(&access) {
+            return Err(NOT_ALLOWED);
         }
-        if ask.is_full() {
-            return Err(FULL);
+        if !was_in {
+            if ask.is_full() {
+                return Err(FULL);
+            }
+            put_in(&mut tx, message_id, &access).await?;
         }
-        put_in(&mut tx, message_id, &access).await?;
+        // An app that does not know spots names none.
+        let spot = body.spot_id.or(open.first().copied());
+        spots::take(&mut tx, ask.plan(), caller.user_id, spot).await?;
         Ask::load(&mut tx, message_id).await?.start_if_ready(&app, &mut tx).await?;
     } else {
         if ask.author_id == Some(caller.user_id) {
@@ -496,7 +582,71 @@ pub async fn answer(
             .bind(caller.user_id)
             .execute(&mut *tx)
             .await?;
+        spots::stop_waiting(&mut tx, ask.plan(), caller.user_id).await?;
     }
+    spots::tell_opened(&mut tx, ask.plan(), &open, Some(caller.user_id)).await?;
+    finish(tx, &ask, caller).await
+}
+
+/// Says that the caller wants to hear when a spot opens, or takes that back.
+pub async fn stand_by(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+    Json(body): Json<StandBy>,
+) -> Result<Json<Message>> {
+    app.limits.reaction(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let (ask, access) = lock(&mut tx, message_id, caller.user_id).await?;
+    if body.on {
+        if ask.state != Stage::Open {
+            return Err(OVER);
+        }
+        if !ask.may_be_joined_by(&access) {
+            return Err(NOT_ALLOWED);
+        }
+    }
+    if !spots::stand_by(&mut tx, ask.plan(), &access, &body).await? {
+        return Ok(Json(messages::by_id(&mut tx, message_id, caller.user_id).await?));
+    }
+    finish(tx, &ask, caller).await
+}
+
+/// Changes the spots. Only for whoever asked, and only if there were some: without them, people
+/// are in for no spot in particular.
+pub async fn change_spots(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+    Json(body): Json<Change>,
+) -> Result<Json<Message>> {
+    app.limits.reaction(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let (ask, _) = lock(&mut tx, message_id, caller.user_id).await?;
+    if ask.author_id != Some(caller.user_id) {
+        return Err(Error::Forbidden("Only the person who asked can change the spots."));
+    }
+    if ask.state != Stage::Open {
+        return Err(OVER);
+    }
+    if !ask.has_spots {
+        return Err(Error::Conflict("People are in without a spot."));
+    }
+    let wanted = spots::checked(body.spots)?;
+    let places = spots::sum(&wanted);
+    check_places(places)?;
+    let open = spots::open(&mut tx, ask.plan()).await?;
+    if !spots::replace(&mut tx, ask.plan(), &wanted).await? {
+        return Ok(Json(messages::by_id(&mut tx, message_id, caller.user_id).await?));
+    }
+    sqlx::query("UPDATE player_asks SET places = $2 WHERE message_id = $1")
+        .bind(message_id)
+        .bind(places)
+        .execute(&mut *tx)
+        .await?;
+    spots::tell_opened(&mut tx, ask.plan(), &open, None).await?;
+    // It can be full with fewer.
+    Ask::load(&mut tx, message_id).await?.start_if_ready(&app, &mut tx).await?;
     finish(tx, &ask, caller).await
 }
 
@@ -557,6 +707,7 @@ async fn end(db: &mut PgConnection, ask: &Ask, author: Uuid) -> Result<()> {
         .bind(ask.message_id)
         .execute(&mut *db)
         .await?;
+    spots::close(db, ask.plan()).await?;
     let others: Vec<Uuid> = ask.user_ids.iter().copied().filter(|id| *id != author).collect();
     leave_notice(db, ask.message_id, "taken_back", &others).await
 }
@@ -591,8 +742,10 @@ pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
 pub async fn forget_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<()> {
     let open: Vec<Uuid> = sqlx::query_scalar(concat!(
         "SELECT a.message_id FROM player_asks a
-         JOIN player_ask_people p ON p.message_id = a.message_id
-         WHERE p.server_id = $1 AND p.user_id = $2 AND a.state = 'open' AND NOT ",
+         WHERE a.message_id IN (
+                 SELECT message_id FROM player_ask_people WHERE server_id = $1 AND user_id = $2
+                 UNION SELECT message_id FROM spot_standbys WHERE server_id = $1 AND user_id = $2)
+             AND a.state = 'open' AND NOT ",
         is_past!(),
         " ORDER BY a.message_id",
     ))
@@ -606,7 +759,9 @@ pub async fn forget_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid
         if ask.author_id == Some(user_id) {
             end(db, &ask, user_id).await?;
         }
-        asks.push(ask);
+        spots::stop_waiting(db, ask.plan(), user_id).await?;
+        let open = spots::open(db, ask.plan()).await?;
+        asks.push((ask, open));
     }
     // Those that are over too.
     sqlx::query("DELETE FROM player_ask_people WHERE server_id = $1 AND user_id = $2")
@@ -614,7 +769,8 @@ pub async fn forget_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid
         .bind(user_id)
         .execute(&mut *db)
         .await?;
-    for ask in asks {
+    for (ask, open) in asks {
+        spots::tell_opened(db, ask.plan(), &open, Some(user_id)).await?;
         ask.tell_apps(db).await?;
     }
     Ok(())
@@ -668,6 +824,7 @@ pub async fn fill(
     .fetch_all(&mut *db)
     .await?;
     let mut found: HashMap<Uuid, Row> = rows.into_iter().map(|r| (r.message_id, r)).collect();
+    let mut spots = spots::load(db, &ids).await?;
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
     for message in messages {
         let Some(row) = found.remove(&message.id) else { continue };
@@ -681,6 +838,7 @@ pub async fn fill(
             new_channel: row.makes_channel,
             needs_channel: row.needs_channel,
             people: people(row.user_ids, row.names),
+            spots: spots.remove(&row.message_id).unwrap_or_default(),
             own: Own::default(),
             server_id: row.server_id,
             channel_id: row.channel_id,
@@ -749,6 +907,7 @@ async fn look_at(app: &App, server_id: Uuid, message_id: Uuid) -> Result<()> {
         );
         let ended = ended.bind(message_id).execute(&mut *tx).await?;
         has_changed = ended.rows_affected() > 0;
+        spots::close(&mut tx, ask.plan()).await?;
     } else if ask.state == Stage::Open && ask.is_time {
         if !ask.told_of_time {
             sqlx::query("UPDATE player_asks SET told_of_time = true WHERE message_id = $1")

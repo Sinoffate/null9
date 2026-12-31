@@ -79,6 +79,13 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("poll_votes.user_id", "goes with the row"),
     ("player_ask_people.user_id", "goes with the row, as soon as they leave the server"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
+    ("spots.name", "goes with their ask or event"),
+    ("spot_standbys.user_id", "goes with the row, as soon as they leave the server"),
+    ("spot_notices.freed_by", "emptied"),
+    ("spot_sets.made_by", "goes with the row"),
+    ("spot_sets.game", "goes with the row"),
+    ("spot_sets.name", "goes with the row"),
+    ("spot_sets.spots", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -144,7 +151,7 @@ const OTHERS: &str = "
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps slow_mode_seconds
     event_notices: event_id id kind old_starts_at told
-    event_people: event_id server_id said_at wants_reminder reminded_for
+    event_people: event_id server_id said_at wants_reminder reminded_for spot_id
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
@@ -182,6 +189,7 @@ const OTHERS: &str = "
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
     player_ask_people: message_id server_id said_at notice notice_id notice_at told
+        spot_id
     player_asks: message_id places starts_at is_for_now state started_at makes_channel channel_id
         needs_channel told_of_time
     poll_answers: message_id position
@@ -202,6 +210,10 @@ const OTHERS: &str = "
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
+    spot_notices: standby_id spot_id id told
+    spot_sets: id server_id
+    spot_standbys: id server_id message_id event_id plan_id spot_id said_at
+    spots: id message_id event_id plan_id position places
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
@@ -331,6 +343,22 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let ask = text(&asker.post_message(channel, body).await.ok(201)["id"]);
         player.put(&format!("/messages/{ask}/players"), json!({ "in": true })).await.ok(200);
     }
+    // They named a spot, moved from one that Ann waits for to another, and wait for hers.
+    let spots = json!([{ "name": NAME, "places": 2 }]);
+    let own = json!({ "spots": spots, "spot": 0, "channel_id": voice });
+    zan.post_message(channel, json!({ "body": "a game", "players": own })).await.ok(201);
+    let set = json!({ "game": NAME, "name": NAME, "spots": spots });
+    zan.post(&format!("/servers/{id}/spot-sets"), set).await.ok(201);
+    let kinds = ["Tank", "Healer", "Scout"].map(|name| json!({ "name": name, "places": 1 }));
+    let ask = json!({ "spots": kinds, "spot": 0, "channel_id": voice });
+    let ask = ann.post_message(channel, json!({ "body": "a raid", "players": ask })).await.ok(201);
+    let path = format!("/messages/{}/players", text(&ask["id"]));
+    let [tank, healer, scout] = [0, 1, 2].map(|n| ask["players"]["spots"][n]["id"].clone());
+    zan.put(&path, json!({ "in": true, "spot_id": healer })).await.ok(200);
+    let wait = |spot: &Value| json!({ "on": true, "spot_id": spot });
+    ann.put(&format!("{path}/stand-by"), wait(&healer)).await.ok(200);
+    zan.put(&path, json!({ "in": true, "spot_id": scout })).await.ok(200);
+    zan.put(&format!("{path}/stand-by"), wait(&tank)).await.ok(200);
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
@@ -474,11 +502,19 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll", "a game"]);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "a game", "a raid"]);
     // They are in for nothing any more, and what they asked for went with everyone in it.
     let left: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM player_ask_people").fetch_all(&db).await.unwrap();
-    assert_eq!(left, [ann.id.parse::<Uuid>().unwrap()]);
+    assert_eq!(left, [ann.id.parse::<Uuid>().unwrap(); 2]);
+    // The spot that they had is open again, and only Ann waits for one.
+    let left: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT b.user_id, n.freed_by FROM spot_standbys b JOIN spot_notices n ON n.standby_id = b.id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(ann.id.parse().unwrap(), None)]);
     // Their poll went with its votes, and their vote went from the other one.
     let left: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)

@@ -32,7 +32,7 @@ use crate::{
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, players, tasks,
+    planned, players, spots, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -73,6 +73,9 @@ struct Notices {
     /// About games that the person is in for. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     players: Vec<players::Notice>,
+    /// Open spots that the person stands by for. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    spots: Vec<spots::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
@@ -249,6 +252,10 @@ impl Phone {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
             })
+            || batch.rows.iter().any(|row| {
+                row.kind == events::PLANS_CHANGED
+                    && self.shown.spots.iter().any(|spot| spot.is_in_event_of(row.channel_id))
+            })
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 
@@ -260,6 +267,7 @@ impl Phone {
         let shown = &self.shown;
         if shown.notices.iter().any(|notice| notice.message_id == message.id)
             || shown.players.iter().any(|notice| notice.message_id == message.id)
+            || shown.spots.iter().any(|notice| notice.message_id == Some(message.id))
         {
             return true;
         }
@@ -307,6 +315,7 @@ impl Phone {
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
             | Personal::PlayersNotice { .. }
+            | Personal::SpotNotice { .. }
             | Personal::BadgesChanged { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
@@ -349,6 +358,10 @@ impl Phone {
             players: match self.settings.silences() {
                 true => vec![],
                 false => players::notices(&mut db, user_id, None).await?,
+            },
+            spots: match self.settings.silences() {
+                true => vec![],
+                false => spots::notices(&mut db, user_id, None).await?,
             },
         })
     }
