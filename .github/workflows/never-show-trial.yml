@@ -43,9 +43,20 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Find the window of an app that another program shows
+        run: |
+          $trial = "target\release\never-show-trial.exe"
+          $app = "$env:windir\ImmersiveControlPanel\SystemSettings.exe"
+          reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v EnableLUA
+          & $trial ordinary $trial see $app
+          Start-Process ms-settings:
+          Start-Sleep 8
+          & $trial ordinary $trial see $app
+          Get-Process SystemSettings, ApplicationFrameHost
+          Stop-Process -Name SystemSettings
       # This machine has a screen, but no graphics card.
       - name: Open, move, switch and close it
-        run: target\release\never-show-trial.exe act $env:TIMES ${{ matrix.who }}
+        run: target\release\never-show-trial.exe act $env:TIMES ${{ matrix.who }} 1
       - name: What the check costs
         if: ${{ !cancelled() }}
         run: ./cost.ps1
