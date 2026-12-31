@@ -21,6 +21,7 @@ import 'guest_screen.dart';
 import 'guest_session.dart';
 import 'guest_visit.dart';
 import 'models.dart';
+import 'other_call.dart';
 
 /// What the pages about the call of a guest share. It lasts as long as the call.
 class GuestCall {
@@ -227,53 +228,115 @@ class _GuestLayerState extends State<GuestLayer> with WidgetsBindingObserver {
     if (pass != null && mounted) _app.openGuestLink(pass);
   }
 
+  final _home = HomeCall();
+
+  Widget _bar(
+    GuestVisit visit, {
+    required VoidCallback? onOpen,
+    required bool isTyping,
+  }) => GuestBar(
+    app: _app,
+    visit: visit,
+    call: visit == _app.visit ? _call : null,
+    settings: widget.settings,
+    onOpen: onOpen,
+    isTyping: isTyping,
+  );
+
+  /// The call of the guest, for a window that covers the line at the bottom.
+  Widget _inWindow(BuildContext context) => ListenableBuilder(
+    listenable: _app,
+    builder: (context, _) => switch (_app.visit) {
+      final visit? when _call != null => _bar(
+        visit,
+        isTyping: MediaQuery.viewInsetsOf(context).bottom > 0,
+        onOpen: () {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          _app.showVisit();
+        },
+      ),
+      _ => const SizedBox.shrink(),
+    },
+  );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _app,
     builder: (context, _) {
-      final visit = _app.shownVisit;
+      final (visit, newVisit) = (_app.visit, _app.newVisit);
       final isOpen = _app.isVisitOpen;
-      final hasBar = visit != null && !isOpen;
-      return Column(
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // It stays as it is meanwhile.
-                Offstage(
-                  offstage: isOpen,
-                  child: TickerMode(
-                    enabled: !isOpen,
-                    child: ExcludeFocus(
-                      excluding: isOpen,
-                      child: MediaQuery.removePadding(
-                        context: context,
-                        removeBottom: hasBar,
-                        child: widget.child,
+      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final isTyping = keyboard > 0;
+      // Whatever is on the page, the call that goes on keeps its buttons and signs.
+      final below = [
+        if (visit != null && (!isOpen || newVisit != null && _call != null))
+          _bar(
+            visit,
+            isTyping: isTyping,
+            onOpen: newVisit == null ? _app.showVisit : null,
+          ),
+        if (isOpen && !(visit?.holdsCall ?? false))
+          if (_home.bar case final bar?)
+            ColoredBox(
+              color: context.palette.main,
+              child: SafeArea(
+                top: false,
+                child: Builder(
+                  builder: (context) => bar(context, isTyping: isTyping),
+                ),
+              ),
+            ),
+        if (newVisit != null && !isOpen)
+          _bar(newVisit, isTyping: isTyping, onOpen: _app.showVisit),
+      ];
+      final hasBar = below.isNotEmpty;
+      return Padding(
+        // Or the keyboard would cover what stands below.
+        padding: EdgeInsets.only(bottom: hasBar ? keyboard : 0),
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: hasBar,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: hasBar,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // It stays as it is meanwhile.
+                      Offstage(
+                        offstage: isOpen,
+                        child: TickerMode(
+                          enabled: !isOpen,
+                          child: ExcludeFocus(
+                            excluding: isOpen,
+                            child: OtherCall(
+                              home: _home,
+                              guest: _inWindow,
+                              child: widget.child,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (isOpen)
+                        GuestScreen(
+                          key: ObjectKey(_app.shownVisit),
+                          app: _app,
+                          visit: _app.shownVisit!,
+                          call: newVisit == null ? _call : null,
+                          settings: widget.settings,
+                        ),
+                    ],
                   ),
                 ),
-                if (isOpen)
-                  GuestScreen(
-                    key: ObjectKey(visit),
-                    app: _app,
-                    visit: visit!,
-                    call: visit == _app.visit ? _call : null,
-                    settings: widget.settings,
-                  ),
-              ],
-            ),
+              ),
+              ...below,
+            ],
           ),
-          if (hasBar)
-            GuestBar(
-              app: _app,
-              visit: visit,
-              call: visit == _app.visit ? _call : null,
-              settings: widget.settings,
-            ),
-        ],
+        ),
       );
     },
   );

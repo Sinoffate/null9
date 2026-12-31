@@ -227,6 +227,50 @@ void main() {
     expect(visit.holdsCall, isFalse);
   });
 
+  run('has nothing more to do with the calls here once it is over', () {
+    enter();
+    api.guests.holdLeave = Completer();
+    unawaited(visit.leave());
+    settle();
+    expect(visit.holdsCall, isFalse, reason: 'only the server is still asked');
+    visit.dispose();
+    // This person joins a call of their own.
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    final (left, stopped) = (calls.leaveCount, calls.streaming.stops);
+    api.guests.holdLeave!.complete();
+    time.elapse(const Duration(seconds: 20));
+    expect((calls.leaveCount, calls.streaming.stops), (left, stopped));
+    expect(calls.state.value.phase, CallPhase.inCall);
+  });
+
+  run('an answer about the pass that comes too late changes nothing', () {
+    unawaited(visit.goOn());
+    settle();
+    api.guests.holdLook = Completer();
+    time.elapse(const Duration(seconds: 5));
+    unawaited(visit.join('Lou'));
+    settle();
+    api.guests.lookFailure = const ApiException(ApiProblem.passNotValid, 'No.');
+    api.guests.holdLook!.complete();
+    settle();
+    expect(visit.problem, isNull);
+    expect(visit.step, VisitStep.inCall);
+  });
+
+  run('gives the pass back when it is closed while it joins', () {
+    unawaited(visit.goOn());
+    settle();
+    api.guests.holdJoin = Completer();
+    unawaited(visit.join('Lou'));
+    settle();
+    visit.dispose();
+    api.guests.holdJoin!.complete();
+    settle();
+    expect(api.log, contains('guest leaves'));
+    expect(store.saved, isNull);
+    expect(calls.joined, isNull);
+  });
+
   run('ends with the pass, by the clock of this device alone', () {
     enter();
     live

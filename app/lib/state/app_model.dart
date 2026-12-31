@@ -218,8 +218,10 @@ class AppModel extends ChangeNotifier {
       final old = visit;
       visit = next;
       newVisit = null;
-      await old?.leave();
-      old?.dispose();
+      if (old != null) {
+        _putAway(old);
+        await old.callEnded;
+      }
     }
     if (voice.calls.streaming.state.value.isOn) {
       await voice.calls.streaming.stop();
@@ -237,9 +239,34 @@ class AppModel extends ChangeNotifier {
   }
 
   bool _wasElsewhere = false;
+  bool _isDisposed = false;
+
+  /// Those that were put away while their call still ends.
+  final _ending = <GuestVisit>{};
+
+  bool get _isGuestInCall =>
+      (visit?.holdsCall ?? false) || _ending.any((one) => one.holdsCall);
+
+  /// Waits for a call that is ending. One that goes on is not waited for.
+  Future<void> _untilGuestLeft() => Future.wait([
+    ?visit?.callEnded,
+    for (final one in _ending) ?one.callEnded,
+  ]);
+
+  void _putAway(GuestVisit closing) {
+    closing.dispose();
+    if (!closing.holdsCall) return;
+    _ending.add(closing);
+    unawaited(
+      closing.callEnded!.then((_) {
+        _ending.remove(closing);
+        if (!_isDisposed) _onVisit();
+      }),
+    );
+  }
 
   void _onVisit() {
-    final isElsewhere = visit?.holdsCall ?? false;
+    final isElsewhere = _isGuestInCall;
     // The call of a guest took it.
     if (_wasElsewhere && !isElsewhere) session?.takeWatching();
     _wasElsewhere = isElsewhere;
@@ -251,7 +278,7 @@ class AppModel extends ChangeNotifier {
     final closing = shownVisit;
     if (closing == null) return;
     closing == newVisit ? newVisit = null : visit = null;
-    closing.dispose();
+    _putAway(closing);
     if (session != null) _isVisitOpen = false;
     notifyListeners();
   }
@@ -355,7 +382,8 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
-      isCallElsewhere: () => visit?.holdsCall ?? false,
+      isCallElsewhere: () => _isGuestInCall,
+      untilCallIsFree: _untilGuestLeft,
       games: games,
       makeDirect: makeDirect,
       idleness: switch (idleTime) {
@@ -486,6 +514,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
     newVisit?.dispose();
     visit?.dispose();
     session?.dispose();

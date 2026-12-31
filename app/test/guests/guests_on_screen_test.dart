@@ -5,7 +5,9 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/guests/guest_mark.dart';
 import 'package:null9/guests/models.dart';
 import 'package:null9/interfaces/app_interface.dart';
+import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
+import 'package:null9/screens/command_line.dart';
 
 import '../interfaces/fake_edge.dart';
 import '../permissions/open_app.dart';
@@ -108,6 +110,25 @@ void main() {
     final time = TimeOfDay.fromDateTime(until)
         .format(tester.element(mark.first));
     expect(find.textContaining('Until $time'), findsOne);
+  });
+
+  testDesktop('the command line says it too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    it.settings.interface = commandLineInterface.id;
+    await join(tester);
+    final list = find.byType(CallMeters);
+    expect(find.descendant(of: list, matching: mark), findsOne);
+    expect(find.bySemanticsLabel(RegExp('^Lou, guest of Ann')), findsWidgets);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(CommandLine),
+        matching: find.byType(EditableText),
+      ),
+      '/join staff',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Lou (guest of Ann)'), findsOne);
+    semantics.dispose();
   });
 
   testDesktop('a long name gives way, and the word "Guest" does not', (

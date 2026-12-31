@@ -121,6 +121,7 @@ class Session extends ChangeNotifier {
     bool Function()? triesNext,
     bool Function()? triesLater,
     bool Function()? isCallElsewhere,
+    this._untilCallIsFree,
     this.games,
     this._makeDirect,
     Idleness? idleness,
@@ -182,7 +183,7 @@ class Session extends ChangeNotifier {
     _cameraNews;
     calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
-    calls.watching.use(_WatchServer(this));
+    if (!_isCallElsewhere()) calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
   }
 
@@ -195,6 +196,9 @@ class Session extends ChangeNotifier {
   /// Whether the call on this device belongs to another session. Then nothing here may take
   /// it for its own.
   final bool Function() _isCallElsewhere;
+
+  /// Completes once a call of another session that is ending has ended.
+  final Future<void> Function()? _untilCallIsFree;
 
   bool get isCallElsewhere => _isCallElsewhere();
 
@@ -2129,6 +2133,11 @@ class Session extends ChangeNotifier {
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
+    if (_isCallElsewhere()) {
+      throw const CallException(
+        'You are a guest in another call. Leave that one first.',
+      );
+    }
     await calls.streaming.limit(
       shareLimitsOf(_details[serverId]!.myScreenLimits),
     );
@@ -2160,6 +2169,8 @@ class Session extends ChangeNotifier {
     bool isSecondTry = false,
   }) async {
     if (serverId == null) return;
+    if (_isCallElsewhere()) await _untilCallIsFree?.call();
+    if (_isDisposed) return;
     if (_isCallElsewhere()) {
       return _sayOfCall(
         'You are a guest in another call. Leave that one first.',

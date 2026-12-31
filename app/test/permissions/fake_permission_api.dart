@@ -399,9 +399,13 @@ class FakePermissionApi implements PermissionApi {
 
   static const guestCode = 'AAAAAAAAAAAAAAAAAAAAAA';
 
+  /// False as on a server from before guests.
+  bool knowsGuests = true;
+
   @override
   Future<List<GuestPass>> guestPasses(String channelId) async {
     _note('passes $channelId');
+    if (!knowsGuests) throw const ApiException(ApiProblem.notFound, 'No.');
     return [...?passes[channelId]];
   }
 

@@ -172,7 +172,9 @@ class CallActions {
   final PrioritySpeakers _priority;
 
   CallService get _calls => _session.calls;
-  CallState get _state => _calls.state.value;
+
+  /// Nothing while the call on this device is that of another session.
+  CallState get _state => _session.callState.value;
 
   /// While joining, this decides how the call begins.
   bool get _hasSound => _state.phase != CallPhase.idle;
@@ -495,6 +497,8 @@ class CallBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = session.callChannel;
     if (channel == null) {
+      // Then all of this belongs to the call of a guest.
+      if (session.isCallElsewhere) return const SizedBox.shrink();
       return ValueListenableBuilder(
         valueListenable: session.calls.viewerVoice.state,
         builder: (context, voice, _) => Column(

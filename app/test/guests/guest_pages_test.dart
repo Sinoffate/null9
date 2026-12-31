@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/guests/models.dart';
 import 'package:null9/invites/invite_links.dart';
+import 'package:null9/screens/call_bar.dart';
+import 'package:null9/state/priority_speakers.dart';
 
 import '../permissions/open_app.dart';
 import 'fake_guest_api.dart';
@@ -378,6 +383,165 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
       expect(it.session.callChannel, isNull);
+      await connected(tester);
+      expect(find.text('You are a guest'), findsOne);
+    });
+
+    /// In a call on their own server.
+    Future<void> ownCall(WidgetTester tester) async {
+      await it.session.joinCall(it.session.channelHere('room')!);
+      it.calls.state.value = const CallState(phase: CallPhase.inCall);
+      await tester.pumpAndSettle();
+    }
+
+    for (final size in [desktop, phone]) {
+      testWidgets('their call stays in reach below a new pass at $size', (
+        tester,
+      ) async {
+        await it.open(tester, size: size);
+        await ownCall(tester);
+        await openLink(tester);
+        await tapOn(tester, find.text('Look at it'));
+        expect(find.text('Join a call as a guest?').hitTestable(), findsOne);
+        await tester.tap(find.text('Mute').hitTestable());
+        await tester.pumpAndSettle();
+        expect(it.calls.state.value.isMuted, isTrue);
+        expect(find.text('Deafen').hitTestable(), findsOne);
+        // Someone starts to record. The sign is there too.
+        it.calls.state.value = const CallState(
+          phase: CallPhase.inCall,
+          recordings: [RecordingSign(id: 'r1', personId: 'tess:1')],
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('recording').hitTestable(), findsWidgets);
+        await tester.tap(find.text('Leave').hitTestable());
+        await tester.pumpAndSettle();
+        expect(it.session.callChannel, isNull);
+        expect(find.text('Join a call as a guest?').hitTestable(), findsOne);
+      });
+    }
+
+    testWidgets('it stays above the keyboard, also with large text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await it.open(tester, size: phone);
+      await ownCall(tester);
+      await openLink(tester);
+      await tapOn(tester, find.text('Look at it'));
+      await tapOn(tester, find.text('Go on'));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final leave = find.bySemanticsLabel('Leave call').hitTestable();
+      expect(tester.getRect(leave).bottom, lessThanOrEqualTo(844 - 300));
+      await tester.ensureVisible(field('Your name in this call'));
+      await tester.pumpAndSettle();
+      expect(field('Your name in this call').hitTestable(), findsOne);
+    });
+
+    testDesktop('a guest keeps their call in reach below another pass', (
+      tester,
+    ) async {
+      await it.open(tester);
+      await toCall(tester);
+      await openLink(tester, 'null9://other.example.org/guest#$_code');
+      await tapOn(tester, find.text('Look at it'));
+      expect(find.text('Join a call as a guest?').hitTestable(), findsOne);
+      expect(find.textContaining('Guest in Workshop'), findsOne);
+      await tapOn(tester, find.text('Unmute'));
+      expect(it.calls.state.value.isMuted, isFalse);
+      await tapOn(tester, find.text('nullHybrid').first);
+      expect(find.textContaining('Guest in Workshop'), findsOne);
+      expect(find.text('Leave').hitTestable(), findsOne);
+    });
+
+    testWidgets('on a phone it stays above the windows of their servers', (
+      tester,
+    ) async {
+      it.api.serverList = [
+        serverWith(held: {...all, 'invite_guests'}),
+      ];
+      await it.open(tester, size: phone);
+      await toCall(tester);
+      await tapOn(tester, find.text('nullHybrid').first);
+      await tapOn(tester, find.text('Invite people'));
+      expect(find.byTooltip('Back').hitTestable(), findsOne);
+      await tester.tap(find.text('Unmute').hitTestable());
+      await tester.pumpAndSettle();
+      expect(it.calls.state.value.isMuted, isFalse);
+      await tester.tap(find.text('Leave').hitTestable());
+      await tester.pumpAndSettle();
+      expect(it.guestApi.log, contains('guest leaves'));
+    });
+
+    testDesktop('the next call can start while the server is still told', (
+      tester,
+    ) async {
+      await it.open(tester);
+      await toCall(tester);
+      final hold = server().holdLeave = Completer();
+      await tapOn(tester, find.text('Leave'));
+      await tapOn(tester, find.text('Close'));
+      await ownCall(tester);
+      expect(it.session.callNotice, isNull);
+      expect(it.session.callChannel?.id, 'room');
+      final watching = it.calls.watching.server;
+      expect(watching, isNotNull);
+      hold.complete();
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(it.session.callChannel?.id, 'room');
+      expect(it.calls.state.value.phase, CallPhase.inCall);
+      expect(it.calls.watching.server, watching);
+    });
+
+    testDesktop('nothing of their server gets into the call of a guest', (
+      tester,
+    ) async {
+      await it.open(tester);
+      await toCall(tester);
+      final ofGuest = it.calls.watching.server;
+      final actions = CallActions(
+        tester.element(find.text('Leave')),
+        it.session,
+        it.settings,
+        PrioritySpeakers(it.session, it.settings),
+      );
+      expect(actions.mute, isNull);
+      expect(actions.deafen, isNull);
+      expect(actions.share, isNull);
+      await tapOn(tester, find.text('nullHybrid').first);
+      await tapOn(tester, find.text('Streams'));
+      expect(isEnabled(tester, 'Start a stream'), isFalse);
+      await expectLater(
+        it.session.startStream(
+          it.session.channelHere('room')!,
+          title: '',
+          source: ShareSource.obs,
+          frameRate: 30,
+        ),
+        throwsA(isA<CallException>()),
+      );
+      expect(it.calls.streaming.started, isEmpty);
+      // Signing out and in again takes nothing from it either.
+      await it.app.signOut();
+      await tester.pumpAndSettle();
+      expect(it.calls.watching.server, ofGuest);
+      expect(it.calls.state.value.phase, CallPhase.inCall);
+    });
+
+    testDesktop('a pass that is being used can not be put away', (
+      tester,
+    ) async {
+      await it.open(tester);
+      await toOffer(tester);
+      await tester.enterText(field('Your name in this call'), 'Lou');
+      await tester.pump();
+      final hold = server().holdJoin = Completer();
+      await tapOn(tester, find.text('Join the call'));
+      expect(isEnabled(tester, 'Not now'), isFalse);
+      hold.complete();
       await connected(tester);
       expect(find.text('You are a guest'), findsOne);
     });

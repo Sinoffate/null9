@@ -705,12 +705,13 @@ class OpenPasses extends StatelessWidget {
 
   static bool isFor(Session session) => _channelsOf(session).isNotEmpty;
 
-  Future<List<GuestPass>> _of(Channel channel) async {
+  /// Null if the channel or everything about guests is unknown to the server.
+  Future<List<GuestPass>?> _of(Channel channel) async {
     try {
       return await session.api.permissions.guestPasses(channel.id);
     } on ApiException catch (error) {
       // An older server has none, and a channel can go away.
-      if (error.problem == ApiProblem.notFound) return const [];
+      if (error.problem == ApiProblem.notFound) return null;
       rethrow;
     }
   }
@@ -739,9 +740,11 @@ class OpenPasses extends StatelessWidget {
         final all = await Future.wait([
           for (final channel in channels) _of(channel),
         ]);
+        if (all.every((passes) => passes == null)) return null;
         return [
           for (final (index, passes) in all.indexed)
-            for (final pass in passes) (channels[index], pass),
+            for (final pass in passes ?? const <GuestPass>[])
+              (channels[index], pass),
         ];
       },
       // With each guest who comes or goes, and not with every message on the server.
@@ -752,54 +755,57 @@ class OpenPasses extends StatelessWidget {
             if (session.guestSignOf(id) != null) id,
         ],
       ].join(' '),
-      builder: (context, passes, reload) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Guest passes', style: palette.heading(20)),
-          Text(
-            'Each is for one call and at most 24 hours. Ending one takes its '
-            'guests out.',
-            style: muted,
-          ),
-          const SizedBox(height: 12),
-          if (passes.isEmpty) const Text('No pass is open.'),
-          for (final (channel, pass) in passes)
-            PermissionRow(
-              title: '${channel.name}, for ${_people(pass.maxUses)}',
-              detail: [
-                'Open until ${clockText(context, pass.expiresAt)}',
-                switch (pass.uses) {
-                  0 => 'Nobody has used it yet',
-                  _ when pass.guests.isEmpty =>
-                    'Used by ${_people(pass.uses)}, who left',
-                  _ =>
-                    '${listed([for (final one in pass.guests) one.name])} came '
-                        'with it',
-                },
-                pass.madeBy == session.account.id
-                    ? 'You made it'
-                    : 'Made by ${session.nameOf(pass.madeBy)}',
-              ].join('. '),
-              control: OutlinedButton(
-                onPressed: () async {
-                  if (await endPass(context, session, channel, pass)) {
-                    await reload();
-                  }
-                },
-                child: Text(
-                  'End',
-                  semanticsLabel: 'End the pass for ${channel.name}',
+      builder: (context, passes, reload) => passes == null
+          // An older server.
+          ? const SizedBox.shrink()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Guest passes', style: palette.heading(20)),
+                Text(
+                  'Each is for one call and at most 24 hours. Ending one takes its '
+                  'guests out.',
+                  style: muted,
                 ),
-              ),
+                const SizedBox(height: 12),
+                if (passes.isEmpty) const Text('No pass is open.'),
+                for (final (channel, pass) in passes)
+                  PermissionRow(
+                    title: '${channel.name}, for ${_people(pass.maxUses)}',
+                    detail: [
+                      'Open until ${clockText(context, pass.expiresAt)}',
+                      switch (pass.uses) {
+                        0 => 'Nobody has used it yet',
+                        _ when pass.guests.isEmpty =>
+                          'Used by ${_people(pass.uses)}, who left',
+                        _ =>
+                          '${listed([for (final one in pass.guests) one.name])} came '
+                              'with it',
+                      },
+                      pass.madeBy == session.account.id
+                          ? 'You made it'
+                          : 'Made by ${session.nameOf(pass.madeBy)}',
+                    ].join('. '),
+                    control: OutlinedButton(
+                      onPressed: () async {
+                        if (await endPass(context, session, channel, pass)) {
+                          await reload();
+                        }
+                      },
+                      child: Text(
+                        'End',
+                        semanticsLabel: 'End the pass for ${channel.name}',
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Text(
+                  'The log says who made a pass, when it was used and when it ended. It '
+                  'never has the name of a guest.',
+                  style: muted,
+                ),
+              ],
             ),
-          const SizedBox(height: 12),
-          Text(
-            'The log says who made a pass, when it was used and when it ended. It '
-            'never has the name of a guest.',
-            style: muted,
-          ),
-        ],
-      ),
     );
   }
 }

@@ -21,12 +21,20 @@ class GuestBar extends StatelessWidget {
     required this.visit,
     required this.call,
     required this.settings,
+    this.onOpen,
+    this.isTyping = false,
   });
 
   final AppModel app;
   final GuestVisit visit;
   final GuestCall? call;
   final Settings settings;
+
+  /// Shows the page about it. Null while that has something else on it.
+  final VoidCallback? onOpen;
+
+  /// Whether the keyboard of a phone leaves little room.
+  final bool isTyping;
 
   @override
   Widget build(BuildContext context) {
@@ -129,8 +137,12 @@ class GuestBar extends StatelessWidget {
           detail: 'until ${clockText(context, stay.expiresAt)}',
           buttons: [
             for (final control in controls)
-              SizedBox(width: 76, child: CallButton(control)),
-            OutlinedButton(onPressed: app.showVisit, child: const Text('Open')),
+              if (isTyping)
+                CallButton(control, isIconOnly: true)
+              else
+                SizedBox(width: 76, child: CallButton(control)),
+            if (onOpen case final open?)
+              OutlinedButton(onPressed: open, child: const Text('Open')),
           ],
         ),
       ],
@@ -151,19 +163,17 @@ class GuestBar extends StatelessWidget {
               ),
               FilledButton(
                 onPressed: () {
-                  app.showVisit();
+                  onOpen?.call();
                   unawaited(visit.goBack());
                 },
                 child: const Text('Go back'),
               ),
             ]
           : [
-              if (!visit.isOver)
-                OutlinedButton(
-                  onPressed: app.showVisit,
-                  child: const Text('Open'),
-                )
-              else
+              if (!visit.isOver) ...[
+                if (onOpen case final open?)
+                  OutlinedButton(onPressed: open, child: const Text('Open')),
+              ] else
                 FilledButton(
                   onPressed: app.closeVisit,
                   child: const Text('Close'),

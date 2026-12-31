@@ -230,6 +230,14 @@ void main() {
           guests: guests,
         );
 
+    testDesktop('says nothing of passes on a server from before guests', (
+      tester,
+    ) async {
+      it.permissions.knowsGuests = false;
+      await it.openSettings(tester, 'Invites');
+      expect(find.text('Guest passes'), findsNothing);
+    });
+
     testDesktop('lists the open passes and ends one after a question', (
       tester,
     ) async {

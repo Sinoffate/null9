@@ -28,12 +28,17 @@ class FakeGuestApi implements GuestApi {
   ApiException? joinFailure;
   ApiException? leaveFailure;
 
+  /// Hold back the answers to looking and joining until they complete.
+  Completer<void>? holdLook;
+  Completer<void>? holdJoin;
+
   /// Holds back the answer to leaving until it completes.
   Completer<void>? holdLeave;
 
   @override
   Future<GuestOffer> look(String code) async {
     _server.check('look $code');
+    await holdLook?.future;
     if (lookFailure case final failure?) throw failure;
     return GuestOffer(
       serverName: 'nullHybrid',
@@ -54,6 +59,7 @@ class FakeGuestApi implements GuestApi {
   @override
   Future<GuestEntry> join(String code, String name) async {
     _server.check('join $code as $name');
+    await holdJoin?.future;
     if (joinFailure case final failure?) throw failure;
     return (
       token: 'guest-token',

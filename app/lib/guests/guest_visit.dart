@@ -249,10 +249,14 @@ class GuestVisit extends ChangeNotifier {
     await _look();
   }
 
+  /// Otherwise an answer about the pass comes too late to matter.
+  bool get _isLooking =>
+      _step == VisitStep.looking || _step == VisitStep.offered;
+
   Future<void> _look() async {
     try {
       final found = await _api!.guests.look(link!.code);
-      if (_isDisposed) return;
+      if (_isDisposed || !_isLooking) return;
       _offer = found;
       if (_problem case VisitProblem.nobodyThere || null) {
         _problem = found.isSomeoneThere ? null : VisitProblem.nobodyThere;
@@ -260,7 +264,7 @@ class GuestVisit extends ChangeNotifier {
       if (_step == VisitStep.looking) _step = VisitStep.offered;
       notifyListeners();
     } on ApiException catch (error) {
-      if (_isDisposed) return;
+      if (_isDisposed || !_isLooking) return;
       final problem = _problemOf(error);
       // What was on screen stays while the server is slow or away.
       if (_step == VisitStep.looking || problem == VisitProblem.notValid) {
@@ -333,7 +337,7 @@ class GuestVisit extends ChangeNotifier {
       name: name.trim(),
       maySpeak: offer.maySpeak,
     );
-    if (_isDisposed) return _forget();
+    if (_isDisposed) return _tellServer();
     await _enter();
   }
 
@@ -461,49 +465,60 @@ class GuestVisit extends ChangeNotifier {
     final session = _session;
     _session = null;
     _step = VisitStep.over;
-    _finishing = _close(session, tellsServer: why == VisitEnd.left);
+    _finishing = Future.wait([
+      callEnded = _endCall(session),
+      if (why == VisitEnd.left) _tellServer(),
+    ]);
     notifyListeners();
   }
 
-  Future<void> _close(
-    GuestSession? session, {
-    required bool tellsServer,
-  }) async {
+  /// Completes when nothing of this is left in the calls of this device. The server may be
+  /// told for longer. Null before the end.
+  Future<void>? callEnded;
+
+  Future<void> _endCall(GuestSession? session) async {
     // First, so that nothing that goes wrong later can keep it.
     final erased = _forget();
-    // Nobody hears or is heard any more, whatever the server does.
-    final left = session?.leaveCall();
-    final api = _api;
-    api?.onSignedOut = null;
-    if (tellsServer && _stay != null) {
-      final asked = api ?? _tools.makeApi(address)
-        ..token = _stay!.token;
-      try {
-        await asked.guests.leave().timeout(_waitForServer);
-      } on Exception {
-        // Then the server ends it when it sees nobody in the call, or with the pass.
-      }
-      if (link?.code case final code?) {
-        try {
-          await asked.guests.look(code).timeout(_waitForServer);
-          _stillWorks = true;
-        } on ApiException catch (error) {
-          if (_problemOf(error) == VisitProblem.notValid) _stillWorks = false;
-        } on TimeoutException {
-          // Nobody asked for more than leaving.
-        }
-      }
-      if (api == null) asked.close();
-    }
-    if (session != null) {
-      session.dispose();
+    _api?.onSignedOut = null;
+    if (session == null) {
+      _api?.close();
     } else {
-      api?.close();
+      try {
+        // Nobody hears or is heard any more, whatever the server does.
+        await session.leaveCall();
+      } on Exception {
+        // The next call ends what is left of this one.
+      }
+      // Before anyone else may have the calls of this device, because it still acts on them.
+      session.dispose();
     }
-    await left;
     _holdsCall = false;
     notifyListeners();
     await erased;
+  }
+
+  /// Says that this person left, and asks whether someone else can still use the pass.
+  Future<void> _tellServer() async {
+    final stay = _stay;
+    if (stay == null) return;
+    final api = _tools.makeApi(address)..token = stay.token;
+    try {
+      await api.guests.leave().timeout(_waitForServer);
+    } on Exception {
+      // Then the server ends it when it sees nobody in the call, or with the pass.
+    }
+    if (link?.code case final code? when !_isDisposed) {
+      try {
+        await api.guests.look(code).timeout(_waitForServer);
+        _stillWorks = true;
+      } on ApiException catch (error) {
+        if (_problemOf(error) == VisitProblem.notValid) _stillWorks = false;
+      } on TimeoutException {
+        // Nobody asked for more than leaving.
+      }
+    }
+    api.close();
+    notifyListeners();
   }
 
   Future<void> _forget() async {

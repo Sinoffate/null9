@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../guests/guest_mark.dart';
+import '../guests/models.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
@@ -553,6 +555,7 @@ class CallMeters extends StatelessWidget {
           for (final id in people)
             _Meter(
               name: nameOf(id),
+              guest: session.guestSignOf(id),
               colour:
                   palette.roleOnList(session.colourRoleOf(id)?.color) ??
                   palette.listText,
@@ -570,6 +573,7 @@ class CallMeters extends StatelessWidget {
 class _Meter extends StatelessWidget {
   const _Meter({
     required this.name,
+    required this.guest,
     required this.colour,
     required this.volume,
     required this.isTalking,
@@ -578,6 +582,9 @@ class _Meter extends StatelessWidget {
   });
 
   final String name;
+
+  /// Null for everyone who is no guest.
+  final GuestSign? guest;
   final Color colour;
   final double volume;
   final bool isTalking;
@@ -595,7 +602,7 @@ class _Meter extends StatelessWidget {
     };
     return Semantics(
       button: true,
-      label: [name, ?now, '$percent loud for you'].join(', '),
+      label: [name, ?guest?.inText, ?now, '$percent loud for you'].join(', '),
       hint: 'Change how loud',
       excludeSemantics: true,
       onTap: onTap,
@@ -635,6 +642,11 @@ class _Meter extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (guest case final guest?)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: GuestMark(guest, isOnList: true),
+                  ),
                 SizedBox(
                   height: 16,
                   child: CustomPaint(

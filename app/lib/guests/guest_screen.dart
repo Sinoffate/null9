@@ -130,7 +130,7 @@ class _GuestScreenState extends State<GuestScreen> {
     return PopScope(
       canPop: !mayGoBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) app.closeVisit();
+        if (!didPop && visit.step != VisitStep.joining) app.closeVisit();
       },
       child: SafeArea(
         top: false,
@@ -190,8 +190,9 @@ class _GuestScreenState extends State<GuestScreen> {
       onPressed: app.closeVisit,
       child: const Text('Close'),
     );
+    // Using a pass can't be taken back, and the answer is a moment away.
     final notNow = OutlinedButton(
-      onPressed: app.closeVisit,
+      onPressed: visit.step == VisitStep.joining ? null : app.closeVisit,
       child: const Text('Not now'),
     );
     final tryAgain = FilledButton(

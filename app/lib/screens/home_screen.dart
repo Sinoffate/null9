@@ -18,6 +18,7 @@ import '../direct/direct_messages.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
 import '../friends/friends_view.dart';
+import '../guests/other_call.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -388,6 +389,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (_otherCall?.home.bar == _callBelowPass) _otherCall?.home.bar = null;
     WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
@@ -426,6 +428,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The last share is closed, so there is something else to look at again.
   void _onWatching() {
+    if (_session.isCallElsewhere) return;
     final hasSome = _watching.state.value.watched.isNotEmpty;
     if (_pane == _Pane.watching) {
       setState(() => _pane = hasSome ? _Pane.watching : _Pane.channel);
@@ -437,6 +440,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _otherCall = OtherCall.maybeOf(context);
+    _otherCall?.home.bar = _callBelowPass;
     // Also when a dialog in front of this closes.
     unawaited(_recordings.confirmSeen());
   }
@@ -813,7 +818,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ? ValueListenableBuilder(
           valueListenable: _session.calls.streaming.state,
           builder: (context, state, _) => FilledButton(
-            onPressed: state.isOn || channelsToStreamIn(_session).isEmpty
+            onPressed:
+                state.isOn ||
+                    _session.isCallElsewhere ||
+                    channelsToStreamIn(_session).isEmpty
                 ? null
                 : _startStream,
             child: const Text('Start a stream'),
@@ -923,6 +931,69 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     isStreamOpen: isStreamOpen,
     hasButtons: hasButtons,
   );
+
+  /// [before] makes room for the place that opens.
+  Widget _callPlaces({
+    required Widget child,
+    PhoneSheet? sheet,
+    VoidCallback? before,
+  }) {
+    void open(VoidCallback place) {
+      before?.call();
+      place();
+    }
+
+    return CallPlaces(
+      session: _session,
+      priority: _priority,
+      recordings: _recordings,
+      whispers: _whispers,
+      settings: widget.settings,
+      sheet: sheet,
+      guestCall: _otherCall?.guest,
+      openCall: () => open(_openCall),
+      openVerified: () => open(_openVerified),
+      watch: (channelId, userId) => open(() => _watch(channelId, userId)),
+      openWatched: () => open(_openWatched),
+      openStream: (id) {
+        if (_session.streams.find(id) case final stream?) {
+          open(() => _openStream(stream));
+        }
+      },
+      child: child,
+    );
+  }
+
+  OtherCall? _otherCall;
+
+  /// The call, below a guest pass that this person looks at.
+  Widget _callBelowPass(BuildContext context, {required bool isTyping}) {
+    void before() => widget.app.showVisit(isOpen: false);
+    return _callPlaces(
+      before: before,
+      child: ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) => CallBar(
+          session: _session,
+          settings: widget.settings,
+          priority: _priority,
+          recordings: _recordings,
+          whispers: _whispers,
+          onOpen: () {
+            before();
+            _openCall();
+          },
+          onWatch: () {
+            before();
+            _openWatched();
+          },
+          isPhone: MediaQuery.sizeOf(context).width < phoneWidth,
+          isTyping: isTyping,
+          isCallOpen: false,
+        ),
+      ),
+    );
+  }
 
   Future<void> _openMessage(Message message, {bool keepsPins = false}) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -2098,22 +2169,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 hotkeys: _hotkeys,
                 child: WhisperScope(
                   whispers: _whispers,
-                  child: CallPlaces(
-                    session: _session,
-                    priority: _priority,
-                    recordings: _recordings,
-                    whispers: _whispers,
-                    settings: widget.settings,
+                  child: _callPlaces(
                     sheet: _sheet,
-                    openCall: _openCall,
-                    openVerified: _openVerified,
-                    watch: _watch,
-                    openWatched: _openWatched,
-                    openStream: (id) {
-                      if (_session.streams.find(id) case final stream?) {
-                        _openStream(stream);
-                      }
-                    },
                     child: LeftBehindQuestion(
                       session: _session,
                       child: LayoutBuilder(

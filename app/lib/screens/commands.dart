@@ -200,7 +200,7 @@ List<Command> commandsFor(
 
   String who(Channel channel) => switch ([
     for (final id in session.callers(channel.id).keys)
-      id == session.account.id ? 'You' : session.nameOf(id),
+      id == session.account.id ? 'You' : session.nameInWords(id),
   ]) {
     [] => 'Empty',
     final names => names.join(', '),
@@ -284,7 +284,10 @@ List<Command> commandsFor(
       for (final id in _called(typed, others, nameOf))
         Suggestion(
           '/volume ${nameOf(id)} ',
-          '${percent(volumes.of(id))} now',
+          [
+            '${percent(volumes.of(id))} now',
+            ?session.guestSignOf(id)?.inText,
+          ].join(', '),
           null,
         ),
     ];
@@ -309,7 +312,11 @@ List<Command> commandsFor(
                 volumes
                   ..change(id, level / 100)
                   ..keep(id);
-                return _did('${nameOf(id)} is at $level% for you.');
+                final name = session.nameInWords(
+                  id,
+                  serverId: session.callServerId,
+                );
+                return _did('$name is at $level% for you.');
               },
             ),
       ...people,
