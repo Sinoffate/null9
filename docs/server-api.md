@@ -128,6 +128,7 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `memory` | The same three as for a disk. `free` is what programs can still get, as "available" in `free` |
 | `processor` | `used`, in percent since the last look, and `state` |
 | `network` | `sent` and `received` in bytes a second since the last look, `most` that the host said the line can send, and `state` |
+| `backups` | How the [nightly backups](#nightly-backups) do. `null` while they are off |
 | `calls` | How many `people` are in calls, and how many `streams` run, with shared screens |
 | `warnings` | See below |
 
@@ -146,12 +147,47 @@ The server looks at the machine it runs on once a minute. `GET /health` answers 
 | `files`, `database` | 15% free or less | 5% or less | 17% or more |
 | `memory` | 10% free or less for 10 minutes | 5% or less for 10 minutes | 15% or more for 10 minutes |
 | `upload` | 85% of `most` or more for 10 minutes | 95% or more for 10 minutes | 75% or less for 10 minutes |
+| `backup` | The last try failed | None for 3 days | The next good backup |
+| `backup_copy` | The last copy to the second folder failed, or one there is damaged | None for 3 days | The next good copy, or no second folder |
+| `backup_test` | The test could not be done: `none`, `space`, `start` or `no_answer` | The backup did not pass | The next good test |
 
 Each warning has `about`, `id`, `level`, which is `watch` or `act`, and `at`. It keeps its `id`, also after a
 restart, until it is over or gets worse. So an app shows each `id` once. If both disks are the same one, only
 `database` comes. Devices of accounts with `is_admin` hear of warnings at once, over `/live` and the
 [quiet connection](#the-quiet-connection-for-phones). If no `health` message follows `ready`, there are no
-warnings, so forget the ones from before.
+warnings, so forget the ones from before. More kinds of `about` can come, so leave out the ones that an app doesn't know.
+
+#### Nightly backups
+
+`backups` in the answer of `GET /health` has:
+
+| Part | Meaning |
+| --- | --- |
+| `last` | When the last good backup was made, or `null` |
+| `problem` | Why the last try failed, or `null` |
+| `last_test` | When a backup last passed the weekly test, or `null` |
+| `test_problem` | Why the last test failed, or `null` |
+| `copy` | The second folder: `last` and `problem`. `null` without one, and then a broken disk takes the backups with it |
+| `lost_files` | How many shared files the server itself was missing at the last good backup |
+
+A problem is one of these words. A newer server can have more.
+
+| Word | Meaning |
+| --- | --- |
+| `space` | Not enough space on the disk |
+| `database` | The database did not answer |
+| `write` | It could not be written |
+| `missing` | The second folder's disk is not there |
+| `open` | Others on the machine could read the second folder |
+| `none` | There is no backup to test or copy |
+| `damaged` | The backup is damaged |
+| `file_damaged`, `file_missing` | A shared file in the backup is damaged or missing |
+| `start` | The database for the test did not start |
+| `restore` | The backup could not be restored |
+| `counts` | It does not have as many rows as the server had |
+| `server` | The Null9 server does not run on it |
+| `no_answer` | The server's own check did not answer |
+| `other` | Anything else |
 
 ### Several machines
 
@@ -1530,12 +1566,13 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - **Whoever made it runs it,** and so does anyone with `manage_messages` in the channel.
 - `kind` is `knockout`, where the loser is out, or `everyone`, where everyone plays everyone.
 - **Entrants** each have a `name`, `user_ids`, or both. One person needs no name, and is shown with
-  their own. Teams have up to 20 people. A name without people is a guest without an account.
-  Everyone has to be able to see the channel, and can be in it only once.
+  their own. A name has up to 40 characters. Teams have up to 20 people. A name without people is
+  a guest without an account. Everyone has to be able to see the channel, and can be in it only
+  once.
 - **The order of `entrants`** counts in a knockout. If their number is not 2, 4, 8, 16 or 32, the
   first ones skip the first round. The first two can only meet in the final. An app that wants a
   draw by chance shuffles them first.
-- **The lists** are of one channel, or of every channel that the person can see. They hold up to 100:
+- **The lists** are of one channel, or of every channel that the person can see. They hold up to 50:
   first those that still go on, then the finished ones, each with the newest first. An entry says how many
   `entrants` and `matches` there are, how many were `played`, and whether it `is_over`. `winners` has
   the entrants who won, once it is over. In a table that is who has the most wins, then the most draws, and
@@ -1572,7 +1609,7 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - A channel holds up to 50 tournaments. Creating one, changing it and entering results
   count as [messages](#limits).
 - **Live,** everyone who can see the channel gets `tournament_changed`, and the players of a match that
-  can now be played get `match_ready`. Phones with only the quiet connection hear of neither.
+  can now be played get `match_ready`, unless they [blocked](#blocked-people) whoever made that happen. Phones with only the quiet connection hear of neither.
 - `has_tournaments` in the server's details is missing on servers that don't know them.
 
 ## Private messages
@@ -1595,7 +1632,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -1811,7 +1848,7 @@ Each has `id`, `server_id`, `server_name`, `event_id`, `channel_id`, `channel_na
 ## Calls
 
 `POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
-`url`, `room`, `token` and `screen_limits`. Pass `url` and `token` to LiveKit.
+`url`, `room`, `token`, `screen_limits` and [`rounds`](#rounds). Pass `url` and `token` to LiveKit.
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
@@ -2053,6 +2090,55 @@ While a priority speaker talks, each app plays the others more quietly for its o
   permission back does not start it again.
 - `DELETE` ends it for all of the person's devices in that call.
 
+### Rounds
+
+A round is something short that the people in one call do together. So far there is one kind, the
+ready check. The app does not use it yet.
+
+| Request | Needs |
+| --- | --- |
+| `GET /channels/{channel}/round` | This device in the call |
+| `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
+| `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
+| `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
+
+`GET` answers with the round, or `null` if there is none:
+
+```json
+{
+  "id": "<round id>",
+  "kind": "ready_check",
+  "started_by": "<user id>",
+  "text": "Mako asks if everyone is ready. Update Null9 to answer.",
+  "seconds_left": 118,
+  "people": [
+    { "user_id": "<user id>", "ready": true },
+    { "user_id": "<user id>", "ready": false }
+  ]
+}
+```
+
+- **Joining a call** answers with `rounds`, the kinds that this server knows. It is missing on
+  older servers, and then the app offers none.
+- **An app that does not know the `kind`** shows the `text`. Apps from before there were rounds
+  show nothing.
+- **There is one round at a time** in a channel. Starting another answers `409`.
+- **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
+  does. After joining, a lost connection or a `resync`, load the round again.
+- **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
+  `time_up` after 2 minutes, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  id of the person who stopped it. It is missing if it stopped because fewer than two people with
+  an account were left, which splitting a call into teams can do too. An app whose `seconds_left` ran out without
+  that message loads the round again.
+- **A ready check** asks everyone with an account in the call. Whoever starts it is ready. Those who come later are
+  added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
+  an answer back while the check goes on. After that, the answer is `409`.
+- **[Guests](guests.md) take no part.** They can't start a round or answer one, no round lists or counts
+  them, and they don't hear of any. So someone alone with guests can't start a ready check. Joining a call as a guest answers without `rounds`.
+- **It belongs to a person,** so an answer on one of their devices in the call counts for all.
+- The server keeps rounds in memory only. They are never stored or logged, and a restart ends
+  them without a message. It sends no sound, and never touches the call.
+
 ### Dice and turns
 
 For playing at a table together: dice that everyone in the call sees, a game master with rolls
@@ -2269,6 +2355,7 @@ start from now. The server then sends:
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
+| `round_changed` | The `round` in the call in `channel_id` started, changed or ended | Replace what it showed before. See [Rounds](#rounds) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
@@ -2555,6 +2642,8 @@ nobody else, not even the person themselves:
 | Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
+| Rounds started by one person | 5, then 1 every 20 seconds |
+| Answers to rounds by one person | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
@@ -2602,6 +2691,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_UPLOAD_MBPS` | How much the line can send, in Mbit/s, to warn before it is full. Without it, there is no such warning |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
+| `NULL9_BACKUP_STATUS` | Folder where the [nightly backups](self-hosting.md#back-up-every-night) say how they went, to [warn](#nightly-backups) the host. Without it, they count as off |
 | `NULL9_UPDATE_DIR` | Folder shared with the helper for [updates from the app](self-hosting.md#update-from-the-app). They are off without it |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
