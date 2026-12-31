@@ -117,12 +117,17 @@ pub enum Personal {
     EventReminderChanged {
         event_id: Uuid,
     },
-    /// There is something new to tell about events. The live connections take it from here,
-    /// and it never reaches an app: see `planned::tell_devices`.
+    /// There is something new to tell about events, or about games that the person is in for.
+    /// The live connections take it from here, and it never reaches an app: see
+    /// `planned::tell_devices`.
     EventNews,
     /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
     /// person may see it.
     EventNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a game that the person is in for.
+    PlayersNotice {
         notice_id: Uuid,
     },
     /// Someone whom the person follows started to stream.

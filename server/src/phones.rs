@@ -32,7 +32,7 @@ use crate::{
     live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, tasks,
+    planned, players, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -70,6 +70,9 @@ struct Notices {
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
+    /// About games that the person is in for. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    players: Vec<players::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
@@ -254,7 +257,10 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.notices.iter().any(|notice| notice.message_id == message.id) {
+        let shown = &self.shown;
+        if shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || shown.players.iter().any(|notice| notice.message_id == message.id)
+        {
             return true;
         }
         let me = self.wire.caller.user_id;
@@ -300,6 +306,7 @@ impl Phone {
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
+            | Personal::PlayersNotice { .. }
             | Personal::BadgesChanged { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
@@ -338,6 +345,10 @@ impl Phone {
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,
+            },
+            players: match self.settings.silences() {
+                true => vec![],
+                false => players::notices(&mut db, user_id, None).await?,
             },
         })
     }
@@ -396,7 +407,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
              w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
-             left(msg.body, 500) AS body,
+             CASE WHEN EXISTS (SELECT FROM player_asks a WHERE a.message_id = msg.id)
+                 THEN 'Who''s up for ' || msg.body || '?' ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,

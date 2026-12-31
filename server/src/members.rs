@@ -15,6 +15,7 @@ use crate::{
     looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
+    players,
     role_limits::Limit,
     statuses::Status,
     tasks, text,
@@ -308,6 +309,8 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // While they are still among those who are in.
+    players::forget_member(db, server_id, user_id).await?;
     let joined_at: Option<OffsetDateTime> = sqlx::query_scalar(
         "DELETE FROM members WHERE server_id = $1 AND user_id = $2 RETURNING joined_at",
     )

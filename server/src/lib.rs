@@ -66,6 +66,7 @@ mod permissions;
 mod phones;
 mod pins;
 mod planned;
+mod players;
 mod png;
 mod pokes;
 mod polls;
@@ -231,6 +232,7 @@ pub async fn serve(
         tokio::spawn(direct::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
         tokio::spawn(planned::watch(app.clone())),
+        tokio::spawn(players::watch(app.clone())),
         tokio::spawn(table::watch(app.clone())),
         tokio::spawn(counters::watch(app.clone())),
     ];
@@ -437,6 +439,9 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/players", put(players::answer))
+        .route("/messages/{message}/players/start", post(players::start))
+        .route("/messages/{message}/players/take-back", post(players::take_back))
         .route("/channels/{channel}/tasks", get(tasks::list).post(tasks::create))
         .route("/channels/{channel}/tasks/done", get(tasks::list_done))
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update))

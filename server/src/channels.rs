@@ -317,13 +317,7 @@ pub async fn create(
     {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
-        .bind(server_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= CHANNELS_PER_SERVER {
-        return Err(Error::Conflict("This server has too many channels."));
-    }
+    require_room(&mut tx, server_id).await?;
     if let Some(temporary) = &body.temporary {
         temporary.check(&app, &mut tx, &access).await?;
     }
@@ -600,6 +594,61 @@ pub async fn remove(
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
     events::emit(db, server_id, Event::ChannelsChanged).await?;
     Ok(())
+}
+
+/// Fails when the server can't hold another channel.
+pub async fn require_room(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    if count >= CHANNELS_PER_SERVER {
+        return Err(Error::Conflict("This server has too many channels."));
+    }
+    Ok(())
+}
+
+/// Fails if this person can't have another temporary channel now. Whoever calls this checks the
+/// permission, and locks the server first.
+pub async fn check_temporary(app: &App, db: &mut PgConnection, access: &Access) -> Result<()> {
+    require_room(db, access.server_id).await?;
+    temporary::Create::default().check(app, db, access).await?;
+    app.limits.temporary_channel(access.user_id)
+}
+
+/// Makes a temporary channel for a game, as if this person had made it themselves. Call
+/// `check_temporary` first.
+pub async fn make_temporary(
+    db: &mut PgConnection,
+    access: &Access,
+    group_id: Uuid,
+    game: &str,
+) -> Result<Uuid> {
+    let id = Uuid::now_v7();
+    // As long as a name can be.
+    let name: String = game.chars().take(60).collect();
+    let name = name.trim_end();
+    sqlx::query(
+        "INSERT INTO channels (id, server_id, group_id, name, topic, position, kind, follows_group)
+         VALUES ($1, $2, $3, $4, '', $5, 'voice', true)",
+    )
+    .bind(id)
+    .bind(access.server_id)
+    .bind(group_id)
+    .bind(name)
+    .bind(i32::MAX)
+    .execute(&mut *db)
+    .await?;
+    temporary::Create::default().save(db, id, access.user_id).await?;
+    Entry::new("channel_created")
+        .place(Place::Channel(id))
+        .detail("name", name)
+        .detail("kind", Kind::Voice)
+        .detail("temporary", true)
+        .add(db, access)
+        .await?;
+    events::emit(db, access.server_id, Event::ChannelsChanged).await?;
+    Ok(id)
 }
 
 fn require_voice(kind: Kind) -> Result<()> {

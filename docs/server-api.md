@@ -429,7 +429,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -950,6 +950,7 @@ the 5 minutes start again.
   more, and gets the `409`. Lowering the limit takes nobody out.
 - `channels_changed` arrives when one is made, changed or deleted.
 - A server holds up to 50 at once.
+- [Asking for players](#asking-for-players) makes one too, for whoever asked and by the same rules.
 
 ### Permissions in a channel or group
 
@@ -1073,7 +1074,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`players`](#asking-for-players)? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1083,6 +1084,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
+| `PUT /messages/{message}/players` | `in` | `view_channel`. To be in, also `connect` where people will meet, and no timeout |
+| `POST /messages/{message}/players/start` | `channel_id`? | Having asked |
+| `POST /messages/{message}/players/take-back` | | Having asked |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1163,7 +1167,7 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, files, reactions, pin, [poll](#polls) and who was in for [a game](#asking-for-players) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1201,6 +1205,90 @@ as unread like other text. A poll holds no files and can't be edited, which answ
   moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
 - A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
   nothing unread.
+
+### Asking for players
+
+A message can ask who is up for a game. People say that they are in, and the server opens a voice
+channel for them. Send it like any other message, with the game as its `body` and `players`:
+
+| In `players` | |
+| --- | --- |
+| `places` | How many can play, from 2 to 25 with whoever asks |
+| `starts_at` | When, later than now and within 7 days. Left out: now |
+| `channel_id` | A voice channel that exists. Left out: a new [temporary channel](#temporary-channels) in the group of the text channel |
+
+The game has up to 100 characters on one line. It counts as unread and is searched like other text.
+Such a message holds no files and no poll, is not in a thread, and can't be edited, which answers
+`409`. One person has up to 10 open in a server. Whoever asks needs `view_channel` and `connect` in
+the voice channel. For a new one they need both in the group, with `make_temporary_channels`.
+
+A message that asks has this in `players`, and `null` stands there in any other:
+
+```json
+{
+  "game": "Deep Rock Galactic",
+  "places": 4,
+  "starts_at": null,
+  "ends_at": "2026-12-31T07:00:00Z",
+  "state": "open",
+  "started_at": null,
+  "new_channel": true,
+  "needs_channel": false,
+  "people": [{ "user_id": "<user id>", "name": "Ann" }],
+  "mine": false,
+  "may_join": true,
+  "channel_id": null
+}
+```
+
+- `starts_at` is `null` for one that is for now. `people` starts with whoever asked, and then has
+  the others in the order in which they said so. `mine` is whether the caller is in.
+- `state` is `open`, `started`, `ended` or `taken_back`. Only an open one changes. Later requests
+  answer `409`, unless they ask for what is already so.
+- **Being in.** `PUT` with `in` says it or takes it back. Repeating it changes nothing. The server
+  takes one answer after the other, so two people never both get the last place: the second one
+  gets a `409` with the code `full`. Whoever asked can't leave, only take it back.
+- **Starting.** It starts once it is full and its time has come. Whoever asked can start it before,
+  as soon as someone else is in, and can choose another `channel_id` for that. It then has the voice
+  channel in `channel_id`.
+- **Nobody is put into a call.** People get [a notice](#notices-about-players) with the channel, and
+  join it like any other. An app opens no microphone before someone presses the button.
+- **The voice channel** is made or used with the permissions that whoever asked has when it starts.
+  If that fails, `needs_channel` is `true`: they choose another one, or the server gets it to work
+  on a later try. A chosen channel that was deleted works the same way.
+- **The end.** One that has not started ends 2 hours after its time, at `ends_at`, also if the server
+  was off then. An app takes it as ended from then on.
+- **Hidden channels.** `channel_id` is `null` for whoever can't see the voice channel. `may_join` is
+  whether the caller could join it, or a new one in the group. Without it they can't be in.
+- Leaving the server gives the place back, and takes back what the person asked for. A place that
+  someone gives back does not close a channel that is already open. Deleting the message leaves the
+  voice channel alone.
+- **Older apps** only know `body`. In such a message it is the game, the time and the places as
+  text, with a line that says to update. Show `game` instead, and never `body`.
+- Every change arrives live as `message_updated`. It leaves `edited_at` alone and makes nothing
+  unread.
+
+### Notices about players
+
+People who are in are told these things, on `/live` as a `players_notice` and on
+[the quiet connection](#the-quiet-connection-for-phones):
+
+| `kind` | When | Who is told |
+| --- | --- | --- |
+| `started` | The voice channel is open. Waits up to 15 minutes for a device | Everyone who is in, also whoever asked |
+| `taken_back` | Whoever asked took it back or left the server. Waits up to a day | The others who are in |
+| `time` | Its time has come, and it is not full | Whoever asked, who can start it or wait |
+| `needs_channel` | It is full, and there is no voice channel that whoever asked may open | Whoever asked |
+
+Each has `id`, `server_id`, `server_name`, `message_id`, `channel_id` and `channel_name` of the
+message, `game`, `places`, `people`, and with `started` also `voice_channel_id` and
+`voice_channel_name`, which are `null` in the others.
+
+They work as [notices about events](#notices-about-events) do: all devices with a live connection
+get one, or else the first that connects, and an app remembers the `id`. A newer one about the same
+message replaces one that was not told yet. The server checks what the person may see when it tells
+them, so nobody hears of a voice channel that is hidden from them. A muted channel or server does
+not hold them back, because the person asked for them by being in.
 
 ### Tasks
 
@@ -1542,6 +1630,8 @@ kind of message, at the start and whenever it changes:
 - `events` is there only if there is something to tell about an [event](#notices-about-events). It
   has the same notices as `event_notice`, also those that another device has shown already. They go
   once the event starts, and a day after it was called off. Do not disturb holds them back.
+- `players` is there only if there is something to tell about [a game](#notices-about-players) that
+  the person is in for. It has the same notices as `players_notice`, by the same rules as `events`.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -2097,6 +2187,7 @@ start from now. The server then sends:
 | `connections` | The ping and packet loss of people in the calls in `server_id`. Only for the owner and administrators | Replace what it showed before. See [Connections](#connections) |
 | `poke` | `user_id`, called `user_name` and with that `username`, pokes the person from `server_id`, with a `message` that can be empty | Show it at once, with the username if it differs: others can take the same name. See [Pokes](#pokes) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
+| `players_notice` | Something about a game that the person is in for | Tell them, with a button to join when it started. See [Notices about players](#notices-about-players) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
@@ -2373,7 +2464,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins and votes added or removed by one person, together | 20, then 1 a second |
+| Reactions, pins, votes and answers to games added or removed by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

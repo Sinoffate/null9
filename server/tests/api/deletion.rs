@@ -77,6 +77,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("pictures.user_id", "goes with the row, and the picture with it"),
     ("poll_answers.text", "goes with their poll"),
     ("poll_votes.user_id", "goes with the row"),
+    ("player_ask_people.user_id", "goes with the row, as soon as they leave the server"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
@@ -180,6 +181,9 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
     emoji: id server_id name image created_at
     pins: message_id channel_id seq pinned_at
+    player_ask_people: message_id server_id said_at notice notice_id notice_at told
+    player_asks: message_id places starts_at is_for_now state started_at makes_channel channel_id
+        needs_channel told_of_time
     poll_answers: message_id position
     poll_votes: message_id position created_at
     polls: message_id several ends_at
@@ -320,6 +324,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
         let answer = json!({ "answers": [0] });
         voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
+    }
+    // One that they asked for, and one of someone else that they are in for.
+    for (asker, player) in [(zan, ann), (ann, zan)] {
+        let body = json!({ "body": "a game", "players": { "places": 3, "channel_id": voice } });
+        let ask = text(&asker.post_message(channel, body).await.ok(201)["id"]);
+        player.put(&format!("/messages/{ask}/players"), json!({ "in": true })).await.ok(200);
     }
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
@@ -464,7 +474,11 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll"]);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "a game"]);
+    // They are in for nothing any more, and what they asked for went with everyone in it.
+    let left: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM player_ask_people").fetch_all(&db).await.unwrap();
+    assert_eq!(left, [ann.id.parse::<Uuid>().unwrap()]);
     // Their poll went with its votes, and their vote went from the other one.
     let left: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)

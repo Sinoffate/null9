@@ -48,7 +48,7 @@ pub struct Temporary {
     max_people: Option<i32>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Create {
     max_people: Option<i32>,
 }

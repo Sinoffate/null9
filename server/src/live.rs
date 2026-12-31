@@ -32,7 +32,7 @@ use crate::{
     events::{self, Personal, Wake},
     health, keys,
     messages::Message,
-    planned, pokes,
+    planned, players, pokes,
     presence::Present,
     quality::{self, Qualities},
     statuses, table,
@@ -128,6 +128,11 @@ enum ToApp {
     EventNotice {
         #[serde(flatten)]
         notice: planned::Notice,
+    },
+    /// Something about a game that this person is in for.
+    PlayersNotice {
+        #[serde(flatten)]
+        notice: players::Notice,
     },
 }
 
@@ -454,12 +459,24 @@ impl Feed {
                 }
                 Ok(())
             }
+            Personal::PlayersNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = players::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::PlayersNotice { notice }).await?;
+                }
+                Ok(())
+            }
             change => self.wire.send(&change).await,
         }
     }
 
     async fn tell_devices(&self) -> Result<(), End> {
-        Ok(planned::tell_devices(&self.app.db, &self.app.wakes, self.wire.caller.user_id).await?)
+        let (app, user_id) = (&self.app, self.wire.caller.user_id);
+        planned::tell_devices(&app.db, &app.wakes, user_id).await?;
+        Ok(players::tell_devices(&app.db, &app.wakes, user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.
@@ -745,7 +762,7 @@ impl Feed {
                     });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
-                    Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
+                    Arc::make_mut(shared).seen_by(&access);
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.

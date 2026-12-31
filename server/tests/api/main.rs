@@ -33,6 +33,7 @@ mod permissions;
 mod phones;
 mod pins;
 mod planned;
+mod players;
 mod pokes;
 mod polls;
 mod presence;
