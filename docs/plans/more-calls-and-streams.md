@@ -8,7 +8,7 @@ Six features that the project owner picked from a list on 30 December 2026, afte
 | --- | --- | --- | --- |
 | **Everyday calls** | [What we are doing right now](#what-we-are-doing-right-now) | Small | |
 | | [Sleep timer](#sleep-timer) | Small | |
-| **More ways to talk** | [Voices here, other sounds there](#voices-here-other-sounds-there) | Large | A trial, and a new build of the media library |
+| **More ways to talk** | [Voices here, other sounds there](#voices-here-other-sounds-there) | Large | A new build of the media library |
 | | [Jam mode](#jam-mode) | Large | A trial that decides whether it can work, [direct connections](https://github.com/Sinoffate/null9/pull/516) |
 | **Livelier streams** | [Zoom in for everyone](#zoom-in-for-everyone) | Medium | The [pause card](calls-and-streams.md#pause-card) |
 | **Phone and couch** | [Null9 on your home screen](#null9-on-your-home-screen) | Medium | An answer from `security-engineer` |
@@ -47,13 +47,14 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
 
 - **What it does:** three choices in the sound settings, each with its own device: voices, streams and the
   soundboard, and the app's own sounds. All three start on the same device, as today.
-- **What makes it large:** our media library mixes everything that it plays, and gives it to one device. So streams
-  and the soundboard need a way out of the library before they are mixed, and a player of our own for the second
-  device. That is another patch in our [own build](../decisions/0011-own-build-of-the-media-library.md).
+- **What makes it large:** our media library mixes everything that it plays, and gives it to one device. The second device
+  needs a player of our own that keeps up with its clock.
 - **The echo is the hard part.** The app removes from the microphone what it plays itself. It knows only what the first
-  device plays. A stream on the speakers would go back into the call, unless the echo removal hears of it too. The
-  trial has to show that this works. If not, the second device is only for people whose microphone doesn't hear it, and
-  the app says that.
+  device plays. A stream on the speakers would go back into the call, unless the echo removal hears of it too. That takes a small patch in our
+  [own build](../decisions/0011-own-build-of-the-media-library.md).
+- **The [trial](https://github.com/Sinoffate/null9/issues/649#issuecomment-8242779116) says that it works,** on Windows and Linux in simulated rooms. The stream comes back about as quietly as
+  today with one speaker, except in the first 3 to 5 seconds. A speaker that plays 200 ms late still worked, and one that plays 400 ms late didn't, so
+  some Bluetooth speakers are too slow. No real speakers or headsets were tried yet.
 - **Volumes, deafening and mutes** work the same on both devices. When one is unplugged, its sounds go to the other.
 - **The app's own sounds can come first,** as a small step. They are files that the app plays, with no echo that matters.
 - **Done when:** with a stream on the speakers and voices on a headset, the others in the call hear no echo of
@@ -128,10 +129,10 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
   under Wayland.
 - **After the pause card:** zoom in for everyone.
 - **After an answer from `security-engineer`:** the widget.
-- The new opening for sound goes into the same build of the media library as the one for
+- The patch for the echo removal goes into the same build of the media library as the one for
   [rewind](calls-and-streams.md#rewind-a-stream), if both are ready at about the same time.
 
-**Open issues:** the line on a channel ([#647](https://github.com/Sinoffate/null9/issues/647)), the sleep timer ([#648](https://github.com/Sinoffate/null9/issues/648)), the trials of a second sound device ([#649](https://github.com/Sinoffate/null9/issues/649)), of
+**Open issues:** the line on a channel ([#647](https://github.com/Sinoffate/null9/issues/647)), the sleep timer ([#648](https://github.com/Sinoffate/null9/issues/648)), a second sound device ([#887](https://github.com/Sinoffate/null9/issues/887)), the trials of
 music with little delay ([#650](https://github.com/Sinoffate/null9/issues/650)) and of the mouse under Wayland ([#651](https://github.com/Sinoffate/null9/issues/651)), zoom ([#652](https://github.com/Sinoffate/null9/issues/652)) and the widget ([#653](https://github.com/Sinoffate/null9/issues/653)).
 
 ## What needs an answer first
