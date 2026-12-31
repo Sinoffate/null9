@@ -81,7 +81,7 @@ impl<C: Card + Send + 'static> Taker<C> {
         };
         let (show, wanted) = (&mut self.show, &mut self.wanted);
         let mut give = |picture| {
-            let now = show(picture);
+            let now = show(Some(picture));
             // There can be more than one before the encoder hears of it.
             *wanted = Wanted { key_frame: now.key_frame || wanted.key_frame, ..now };
         };
@@ -201,7 +201,7 @@ mod tests {
         let (tell, marks) = std::sync::mpsc::channel();
         let mut taker = Taker::<MadeUp> {
             show: Box::new(move |picture| {
-                let Picture::Encoded { mark, .. } = picture else { panic!() };
+                let Some(Picture::Encoded { mark, .. }) = picture else { panic!() };
                 tell.send((mark.turn, mark.is_cover)).unwrap();
                 WANTED
             }),

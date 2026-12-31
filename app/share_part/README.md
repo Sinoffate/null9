@@ -99,10 +99,13 @@ picture itself. Here it is called a cover, because "card" already means the grap
 - **Without a graphics card,** the share puts the cover in place of every picture that it gets.
 - **With one,** the cover goes into its encoder instead of the screen. Every frame has a mark that says
   what it shows, and since which change. The share only lets frames with the right mark through. So an old
-  one can't slip out late, and if the card can't draw the cover, the picture stops.
-- **"Covered" is said** once no picture of the screen waits in the media library any more. That takes
-  about 0.2 seconds with the processor's encoder. What went out before can still be on its way to the viewers, so
-  the app must not promise an instant cut.
+  one can't slip out late. If the card can't draw the cover, the picture stops until the screen is shown
+  again.
+- **"Covered" is said** once no picture of the screen waits for the processor's encoder any more. That
+  takes about 0.2 seconds. If the media library does not confirm it, it is said after a second anyway.
+  With a graphics card it is said at once.
+- **It does not mean that viewers see the cover already.** Packets from before the command can still wait
+  to be sent on a slow connection, or be on their way. So the app must not promise an instant cut.
 - **The sound of the computer** is silence meanwhile, unless the person keeps it. The packets go on, so
   they tell nobody whether there would be sound.
 - **The preview** shows the cover too, so that the person sees what viewers see.

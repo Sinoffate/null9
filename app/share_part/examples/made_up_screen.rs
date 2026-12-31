@@ -34,6 +34,8 @@ struct MadeUp {
     encoded_for: Duration,
     /// Whether that card goes on with the screen when it should draw the cover.
     draws_no_cover: bool,
+    /// Whether it gives nothing at all then.
+    gives_no_cover: bool,
     /// How many pictures a slow capture is behind.
     behind: usize,
 }
@@ -57,14 +59,19 @@ impl Source for MadeUp {
         let mut next = 0;
         let mut mark = Mark::default();
         loop {
-            let wanted = if start.elapsed() < self.encoded_for {
+            let wanted = if mark.is_cover && self.gives_no_cover {
+                let wanted = show(None);
+                mark = wanted.mark();
+                next = 0;
+                wanted
+            } else if start.elapsed() < self.encoded_for {
                 // The first picture after a change still shows what came before.
                 let clip = if mark.is_cover { &covers } else { &card };
                 let Frame { data, is_key } = &clip[next];
                 if !mark.is_cover {
                     self.write_down(next as u16);
                 }
-                let wanted = show(Picture::Encoded {
+                let wanted = show(Some(Picture::Encoded {
                     encoder: Encoder::Nvenc,
                     format: Format::H264,
                     frame: Frame { data: data.clone(), is_key: *is_key },
@@ -72,12 +79,16 @@ impl Source for MadeUp {
                     captured: (WIDTH, HEIGHT),
                     time: start.elapsed().as_micros() as i64,
                     mark,
-                });
+                }));
                 let before = mark;
                 mark = wanted.mark();
                 mark.is_cover &= !self.draws_no_cover;
-                let is_new = wanted.key_frame || mark != before;
-                next = if is_new { 0 } else { (next + 1) % clip.len() };
+                next = match () {
+                    () if wanted.key_frame => 0,
+                    // Like a real encoder, it makes no key frame of its own for this.
+                    () if mark.is_cover != before.is_cover => 1,
+                    () => (next + 1) % clip.len(),
+                };
                 wanted
             } else {
                 waiting.push_back((number, draw(number)));
@@ -87,7 +98,7 @@ impl Source for MadeUp {
                 }
                 let (number, picture) = waiting.pop_front().unwrap();
                 self.write_down(number);
-                show(Picture::Plain(picture))
+                show(Some(Picture::Plain(picture)))
             };
             thread::sleep(Duration::from_secs(1) / wanted.frame_rate);
         }
@@ -120,6 +131,7 @@ fn main() {
     null9_share::run::run(MadeUp {
         given: File::create(std::env::var_os("GIVEN").expect("GIVEN names a file")).unwrap(),
         encoded_for: Duration::from_secs(count("ENCODED_FOR")),
+        gives_no_cover: std::env::var_os("GIVES_NO_COVER").is_some(),
         draws_no_cover: std::env::var_os("DRAWS_NO_COVER").is_some(),
         behind: count("BEHIND") as usize,
     });

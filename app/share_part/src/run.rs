@@ -16,7 +16,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::capture::{self, Picture, Source};
 use crate::cover::{self, Cover};
 use crate::obs::receiver::{self, News};
-use crate::previews::{Previews, Small};
+use crate::previews::{Previews, Small, SmallCover};
 use crate::process;
 use crate::protocol::{
     Command, Covering, Format, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream,
@@ -265,15 +265,21 @@ impl Session {
                 None
             });
             let shown = session.clone();
-            let show = Box::new(move |mut picture| {
+            let mut small_cover = SmallCover::default();
+            let show = Box::new(move |picture| {
                 let share = shown.share.get().expect("it is set before this thread starts");
+                let Some(mut picture) = picture else { return share.wanted() };
                 if let Picture::Plain(picture) = &mut picture
                     && let Some(most) = shown.previews.is_due(Instant::now())
                 {
                     // The person sees what viewers see.
-                    let mut cover =
-                        share.cover().map(|cover| cover.draw((picture.width(), picture.height())));
-                    shown.previews.give(Small::of(cover.as_mut().unwrap_or(picture), most));
+                    let small = if let Some(cover) = share.cover() {
+                        small_cover.of(cover, (picture.width(), picture.height()), most)
+                    } else {
+                        small_cover = SmallCover::default();
+                        Small::of(picture, most)
+                    };
+                    shown.previews.give(small);
                 }
                 share.show(picture)
             });

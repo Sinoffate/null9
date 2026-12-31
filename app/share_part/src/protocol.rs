@@ -330,8 +330,10 @@ pub enum Report {
     Connected,
     /// Pictures go out, encrypted with the key in use.
     Encrypted,
-    /// Nothing of the screen goes out any more. What went out before can still be on its way to
-    /// the viewers. If it is uncovered or covered anew before this, it is left out.
+    /// No picture of the screen waits for the media library's encoder any more. If the library does
+    /// not confirm it, this comes after a second anyway. What was encoded before can still wait to
+    /// be sent on a slow connection, or be on its way to the viewers. If it is uncovered or covered
+    /// anew before this, it is left out.
     Covered,
     /// A small picture of what is captured. Right after this line come its pixels, with four
     /// bytes for each.

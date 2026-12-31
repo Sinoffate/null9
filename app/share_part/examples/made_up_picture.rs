@@ -44,7 +44,7 @@ impl Source for MadeUp {
                     previews.give(Small::of(&mut draw(count), most));
                 }
                 let Frame { data, is_key } = &card[next % card.len()];
-                show(Picture::Encoded {
+                show(Some(Picture::Encoded {
                     encoder: Encoder::Nvenc,
                     format,
                     frame: Frame { data: data.clone(), is_key: *is_key },
@@ -52,9 +52,9 @@ impl Source for MadeUp {
                     captured: (640, 360),
                     time: start.elapsed().as_micros() as i64,
                     mark,
-                })
+                }))
             } else {
-                show(Picture::Plain(draw(count)))
+                show(Some(Picture::Plain(draw(count))))
             };
             count += 1;
             mark.turn = wanted.turn;

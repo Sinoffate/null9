@@ -101,6 +101,11 @@ struct Null9Capture {
   Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
     if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
     is_key_due_ |= wanted.key_frame;
+    if (!wanted.cover || !is_on_card_) {
+      // It would keep its memory on the graphics card.
+      cover_.reset();
+      shown_.Reset();
+    }
     Answer answer;
     if (is_on_card_) {
       answer = share_->NextOnCard([this](const hdr_share::OnCard& picture) {
@@ -167,6 +172,10 @@ struct Null9Capture {
 
   // Brings the cover to the graphics card, if it is not there yet. Null if that does not work.
   ComPtr<ID3D11ShaderResourceView> Cover(const Null9Wanted& wanted) {
+#ifdef NULL9_TEST_ENCODER
+    // As if a game had filled the memory of the graphics card.
+    if (GetEnvironmentVariableW(L"DRAWS_NO_COVER", nullptr, 0) > 0) return nullptr;
+#endif
     const Size size = {wanted.cover_width, wanted.cover_height};
     if (!cover_ || cover_->turn != wanted.turn || !(cover_->size == size)) {
       cover_.reset();

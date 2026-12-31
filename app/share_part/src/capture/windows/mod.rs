@@ -185,6 +185,8 @@ struct Taker<'a> {
     is_only_h264: bool,
     wanted: Wanted,
     has_started: bool,
+    /// Whether a picture came since this was last cleared.
+    has_new: bool,
     /// The size of the last picture, before the card made it smaller.
     captured: Option<(u32, u32)>,
     /// Whether the last picture came from the graphics card.
@@ -205,15 +207,21 @@ extern "C" fn take(taker: *mut c_void, picture: *const RawPicture) {
     // SAFETY: as above.
     if let Some(picture) = unsafe { taker.read(picture) } {
         taker.is_encoded = matches!(picture, Picture::Encoded { .. });
-        let wanted = (taker.show)(picture);
-        // There can be more than one before the encoder hears of it.
-        let key_frame = wanted.key_frame || taker.wanted.key_frame;
-        taker.wanted = Wanted { key_frame, ..wanted };
+        taker.show(Some(picture));
         taker.has_started = true;
+        taker.has_new = true;
     }
 }
 
 impl Taker<'_> {
+    /// Gives a picture if there is one, and hears what the share wants from now on.
+    fn show(&mut self, picture: Option<Picture>) {
+        let wanted = (self.show)(picture);
+        // There can be more than one before the encoder hears of it.
+        let key_frame = wanted.key_frame || self.wanted.key_frame;
+        self.wanted = Wanted { key_frame, ..wanted };
+    }
+
     /// # Safety
     /// The picture must be as card.h says.
     unsafe fn read(&mut self, raw: &RawPicture) -> Option<Picture> {
@@ -296,6 +304,7 @@ impl super::Source for super::Desktop {
             is_only_h264: false,
             wanted: Wanted::first(settings),
             has_started: false,
+            has_new: false,
             captured: None,
             is_encoded: false,
         };
@@ -312,6 +321,11 @@ impl super::Source for super::Desktop {
             drawn = Drawn::next(drawn, &wanted, taker.captured);
             if !capture.next(&wanted, small, drawn.as_ref(), &mut taker) {
                 return if taker.has_started { Why::CaptureEnded } else { Why::CannotCapture };
+            }
+            if !std::mem::take(&mut taker.has_new) {
+                // There is none while the card can't draw the cover. We still have to hear that the
+                // cover is gone.
+                taker.show(None);
             }
             // After a slow picture, carry on from now instead of catching up.
             next = (next + Duration::from_secs(1) / wanted.frame_rate).max(Instant::now());

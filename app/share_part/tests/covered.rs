@@ -18,6 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use livekit::webrtc::prelude::*;
 use serde_json::json;
+use tokio::time::sleep;
 
 use common::{App, FIRST, SECOND, Viewer, example, hex, limits, room, share_token, to_server};
 use judge::{Covered, Given, Leak, Seen, delays, leaks, read};
@@ -273,6 +274,39 @@ async fn shows_nothing_when_the_graphics_card_can_not_draw_it() {
     let late = Watcher::join(&sharer.room, "late").await;
     assert_none(&sharer.uncover_later(covered, &[&watcher, &late]).await, Way::Card);
     assert!(!watcher.seen().iter().any(|seen| seen.is_card(SHADE)));
+}
+
+/// The same with one that gives no pictures at all then, as on Windows.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_after_a_card_that_could_not_be_made() {
+    let (mut sharer, watcher) =
+        Sharer::start_with(Way::Card, |part| part.env("GIVES_NO_COVER", "1")).await;
+    sharer.least_cards = 0;
+    for _ in 0..2 {
+        let covered = sharer.cover(&watcher).await;
+        // This also waits until the screen is there again.
+        assert_none(&sharer.uncover_later(covered, &[&watcher]).await, Way::Card);
+    }
+    assert!(!watcher.seen().iter().any(|seen| seen.is_card(SHADE)));
+}
+
+/// The words come a moment after the command. The key frame that the share asked for meanwhile was one
+/// of the screen, so it has to ask for another.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_card_at_once_when_its_picture_comes_late() {
+    let (mut sharer, watcher) = Sharer::start(Way::Card).await;
+    let size = json!({ "width": 64, "height": 36 });
+    sharer.app.write(json!({ "cover": { "color": COLOR, "picture": size } }));
+    sleep(Duration::from_millis(100)).await;
+    let from = now();
+    sharer.app.write_pixels(COLOR, (64, 36));
+    sharer.app.expect(json!({ "is": "covered" }));
+    sharer.app.wait(2).await;
+    let seen = watcher.seen();
+    let first = seen.iter().find(|seen| seen.is_card(SHADE)).expect("nobody saw the card");
+    let took = Duration::from_micros(first.at.saturating_sub(from));
+    // It would not ask the encoder again before half a second has passed.
+    assert!(took < Duration::from_millis(300), "{took:?}");
 }
 
 /// The app has a second card ready, and the person changes their mind quickly.

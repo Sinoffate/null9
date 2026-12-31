@@ -379,7 +379,7 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | Not for OBS: show a preview of at most this size, or stop that |
 | App | Not for OBS: cover the screen with [a color and a picture](../app/share_part/README.md#the-pause-card), or show it again. The picture's pixels come right after the message |
 | Share part | Did what the message with this number asked |
-| Share part | Nothing of the screen goes out any more, because it is covered |
+| Share part | The screen is covered, and no picture of it should wait for the encoder any more. Packets from before can still wait to be sent, or be on their way |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |

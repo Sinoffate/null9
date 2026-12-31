@@ -15,8 +15,9 @@ mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 
-/// Gets each captured picture, and says what it wants from now on.
-pub type Show = Box<dyn FnMut(Picture) -> Wanted + Send>;
+/// Gets each captured picture, and says what it wants from now on. Whoever has no picture asks
+/// without one. Otherwise a source that can't draw the cover would never hear that it is gone.
+pub type Show = Box<dyn FnMut(Option<Picture>) -> Wanted + Send>;
 
 /// A captured picture. A source can change from one kind to the other, for example when the
 /// graphics card fails. The share then connects again, so this should be rare.

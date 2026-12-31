@@ -533,7 +533,6 @@ async fn shows_the_app_what_a_graphics_card_encodes() {
     friend.sees_more().await;
 }
 
-/// Previews are more than fits in the pipe, and the others in the call must not wait for them.
 /// The app draws the words of a pause card into a picture. The person sees what viewers see.
 #[tokio::test(flavor = "multi_thread")]
 async fn covers_the_share_with_a_picture_of_the_app() {
@@ -560,6 +559,7 @@ async fn covers_the_share_with_a_picture_of_the_app() {
     friend.sees_more().await;
 }
 
+/// Previews are more than fits in the pipe, and the others in the call must not wait for them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_app_does_not_hold_up_the_share() {
     let room = room();

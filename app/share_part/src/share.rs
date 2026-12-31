@@ -222,14 +222,8 @@ impl State {
         }
     }
 
-    /// Sends the cover in place of a picture of this size, if it is here.
-    fn send_cover(&mut self, size: (u32, u32)) {
-        let size = shrink(size.0, size.1, self.limits.height);
-        let Some(Covered { cover: Some(cover), drawn, .. }) = &mut self.covered else { return };
-        if drawn.as_ref().is_none_or(|(drawn, _)| *drawn != size) {
-            let picture = cover.draw(size);
-            *drawn = Some((size, VideoFrame::new(VideoRotation::VideoRotation0, picture)));
-        }
+    /// Sends the cover as it was drawn last, if it is here.
+    fn send_cover(&self) {
         if let (Some(outlet), Some(covered)) = (self.open(), &self.covered)
             && let Some((_, frame)) = &covered.drawn
         {
@@ -241,7 +235,7 @@ impl State {
         let size = (picture.width(), picture.height());
         self.plain_size = Some(size);
         if self.covered.is_some() {
-            return self.send_cover(size);
+            return self.send_cover();
         }
         let Some(outlet) = self.open() else { return };
         let sent = shrink(size.0, size.1, self.limits.height);
@@ -451,9 +445,38 @@ impl Share {
         self.state().size.is_some()
     }
 
+    /// What to capture from now on, for whoever has no picture to [`Share::show`].
+    pub fn wanted(&self) -> Wanted {
+        self.state().wanted(Instant::now())
+    }
+
+    /// Draws what covers the share for a picture of this size, unless that is done already. Not
+    /// while we hold the state, because the sound and a change of keys would have to wait.
+    fn draw_cover(&self, (width, height): (u32, u32)) {
+        let (cover, size) = {
+            let state = self.state();
+            let Some(Covered { cover: Some(cover), drawn, .. }) = &state.covered else { return };
+            let size = shrink(width, height, state.limits.height);
+            if drawn.as_ref().is_some_and(|(drawn, _)| *drawn == size) {
+                return;
+            }
+            (cover.clone(), size)
+        };
+        let drawn = Some(draw(&cover, size));
+        if let Some(covered) = &mut self.state().covered
+            // It may have changed meanwhile.
+            && covered.cover.as_ref().is_some_and(|now| Arc::ptr_eq(now, &cover))
+        {
+            covered.drawn = drawn;
+        }
+    }
+
     /// Sends a captured picture, if every check has passed. It can wait a moment first, see
     /// [`APART`].
     pub fn show(&self, picture: Picture) -> Wanted {
+        if let Picture::Plain(picture) = &picture {
+            self.draw_cover((picture.width(), picture.height()));
+        }
         if matches!(picture, Picture::Encoded { .. }) {
             // Not while we hold the state, because a change of keys must never wait.
             let before = self.state().gave_encoded;
@@ -510,14 +533,23 @@ impl Share {
     /// Sends this from now on, if the screen is still hidden. Returns the turn, for
     /// [`Share::confirm_cover`].
     pub fn show_cover(&self, cover: Cover) -> u64 {
+        let size = {
+            let state = self.state();
+            let size = state.plain_size.filter(|_| state.encoded.is_none());
+            size.map(|(width, height)| shrink(width, height, state.limits.height))
+        };
+        // Before we hold the state again, as in `draw_cover`.
+        let drawn = size.map(|size| draw(&cover, size));
         let mut state = self.state();
         if let Some(covered) = &mut state.covered {
             covered.cover = Some(Arc::new(cover));
-            // At once, so that the media library never repeats the last picture of the screen.
-            if state.encoded.is_none()
-                && let Some(size) = state.plain_size
-            {
-                state.send_cover(size);
+            covered.drawn = drawn;
+            if let Some(encoded) = &mut state.encoded {
+                // The key frame that we asked for since `hide` showed the screen.
+                encoded.keys = KeyFrames::default();
+            } else {
+                // At once, so that the media library never repeats the last picture of the screen.
+                state.send_cover();
             }
         }
         state.turn
@@ -533,12 +565,12 @@ impl Share {
         self.state().covered.as_ref().and_then(|covered| covered.cover.clone())
     }
 
-    /// Tells the app once no picture of the screen waits here any more, unless the share was
-    /// covered or uncovered again since this turn.
+    /// Tells the app once no picture of the screen waits for the encoder any more, or after
+    /// [`COVERING`], unless the share was covered or uncovered again since this turn.
     pub async fn confirm_cover(&self, turn: u64) {
         let sender = {
             let state = self.state();
-            // A picture that was encoded already does not wait.
+            // One that was encoded already does not wait for that.
             let waits = state.encoded.is_none().then(|| state.open()).flatten();
             waits.map(|outlet| outlet.sender.clone())
         };
@@ -854,6 +886,11 @@ impl Share {
         self.apply(&state, is_proved);
         Ok((track, sound))
     }
+}
+
+/// Draws the cover at this size, ready to go out.
+fn draw(cover: &Cover, size: (u32, u32)) -> ((u32, u32), VideoFrame<I420Buffer>) {
+    (size, VideoFrame::new(VideoRotation::VideoRotation0, cover.draw(size)))
 }
 
 /// Adds the track for the sound. It sends nothing before its checks have passed.
