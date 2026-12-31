@@ -362,6 +362,8 @@ class LineSync {
   /// too late.
   Future<bool> _deliver(int number, Uint8List sealed) async {
     if (await links.deliver(number, sealed)) return true;
+    // It has ended, so the server would refuse it. The message gets a new place.
+    if (_pushed[number] case final now? when !now.isPlace) return false;
     try {
       await _api.fill(id, number, sealed);
       return true;
