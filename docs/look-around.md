@@ -42,7 +42,7 @@ So there is no second address, port, sign-in or certificate. Nobody but the pers
 
 - **Two containers,** the new Null9 server and a PostgreSQL of its own, without network, without rights, with a user of their own and a read-only system. They get a limit for memory and processor, so that calls on the real server don't suffer.
 - **The helper starts them from the signed version's image.** How the two are locked in stands in the helper, and no version can change it.
-- **It gets no secrets.** Not `two-factor-key`, `link-key`, `spare-key`, `call-signing-key`, the keys of the media server or the client secret of a login service. Nor `settings.env`, which can hold more. It gets the server's name and who runs it, one by one.
+- **It gets no secrets.** Not `two-factor-key`, `link-key`, `spare-key`, `call-signing-key`, the keys of the media server, the client secret of a login service with the key for its renewal tokens, or the key for the host's AI. Nor `settings.env`, which can hold more. It gets the server's name and who runs it, one by one.
 - **It is never in charge.** On a server with [spares](spare-server.md), the copy knows nothing of that, so it signs no record.
 - **Shared files** are mounted so that it can only read them.
 - **The data is made for this,** and isn't what step 1 used. Step 1 needs everything, or it wouldn't find what breaks, but nobody ever sees it. For looking around, this stays out:
@@ -50,11 +50,13 @@ So there is no second address, port, sign-in or certificate. Nobody but the pers
 | Left out | Why |
 | --- | --- |
 | Sign-ins, passwords, second steps, security keys, recovery codes | Nobody signs in to the copy |
-| All `direct_` tables | Private. A second server that answers for them would confuse the apps |
+| All `direct_` tables, `conversations`, `conversation_people`, and the rows of `files` that belong to a conversation | Who writes with whom is private too. A second server that answers for them would confuse the apps |
+| Friends, blocks, and what people set only for themselves | Nobody else sees these on the real server, so nothing is missing |
 | `call_groups`, guests and their passes, invites | Nobody can come in |
 | Addresses for notices to phones, links to other servers, tokens of any kind | It must not be able to act for anyone |
 
-- **Every table is sorted by hand,** into "in the copy", "left out", or "without these columns". The list comes with the version that runs now, in `deploy/`, because the copy is made from its tables. The helper reads only names from it. A table that nobody sorted makes a test fail, and its contents are left out.
+- **Tables and columns are sorted by hand,** and the list names what may go in: each table, and each of its columns. For a table with private rows, it says which rows. **Everything that isn't in the list stays out.** So a new column with a secret, in a table that was sorted long ago, doesn't slip in.
+  A column that stays out is empty or has its default. If the database doesn't allow that, no copy is made. The list comes with the version that runs now, in `deploy/`, because the copy is made from its tables. The helper reads only names from it. A table or column that nobody sorted, one way or the other, makes a test fail.
 - **After the changes to the database, the copy only gets a role that can read.** So a mistake in the new version changes nothing, whatever address someone finds.
 - What people delete on the real server stays in the copy until it ends, for two hours at most. The page before starting says so, and [children's privacy](childrens-privacy.md) has to when it is built.
 
@@ -109,7 +111,7 @@ The folder with the socket is shared by these two alone. The web proxy doesn't h
 4. A host without the right to see one channel doesn't find it in the copy: not in the list, in search, in files or by its id.
 5. Another sign-in of the same host, another host, a member and a stranger get nothing from `/api/look/`. So does the host after losing that right, or after signing out.
 6. A list of all addresses, taken from the code: each that isn't in the list to read is refused, with every method. Afterwards the copy's database is unchanged.
-7. All tables, taken from the database, are in the list. The copy is searched for password hashes, tokens and the contents of `direct_` tables. There are none.
+7. All tables and columns, taken from the database, are sorted. A made-up new table, and a new column in an old one, stay out. The copy is searched for password hashes, tokens, the contents of `direct_` tables, the ids of conversations and of their files, and who is in them. There are none.
 8. The real server with a made-up copy behind it, which sends strange headers, a redirect, an endless answer and none at all: the app and the real server stay well.
 9. The normal server, asked with the header that names an account, takes no notice of it.
 10. After looking around, the app's own files are the same as before, and the real server has the same reading positions and devices.

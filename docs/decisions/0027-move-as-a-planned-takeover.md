@@ -27,3 +27,4 @@ A host wants to move a server to another machine, with everything on it. Two thi
 - It can be built only after [taking over with a spare](https://github.com/Sinoffate/null9/issues/745).
 - We bring a version of age ourselves, because its newer keys need one that many systems don't have yet.
 - Every new secret has to be sorted into one list: may it be copied or not?
+- Every server gets the folder for the record, also one without spares, and refuses to start if a record lies there that it can't read.

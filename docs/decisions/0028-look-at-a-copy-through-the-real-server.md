@@ -27,4 +27,4 @@ are bound to the server's name, so they wouldn't work at another address.
 
 - The real server gets one address that passes requests on, and only the version from before the update runs that code.
 - The Null9 server gets a mode for looking, in which it believes who the real server names. That is the part to review first.
-- Every new table has to be sorted: is it in the copy or not?
+- Every new table and column has to be sorted: is it in the copy or not? Without an answer it stays out.
