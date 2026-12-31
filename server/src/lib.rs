@@ -50,7 +50,6 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
-#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod four;
 mod friends;
 mod guests;
@@ -83,7 +82,6 @@ mod previews;
 mod priority;
 mod profiles;
 mod quality;
-#[cfg_attr(not(test), expect(dead_code, reason = "calls get the games together with rounds"))]
 mod quiz;
 mod reactions;
 mod role_limits;
@@ -119,6 +117,8 @@ mod voice;
 mod voice_state;
 mod wheel;
 mod whispers;
+
+use rounds::games;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -455,7 +455,15 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/round", get(rounds::get))
         .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
         .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
+        .route("/channels/{channel}/round/four-in-a-row", post(games::start_four))
+        .route("/channels/{channel}/round/quiz", post(games::start_quiz))
         .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/place", put(games::sit))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/pieces", post(games::drop_piece))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/give-up", post(games::give_up))
+        .route("/channels/{channel}/rounds/{round}/four-in-a-row/again", post(games::again))
+        .route("/channels/{channel}/rounds/{round}/quiz/answer", put(games::answer_quiz))
+        .route("/channels/{channel}/rounds/{round}/quiz/next", post(games::next_question))
         .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",

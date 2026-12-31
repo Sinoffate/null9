@@ -2056,8 +2056,8 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. There are two kinds: the
-ready check and the wheel. The app does not use them yet.
+A round is something short that the people in one call do together. There are four kinds: the
+ready check, the wheel, four in a row and the quiz. The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
@@ -2066,6 +2066,12 @@ ready check and the wheel. The app does not use them yet.
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
 | `POST /channels/{channel}/round/wheel` | This device in the call |
 | `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
+| `POST /channels/{channel}/round/four-in-a-row` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/four-in-a-row/place` | This device in the call, and `send_messages` |
+| `POST /channels/{channel}/rounds/{round}/four-in-a-row/pieces`, `…/give-up`, `…/again` | The same, and playing |
+| `POST /channels/{channel}/round/quiz` | This device in the call, `send_messages`, and someone else with an account there |
+| `PUT /channels/{channel}/rounds/{round}/quiz/answer` | This device in the call, `send_messages`, and not being the one who asks |
+| `POST /channels/{channel}/rounds/{round}/quiz/next` | This device in the call, `send_messages`, and being the one who asks |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2092,9 +2098,10 @@ ready check and the wheel. The app does not use them yet.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  `finished` after all questions of a quiz, `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
   id of the person who stopped it. It is missing if it stopped because fewer than two people with an
-  account were left in a ready check, or nobody at a wheel. Splitting a call into teams can do that too. An app whose
+  account were left in a ready check, or nobody at a wheel or in a game,
+  or because whoever asked in a quiz was gone for a minute. Splitting a call into teams can do that too. An app whose
   `seconds_left` ran out without that message loads the round again.
 - **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
@@ -2112,9 +2119,80 @@ ready check and the wheel. The app does not use them yet.
 - `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
   and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
   wheel turns, and once one entry is left, the answer is `409`.
-- A wheel goes away 10 minutes after the last spin, with `time_up`.
+- A wheel goes away 10 minutes after the last spin, with `time_up`. So do the games below after the
+  last move.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound, and never touches the call.
+
+#### Four in a row
+
+A round of the kind `four_in_a_row` has these too:
+
+```json
+{
+  "places": [
+    { "user_id": "<user id>", "kept_seconds": null },
+    { "user_id": "<user id>", "kept_seconds": 42 }
+  ],
+  "columns": [[], [], ["second"], ["first", "first"], [], [], []],
+  "turn": "second",
+  "last": { "column": 3, "row": 1 },
+  "over": null
+}
+```
+
+- **Whoever starts it is `first`** and has the first of the `places`. The other one is `null` until someone takes it
+  with `PUT …/place`. The first press counts, and everyone after that gets `409`.
+- **`columns`** has the pieces of each of the 7 columns, from below. There is room for 6 in each. Columns and rows count from 0.
+- **`turn`** is `null` while a place is free, and once the game is over. `POST …/pieces` with `{ "column": 3 }` drops a piece. The
+  answer is `409` if it is not this person's turn or the column is full, and `403` for someone who only watches.
+- **`over`** says how a game ended: `{ "how": "won", "user_id": "…", "cells": […] }`, `{ "how": "full" }`, or
+  `{ "how": "gave_up", "user_id": "…", "winner_id": "…" }`. `cells` are all that are in a line, which can be
+  more than four. The round goes on after that. `POST …/again` empties the board, and this time the other one begins.
+- **Someone who leaves the call** keeps their place for a minute, and `kept_seconds` says how much of it is left. Then
+  the place is `null`. Anyone can take it, and goes on with the pieces that are there.
+
+#### Quiz
+
+To start one, send all questions: 1 to 30 of up to 200 characters, each with 2 to 4 answers of up to 80. `right` is the place of the right answer,
+counted from 0. Each question is open for `seconds`, which is 10, 20, 30 or 60.
+
+```json
+{
+  "seconds": 20,
+  "questions": [{ "text": "Which map do we always lose?", "answers": ["Dust", "Mill"], "right": 1 }]
+}
+```
+
+The first question opens at once. A round of the kind `quiz` has these too:
+
+```json
+{
+  "number": 3,
+  "questions": 8,
+  "counted": 2,
+  "time_left": 14,
+  "question": { "text": "Which map do we always lose?", "answers": ["Dust", "Mill"] },
+  "may_answer": true,
+  "answered": 2,
+  "your_answer": 1,
+  "your_points": 1
+}
+```
+
+- **Whoever started it asks,** and does not answer. `questions` says how many there are, and `counted` how many count so far.
+- **To answer,** send `{ "question": 3, "answer": 1 }`. `question` is the `number`, so that an answer that comes late does not
+  count for the next one, and gets `409`. Another answer replaces it while the question is open.
+- **A question closes** when its time is up. If everyone who can answer has done so, it closes earlier, but not in the first 5 seconds.
+  `time_left` is then missing.
+- **Which answer is `right`** is sent only once the question is closed, together with `took`, how many people took each answer. Whoever asks
+  gets `right` from the start. No later question is ever sent.
+- **Who answered what is never sent.** But if only one person has answered, `took` says what it was. So don't call the answers secret.
+- **Someone who came while a question was open** gets no `question` until the next one opens.
+- **`next`** opens the next question. After the last one it ends the quiz. While a question is open, the answer is `409`.
+- **If whoever asks is gone,** `kept_seconds` says how much of a minute is left for them to come back.
+- **At the end,** however it ended, `points` has everyone who has answered: `[{ "user_id": "…", "points": 2 }]`, the most
+  first. Each right answer is one point. A question that was still open does not count.
 
 ### Dice and turns
 
@@ -2620,7 +2698,7 @@ nobody else, not even the person themselves:
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds started by one person | 5, then 1 every 20 seconds |
-| Answers to rounds by one person | 20, then 1 a second |
+| Answers to rounds, spins and moves in games by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
