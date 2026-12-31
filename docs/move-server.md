@@ -89,12 +89,14 @@ If anything fails before step 6, or the power goes out, the old server goes on a
 
 **The record is the lock on its door.** It names another machine, and [the Null9 server itself](spare-server.md#one-in-charge) reads it before it opens the door. So neither a power cut, nor Docker, nor an update starts the old one. There is no second mark that could say something else.
 
-- **Today the Null9 server looks at a record only if the machine has a number** (`NULL9_MACHINE_NUMBER`), and one that never had a spare has none. So `pack` turns that on, in the same way as `spare.sh`: in `spare/settings`, from which `setup.sh` writes `.env` each time. It stays through `setup.sh`, updates and going back from one.
+- **Today the Null9 server looks at a record only if the machine has a number** (`NULL9_MACHINE_NUMBER`), and one that never had a spare has none. So `pack` turns that on, in `spare/settings`, from which `setup.sh` writes `.env` each time. It stays through `setup.sh`, updates and going back from one. It is only the number, the key and the list. A server that moved needs no tunnel and no private address for this.
 - **If the settings get lost, the door stays shut too.** Every server gets the folder with the record, also one without spares. If a record lies in there and the machine has no number, key or list, the Null9 server refuses to start. So a missing setting never opens a door.
+- **A machine that has a record keeps its number, key and list for good.** Today `spare.sh remove` deletes the settings with the last spare. By the rule above, a server that had moved would then never start again. So `remove` takes away only what belongs to the tunnel if there is a record.
+  It also makes a new `spare-key`, which the record doesn't fit. So the machine in charge signs the same record again with the new key, with nothing else changed, before it uses that key. If this is cut short, the next run finishes it, and until then the old key and record stay together.
 - The record lies in a file next to the database, outside of it. So [a restored backup](self-hosting.md#back-up-and-restore) doesn't take it away.
 - **Both lists name both machines.** The Null9 server takes no record of a machine that isn't in its list. So the old one needs the new one there, and the new one needs the old one, or it would ignore the record of an [`undo`](#changed-your-mind).
 - **The other one is marked as "moved"** in the list. That means: its records count, and nothing else. It is no spare: the page about who runs the server doesn't count it, no ban waits for it, nobody is told that it is away, and a later `pack` or `spare.sh add` doesn't refuse because of it.
-  The mark stays for good, because its number is never used again.
+  The mark stays for good, because its number is never used again. Its entry holds only the server's name. The old machine's address on the network stands in a file of its own that only `move.sh` and the Null9 server read, because [members can see the addresses in the list](server-api.md).
 - **It says so.** The old server answers only "This server moved", with the record, as [a server that lost its place](spare-server.md#while-it-waits) does. `move.sh` and the log say it too.
 - **Apps carry the record too.** An app that was on the new server, and lands on the old one because its network still has the old address, shows it. Here that is only the second lock.
 
@@ -124,7 +126,7 @@ This limit isn't what keeps the two apart, the record is. It is there so that a 
 - **A higher record, or "in charge", from anyone in the group** stops it. The file is worthless then, and `open` says that someone turned the old server on again.
 - **If only this machine itself answers,** because the name points here already or both stand behind the same connection at home, that counts as no answer.
 - **If nobody answers,** `open` can't know. It says so, and asks the host to run `move.sh status` on the old machine and to type what it shows: a word that is different for "off" and "on", made from the record. If the old machine is broken or gone, the host says that instead, and `open` says what happens if it isn't.
-- **For a day after opening,** the new server goes on asking every 10 seconds. That covers an `undo` in the same moment, also if no app carries the record.
+- **For a day after opening,** the new server goes on asking every 10 seconds, and then deletes that address. That covers an `undo` in the same moment, also if no app carries the record.
 
 ## Changed your mind
 
@@ -177,6 +179,6 @@ With two sets of containers in separate networks, and once with two real machine
 6. `undo` after opening is refused if the new one answers. If the host insists while it doesn't, exactly one is left once an app has seen both. Someone who was removed from a private group on the new one can't read in it on the old one.
 7. A file from the day before yesterday, a second opening after the first, a file for another machine, and one from a newer Null9 are refused.
 8. After the move, the key is gone from the new machine, and the file can't be opened with anything on either.
-9. After a move, the new server shows no spare, a ban waits for nobody, and it can be moved once more. `pack` with a real spare refuses before it stops anything. The same with too little room.
+9. After a move, the new server shows no spare and no address of the old machine, a ban waits for nobody, and it can be moved once more. **It gets a spare, loses it again and restarts:** it opens its door, also if `remove` was cut short at any step, and takes no record with the old `spare-key`. `pack` with a real spare refuses before it stops anything. The same with too little room.
 10. The locked file, the logs and the output of all commands are searched for known keys, messages and names of files. There are none.
 11. Another kind of processor on the new machine.

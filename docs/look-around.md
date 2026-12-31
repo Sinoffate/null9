@@ -55,8 +55,8 @@ So there is no second address, port, sign-in or certificate. Nobody but the pers
 | `call_groups`, guests and their passes, invites | Nobody can come in |
 | Addresses for notices to phones, links to other servers, tokens of any kind | It must not be able to act for anyone |
 
-- **Tables and columns are sorted by hand,** and the list names what may go in: each table, and each of its columns. For a table with private rows, it says which rows. **Everything that isn't in the list stays out.** So a new column with a secret, in a table that was sorted long ago, doesn't slip in.
-  A column that stays out is empty or has its default. If the database doesn't allow that, no copy is made. The list comes with the version that runs now, in `deploy/`, because the copy is made from its tables. The helper reads only names from it. A table or column that nobody sorted, one way or the other, makes a test fail.
+- **Tables and columns are sorted by hand,** and the list names what may go in: each table, and each of its columns. For a table with private rows, it names the column that marks them, such as `conversation_id` in `files`. Rows in which that column is filled stay out. **Everything that isn't in the list stays out.** So a new column with a secret, in a table that was sorted long ago, doesn't slip in.
+  A column that stays out is empty or has its default. **Where the database allows neither, the helper puts in the same fixed text or zero for everyone.** `users.password_hash` gets `-`, which is no hash, so no password fits it. If that isn't possible either, for example because each value has to be different, a test fails before the version is released. The list comes with the version that runs now, in `deploy/`, because the copy is made from its tables. The helper reads only names of tables and columns from it, never a rule or a command. A table or column that nobody sorted, one way or the other, makes a test fail.
 - **After the changes to the database, the copy only gets a role that can read.** So a mistake in the new version changes nothing, whatever address someone finds.
 - What people delete on the real server stays in the copy until it ends, for two hours at most. The page before starting says so, and [children's privacy](childrens-privacy.md) has to when it is built.
 
@@ -111,7 +111,7 @@ The folder with the socket is shared by these two alone. The web proxy doesn't h
 4. A host without the right to see one channel doesn't find it in the copy: not in the list, in search, in files or by its id.
 5. Another sign-in of the same host, another host, a member and a stranger get nothing from `/api/look/`. So does the host after losing that right, or after signing out.
 6. A list of all addresses, taken from the code: each that isn't in the list to read is refused, with every method. Afterwards the copy's database is unchanged.
-7. All tables and columns, taken from the database, are sorted. A made-up new table, and a new column in an old one, stay out. The copy is searched for password hashes, tokens, the contents of `direct_` tables, the ids of conversations and of their files, and who is in them. There are none.
+7. All tables and columns, taken from the database, are sorted. A made-up new table, and a new column in an old one, stay out, and the copy starts all the same. Every account in it has the same `password_hash`, and it fits no password. The copy is searched for password hashes, tokens, the contents of `direct_` tables, the ids of conversations and of their files, and who is in them. There are none.
 8. The real server with a made-up copy behind it, which sends strange headers, a redirect, an endless answer and none at all: the app and the real server stay well.
 9. The normal server, asked with the header that names an account, takes no notice of it.
 10. After looking around, the app's own files are the same as before, and the real server has the same reading positions and devices.
