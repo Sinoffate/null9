@@ -184,7 +184,8 @@ For [#833](https://github.com/Sinoffate/null9/issues/833).
 - **Teams** come from the team splitter, a match of a tournament, or "Shuffle". People can be moved by hand. Someone in neither
   team watches.
 - **One person in each team decides.** "Change" picks another one.
-- **The order** follows from how many maps are played, and can be changed step by step:
+- **The order** follows from how many maps are played, and can be changed step by step. The
+  steps say "The team that begins" and "The other team", because the coin decides later which one that is:
 
 | Play | The order, with seven names |
 | --- | --- |
@@ -205,7 +206,8 @@ With more names, more bans come first. With fewer than the order needs, "Toss th
 
 ![The start, talking in the team, the other team, time up, the end, gone, too few names, the order, elsewhere, reconnecting, too late, and without the permission](desktop-pick-ban-states.png)
 
-- **If the person who decides is gone,** the time stops for up to a minute. Then a teammate can press "I will decide".
+- **If the person who decides is gone,** the time stops for up to a minute. Then a teammate can press "I will decide",
+  and the step starts over with its full time.
 - **Without a connection** the time goes on, because the server keeps it.
 - **"Post in a channel…"** at the end asks which one. Otherwise nothing is kept.
 - **A screen reader** reads "Your turn. Pick a map, 30 seconds", each choice of the other team, and "10 seconds left".
