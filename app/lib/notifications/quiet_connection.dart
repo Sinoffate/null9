@@ -6,12 +6,14 @@ import 'dart:math';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
+import 'direct_notice.dart';
 import 'phone.dart';
 
 /// Everything to show as notifications, in place of what was there before.
-typedef Notices = List<ArrivedMessage>;
+typedef Notices = ({List<ArrivedMessage> messages, List<DirectNotice> direct});
 
 /// The connection that a phone keeps while the app is in the background. The server
 /// only sends what to show.
@@ -20,6 +22,7 @@ class QuietConnection {
     required this._connect,
     required this._phone,
     required this._onNotices,
+    required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
   });
@@ -36,6 +39,9 @@ class QuietConnection {
   final Future<LiveSocket> Function() _connect;
   final Phone _phone;
   final void Function(Notices notices) _onNotices;
+
+  /// What to know about the machine, for the people who run the server.
+  final void Function(List<HealthWarning> warnings) _onWarnings;
   final void Function() _onSignedOut;
   final void Function() _onAccountDeleted;
 
@@ -93,8 +99,11 @@ class QuietConnection {
         isPromising = true;
         _failures = 0;
         try {
-          final notices = readNotices(jsonDecode(text) as Json);
-          if (notices != null) _onNotices(notices);
+          final json = jsonDecode(text) as Json;
+          if (readNotices(json) case final notices?) {
+            _onNotices(notices);
+            _onWarnings(HealthWarning.readAll(json['warnings']));
+          }
         } on Object {
           // From a server that this app does not understand. The text goes nowhere.
         }
@@ -135,11 +144,24 @@ class QuietConnection {
 
 /// Null for a message that only says that the server is still there.
 Notices? readNotices(Json json) => switch (json['notices']) {
-  final List<Object?> notices => [
-    for (final notice in notices.cast<Json>()) _notice(notice),
-  ],
+  final List<Object?> notices => (
+    messages: [for (final notice in notices.cast<Json>()) _notice(notice)],
+    // The server leaves it out when there is none, and an older one always does.
+    direct: [
+      for (final notice in (json['direct'] as List<Object?>? ?? const []))
+        _directNotice(notice! as Json),
+    ],
+  ),
   _ => null,
 };
+
+DirectNotice _directNotice(Json json) => DirectNotice(
+  chatId: json['conversation_id'] as String,
+  number: json['number'] as int,
+  author: json['author_name'] as String,
+  isGroup: json['kind'] != 'pair',
+  isRequest: json['request'] as bool,
+);
 
 ArrivedMessage _notice(Json json) {
   final rootId = json['thread_root_id'] as String?;

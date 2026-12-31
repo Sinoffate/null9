@@ -1,0 +1,44 @@
+[Unit]
+Description=Null9's made-up gamepad (trial)
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/null9-gamepad-trial/gamepad-trial
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+# systemd opens this one file as root and hands it over. So nobody else gets any right to it,
+# and the program itself doesn't even see it. DeviceAllow is for systemd's own opening.
+OpenFile=/dev/uinput:uinput
+DeviceAllow=/dev/uinput rw
+
+DynamicUser=yes
+CapabilityBoundingSet=
+DevicePolicy=closed
+IPAddressDeny=any
+LimitCORE=0
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=16M
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateIPC=yes
+PrivateNetwork=yes
+PrivateUsers=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+TasksMax=4
+UMask=0777
