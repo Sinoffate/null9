@@ -15,6 +15,37 @@
 
 namespace second_device {
 
+// Follows a count that grows in uneven steps, such as the frames that a device took. Gives
+// the even line through them. That matters because both sides come in bursts, and the way the
+// bursts of two devices meet changes over minutes. The bare difference would swing with it.
+class Pace {
+ public:
+  void Update(double now, double count) {
+    if (begin_ < 0) {
+      begin_ = last_ = now;
+      line_ = count;
+      return;
+    }
+    const double passed = now - last_;
+    last_ = now;
+    line_ += rate_ * passed;
+    const double off = count - line_;
+    // Learns fast at first, and slowly once it knows the clock.
+    const double turn = std::clamp(3 / (now - begin_ + 0.1), 0.1, 1.0);
+    line_ += off * std::min(1.0, 1.414 * turn * passed);
+    rate_ += off * std::min(1.0, turn * turn * passed);
+  }
+  // How far the line is ahead of a count at a moment.
+  double Ahead(double now, double count) const {
+    return line_ + rate_ * (now - last_) - count;
+  }
+  double rate() const { return rate_; }
+  double known_for(double now) const { return begin_ < 0 ? 0 : now - begin_; }
+
+ private:
+  double begin_ = -1, last_ = 0, line_ = 0, rate_ = 48000;
+};
+
 class SecondPlayer {
  public:
   // With follows false, it plays at one speed, to show what happens then.
@@ -35,30 +66,30 @@ class SecondPlayer {
   }
 
   // Two channels at 48 kHz, in turns.
-  void Push(const int16_t* samples, size_t frames) {
+  void Push(const int16_t* samples, size_t frames, double now) {
     std::lock_guard<std::mutex> lock(mutex_);
     sound_.insert(sound_.end(), samples, samples + frames * 2);
+    pushed_ += static_cast<double>(frames);
+    in_.Update(now, pushed_);
     if (Held() > target_ + kMost) {
       // After a stall. Better one jump than being late from then on.
       at_ += Held() - target_;
       ++jumps_;
-      average_ = target_;
     }
     DropOld();
   }
 
-  void Pull(int16_t* out, size_t frames) {
+  void Pull(int16_t* out, size_t frames, double now) {
     std::lock_guard<std::mutex> lock(mutex_);
+    pulled_ += static_cast<double>(frames);
+    out_.Update(now, pulled_);
     if (!is_playing_ && Held() < target_) {
       std::fill_n(out, frames * 2, int16_t{0});
       return;
     }
-    if (!is_playing_) {
-      is_playing_ = true;
-      average_ = Held();
-    }
+    is_playing_ = true;
     if (follows_)
-      Follow(static_cast<double>(frames) / 48000);
+      Follow(now);
     for (size_t i = 0; i < frames; ++i) {
       if (Held() < 1) {
         // Ran empty. Wait until there is enough again.
@@ -107,12 +138,18 @@ class SecondPlayer {
     return static_cast<double>(sound_.size() / 2) - kTaps - at_;
   }
 
-  void Follow(double seconds) {
-    // The amount jumps by 10 ms at each push, so look at its average.
-    average_ += (Held() - average_) * std::min(1.0, seconds / 1.0);
-    const double late = (average_ - target_) / 48000;
-    drift_ = std::clamp(drift_ + 0.002 * late * seconds, -kMostSpeed, kMostSpeed);
-    speed_ = 1 + std::clamp(0.05 * late + drift_, -kMostSpeed, kMostSpeed);
+  void Follow(double now) {
+    // Before that, the clocks are only guesses.
+    if (in_.known_for(now) < 3 || out_.known_for(now) < 3)
+      return;
+    const double held =
+        Held() + in_.Ahead(now, pushed_) - out_.Ahead(now, pulled_);
+    // Any amount near the target is as good, and moving to it would change the delay, which
+    // the echo removal has to follow.
+    if (kept_ == 0)
+      kept_ = std::clamp(held, target_ - 5 * 48, target_ + 20 * 48);
+    const double wanted = in_.rate() / out_.rate() + 0.01 * (held - kept_) / 48000;
+    speed_ = std::clamp(wanted, 1 - kMostSpeed, 1 + kMostSpeed);
   }
 
   void DropOld() {
@@ -128,7 +165,9 @@ class SecondPlayer {
   std::array<std::array<float, kTaps>, kSteps + 1> table_{};
   std::mutex mutex_;
   std::vector<int16_t> sound_;
-  double at_ = 0, average_ = 0, drift_ = 0, speed_ = 1;
+  Pace in_, out_;
+  double pushed_ = 0, pulled_ = 0, kept_ = 0;
+  double at_ = 0, speed_ = 1;
   bool is_playing_ = false;
   int gaps_ = 0, jumps_ = 0;
 };

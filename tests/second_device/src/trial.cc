@@ -188,7 +188,7 @@ class TakenStream : public AudioTrackSinkInterface {
       both[2 * i + 1] = in[i * channels + channels - 1];
     }
     for (auto* player : players_)
-      player->Push(both, kPiece);
+      player->Push(both, kPiece, Seconds());
     removal_->AddSecond(both);
   }
 
@@ -447,7 +447,7 @@ int main(int argc, char** argv) {
     stream->Send(block);
     const size_t person_from = static_cast<size_t>(Number("person-from", 0) * 100);
     if (!words.empty() && block >= person_from)
-      person.Push(&words[(block - person_from) * kPiece * 2 % words.size()], kPiece);
+      person.Push(&words[(block - person_from) * kPiece * 2 % words.size()], kPiece, Seconds());
     if (Has("picture") && block % 4 == 0)
       picture->Send(block % 500 < 20);
     if (block % 100 == 0 && Has("second")) {

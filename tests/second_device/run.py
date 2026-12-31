@@ -30,6 +30,7 @@ SCENES = {
     "alone": dict(trial=["told=both"], room=HEADSET, silent=True),
     # As in the app now: everything on one speaker.
     "today": dict(trial=[], room={"first_volume": 0.6}, one_device=True),
+    "no voice": dict(trial=["told=both"], room=SPEAKER, no_voice=True),
     "not told": dict(trial=["told=nothing"], room=SPEAKER),
     "told both": dict(trial=["told=both"], room=SPEAKER),
     "told second": dict(trial=["told=second"], room=SPEAKER),
@@ -37,6 +38,12 @@ SCENES = {
     # Harder rooms.
     "told, clocks differ": dict(
         trial=["told=both"], room=SPEAKER | {"second_ppm": 150, "microphone_ppm": -100}),
+    **{f"told, clocks differ {i}": dict(
+        trial=["told=both"], room=SPEAKER | {"second_ppm": 150, "microphone_ppm": -100})
+       for i in range(3)},
+    **{f"today, clocks differ {i}": dict(
+        trial=[], room={"first_volume": 0.6, "first_ppm": 150, "microphone_ppm": -100},
+        one_device=True) for i in range(3)},
     "told, 100 ms late": dict(trial=["told=both"], room=SPEAKER | {"second_late_ms": 100}),
     "told, 200 ms late": dict(trial=["told=both"], room=SPEAKER | {"second_late_ms": 200}),
     "told, 400 ms late": dict(trial=["told=both"], room=SPEAKER | {"second_late_ms": 400}),
@@ -83,7 +90,7 @@ def run(tools, results, name, scene, clean):
         time.sleep(0.5)
         call = [tools / "trial", f"out={folder}/call", f"seconds={SECONDS - 4}", *scene["trial"]]
         if not scene.get("silent"):
-            call += [f"voice={made}/voice.raw", f"stream={made}/stream.raw"]
+            call += [f"stream={made}/stream.raw"] + ([] if scene.get("no_voice") else [f"voice={made}/voice.raw"])
         if "second" in devices:
             call.append(f"second={prefix}.second")
         if clean:

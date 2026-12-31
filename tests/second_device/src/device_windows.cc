@@ -7,6 +7,7 @@
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
+#include <chrono>
 #include <cstdio>
 
 #include "device.h"
@@ -55,7 +56,10 @@ bool PlayOn(const std::string&, SecondPlayer& player, std::atomic<bool>& stop) {
       continue;
     if (FAILED(render->GetBuffer(size - waiting, &samples)))
       return false;
-    player.Pull(reinterpret_cast<int16_t*>(samples), size - waiting);
+    player.Pull(reinterpret_cast<int16_t*>(samples), size - waiting,
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now().time_since_epoch())
+                    .count());
     render->ReleaseBuffer(size - waiting, 0);
   }
   client->Stop();

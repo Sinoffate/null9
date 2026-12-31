@@ -1,6 +1,7 @@
 #include <pulse/error.h>
 #include <pulse/simple.h>
 
+#include <chrono>
 #include <cstdio>
 
 #include "device.h"
@@ -28,7 +29,8 @@ bool PlayOn(const std::string& name, SecondPlayer& player, std::atomic<bool>& st
   }
   int16_t samples[kFrames * 2];
   while (!stop) {
-    player.Pull(samples, kFrames);
+    player.Pull(samples, kFrames,
+                std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
     if (pa_simple_write(out, samples, sizeof samples, &error) < 0) {
       printf("second device: %s\n", pa_strerror(error));
       break;

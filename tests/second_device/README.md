@@ -36,13 +36,16 @@ at -69. Each number is from one or two runs.
 
 | Told, in a harder room | What the others hear of it |
 | --- | --- |
-| Clocks of speaker and microphone 250 millionths apart | -64 |
+| Clocks of speaker and microphone 250 millionths apart | -63 to -65 in 3 runs (today: -57 to -58) |
 | Speaker that distorts | -63 (today: -62) |
 | Speaker as loud as it goes, -17 in the room | -53 (today: -58) |
 | Speaker that plays 100 ms later | -62 |
 | 200 ms later | -63 |
 | **400 ms later** | **-31, so it fails** |
 
+- **The player has to keep an even speed.** The first player here kept changing it a little, by up to 600
+  millionths. With clocks that differ, five runs with it then gave -49 to -64. The one here now finds
+  the pace of both sides and stays within 60 millionths of what is needed.
 - **The first seconds.** After the start it takes 3 to 5 seconds until the echo is gone, against 3
   today. The loudest second is at -29 to -30 when told, and -36 to -37 today.
 - **Talking over a stream costs speech,** as it does today. With a stream as loud as the person, 54 to
@@ -67,7 +70,7 @@ each:
 
 ## Picture and sound
 
-One hour on Linux on 31 December 2026, with a flash and a beep every 5 seconds. The second device's clock ran 150 millionths
+One hour on Linux on 31 December 2026, still with the first player, with a flash and a beep every 5 seconds. The second device's clock ran 150 millionths
 fast, which adds up to 540 ms in an hour. How much later the sound came than the picture:
 
 | | Minutes 1 to 3 | In the middle | At the end | Pauses in the sound |
