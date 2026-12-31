@@ -1,6 +1,7 @@
 //! Which game each person says they are playing. Each app says it about its own device, if
 //! the person turned that on. It is kept in memory for as long as that device is connected,
-//! and never stored or logged.
+//! and never logged. Only the name is ever stored, for people who joined in the stats of a
+//! group, as `stats.rs` says.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -32,7 +33,7 @@ enum FromApp {
 /// What someone is playing. Only the name is certain, because the rest comes from the game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Activity {
-    name: String,
+    pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     details: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

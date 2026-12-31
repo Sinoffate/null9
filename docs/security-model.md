@@ -27,7 +27,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
-| Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| Which game someone plays, if they turned that on | Encrypted in transit, never logged. Stored only if they also joined in the [stats of a group](#stats-of-a-group) | Yes, while they play |
+| [Stats of a group](#stats-of-a-group), for people who joined in | Encrypted in transit, stored on your server for up to a year after the month. Only those who joined in see them, and the hours of others only rounded | Yes |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
@@ -440,7 +441,45 @@ A game that they add by hand counts as picked.
   who the person is.
 - This text is cleaned like a display name, and shown as plain text. A changed app can claim any
   game, as it can any display name, so it proves nothing about anyone.
-- The server keeps it in memory for as long as that device is connected.
+- The server keeps it in memory for as long as that device is connected. If the person joined in the
+  [stats of a group](#stats-of-a-group), it also counts the game there.
+
+## Stats of a group
+
+People can join in the stats of a server: hours together in calls, the games played most and the longest
+calls. Nothing is counted or stored about anyone who did not. The app part is not built yet
+([#715](https://github.com/Sinoffate/null9/issues/715)), so for now nobody can join in.
+
+- **What counts:** the time while at least two people who joined in are in the same call, from then on. The
+  channel for people who are away does not count, nor does a game that the person does not
+  [show](#which-game-someone-plays).
+- **What the server stores:**
+  - Who joined in, without when.
+  - For each of them, one number of seconds for each month.
+  - For each game and month, one total of everyone together, and how many people played it. Never a row
+    for each person with hours, also not without a name.
+  - Who played which game this month, without hours, only to count them. The server never sends it to
+    anyone, and deletes it when the month is over.
+  - The ten longest calls of each voice channel, with the month and those of the people in it who joined in.
+  - No time of day or date other than the month.
+- **Ten calls for each channel, not for the server,** because with one list, a missing entry would tell
+  people about a call in a channel that is closed to them.
+- **Hours of others** go out only if at least three people were counted in that month, and those of a
+  game only if at least three of them played it. The server rounds them to tens, and also sorts games by the rounded
+  number. Fewer than three gets the same answer as nobody.
+- **Someone who leaves and joins in again** is not counted as another player. The number of players is the most
+  that the list held at once.
+- **Leaving** deletes at once the person's own totals, their name on the calls, and what they played this
+  month. A call with fewer than two names left goes too. Leaving the server or deleting the
+  account does the same. The totals of games stay, because nobody can tell whose they were.
+- **What others can still work out:** the hours of a month are the sum of those who are in the stats
+  now. When someone leaves, that rounded sum gets smaller, also for past months. Someone who looked before
+  and after can guess roughly how much that person had.
+- **After a year,** the server deletes the totals of a month and its calls. A game that fewer than three
+  people played goes when its month is over, because nobody can get to see it.
+- **Nobody is told who joined in,** not the owner either: it is not in the log and makes no event. Only the others who
+  joined in can see it, from the names on calls. Whoever runs the machine can read
+  all of it in the database.
 
 ## Settings for each game
 

@@ -384,7 +384,7 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
-- Their answers to [events](#events) go with the memberships.
+- Their answers to [events](#events) and their part in the [stats](#stats) go with the memberships.
 - The server then erases messages, files, reactions, the titles of [tasks](#tasks) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
@@ -687,6 +687,52 @@ server.
 - **Leaving the server** deletes the person's badges. Deleting a badge takes it from everyone, and
   `server_updated` announces that.
 - An older server answers `404` to all of this, so an app then leaves badges out.
+
+### Stats
+
+Hours together in calls, the games played most and the longest calls, for members who joined in.
+[The security model](security-model.md#stats-of-a-group) says what is stored.
+
+| Request | Body | Permission |
+| --- | --- | --- |
+| `GET /servers/{server}/stats?month=2026-12` | | |
+| `PUT /servers/{server}/stats/me` | `terms` | |
+| `DELETE /servers/{server}/stats/me` | | |
+
+```json
+{
+  "joined": true,
+  "month": "2026-12",
+  "months": ["2026-12", "2026-11"],
+  "own_minutes": 1210,
+  "hours": 120,
+  "games": [{ "name": "Hollow Hills", "hours": 60 }],
+  "calls": [{ "channel_id": "<channel id>", "month": "2026-11", "minutes": 312, "people": ["<user id>", "<user id>"] }]
+}
+```
+
+- **Someone who has not joined in** gets only `"joined": false`, whoever they are.
+- **Joining in** takes `terms`, the number of the text that the app showed about what is counted. It is 1
+  now. Any other number answers `409`. When more is counted one day, the number goes up, so that an older app can't agree to what it did not
+  show. The text has to say that the totals of games stay after leaving, that the server keeps
+  the ten longest calls of each voice channel, and that whoever runs the server could look at all of it.
+- **Leaving** deletes the person's own totals and their name on the calls at once. A new start counts from zero.
+- **`month`** can be left out for the current one. Months begin by UTC. `months` has those with a number for
+  the caller, and always the current one, the newest first. They go back a year at most.
+- **`own_minutes`** is only for the caller.
+- **`hours`** is the sum of everyone's hours, rounded to tens. 0 stands for under 10. It is `null` if fewer than three people were
+  counted. Show the same for `null` whatever the reason, because the server doesn't tell it.
+- **`games`** has up to 5, with the most hours first and then by name. Their hours are the sum of all who played, rounded in the same way. A
+  game that fewer than three people played is left out. The names are untrusted, as in
+  [what someone plays](#what-someone-plays).
+- **`calls`** has the 10 longest of all months that the caller may see, the longest first. `people` are
+  those who joined in, at least two. A call goes on through a break of up to 2 minutes. If the server starts again,
+  a new one begins.
+- **What counts** is time with at least two people who joined in in one voice channel, but not in the [away
+  channel](#away-channel). The server looks every 10 seconds. A game counts for as long as the person shows it. A server counts up to 500
+  different games in a month.
+- **Nothing announces a change,** so load the page when it opens.
+- An older server answers `404` to all of this.
 
 ### Requests for films and series
 
@@ -2234,7 +2280,8 @@ If the person turned this on, their app says over the same connection which game
   breaks them, the server shows nothing for that device. A `party` that makes no sense is left out.
 - Everyone who shares a server with the person gets it in `presence`, for as long as this device is
   connected. If several devices say something, the newest counts.
-- The server keeps this in memory only. It is never stored or logged.
+- The server keeps this in memory, and never logs it. It stores the name only for people who joined in the
+  [stats](#stats).
 - Any app can claim any game. Show it as plain text, and never where people check who someone is.
 
 ### Using no device

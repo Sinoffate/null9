@@ -258,7 +258,8 @@ Now on Plex gets its issue once the Plex sign-in of [#529](https://github.com/Si
 - **Off for everyone until they join in.** The app shows first what is counted. Only time with at
   least two people who joined in counts, and only from then on.
 - **What the server keeps:** a total for each game and month, with how many people played it. A total for
-  each person and month. The ten longest calls with their channel and the names of those who joined in. No
+  each person and month. The ten longest calls of each voice channel with the names of those who joined in. With
+  one list for the server, a missing call would tell people about a channel that is closed to them. No
   times of day.
 - **To count the players of a game,** the server has to remember who played it, without their hours.
   It deletes that at the end of the month, or as soon as the person leaves the stats, and keeps only the

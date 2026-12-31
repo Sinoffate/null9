@@ -85,6 +85,7 @@ mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
+mod stats;
 mod statuses;
 mod stream_follows;
 mod streams;
@@ -229,6 +230,7 @@ pub async fn serve(
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
         tokio::spawn(direct::watch(app.clone())),
+        tokio::spawn(stats::watch(app.clone())),
         tokio::spawn(statuses::watch(app.clone())),
         tokio::spawn(planned::watch(app.clone())),
         tokio::spawn(table::watch(app.clone())),
@@ -445,6 +447,8 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/stats", get(stats::show))
+        .route("/servers/{server}/stats/me", put(stats::join).delete(stats::leave))
         .route("/servers/{server}/streams", get(streams::list))
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))

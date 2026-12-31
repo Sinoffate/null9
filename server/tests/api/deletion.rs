@@ -18,6 +18,7 @@ use crate::{
     profiles::picture,
     security_keys::add_with_code,
     sound_packs,
+    stats::{self, this_month},
     themes::{share, theme},
     two_factor::turn_on,
 };
@@ -93,6 +94,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sound_packs.file", "goes with the row"),
     ("sound_packs.name", "goes with the row"),
     ("sound_packs.shared_by", "goes with the row"),
+    ("stats_people.user_id", "goes with the row, and with it their time and their name on calls"),
     ("statuses.user_id", "goes with the row"),
     ("statuses.words", "goes with the row"),
     ("stream_follows.followed_id", "goes with the row"),
@@ -198,6 +200,12 @@ const OTHERS: &str = "
     slow_mode_writes: channel_id at
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
+    stats_call_people: call_id person_id
+    stats_calls: id channel_id month seconds
+    stats_games: server_id month name seconds players
+    stats_own: person_id month seconds
+    stats_people: id server_id
+    stats_players: server_id month name person_id
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
@@ -410,6 +418,14 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let cat = server.join(ann, id, "cat").await;
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
 
+    for person in [ann, zan] {
+        stats::join_in(person, id).await;
+        stats::add_own(&server.db, person, this_month(), 60).await;
+    }
+    stats::add_game(&server.db, id, this_month(), "Trains", 120, &[ann, zan]).await;
+    let call = ann.voice_channel(id).await;
+    stats::add_call(&server.db, &call, 60, &[ann, zan]).await;
+
     // One tournament of their own, and one of someone else that they play in.
     for (maker, title) in [(zan, "Zanzibar's cup"), (ann, "Cup")] {
         let team = if maker.id == zan.id { "Zanzibar's team" } else { "Team" };
@@ -475,6 +491,18 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     .unwrap();
     assert_eq!(left, [(2, 0)]);
     wait_until_empty(&server.files).await;
+
+    // Ann's time stays, and the total of the game. A call with one name left is gone.
+    for (table, left) in [
+        ("stats_people", 1),
+        ("stats_own", 1),
+        ("stats_games", 1),
+        ("stats_players", 1),
+        ("stats_calls", 0),
+        ("stats_call_people", 0),
+    ] {
+        assert_eq!(stats::count(&db, table).await, left, "{table}");
+    }
 
     // Theirs is gone, and the one that they called off stays that way.
     let events = ann.get(&format!("/servers/{id}/events")).await.ok(200);

@@ -50,6 +50,7 @@ mod slow_mode;
 mod sound;
 mod sound_packs;
 mod spacers;
+mod stats;
 mod statuses;
 mod stream_follows;
 mod streams;

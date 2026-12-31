@@ -38,6 +38,8 @@ before opening a server to the public.
 | Events they planned, and to which events they said yes. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
+| If they joined in the [stats of a group](security-model.md#stats-of-a-group): that they did, their hours in calls for each month, and their name on the longest calls. Only they see their own hours. Others who joined in and can see the channel see the names on a call | They leave the stats or the server, or their account is deleted. Otherwise a year after the month |
+| Which games they played this month, if they joined in the stats and also show their games. It has no hours, and nobody in the app sees it | The month ends, they leave the stats or the server, or their account is deleted. Only a total for each game, of everyone together, stays for a year |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
@@ -81,7 +83,9 @@ deleted after up to 4 weeks, unless the host chose another time. People's own de
   The app says so where it shows people their own numbers. The server holds them in memory
   during the call, and never stores or logs them.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
-  starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
+  starts turned off, each game has to be picked, and the server keeps nothing of it unless the
+  person also joined in the [stats of a group](security-model.md#stats-of-a-group). Those start turned off too,
+  for each person and server. So does
   [being shown as away](security-model.md#a-status) when someone uses none of their devices.
 - **Direct messages** let people choose who may write to them and block someone, from the first
   version. At the start, others have to ask, and only people who share a server can. Someone can

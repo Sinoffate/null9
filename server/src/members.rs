@@ -16,6 +16,7 @@ use crate::{
     overrides,
     permissions::Permissions,
     role_limits::Limit,
+    stats,
     statuses::Status,
     tasks, text,
 };
@@ -323,6 +324,7 @@ pub async fn remove_member(
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
+    stats::forget_person(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(Some(Had { joined_at, roles, invites: invites.rows_affected() }))
 }
