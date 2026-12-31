@@ -164,7 +164,12 @@ fn it_works_in_a_folder_of_the_person() {
     let copy = folder.join(Path::new(PROGRAM).file_name().unwrap());
     std::fs::copy(PROGRAM, &copy).unwrap();
     let words = send(&copy, &request(&picture("light"), "en"));
-    std::fs::remove_dir_all(&folder).unwrap();
+    // The virus protection of Windows can still be looking at the copy.
+    let mut tries = 0;
+    while std::fs::remove_dir_all(&folder).is_err() && tries < 50 {
+        tries += 1;
+        thread::sleep(Duration::from_millis(100));
+    }
     assert!(words.unwrap().contains("healing"));
 }
 

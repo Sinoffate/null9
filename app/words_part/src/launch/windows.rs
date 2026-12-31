@@ -30,7 +30,7 @@ use windows_sys::Win32::{
             JOB_OBJECT_UILIMIT_READCLIPBOARD, JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS,
             JOB_OBJECT_UILIMIT_WRITECLIPBOARD, JOBOBJECT_BASIC_UI_RESTRICTIONS,
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
-            JobObjectExtendedLimitInformation, SetInformationJobObject,
+            JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
         },
         Pipes::CreatePipe,
         SystemInformation::GetSystemDirectoryW,
@@ -43,7 +43,7 @@ use windows_sys::Win32::{
             PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
             PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION,
             STARTF_FORCEOFFFEEDBACK, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-            UpdateProcThreadAttribute,
+            UpdateProcThreadAttribute, WaitForSingleObject,
         },
         WindowsProgramming::{
             PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
@@ -65,15 +65,30 @@ const NAME: &str = "Null9.Words";
 const PROTECTIONS: u64 =
     1 << 24 | 1 << 28 | 1 << 32 | 1 << 36 | 1 << 48 | 1 << 52 | 1 << 56 | 1 << 60;
 
+/// How long Windows gets to end it, in milliseconds.
+const LONGEST_END: u32 = 500;
+
 /// A running program. Windows ends it when this goes out of scope, and when we end.
 pub struct Started {
-    _job: OwnedHandle,
+    job: OwnedHandle,
+    process: OwnedHandle,
     pipes: Option<(File, File)>,
 }
 
 impl Started {
     pub fn take_pipes(&mut self) -> Option<(File, File)> {
         self.pipes.take()
+    }
+}
+
+impl Drop for Started {
+    /// Waits for its end, so that nothing of it is left when we end.
+    fn drop(&mut self) {
+        // SAFETY: both handles are open.
+        unsafe {
+            TerminateJobObject(self.job.as_raw_handle(), 0);
+            WaitForSingleObject(self.process.as_raw_handle(), LONGEST_END);
+        }
     }
 }
 
@@ -143,14 +158,14 @@ pub fn start(program: &Path, arguments: &[&str]) -> io::Result<Started> {
             &mut process,
         )
     })?;
-    // SAFETY: both are new and ours. The job is enough to end the program.
-    unsafe {
+    // SAFETY: both are new and ours.
+    let process = unsafe {
         drop(OwnedHandle::from_raw_handle(process.hThread));
-        drop(OwnedHandle::from_raw_handle(process.hProcess));
-    }
+        OwnedHandle::from_raw_handle(process.hProcess)
+    };
     // If this fails, the program ends with the job, and nothing has run.
     container.delete_profile()?;
-    Ok(Started { _job: job, pipes: Some((to_program.into(), from_program.into())) })
+    Ok(Started { job, process, pipes: Some((to_program.into(), from_program.into())) })
 }
 
 fn must(worked: BOOL) -> io::Result<()> {

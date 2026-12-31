@@ -244,6 +244,18 @@ jobs:
           fi
           python3 -I prepare_kit.py
           cargo build --release --locked
+      # The build puts it next to the app, too.
+      - name: Build the words part
+        if: matrix.name != 'Android'
+        working-directory: app/words_part
+        run: cargo build --release --locked
+      - name: Test reading a picture with it
+        if: matrix.name != 'Android'
+        working-directory: app
+        run: |
+          ending=
+          [ "$RUNNER_OS" != Windows ] || ending=.exe
+          NULL9_WORDS_PART=$PWD/words_part/target/release/null9-words$ending flutter test test/picture_words
       - name: Add the licence notice of Opus
         run: scripts/opus_notice.sh
       # The checks above ran on the version as it is on main.
@@ -289,6 +301,7 @@ jobs:
         run: |
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
+          test -x app/build/linux/x64/release/bundle/null9-words
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -303,7 +316,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
