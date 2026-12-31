@@ -47,6 +47,10 @@ python3 -I release/test_release.py <folder with the files>
 # After a change in tests/gamepad/. Needs no gamepad. The whole trial is in its README.
 (cd tests/gamepad && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
   && cargo test --locked && cargo deny check)
+# After a change in tests/never_show/. The whole trial needs Windows.
+(cd tests/never_show && cargo fmt --check \
+  && cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings \
+  && cargo test --locked && cargo deny check)
 # After a change in tests/voices/. Set up first, as its README says.
 (cd tests/voices && .venv/bin/python -m unittest)
 # After a change in tests/speed/.
