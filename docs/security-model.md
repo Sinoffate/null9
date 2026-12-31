@@ -561,6 +561,8 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Signing in with your own login service](own-login.md), and losing the way in when removed there
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
+- [Moving a server](move-server.md) to another machine, in a file that only that machine can open
+- [Looking around in a copy](look-around.md) before an update, which only the real server can reach
 
 ## What we do not promise
 
