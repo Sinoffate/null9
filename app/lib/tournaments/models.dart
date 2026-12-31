@@ -7,7 +7,10 @@ const mostEntrants = 32;
 const fewestEntrants = 2;
 const mostInTeam = 20;
 const mostScore = 1000000;
-const longestName = 100;
+const longestTitle = 100;
+
+/// Of a team, or a guest.
+const longestName = 40;
 
 enum TournamentKind {
   /// A bracket. Whoever loses a match is out.

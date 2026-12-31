@@ -134,6 +134,10 @@ class _TableViewState extends State<TableView> {
     final palette = context.palette;
     final words = widget.words;
     final small = TextStyle(fontSize: 14, color: palette.muted);
+    final scaler = MediaQuery.textScalerOf(context);
+    final numberWidth = scaler.scale(widget.isNarrow ? 48 : 58);
+    // The numbers would leave no room for the name beside them.
+    final isStacked = widget.isNarrow && scaler.scale(10) > 13;
     Widget number(int count, {required bool isOwn}) => Text(
       '$count',
       textAlign: TextAlign.end,
@@ -150,16 +154,23 @@ class _TableViewState extends State<TableView> {
       constraints: const BoxConstraints(minHeight: 42),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       color: colour,
-      child: Row(
-        children: [
-          Expanded(child: first),
-          for (final one in numbers)
-            SizedBox(
-              width: MediaQuery.textScalerOf(context).scale(58),
-              child: one,
+      child: isStacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                first,
+                Row(
+                  children: [for (final one in numbers) Expanded(child: one)],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: first),
+                for (final one in numbers)
+                  SizedBox(width: numberWidth, child: one),
+              ],
             ),
-        ],
-      ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -197,11 +208,13 @@ class _TableViewState extends State<TableView> {
                         style: TextStyle(fontSize: 15, color: palette.muted),
                       ),
                     ),
-                    EntrantPicture(
-                      _of.entrants[standing.entrant],
-                      name: words.name(standing.entrant),
-                      size: 24,
-                    ),
+                    // On a phone the name needs that room.
+                    if (!widget.isNarrow)
+                      EntrantPicture(
+                        _of.entrants[standing.entrant],
+                        name: words.name(standing.entrant),
+                        size: 24,
+                      ),
                     Expanded(
                       child: Text(
                         name,

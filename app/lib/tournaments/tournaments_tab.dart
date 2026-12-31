@@ -292,7 +292,7 @@ class _TournamentPage extends StatelessWidget {
     if (tournament != null) {
       body = LayoutBuilder(
         builder: (context, room) =>
-            _body(context, tournament, isNarrow: room.maxWidth < _narrow),
+            _body(context, tournament, room: room.biggest),
       );
     } else if (whole.isGone(id)) {
       body = Padding(
@@ -449,8 +449,9 @@ class _TournamentPage extends StatelessWidget {
   Widget _body(
     BuildContext context,
     Tournament tournament, {
-    required bool isNarrow,
+    required Size room,
   }) {
+    final isNarrow = room.width < _narrow;
     final words = session.wordsFor(tournament);
     void open(TournamentMatch match) =>
         unawaited(showMatch(context, session, id, match.number));
@@ -460,11 +461,17 @@ class _TournamentPage extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: context.palette.inset),
-          child: _Now(
-            words: words,
-            rights: TournamentRights(session, tournament),
-            isNarrow: isNarrow,
-            onOpen: open,
+          // With large text it must leave room for the tournament.
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: room.height * 0.4),
+            child: SingleChildScrollView(
+              child: _Now(
+                words: words,
+                rights: TournamentRights(session, tournament),
+                isNarrow: isNarrow,
+                onOpen: open,
+              ),
+            ),
           ),
         ),
         Expanded(

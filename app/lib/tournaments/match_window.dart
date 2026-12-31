@@ -40,6 +40,9 @@ class _MatchWindowState extends State<_MatchWindow> {
 
   Session get _session => widget.session;
 
+  /// The person can look at another server while a result is on its way.
+  late final String _serverId;
+
   /// Stays while the window closes, also if the tournament is gone.
   late Tournament _of;
 
@@ -56,6 +59,7 @@ class _MatchWindowState extends State<_MatchWindow> {
   @override
   void initState() {
     super.initState();
+    _serverId = _session.serverId!;
     _of = _session.tournaments.whole[widget.tournamentId]!;
     _session.tournaments.whole.show(widget.tournamentId);
     _session.tournaments.addListener(_onNews);
@@ -90,11 +94,13 @@ class _MatchWindowState extends State<_MatchWindow> {
     setState(() => _of = now);
     // This window's own change closes it.
     if (_isBusy || _match.version == before.version) return;
-    setState(() {
-      _hasChanged = true;
-      _problem = null;
-      _fill();
-    });
+    setState(_showChange);
+  }
+
+  void _showChange() {
+    _hasChanged = true;
+    _problem = null;
+    _fill();
   }
 
   void _close() {
@@ -131,9 +137,10 @@ class _MatchWindowState extends State<_MatchWindow> {
       _problem = null;
     });
     final tournaments = _session.tournaments;
+    final match = _match;
     try {
       await tournaments.change(
-        (api) => api.setResult(widget.tournamentId, _match, result),
+        (api) => api.setResult(widget.tournamentId, match, result),
       );
       if (mounted) _close();
       return;
@@ -141,11 +148,16 @@ class _MatchWindowState extends State<_MatchWindow> {
       if (!mounted) return;
       setState(() {
         _isBusy = false;
-        _problem = error.message;
+        // The news about it can be faster than the refusal.
+        if (_match.version != match.version) {
+          _showChange();
+        } else {
+          _problem = error.message;
+        }
       });
       // Someone was faster. What they entered shows as soon as it is here.
       if (error.problem == ApiProblem.conflict) {
-        tournaments.changed(_session.serverId!, widget.tournamentId);
+        tournaments.changed(_serverId, widget.tournamentId);
       }
     }
   }

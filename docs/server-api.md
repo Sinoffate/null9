@@ -1210,8 +1210,9 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - **Whoever made it runs it,** and so does anyone with `manage_messages` in the channel.
 - `kind` is `knockout`, where the loser is out, or `everyone`, where everyone plays everyone.
 - **Entrants** each have a `name`, `user_ids`, or both. One person needs no name, and is shown with
-  their own. Teams have up to 20 people. A name without people is a guest without an account.
-  Everyone has to be able to see the channel, and can be in it only once.
+  their own. A name has up to 40 characters. Teams have up to 20 people. A name without people is
+  a guest without an account. Everyone has to be able to see the channel, and can be in it only
+  once.
 - **The order of `entrants`** counts in a knockout. If their number is not 2, 4, 8, 16 or 32, the
   first ones skip the first round. The first two can only meet in the final. An app that wants a
   draw by chance shuffles them first.

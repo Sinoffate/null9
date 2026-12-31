@@ -405,6 +405,7 @@ class AppNotifications {
     _store.use(null);
     _opened.close();
     _openedEvents.close();
+    _openedMatches.close();
     _openedChats.close();
   }
 }

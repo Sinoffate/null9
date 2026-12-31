@@ -404,7 +404,7 @@ fn names(entrants: &[NewEntrant]) -> Result<Vec<Option<String>>> {
     let name = |entrant: &NewEntrant| {
         text::at_most("The number of people in a team", entrant.user_ids.len(), MOST_IN_A_TEAM)?;
         match &entrant.name {
-            Some(name) => text::name("The name", name, 40).map(Some),
+            Some(name) => text::name("The name of a team or guest", name, 40).map(Some),
             None if entrant.user_ids.len() == 1 => Ok(None),
             None => invalid("Give every team and every guest a name."),
         }

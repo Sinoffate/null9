@@ -56,7 +56,9 @@ class _PlanWindowState extends State<_PlanWindow> {
   Session get _session => widget.session;
 
   final _title = TextEditingController();
-  late final String _serverId = _session.serverId!;
+
+  /// The person can look at another server before it is there.
+  late final String _serverId;
   late Channel _channel =
       _session.channelsForTournaments
           .where((channel) => channel.id == _session.channel?.id)
@@ -75,6 +77,7 @@ class _PlanWindowState extends State<_PlanWindow> {
   @override
   void initState() {
     super.initState();
+    _serverId = _session.serverId!;
     _session.channelPeople.show(_channel.id);
   }
 
@@ -237,7 +240,11 @@ class _PlanWindowState extends State<_PlanWindow> {
     tournaments
       ..changed(_serverId, made.id)
       ..open(_serverId, made.id);
-    if (mounted) Navigator.pop(context, true);
+    if (!mounted) return;
+    // Another window can be on top of this one.
+    if (ModalRoute.of(context) case final route? when route.isActive) {
+      Navigator.of(context).removeRoute(route, true);
+    }
   }
 
   /// Tells the channel. The tournament is there without it too.
@@ -261,7 +268,7 @@ class _PlanWindowState extends State<_PlanWindow> {
     builder: (context, _) {
       final isNarrow = MediaQuery.sizeOf(context).width < 860;
       final showsList = !isNarrow || _isAtList;
-      return AlertDialog(
+      final window = AlertDialog(
         title: const Text('Plan a tournament'),
         content: SizedBox(
           width: isNarrow ? 420 : 780,
@@ -291,7 +298,7 @@ class _PlanWindowState extends State<_PlanWindow> {
             )
           else
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: _isBusy ? null : () => Navigator.pop(context, false),
               child: const Text('Cancel'),
             ),
           if (showsList)
@@ -309,6 +316,14 @@ class _PlanWindowState extends State<_PlanWindow> {
             ),
         ],
       );
+      // What is on its way to the server can't change any more.
+      return PopScope(
+        canPop: !_isBusy,
+        child: IgnorePointer(
+          ignoring: _isBusy,
+          child: ExcludeFocus(excluding: _isBusy, child: window),
+        ),
+      );
     },
   );
 
@@ -321,7 +336,7 @@ class _PlanWindowState extends State<_PlanWindow> {
         child: TextField(
           controller: _title,
           autofocus: true,
-          inputFormatters: [LengthLimitingTextInputFormatter(longestName)],
+          inputFormatters: [LengthLimitingTextInputFormatter(longestTitle)],
           onChanged: (_) => _change(() {}),
           decoration: const InputDecoration(
             labelText: 'Name',

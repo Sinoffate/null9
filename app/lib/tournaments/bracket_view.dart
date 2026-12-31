@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/semantics.dart';
@@ -193,7 +192,7 @@ class _SkipCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
         border: Border.all(color: palette.line),
         borderRadius: palette.corners,
@@ -331,8 +330,8 @@ class _RoundsViewState extends State<RoundsView> {
                 const SizedBox(height: 10),
                 if (round == 0)
                   for (final skip in _of.skips) ...[
-                    SizedBox(
-                      height: max(48, MatchCard.sideHeight(context)),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
                       child: _SkipCard(
                         entrant: _of.entrants[skip.entrant],
                         name: words.name(skip.entrant),
