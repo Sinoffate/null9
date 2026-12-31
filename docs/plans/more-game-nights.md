@@ -288,8 +288,11 @@ found on 30 December 2026:
 | Linux | Built into the system, as `uinput`. Opening it to normal programs also lets them type and click. So the system opens it and hands it to the small program, which then locks itself in. A [flaw with made-up devices](https://korben.info/en/libinput-fake-gamepad-root-access-flaw-fix.html) was fixed in 2026. The hosting guide asks for a system with that fix. No single version number fits, because each system repairs its own |
 
 - **A [trial on Linux](https://github.com/Sinoffate/null9/pull/682) worked:** games see an ordinary gamepad, and
-  a press takes less than 1 ms on the computer. Not tried yet is whether the app can know which window
-  is in front under Wayland. Without that, the feature can't be built for it.
+  a press takes less than 1 ms on the computer.
+- **The app can know which window is in front,** as a [second trial](../../tests/front-window/README.md)
+  found: on KDE for every game, and on GNOME for games that go through X11, which most do. Under Wayland,
+  GNOME doesn't tell when one of its own menus is open over the game. `security-engineer` has
+  to decide whether that is good enough. On other desktops it stays paused.
 - **Works today:** Steam's own
   [Remote Play Together](https://store.steampowered.com/remoteplay) does this for local multiplayer
   games from Steam, for free.
