@@ -32,6 +32,7 @@ class Notifier {
     this._openDirect,
     required this._textOf,
     this._openHealth,
+    this._openCopy,
     this._isHeldBack = _never,
     this._now = DateTime.now,
   });
@@ -47,6 +48,9 @@ class Notifier {
 
   /// For a warning about the machine.
   final void Function()? _openHealth;
+
+  /// For a copy of a channel that ended.
+  final void Function()? _openCopy;
 
   /// Opens the private conversation with this id.
   final void Function(String chatId)? _openDirect;
@@ -333,6 +337,21 @@ class Notifier {
     );
   }
 
+  static const _copyId = -20;
+
+  /// Says how saving a copy of a channel ended, while its window was closed.
+  Future<void> copyEnded(String title, String channel) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _copyId,
+        title: title,
+        body: _settings.value.hideText
+            ? 'Open Null9 to see it.'
+            : noticeText(channel),
+      ),
+    ),
+  );
+
   Future<void> clearWarning(HealthPart about) =>
       _inOrder(() => _system.clear(_healthId(about)));
 
@@ -374,6 +393,7 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (id == _copyId) return _openCopy?.call();
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();
     }

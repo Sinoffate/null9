@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/channel_copy/copy_places.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -206,6 +207,9 @@ class OpenApp {
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
 
+  /// Where copies of channels go. Null as on a phone, unless a test sets it.
+  CopyPlaces? copyPlaces;
+
   /// How often the sound that announces a recording played.
   int recordingSounds = 0;
 
@@ -263,6 +267,7 @@ class OpenApp {
       connectLive: (_, _) => live.connect(),
       settings: settings,
       recordingFiles: recordingFiles,
+      copyPlaces: copyPlaces,
       playRecordingSound: () async {
         recordingSounds++;
         return await recordingSound?.call() ?? true;

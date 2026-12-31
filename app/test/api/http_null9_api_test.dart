@@ -366,6 +366,35 @@ void main() {
     expect((pin.message.id, pin.by, pin.byName), ('m1', 'u2', 'Ben'));
   });
 
+  test('asks how much a copy of a channel is, and tells the channel', () async {
+    answer = (request, _) => reply(request, 200, {
+      'messages': 12, 'pictures': 2, 'others': 1, 'bytes': 300, //
+      'left_out': 1, 'left_out_bytes': 5000, 'first_seq': 4, 'last_seq': 90,
+    });
+    final size = await api.copySize(
+      'c1',
+      since: DateTime.utc(2026, 1, 2),
+      largest: 1000,
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      (
+        'GET',
+        '/api/v1/channels/c1/copy?since=2026-01-02T00%3A00%3A00.000Z&largest=1000',
+      ),
+    );
+    expect((size.messages, size.leftOut, size.lastSeq), (12, 1, 90));
+    expect(CopySize.fromJson(size.toJson()).leftOutBytes, 5000);
+
+    answer = (request, _) =>
+        reply(request, 201, {..._message, 'saved_copy': true});
+    expect((await api.announceCopy('c1', nonce: 'n')).isSavedCopy, isTrue);
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/copy'),
+    );
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',

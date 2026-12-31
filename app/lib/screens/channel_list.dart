@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../channel_copy/save_copy_dialog.dart';
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -461,7 +462,8 @@ class _ChannelListState extends State<ChannelList> {
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
         else ...[
-          if (session.mayEdit(channel))
+          if (session.mayEdit(channel) ||
+              copiesFor(context, session, channel) != null)
             MenuAction(
               Icons.settings_outlined,
               'Settings',

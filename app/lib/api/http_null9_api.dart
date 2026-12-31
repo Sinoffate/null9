@@ -774,18 +774,23 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before, int? after}) =>
-      readAnswer(
-        _ask(
-          'GET',
-          '/messages/$rootId/replies',
-          query: {
-            if (before != null) 'before': '$before',
-            if (after != null) 'after': '$after',
-          },
-        ),
-        MessagePage.fromJson,
-      );
+  Future<MessagePage> replies(
+    String rootId, {
+    int? before,
+    int? after,
+    int? limit,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/messages/$rootId/replies',
+      query: {
+        if (before != null) 'before': '$before',
+        if (after != null) 'after': '$after',
+        if (limit != null) 'limit': '$limit',
+      },
+    ),
+    MessagePage.fromJson,
+  );
 
   @override
   Future<MessagePage> search(String serverId, String query, {int? before}) =>
@@ -909,6 +914,32 @@ class HttpNull9Api implements Null9Api {
     _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
     Message.fromJson,
   );
+
+  @override
+  Future<CopySize> copySize(
+    String channelId, {
+    DateTime? since,
+    DateTime? until,
+    int? largest,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/channels/$channelId/copy',
+      query: {
+        'since': ?since?.toUtc().toIso8601String(),
+        'until': ?until?.toUtc().toIso8601String(),
+        if (largest != null) 'largest': '$largest',
+      },
+    ),
+    CopySize.fromJson,
+  );
+
+  @override
+  Future<Message> announceCopy(String channelId, {required String nonce}) =>
+      readAnswer(
+        _ask('POST', '/channels/$channelId/copy', body: {'nonce': nonce}),
+        Message.fromJson,
+      );
 
   @override
   Future<void> markRead(String channelId, int seq) =>

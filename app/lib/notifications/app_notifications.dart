@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/server_address.dart';
+import '../channel_copy/channel_copies.dart';
+import '../channel_copy/save_copy_dialog.dart' show copyInWords;
 import '../direct/direct_messages.dart';
 import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
@@ -45,6 +47,9 @@ class AppNotifications {
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
         open: (arrival) => _opened.add(arrival.message),
         openHealth: () => _healthOpened.add(null),
+        openCopy: () {
+          if (_copyShown case final channelId?) _copiesOpened.add(channelId);
+        },
         openDirect: _onDirectOpened,
         textOf: (arrival) => readMentions(
           arrival.message.body,
@@ -121,6 +126,10 @@ class AppNotifications {
 
   final _opened = _Clicks<Message>();
   final _healthOpened = _Clicks<void>();
+  final _copiesOpened = _Clicks<String>();
+
+  /// The channel whose copy the last notice was about.
+  String? _copyShown;
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;
@@ -161,6 +170,18 @@ class AppNotifications {
   /// Private conversations whose notification was clicked.
   Stream<DirectChat> get openedChats => _openedChats.stream;
 
+  /// Channels whose copy ended, from the notifications about that.
+  Stream<String> get copiesOpened => _copiesOpened.stream;
+
+  /// Says how a copy of a channel ended, if nobody saw that.
+  Future<void> copyEnded(ChannelCopy copy) async {
+    if (_store.settings.value.doNotDisturb || _app.streamerMode.holdsBack) {
+      return;
+    }
+    _copyShown = copy.channelId;
+    await _notifier?.copyEnded(copyInWords(copy), copy.channelName);
+  }
+
   void _onApp() {
     final session = _app.session;
     if (!_app.isStarting) phone?.use(session);
@@ -179,6 +200,8 @@ class AppNotifications {
     _waiting.clear();
     _opened.forget();
     _healthOpened.forget();
+    _copiesOpened.forget();
+    _copyShown = null;
     _openedChats.forget();
     if (_session != null) unawaited(_notifier?.clearAll());
     _session = session;
@@ -385,6 +408,7 @@ class AppNotifications {
     _store.use(null);
     _opened.close();
     _healthOpened.close();
+    _copiesOpened.close();
     _openedChats.close();
   }
 }

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../channel_copy/channel_copies.dart';
+import '../channel_copy/save_copy_dialog.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
@@ -20,16 +22,24 @@ Future<void> showChannelSettings(
   Session session,
   Channel channel, {
   required void Function(ServerPlace place) open,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) =>
-      _ChannelSettings(session: session, channel: channel, open: open),
-);
+}) {
+  final copies = copiesFor(context, session, channel);
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _ChannelSettings(
+      session: session,
+      channel: channel,
+      copies: copies,
+      open: open,
+    ),
+  );
+}
 
 class _ChannelSettings extends StatefulWidget {
   const _ChannelSettings({
     required this.session,
     required this.channel,
+    required this.copies,
     required this.open,
   });
 
@@ -37,6 +47,9 @@ class _ChannelSettings extends StatefulWidget {
 
   /// As it was when the window opened.
   final Channel channel;
+
+  /// Null for someone who may not save copies.
+  final ChannelCopies? copies;
   final void Function(ServerPlace place) open;
 
   @override
@@ -144,7 +157,8 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       return ActionDialog(
         session: session,
         title: 'Settings for ${widget.channel.name}',
-        action: 'Save',
+        action: session.mayEdit(channel) ? 'Save' : null,
+        cancel: session.mayEdit(channel) ? 'Cancel' : 'Close',
         onAction: change == null ? null : () => _save(change),
         children: [
           if (channel.may('manage_channels')) ...[
@@ -186,6 +200,8 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
             ),
           if (session.manageablePlaces.contains(Place.channel(channel.id)))
             _permissions(channel, isChanged: change != null),
+          if (widget.copies case final copies?)
+            SaveCopyRow(session: session, copies: copies, channel: channel),
         ],
       );
     },

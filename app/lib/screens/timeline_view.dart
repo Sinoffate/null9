@@ -117,6 +117,7 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      _session.triesLater,
     );
   }
 
@@ -358,13 +359,15 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
       ),
-      onEdit: isMine ? () => _edit(message) : null,
+      onEdit: isMine && !message.isSavedCopy ? () => _edit(message) : null,
       onPin: PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
             )
           : null,
-      onDelete: isMine || widget.channel.may('manage_messages')
+      onDelete:
+          !message.isSavedCopy &&
+              (isMine || widget.channel.may('manage_messages'))
           ? () => _delete(message)
           : null,
     );
@@ -460,6 +463,12 @@ class _TimelineViewState extends State<TimelineView>
             if (startsDay) DayLine(message.createdAt),
             if (message.id == target?.id)
               FoundMessage(child: _tile(message, isInThread: _isThread))
+            else if (_session.triesLater &&
+                message.isSavedCopy &&
+                !message.isDeleted &&
+                message.replyCount == 0 &&
+                message.reactions.isEmpty)
+              SavedCopyLine(message)
             else
               _tile(
                 message,
@@ -664,7 +673,9 @@ Set<Object> _followers(
   for (final message in sent) {
     // Every deleted account has the same id, and a marked message stands alone.
     final isAlone =
-        message.authorId == deletedAccountId || message.id == target?.id;
+        message.authorId == deletedAccountId ||
+        message.isSavedCopy ||
+        message.id == target?.id;
     if (isAlone) head = null;
     add(message, message.authorId, message.createdAt);
     if (isAlone || message.replyCount > 0) head = null;
@@ -673,6 +684,36 @@ Set<Object> _followers(
     add(message, ownId, message.createdAt);
   }
   return followers;
+}
+
+/// Tells that someone saved a copy of the channel.
+class SavedCopyLine extends StatelessWidget {
+  const SavedCopyLine(this.message, {super.key});
+
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.palette.muted;
+    return MergeSemantics(
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(Icons.download_outlined, size: 20, color: color),
+          Flexible(
+            child: Text(
+              '${message.authorName} saved a copy of this channel',
+              style: TextStyle(fontSize: 15, color: color),
+            ),
+          ),
+          Text(
+            timeOf(context, message.createdAt),
+            style: TextStyle(fontSize: 13, color: color),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Marks the message that someone asked to see.

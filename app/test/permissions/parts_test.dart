@@ -63,6 +63,7 @@ const _onServer = {
   'manage_invites',
   'poke',
   'pin_messages',
+  'save_copies',
   'manage_emoji',
   'use_camera',
 };
@@ -145,6 +146,7 @@ void main() {
         'manage_messages',
         'remove_reactions',
         'pin_messages',
+        'save_copies',
         'manage_channels',
         'delete_channels',
         'arrange_channels',
@@ -191,6 +193,7 @@ void main() {
           'manage_invites',
           'poke',
           'pin_messages',
+          'save_copies',
           'manage_emoji',
           'use_camera',
         }),

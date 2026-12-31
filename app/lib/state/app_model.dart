@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../channel_copy/copy_places.dart';
 import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
@@ -46,6 +47,7 @@ class AppModel extends ChangeNotifier {
     this.soundPlayer,
     this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
+    CopyPlaces? copyPlaces,
     this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
@@ -56,7 +58,8 @@ class AppModel extends ChangeNotifier {
     this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
-  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
+  }) : copyPlaces = copyPlaces ?? CopyPlaces.forThisSystem(),
+       _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
         _erase(_deviceKeys?.of(ServerAddress.parse(server), accountId));
@@ -91,6 +94,9 @@ class AppModel extends ChangeNotifier {
 
   /// Where this person's recordings go.
   final RecordingFiles recordingFiles;
+
+  /// Where copies of channels go. Null where they can't be saved yet.
+  final CopyPlaces? copyPlaces;
 
   /// Says by ear that a call is recorded, and completes when the sound has ended.
   final Future<bool> Function()? playRecordingSound;

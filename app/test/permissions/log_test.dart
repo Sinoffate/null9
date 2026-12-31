@@ -92,6 +92,7 @@ void main() {
           'deleted a message by Tess in a deleted channel',
       entry('message_pinned', user: 'tess', channel: 'netcode'):
           'pinned a message by Tess in netcode',
+      entry('channel_copied', channel: 'netcode'): 'saved a copy of netcode',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
       entry(

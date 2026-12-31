@@ -240,7 +240,12 @@ abstract interface class Null9Api implements FileSource {
     int? after,
     int? limit,
   });
-  Future<MessagePage> replies(String rootId, {int? before, int? after});
+  Future<MessagePage> replies(
+    String rootId, {
+    int? before,
+    int? after,
+    int? limit,
+  });
 
   /// Messages and replies that the person may see, newest first.
   Future<MessagePage> search(String serverId, String query, {int? before});
@@ -291,6 +296,19 @@ abstract interface class Null9Api implements FileSource {
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
+
+  /// How much a copy of a channel would hold, without files larger than [largest] bytes. A
+  /// thread belongs to the moment when it began.
+  Future<CopySize> copySize(
+    String channelId, {
+    DateTime? since,
+    DateTime? until,
+    int? largest,
+  });
+
+  /// Tells a channel and the log that this person saves a copy, and answers with the line in
+  /// the channel. The same [nonce] tells them only once.
+  Future<Message> announceCopy(String channelId, {required String nonce});
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 

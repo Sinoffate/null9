@@ -902,11 +902,20 @@ class FakeNull9Api implements Null9Api {
     final all = posted.where(
       (m) => m.channelId == channelId && m.threadRootId == null,
     );
-    return _page(limit == null ? all : all.take(limit), before, after);
+    return _page(
+      limit == null || after != null ? all : all.take(limit),
+      before,
+      after,
+    );
   }
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before, int? after}) async {
+  Future<MessagePage> replies(
+    String rootId, {
+    int? before,
+    int? after,
+    int? limit,
+  }) async {
     _check('replies $rootId');
     return _page(posted.where((m) => m.threadRootId == rootId), before, after);
   }
@@ -1202,6 +1211,73 @@ class FakeNull9Api implements Null9Api {
     return setPinned(messageId, account.id, isPinned: pinned);
   }
 
+  /// What stops the channel from being told of a copy.
+  ApiException? copyFailure;
+
+  @override
+  Future<CopySize> copySize(
+    String channelId, {
+    DateTime? since,
+    DateTime? until,
+    int? largest,
+  }) async {
+    _check('copy size $channelId');
+    final roots = [
+      for (final m in posted)
+        if (m.channelId == channelId &&
+            m.threadRootId == null &&
+            !(since != null && m.createdAt.isBefore(since)) &&
+            !(until != null && !m.createdAt.isBefore(until)))
+          m,
+    ];
+    final ids = {for (final m in roots) m.id};
+    final all = [
+      ...roots,
+      for (final m in posted)
+        if (ids.contains(m.threadRootId)) m,
+    ];
+    final files = [for (final m in all) ...m.files];
+    final fit = files.where((f) => largest == null || f.size <= largest);
+    final pictures = fit.where((f) => f.name.endsWith('.png'));
+    return CopySize(
+      messages: all.where((m) => !m.isDeleted).length,
+      pictures: pictures.length,
+      others: fit.length - pictures.length,
+      bytes: fit.fold(0, (sum, f) => sum + f.size),
+      leftOut: files.length - fit.length,
+      leftOutBytes: files
+          .where((f) => !fit.contains(f))
+          .fold(0, (sum, f) => sum + f.size),
+      firstSeq: roots.firstOrNull?.seq,
+      lastSeq: roots.lastOrNull?.seq,
+    );
+  }
+
+  @override
+  Future<Message> announceCopy(
+    String channelId, {
+    required String nonce,
+  }) async {
+    _check('announce copy $channelId');
+    if (copyFailure case final failure?) throw failure;
+    if (posted.where((m) => m.nonce == nonce).firstOrNull case final told?) {
+      return told;
+    }
+    final line = Message(
+      id: 'copy$nonce',
+      channelId: channelId,
+      seq: posted.fold(100, (most, m) => m.seq > most ? m.seq : most) + 1,
+      authorId: account.id,
+      authorName: account.displayName,
+      body: 'Saved a copy of this channel',
+      nonce: nonce,
+      createdAt: DateTime.now(),
+      isSavedCopy: true,
+    );
+    posted.add(line);
+    return line;
+  }
+
   @override
   Future<List<Pin>> pins(String channelId) async {
     _check('pins $channelId');
@@ -1351,9 +1427,13 @@ class FakeNull9Api implements Null9Api {
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
 
+  /// What the content of files waits for.
+  Completer<void>? holdFiles;
+
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async {
     _check('read $fileId');
+    await holdFiles?.future;
     final content = contents[fileId];
     if (content == null) {
       throw const ApiException(ApiProblem.notFound, 'Not found.');

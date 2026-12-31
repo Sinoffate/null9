@@ -180,6 +180,7 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPins = false,
+    this.hasCopies = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
     this.limits,
@@ -211,6 +212,7 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
+      hasCopies = json['has_copies'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
@@ -280,6 +282,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to pin messages.
   final bool hasPins;
+
+  /// Whether the server is new enough to tell a channel that someone saves a copy of it.
+  final bool hasCopies;
 
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
@@ -359,6 +364,7 @@ class ServerDetails extends ServerSummary {
     knowsAway: knowsAway,
     maxViewers: maxViewers,
     hasPins: hasPins,
+    hasCopies: hasCopies,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
@@ -969,6 +975,7 @@ class Message {
     this.isStream = false,
     this.streamEndedAt,
     this.isPinned = false,
+    this.isSavedCopy = false,
     this.emoji = const {},
   });
 
@@ -1002,7 +1009,8 @@ class Message {
         _ => null,
       },
       // An older server has no pins.
-      isPinned = json['pinned'] as bool? ?? false;
+      isPinned = json['pinned'] as bool? ?? false,
+      isSavedCopy = json['saved_copy'] as bool? ?? false;
 
   final String id;
   final String channelId;
@@ -1039,6 +1047,9 @@ class Message {
   /// Whether it is in the list of pins of its channel.
   final bool isPinned;
 
+  /// Whether this is the line that says that its author saves a copy of the channel.
+  final bool isSavedCopy;
+
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
   final Map<String, String> emoji;
@@ -1069,6 +1080,7 @@ class Message {
       isStream: isStream,
       streamEndedAt: streamEndedAt,
       isPinned: isPinned,
+      isSavedCopy: isSavedCopy,
       emoji: emoji,
     );
   }
@@ -1100,6 +1112,63 @@ class MessagePage {
   /// Oldest first.
   final List<Message> messages;
   final bool hasMore;
+}
+
+/// How much a copy of a channel would hold.
+@immutable
+class CopySize {
+  const CopySize({
+    required this.messages,
+    this.pictures = 0,
+    this.others = 0,
+    this.bytes = 0,
+    this.leftOut = 0,
+    this.leftOutBytes = 0,
+    this.firstSeq,
+    this.lastSeq,
+  });
+
+  CopySize.fromJson(Json json)
+    : messages = json['messages'] as int,
+      pictures = json['pictures'] as int,
+      others = json['others'] as int,
+      bytes = json['bytes'] as int,
+      leftOut = json['left_out'] as int,
+      leftOutBytes = json['left_out_bytes'] as int,
+      firstSeq = json['first_seq'] as int?,
+      lastSeq = json['last_seq'] as int?;
+
+  Json toJson() => {
+    'messages': messages,
+    'pictures': pictures,
+    'others': others,
+    'bytes': bytes,
+    'left_out': leftOut,
+    'left_out_bytes': leftOutBytes,
+    'first_seq': firstSeq,
+    'last_seq': lastSeq,
+  };
+
+  /// About how many bytes the whole copy takes.
+  int get estimate => bytes + messages * 1000;
+
+  /// Those in threads too.
+  final int messages;
+
+  /// Files that call themselves pictures.
+  final int pictures;
+  final int others;
+
+  /// Of all these files.
+  final int bytes;
+
+  /// Files that are too large.
+  final int leftOut;
+  final int leftOutBytes;
+
+  /// The first and last message outside of threads. Null for no messages.
+  final int? firstSeq;
+  final int? lastSeq;
 }
 
 /// A thread that the person follows.

@@ -116,8 +116,10 @@ class PermissionGroup {
           if (!_new.contains(part.name)) PermissionGroup._one(section, part),
       ];
     }
-    // No server without the parts knows poking or cameras.
-    if (const {_poke, _camera}.contains(parts.first.name)) return const [];
+    // No server without the parts knows poking, cameras or copies.
+    if (const {_poke, _camera, _copies}.contains(parts.first.name)) {
+      return const [];
+    }
     if (!hasParts) return [this];
     final first = parts.first;
     return [
@@ -170,6 +172,7 @@ class PermissionGroup {
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
 const _camera = 'use_camera';
+const _copies = 'save_copies';
 
 const _messages = PermissionSection.messages;
 const _calls = PermissionSection.calls;
@@ -250,6 +253,18 @@ const _groups = [
       'Remove themes',
       detail: 'Those that other people shared',
       alsoFor: 'delete',
+    ),
+  ]),
+  PermissionGroup._(_messages, 'Save copies of channels', [
+    PermissionInfo._(
+      _copies,
+      _Reach.text,
+      'Save copies of channels',
+      here: 'Save copies of the channel',
+      detail:
+          'For channels that they can read. The channel is told. It is a promise of '
+          'the app, not a lock: whoever can read a channel can also copy it by hand.',
+      alsoFor: 'export download backup archive',
     ),
   ]),
   PermissionGroup._(_calls, 'Join calls', [
