@@ -116,6 +116,8 @@ The first version of the app, for testing calls between a few people.
   messages come in bottles. Pick "Dive" in the same place.
 - Or sit around a campfire: the people in your call are around the fire, which leans to whoever
   talks. Pick "Campfire" in the same place.
+- Or walk into an arcade hall: every voice channel is a machine, with its people around it and
+  shared screens on its glass. Pick "Arcade hall" in the same place, also on Android.
 - Tired of a clean app? Choose "The Grim Engine" under Interface in the look settings:
   skulls, candles and sixty switches that do nothing. Your calls and
   messages work as always, and "Normal view" at the top brings you back.

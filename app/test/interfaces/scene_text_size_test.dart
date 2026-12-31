@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/interfaces/arcade/arcade_interface.dart';
 import 'package:null9/interfaces/campfire/campfire_interface.dart';
 import 'package:null9/interfaces/dive/dive_interface.dart';
 import 'package:null9/interfaces/radio/radio_interface.dart';
@@ -14,7 +15,12 @@ void main() {
     () => Future.wait([for (final font in SceneFont.values) font.load()]),
   );
 
-  for (final scene in [radioInterface, diveInterface, campfireInterface]) {
+  for (final scene in [
+    radioInterface,
+    diveInterface,
+    campfireInterface,
+    arcadeInterface,
+  ]) {
     for (final size in sceneSizes) {
       testDesktop('${scene.name} fits large text and a warning at $size', (
         tester,

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 
 import '../theme/palette.dart';
+import 'arcade/arcade_look.dart';
 import 'campfire/campfire_look.dart';
 import 'dive/dive_look.dart';
 import 'game/game_colours.dart';
@@ -200,6 +201,23 @@ void powerTrim(Canvas canvas, Size size, Palette palette) {
     canvas.drawOval(
       Rect.fromCenter(center: Offset(x, 12 + drop(at)), width: 7, height: 5),
       _fill(PowerLook.glow),
+    );
+  }
+}
+
+/// Lamps in a row, every third of them lit.
+void arcadeTrim(Canvas canvas, Size size, Palette palette) {
+  final middle = _middle(size);
+  for (var n = 0; middle.left + n * 14 < middle.right; n++) {
+    final isLit = n % 3 == 0;
+    canvas.drawCircle(
+      Offset(middle.left + n * 14, size.height - 6),
+      isLit ? 2.2 : 1.6,
+      _fill(
+        isLit
+            ? ArcadeLook.lamp.withValues(alpha: 0.8)
+            : ArcadeLook.dust.withValues(alpha: 0.5),
+      ),
     );
   }
 }
