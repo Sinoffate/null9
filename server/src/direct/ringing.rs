@@ -257,7 +257,11 @@ impl Rings {
     fn check(&self, id: Uuid, wanted: &Wanted, now: OffsetDateTime) -> (Keep, Vec<Uuid>) {
         let mut all = self.all();
         let Some(going) = all.get_mut(&id) else { return (Keep::Nothing, Vec::new()) };
-        let audience = wanted.audience(going.from);
+        let mut audience = wanted.audience(going.from);
+        if going.stage != Stage::Answered {
+            // Nothing was stored for someone who came in while it rings.
+            audience.retain(|user| going.audience.contains(user));
+        }
         let gone: Vec<Uuid> = going.audience.difference(&audience).copied().collect();
         let gone: Vec<Uuid> =
             gone.into_iter().filter(|user| !going.people.contains_key(user)).collect();
@@ -749,6 +753,9 @@ mod tests {
         wanted.0[2].may_ring = false;
         let (keep, gone) = rings.check(id, &wanted, at);
         assert_eq!((keep, gone), (Keep::Nothing, vec![tess]));
+        // Someone who comes now hears nothing of it, because nothing was stored for them.
+        wanted.0.push(person(Uuid::new_v4()));
+        rings.check(id, &wanted, at);
         let over = HashMap::from([(tess, Phase::Over), (bob, Phase::Over)]);
         assert_eq!(last(&mut told), over);
         // Only the one who still wants to hear from Ann has missed it.
