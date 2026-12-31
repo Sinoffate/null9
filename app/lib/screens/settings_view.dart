@@ -136,6 +136,7 @@ final settingsPages = [
       store: notifications.store,
       working: notifications.working,
       phone: notifications.phone,
+      showsEvents: session.triesLater,
       servers: {for (final server in session.servers) server.id: server.name},
       readAloud: switch (notifications.readAloud) {
         final readAloud? => ReadAloudSettings(
