@@ -25,6 +25,8 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import '../polls/poll_view.dart';
+import '../polls/poll_window.dart';
 import 'pins_view.dart';
 import 'resting_cursor.dart';
 import 'typing_sign.dart';
@@ -117,6 +119,7 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      _session.showsPolls,
     );
   }
 
@@ -263,6 +266,10 @@ class _TimelineViewState extends State<TimelineView>
     _writing.requestFocus();
   }
 
+  Future<void> _makePoll() async {
+    if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
+  }
+
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     final text = readMentions(message.body, _session.usernameOf);
@@ -358,7 +365,11 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
       ),
-      onEdit: isMine ? () => _edit(message) : null,
+      // The votes would stand for something else then.
+      onEdit: isMine && message.poll == null ? () => _edit(message) : null,
+      onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
+          ? () => unawaited(endPoll(context, _session, message.id))
+          : null,
       onPin: PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
@@ -606,6 +617,9 @@ class _TimelineViewState extends State<TimelineView>
                       maxFileBytes: widget.channel.may('attach_files')
                           ? _session.server?.maxFileBytes
                           : null,
+                      onMakePoll: _session.hasPolls
+                          ? () => unawaited(_makePoll())
+                          : null,
                       onSend: _send,
                       // Otherwise it would take the keyboard from the command line.
                       takesFocus: _isThread || !context.palette.hasLines,
@@ -820,6 +834,7 @@ class Composer extends StatelessWidget {
     required this.files,
     this.timeline,
     required this.maxFileBytes,
+    required this.onMakePoll,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -839,6 +854,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
+
+  /// Null when no polls can be made here.
+  final VoidCallback? onMakePoll;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -925,13 +943,13 @@ class Composer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
-                      prefixIcon: switch (maxFileBytes) {
-                        final max? => AttachButton(
-                          files: files,
-                          maxFileBytes: max,
-                        ),
-                        null => null,
-                      },
+                      prefixIcon: maxFileBytes == null && onMakePoll == null
+                          ? null
+                          : AttachButton(
+                              files: files,
+                              maxFileBytes: maxFileBytes,
+                              onMakePoll: onMakePoll,
+                            ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

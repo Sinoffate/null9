@@ -9,6 +9,7 @@ import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
 import '../state/line_writer.dart';
@@ -319,6 +320,7 @@ class _CommandLineState extends State<CommandLine> {
     final channel = _session.channel;
     final timeline = _session.timeline;
     final mayWrite = channel != null && _mayWrite(channel);
+    final mayMakePolls = mayWrite && _session.hasPolls;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -386,10 +388,13 @@ class _CommandLineState extends State<CommandLine> {
                 Expanded(
                   child: _field(channel, formatters, mayWrite: mayWrite),
                 ),
-                if (maxBytes != null && timeline != null)
+                if (timeline != null && (maxBytes != null || mayMakePolls))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
+                    onMakePoll: mayMakePolls
+                        ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
                   ),
                 if (maxBytes != null && timeline != null)
                   RecordVoiceButton(timeline: timeline, maxFileBytes: maxBytes),

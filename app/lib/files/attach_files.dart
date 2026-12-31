@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/menu_parts.dart';
 import '../theme/palette.dart';
 import 'file_list.dart';
 import 'file_picker.dart';
@@ -15,19 +16,23 @@ import 'outgoing_file.dart';
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
 
-/// Adds files to a message that someone is writing.
+/// Adds files to a message that someone is writing, or makes a poll instead.
 class AttachButton extends StatefulWidget {
   const AttachButton({
     super.key,
     required this.files,
     required this.maxFileBytes,
+    this.onMakePoll,
     this.picker = const SystemFilePicker(),
   });
 
   final ValueNotifier<List<OutgoingFile>> files;
 
-  /// The largest file that the server takes.
-  final int maxFileBytes;
+  /// The largest file that the server takes. Null when no files can be shared here.
+  final int? maxFileBytes;
+
+  /// Null when no polls can be made here.
+  final VoidCallback? onMakePoll;
   final FilePicker picker;
 
   @override
@@ -37,7 +42,7 @@ class AttachButton extends StatefulWidget {
 class _AttachButtonState extends State<AttachButton> {
   bool _isBusy = false;
 
-  Future<void> _pick() async {
+  Future<void> _pick(int maxFileBytes) async {
     final messenger = ScaffoldMessenger.of(context);
     final files = widget.files;
     final problems = <String>[];
@@ -50,10 +55,10 @@ class _AttachButtonState extends State<AttachButton> {
         }
         if (file.size == 0) {
           problems.add('${file.name} is empty.');
-        } else if (file.size > widget.maxFileBytes) {
+        } else if (file.size > maxFileBytes) {
           problems.add(
             '${file.name} is too large. This server takes files of up to '
-            '${sizeText(widget.maxFileBytes)}.',
+            '${sizeText(maxFileBytes)}.',
           );
         } else {
           try {
@@ -108,12 +113,41 @@ class _AttachButtonState extends State<AttachButton> {
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: 'Add files',
-    color: context.palette.text,
-    icon: const Icon(Icons.attach_file),
-    onPressed: _isBusy ? null : () => unawaited(_pick()),
-  );
+  Widget build(BuildContext context) {
+    final colour = context.palette.text;
+    final addFiles = switch (widget.maxFileBytes) {
+      final max? => () => unawaited(_pick(max)),
+      null => null,
+    };
+    final makePoll = widget.onMakePoll;
+    if (addFiles == null || makePoll == null) {
+      return IconButton(
+        tooltip: makePoll == null ? 'Add files' : 'Make a poll',
+        color: colour,
+        icon: Icon(makePoll == null ? Icons.attach_file : Icons.notes),
+        onPressed: _isBusy ? null : addFiles ?? makePoll,
+      );
+    }
+    return MenuAnchor(
+      menuChildren: [
+        MenuRow(
+          icon: Icons.insert_drive_file_outlined,
+          text: 'Add files',
+          onPressed: addFiles,
+        ),
+        const MenuLine(),
+        MenuRow(icon: Icons.notes, text: 'Make a poll', onPressed: makePoll),
+      ],
+      builder: (context, menu, _) => IconButton(
+        tooltip: 'Add files or a poll',
+        color: colour,
+        icon: const Icon(Icons.add),
+        onPressed: _isBusy
+            ? null
+            : () => menu.isOpen ? menu.close() : menu.open(),
+      ),
+    );
+  }
 }
 
 /// The files that go with the message someone is writing.

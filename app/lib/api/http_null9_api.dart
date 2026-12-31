@@ -848,6 +848,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     required String nonce,
     String? threadRootId,
     List<String> fileIds = const [],
+    NewPoll? poll,
   }) => readAnswer(
     _ask(
       'POST',
@@ -857,8 +858,30 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'nonce': nonce,
         'thread_root_id': ?threadRootId,
         if (fileIds.isNotEmpty) 'file_ids': fileIds,
+        if (poll case (:final answers, :final several, :final minutes))
+          'poll': {'answers': answers, 'several': several, 'minutes': minutes},
       },
     ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> vote(String messageId, Set<int> answers) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/vote',
+      body: {'answers': answers.toList()},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Poll> votes(String messageId) =>
+      readAnswer(_ask('GET', '/messages/$messageId/votes'), Poll.fromJson);
+
+  @override
+  Future<Message> endPoll(String messageId) => readAnswer(
+    _ask('POST', '/messages/$messageId/poll/end'),
     Message.fromJson,
   );
 

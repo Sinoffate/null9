@@ -11,6 +11,7 @@ import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -44,6 +45,7 @@ class MessageTile extends StatefulWidget {
     this.mayModerate = false,
     required this.onReact,
     this.onEdit,
+    this.onEndPoll,
     this.onPin,
     this.onDelete,
   });
@@ -62,6 +64,9 @@ class MessageTile extends StatefulWidget {
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
+
+  /// Ends the poll of the message before its time.
+  final VoidCallback? onEndPoll;
 
   /// Pins the message to its channel, or takes that back.
   final VoidCallback? onPin;
@@ -90,6 +95,13 @@ class _MessageTileState extends State<MessageTile> {
   }
 
   EmojiList? get _ownEmoji => widget.session.emojiIn(widget.message.channelId);
+
+  /// What someone gets who copies the message.
+  static String _textOf(Message message) => [
+    message.words,
+    for (final answer in message.poll?.answers ?? const <PollAnswer>[])
+      '- ${answer.text}',
+  ].join('\n');
 
   Future<void> _addReaction() async {
     final chosen = await chooseEmoji(
@@ -144,12 +156,18 @@ class _MessageTileState extends State<MessageTile> {
             text: 'Copy text',
             onPressed: () => Clipboard.setData(
               ClipboardData(
-                text: readMentions(message.body, session.usernameOf),
+                text: readMentions(_textOf(message), session.usernameOf),
               ),
             ),
           ),
         if (widget.onEdit case final edit? when !message.isDeleted)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
+        if (widget.onEndPoll case final end? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.timer_off_outlined,
+            text: 'End the poll',
+            onPressed: end,
+          ),
       ],
       [
         if (about.isNotEmpty)
@@ -266,6 +284,8 @@ class _MessageTileState extends State<MessageTile> {
                 'This message was deleted.',
                 style: TextStyle(fontSize: 16, color: palette.muted),
               )
+            else if (message.poll case final poll? when session.showsPolls)
+              PollView(session: session, message: message, poll: poll)
             else
               MessageContent(session: session, message: message),
             if (message.reactions.isNotEmpty)
@@ -298,7 +318,7 @@ Map<String, ServerEmoji>? emojiOfMessage(Session session, Message message) {
   };
 }
 
-/// The text and the files of a message.
+/// The text and the files of a message. Nobody can vote here.
 class MessageContent extends StatelessWidget {
   const MessageContent({
     super.key,
@@ -319,6 +339,8 @@ class MessageContent extends StatelessWidget {
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
         )
+      else if (message.poll != null && session.showsPolls)
+        PollName(session: session, message: message)
       else if (message.body.isNotEmpty)
         ReadableWidth(
           child: MessageBody(
