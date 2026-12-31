@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
+import '../../call/watching.dart' show WatchPhase, WatchedShare;
 import '../../recording/recording_parts.dart';
 import '../../theme/backdrop.dart';
 import '../app_interface.dart';
@@ -65,6 +66,7 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
   final _places = <String, Places>{};
   bool _isBoardOpen = true;
   String? _callId;
+  int? _wallId;
 
   InterfaceHost get host => widget.host;
 
@@ -72,6 +74,26 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
   void initState() {
     super.initState();
     _callId = host.session.callChannel?.id;
+    _wallId = _onWall?.id;
+    host.session.calls.watching.state.addListener(_look);
+  }
+
+  /// The newest share that this person watches and that is not of their call, so that no
+  /// machine at the front has it. It can be on another server.
+  WatchedShare? get _onWall => host.session.calls.watching.state.value.watched
+      .where(
+        (one) =>
+            one.phase != WatchPhase.ended &&
+            one.channelId != host.session.callChannel?.id,
+      )
+      .lastOrNull;
+
+  /// The screen on the wall stands first too.
+  void _look() {
+    final id = _onWall?.id;
+    if (id == _wallId) return;
+    _wallId = id;
+    if (id != null && _scroll.hasClients) _scroll.jumpTo(0);
   }
 
   @override
@@ -86,6 +108,7 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
 
   @override
   void dispose() {
+    host.session.calls.watching.state.removeListener(_look);
     _scroll.dispose();
     super.dispose();
   }
@@ -312,8 +335,16 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
 
   /// The machine of the call in a row of its own, and all others in rows behind it.
   Widget _hall(BuildContext context, BoxConstraints box) {
-    final rooms = host.session.voiceChannels;
-    if (rooms.isEmpty) {
+    // It keeps its place while another server is on screen.
+    final mine = host.session.callChannel;
+    final callId = mine?.id;
+    final others = [
+      for (final room in host.session.voiceChannels)
+        if (room.id != callId) room,
+    ];
+    final rooms = [?mine, ...others];
+    final onWall = _onWall;
+    if (rooms.isEmpty && onWall == null) {
       return const Padding(
         padding: EdgeInsets.all(24),
         child: Text('There is no voice channel here.'),
@@ -321,25 +352,25 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
     }
     final text = _grown(context);
     final width = box.maxWidth;
-    final callId = host.session.callChannel?.id;
-    final mine = rooms.where((room) => room.id == callId).firstOrNull;
-    final others = [
-      for (final room in rooms)
-        if (room.id != callId) room,
-    ];
+    // Room for the name and the buttons of a stream. On a phone held sideways the names of
+    // the call matter more, and a press on the small picture opens the usual page.
+    final double forStream = !_isScreenOn(host, channelId: callId)
+        ? 0
+        : width <= _Machine.wideFrom
+        ? 480 * text
+        : widget.isPhone
+        ? 0
+        : 400 * text;
     final colours = coloursOf([
       for (final room in rooms) room.id,
     ], ArcadeLook.cabinets.length);
     final inRow = max(1, width ~/ (270 * text));
     // The first of the others show, so that everyone sees that there are more.
-    final double
-    mineHeight = (box.maxHeight * (others.isEmpty ? 1 : 0.64)).clamp(
-      // On a phone that stands, the glass has room for the buttons of a stream.
-      widget.isPhone && width < 640 && isScreenOn(host, channelId: callId)
-          ? 480 * text
-          : min(280 * text, max(200 * text, box.maxHeight)),
-      680 * text,
-    );
+    final double mineHeight = (box.maxHeight * (others.isEmpty ? 1 : 0.64))
+        .clamp(
+          max(forStream, min(280 * text, max(200 * text, box.maxHeight))),
+          680 * text,
+        );
     // Pictures of very many rows would take more memory than they are worth.
     final isStill = rooms.length <= 16;
     final rows = [
@@ -349,7 +380,12 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
     bool isBusy(List<Channel> row) =>
         row.any((room) => host.session.callers(room.id).isNotEmpty);
     double heightOf(List<Channel> row) => (isBusy(row) ? 292 : 196) * text;
+    final wallHeight = min(
+      max(260 * text, box.maxHeight * 0.7),
+      width * 9 / 16 + 80 * text,
+    );
     final needed = [
+      if (onWall != null) wallHeight,
       if (mine != null) mineHeight,
       for (final row in rows) heightOf(row),
     ].fold(0.0, (sum, height) => sum + height);
@@ -373,6 +409,14 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (onWall != null)
+          _Row(
+            height: wallHeight * grow,
+            floor: 34,
+            seed: 1,
+            isStill: isStill,
+            child: _WallScreen(host: host, channelId: onWall.channelId),
+          ),
         if (mine != null)
           _Row(
             height: mineHeight * grow,
@@ -382,11 +426,8 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
             child: SceneMotion(
               // A moving picture on the glass is enough.
               isLively:
-                  !isScreenOn(host) &&
-                  host.session
-                      .callers(mine.id)
-                      .keys
-                      .any((id) => host.session.isTalkingIn(mine.id, id)),
+                  !_isScreenOn(host) &&
+                  sceneCallers(host, mine).any((one) => one.isTalking),
               step: const Duration(milliseconds: 100),
               builder: (_, time) => machine(mine, hasPeople: true, time: time),
             ),
@@ -421,6 +462,47 @@ class _ArcadeInterfaceState extends State<ArcadeInterface> {
       ],
     );
   }
+}
+
+/// Whether a moving picture is on a screen here, so that the rest can stand still.
+bool _isScreenOn(InterfaceHost host, {String? channelId}) =>
+    host.session.calls.watching.state.value.watched.any(
+      (one) =>
+          one.hasPicture && (channelId == null || one.channelId == channelId),
+    );
+
+/// A screen on the wall, for a share outside of the call.
+class _WallScreen extends StatelessWidget {
+  const _WallScreen({required this.host, required this.channelId});
+
+  final InterfaceHost host;
+  final String channelId;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 14, 12, 18),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: ArcadeLook.glass,
+            border: Border.all(color: ArcadeLook.metal, width: 5),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: SceneScreen(
+              host: host,
+              channelId: channelId,
+              style: ArcadeLook.label.copyWith(fontSize: 15),
+              whenOff: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Machines beside each other, with the wall and the carpet behind them.
@@ -545,6 +627,9 @@ class _Machine extends StatelessWidget {
   final Places places;
   final bool isPhone;
 
+  /// From this width on, the people stand beside the machine of the call.
+  static const wideFrom = 640.0;
+
   /// Whether there is someone at it, or at one beside it. All in a row are alike.
   final bool hasPeople;
 
@@ -555,7 +640,7 @@ class _Machine extends StatelessWidget {
   Widget build(BuildContext context) {
     final callers = sceneCallers(host, room);
     return LayoutBuilder(
-      builder: (context, box) => time != null && box.maxWidth > 640
+      builder: (context, box) => time != null && box.maxWidth > wideFrom
           ? _wide(context, box, callers)
           : _narrow(context, box, callers),
     );
@@ -755,8 +840,14 @@ class _Machine extends StatelessWidget {
             SizedBox(
               height: parts.screen,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: _Screen(host: host, room: room, callers: callers),
+                // The case has a frame of 15, and the shadow of the glass is the rest.
+                padding: const EdgeInsets.symmetric(horizontal: 17),
+                child: _Screen(
+                  host: host,
+                  room: room,
+                  callers: callers,
+                  isOfCall: time != null,
+                ),
               ),
             ),
             SizedBox(
@@ -792,13 +883,20 @@ class _Machine extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 22),
         shape: const StadiumBorder(),
       ),
-      onPressed: door.actionOn(host, room),
-      child: ShrinkingText(switch (door) {
-        RoomDoor.joining => 'Joining…',
-        RoomDoor.inside => 'You are here',
-        RoomDoor.canJoin => 'Join',
-        RoomDoor.shut => 'Look',
-      }, style: ArcadeLook.label.copyWith(fontSize: 17, color: ink)),
+      // The call can be on another server, which only the page of the call knows.
+      onPressed: door == RoomDoor.inside
+          ? host.openCall
+          : door.actionOn(host, room),
+      child: Semantics(
+        label: door.spoken(room),
+        excludeSemantics: true,
+        child: ShrinkingText(switch (door) {
+          RoomDoor.joining => 'Joining…',
+          RoomDoor.inside => 'You are here',
+          RoomDoor.canJoin => 'Join',
+          RoomDoor.shut => 'Look',
+        }, style: ArcadeLook.label.copyWith(fontSize: 17, color: ink)),
+      ),
     );
   }
 }
@@ -809,11 +907,15 @@ class _Screen extends StatelessWidget {
     required this.host,
     required this.room,
     required this.callers,
+    required this.isOfCall,
   });
 
   final InterfaceHost host;
   final Channel room;
   final List<SceneCaller> callers;
+
+  /// Then a share that this person watches is on it. Others are on the wall.
+  final bool isOfCall;
 
   @override
   Widget build(BuildContext context) {
@@ -838,10 +940,20 @@ class _Screen extends StatelessWidget {
               ],
             ),
           );
-    final isOn = host.session.calls.watching.state.value.watched.any(
-      (one) => one.channelId == room.id,
-    );
+    final isOn =
+        isOfCall &&
+        host.session.calls.watching.state.value.watched.any(
+          (one) => one.channelId == room.id,
+        );
     final sharers = sharersOf(host, channelId: room.id);
+    Widget shared(Widget whenOff) => !isOfCall
+        ? whenOff
+        : SceneScreen(
+            host: host,
+            channelId: room.id,
+            style: ArcadeLook.label.copyWith(fontSize: 15),
+            whenOff: whenOff,
+          );
     return ColoredBox(
       color: ArcadeLook.glass,
       child: Column(
@@ -854,11 +966,8 @@ class _Screen extends StatelessWidget {
               child: Center(heightFactor: 1, child: recording),
             ),
           Expanded(
-            child: SceneScreen(
-              host: host,
-              channelId: room.id,
-              style: ArcadeLook.label.copyWith(fontSize: 15),
-              whenOff: Stack(
+            child: shared(
+              Stack(
                 fit: StackFit.expand,
                 children: [
                   IgnorePointer(
@@ -994,13 +1103,16 @@ class _Standing extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               ExcludeSemantics(
+                // Alone in its layer, so that nothing around it is drawn again.
                 child: time != null && caller.isTalking
-                    ? Drifting(
-                        time: time!,
-                        // Up and down on their toes.
-                        offset: (time) =>
-                            Offset(0, -5 * scale * sin(time * 7).abs()),
-                        child: body,
+                    ? RepaintBoundary(
+                        child: Drifting(
+                          time: time!,
+                          // Up and down on their toes.
+                          offset: (time) =>
+                              Offset(0, -5 * scale * sin(time * 7).abs()),
+                          child: body,
+                        ),
                       )
                     : body,
               ),

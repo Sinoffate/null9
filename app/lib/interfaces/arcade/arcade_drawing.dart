@@ -223,9 +223,11 @@ class LampsPainter extends CustomPainter {
 
   final ValueNotifier<double> time;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final fill = Paint();
+  /// Where the lamps are, which only changes with the size.
+  List<Offset> _lamps = const [];
+  Size? _size;
+
+  static List<Offset> _placesOn(Size size) {
     final edge = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
@@ -235,10 +237,21 @@ class LampsPainter extends CustomPainter {
       );
     final way = edge.computeMetrics().single;
     final count = way.length ~/ 45 * 3;
-    if (count == 0) return;
+    return [
+      for (var n = 0; n < count; n++)
+        way.getTangentForOffset(way.length * n / count)!.position,
+    ];
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size != _size) {
+      _lamps = _placesOn(size);
+      _size = size;
+    }
+    final fill = Paint();
     final step = (time.value * 3).floor();
-    for (var n = 0; n < count; n++) {
-      final at = way.getTangentForOffset(way.length * n / count)!.position;
+    for (final (n, at) in _lamps.indexed) {
       final isLit = (n - step) % 3 == 0;
       canvas.drawCircle(
         at,

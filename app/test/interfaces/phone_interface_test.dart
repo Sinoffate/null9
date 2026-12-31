@@ -369,30 +369,34 @@ void main() {
       expect(it.session.callChannel, isNull);
     });
 
-    testWidgets('gives a shared screen the usual buttons', (tester) async {
-      await it.open(tester, size: phone);
-      await it.joinWorkshop(tester, {
-        'mako': {
-          'sharing_screen': true,
-          'watch_groups': ['group'],
-        },
+    for (final size in [phone, const Size(360, 600)]) {
+      testWidgets('gives a shared screen the usual buttons at $size', (
+        tester,
+      ) async {
+        await it.open(tester, size: size);
+        await it.joinWorkshop(tester, {
+          'mako': {
+            'sharing_screen': true,
+            'watch_groups': ['group'],
+          },
+        });
+        it.calls.watching.state.value = const WatchState(
+          watched: [
+            WatchedShare(
+              id: 1,
+              channelId: 'Workshop',
+              userId: 'mako',
+              name: 'Mako',
+              phase: WatchPhase.watching,
+              hasPicture: true,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Full screen').hitTestable(), findsOne);
+        expect(find.byTooltip('Stop watching Mako').hitTestable(), findsOne);
       });
-      it.calls.watching.state.value = const WatchState(
-        watched: [
-          WatchedShare(
-            id: 1,
-            channelId: 'Workshop',
-            userId: 'mako',
-            name: 'Mako',
-            phase: WatchPhase.watching,
-            hasPicture: true,
-          ),
-        ],
-      );
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Full screen').hitTestable(), findsOne);
-      expect(find.byTooltip('Stop watching Mako').hitTestable(), findsOne);
-    });
+    }
 
     testWidgets('shows names and signs when it is held sideways', (
       tester,

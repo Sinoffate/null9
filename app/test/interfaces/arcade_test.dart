@@ -285,8 +285,88 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(WatchPanel).hitTestable(), findsOne);
       expect(places(), before);
+      expect(find.byTooltip('Full screen').hitTestable(), findsOne);
     });
   }
+
+  testDesktop('A screen reader can tell the buttons apart', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await it.open(tester);
+    expect(find.bySemanticsLabel('Join Workshop'), findsOne);
+    expect(find.bySemanticsLabel('Join Lounge'), findsOne);
+    await it.joinWorkshop(tester, {'mako': {}});
+    expect(
+      find.bySemanticsLabel('You are in Workshop. Open the call'),
+      findsOne,
+    );
+    semantics.dispose();
+  });
+
+  testDesktop('A share outside of the call plays on the wall', (tester) async {
+    await it.open(tester, size: sceneSizes.first);
+    for (final channelId in ['Lounge', 'a channel of another server']) {
+      it.calls.watching.state.value = WatchState(
+        watched: [
+          WatchedShare(
+            id: channelId.length,
+            channelId: channelId,
+            userId: 'mako',
+            name: 'Mako',
+            phase: WatchPhase.watching,
+            hasPicture: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('picture ${channelId.length}').hitTestable(), findsOne);
+      expect(find.byTooltip('Stop watching Mako').hitTestable(), findsOne);
+    }
+    it.calls.watching.state.value = const WatchState();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('picture'), findsNothing);
+  });
+
+  testDesktop('The call stays in the hall of another server', (tester) async {
+    it.api.serverList = [
+      ...it.api.serverList,
+      const ServerDetails(
+        id: 's2',
+        name: 'Another',
+        seq: 100,
+        ownerId: 'ann',
+        permissions: all,
+        channels: [
+          Channel(
+            id: 'Garage',
+            name: 'Garage',
+            kind: ChannelKind.voice,
+            permissions: all,
+          ),
+        ],
+      ),
+    ];
+    await it.open(tester);
+    await it.joinWorkshop(tester, {
+      'mako': {'recording': true},
+    });
+    final before = callOf(it);
+    it.session.selectServer('s2');
+    await tester.pumpAndSettle();
+    expect(find.text('Garage').hitTestable(), findsOne);
+    expect(find.text('Workshop').hitTestable(), findsOne);
+    expect(figureOf('mako').hitTestable(), findsOne);
+    expect(find.text('Mako').hitTestable(), findsOne);
+    expect(
+      find.text('Mako is recording this call.').hitTestable(),
+      findsWidgets,
+    );
+    expect(find.text('2 people'), findsOne);
+    expect(callOf(it), before);
+    await tester.tap(button('You are here'));
+    await tester.pumpAndSettle();
+    expect(find.byType(VoiceView), findsOne);
+    expect(callOf(it), before);
+  });
 
   test('White is readable on every machine', () {
     for (final colour in ArcadeLook.cabinets) {

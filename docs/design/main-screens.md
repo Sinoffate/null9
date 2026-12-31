@@ -1027,7 +1027,9 @@ over other apps, because that takes a permission to draw over everything.
 - Only "Join" joins a call. Clicks on a machine or a person never do. The glass says how many
   people are there and who records.
 - Someone who shares a screen has it on the glass of their machine. It plays there once this
-  person watches it, and never by itself.
+  person watches it, and never by itself. A share outside of their call is on a screen on the
+  wall, in front of all machines, also when it comes from another server.
+- The machine of the call stays in front, with its people, while another server is open.
 - The account decides what each person wears, so it is the same for everybody. This person has a
   white shirt with a yellow stripe. A click on someone else opens the usual menu.
 - Whoever talks has a sign of sound waves and an open mouth. Mutes, recordings and warnings have
