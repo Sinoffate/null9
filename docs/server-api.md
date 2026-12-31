@@ -1316,9 +1316,14 @@ day. Without anything to celebrate, there is none. A day added after the message
 without a 29 February, that day is celebrated on the 28th. People in a timeout are left out, and a message has up to
 100 entries.
 
+**A day is only celebrated if the person has `send_messages` in the channel** at that moment, so nobody's words get
+into a channel where they may not write or that they can't see. An app should say so where someone adds a day. Years
+hold no words, so they are there anyway.
+
 It has the `kind` `celebration`. `author_id` is the nil UUID, and `author_name` is the name of the server. `body` is a
 line for apps that don't know the kind, such as "Celebrating today: Vee, "The day I moved to the coast". Orrin,
-3 years in Example group." `celebration` has `month`, `day` and `people`, a list of entries:
+3 years in Example group." It has a backslash before the signs that could start formatting, a link or an emoji in
+what people typed, so that nothing in it can be pressed. `celebration` has `month`, `day` and `people`, a list of entries:
 
 | Field | Meaning |
 | --- | --- |

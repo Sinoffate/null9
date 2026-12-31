@@ -1,6 +1,6 @@
 //! Days of the year that people pick for themselves, and the message about them.
 
-use null9_server::celebrations::celebrate;
+use null9_server::celebrations::{celebrate, known_zone};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{Date, Month, OffsetDateTime};
@@ -295,18 +295,24 @@ async fn only_people_who_see_the_channel_hear_of_it(db: PgPool) {
     // That there is one, but not which.
     let on = home.bob.get(&home.own()).await.ok(200);
     assert_eq!((&on["is_on"], &on["channel_id"]), (&json!(true), &Value::Null));
-    let day = home.add(&home.bob, moving()).await;
+    // Their words stay out of it. Years have none.
+    home.add(&home.bob, moving()).await;
+    home.joined(&home.bob, "2037-05-04T12:00:00Z").await;
+    home.turn_years(&home.bob, true).await;
     let mut live = home.bob.live(json!({})).await;
     live.next_of("ready").await;
     home.day_comes(date(YEAR, 5, 4)).await;
-    let message = text(&home.only_message().await["id"]);
+    let message = home.only_message().await;
+    let people = json!([{ "user_id": home.bob.id, "name": "bob", "words": null, "years": 3 }]);
+    assert_eq!(message["celebration"]["people"], people);
+    let message = text(&message["id"]);
     home.bob.get(&format!("/messages/{message}")).await.ok(404);
     home.bob.delete(&format!("/messages/{message}/celebration")).await.ok(404);
     home.bob.patch("/me", json!({ "display_name": "Bobby" })).await.ok(200);
     assert_eq!(live.next_of("event").await["kind"], "member_updated");
 
     // They can still take it out.
-    home.bob.delete(&format!("{}/days/{day}", home.own())).await.ok(204);
+    home.turn_years(&home.bob, false).await;
     assert!(home.messages().await.is_empty());
 }
 
@@ -428,6 +434,62 @@ async fn words_cannot_mention_anyone(db: PgPool) {
     let message = home.only_message().await;
     assert!(!text(&message["body"]).contains("<@"), "{message}");
     assert_eq!(message["celebration"]["people"][0]["words"], json!(words));
+}
+
+/// Older apps show the text like any message, and it seems to come from the server.
+#[sqlx::test]
+async fn text_for_older_apps_holds_no_links_or_formatting(db: PgPool) {
+    let home = home(db).await;
+    let name = json!({ "name": "[Us](https://c.example)" });
+    home.ann.patch(&format!("/servers/{}", home.id), name).await.ok(204);
+    home.ann.patch("/me", json!({ "display_name": "_ann_ http://b.example" })).await.ok(200);
+    home.joined(&home.ann, "2037-05-04T12:00:00Z").await;
+    home.turn_years(&home.ann, true).await;
+    let words = "**Free** `gift` :wave: \\ https://a.example";
+    home.add(&home.bob, json!({ "month": 5, "day": 4, "words": words })).await;
+    home.day_comes(date(YEAR, 5, 4)).await;
+    let message = home.only_message().await;
+    let body = concat!(
+        r#"Celebrating today: bob, "\*\*Free\*\* \`gift\` \:wave\: \\ https\://a.example"."#,
+        r" \_ann\_ http\://b.example, 3 years in \[Us\](https\://c.example).",
+    );
+    assert_eq!(message["body"], body);
+    // Apps that know them get them as typed.
+    assert_eq!(message["celebration"]["people"][0]["words"], words);
+}
+
+#[sqlx::test]
+async fn words_stay_out_of_a_channel_where_the_person_may_not_write(db: PgPool) {
+    let home = home(db).await;
+    home.add(&home.bob, moving()).await;
+    home.add(&home.ann, json!({ "month": 5, "day": 4, "words": "Mine" })).await;
+    home.joined(&home.bob, "2037-05-04T12:00:00Z").await;
+    home.turn_years(&home.bob, true).await;
+    let exception = format!("/channels/{}/overrides/members/{}", home.channel, home.bob.id);
+    home.ann.put(&exception, json!({ "deny": ["send_messages"] })).await.ok(204);
+    home.day_comes(date(YEAR, 5, 4)).await;
+    let message = home.only_message().await;
+    let people = message["celebration"]["people"].as_array().unwrap();
+    let shown: Vec<_> = people.iter().map(|p| (&p["name"], &p["words"], &p["years"])).collect();
+    // Years hold no words of theirs.
+    let (ann, bob) = (json!("ann"), json!("bob"));
+    assert_eq!(shown, [(&ann, &json!("Mine"), &Value::Null), (&bob, &Value::Null, &json!(3))]);
+
+    // The day is still theirs, and shows once they may write again.
+    home.ann.put(&exception, json!({ "allow": ["send_messages"] })).await.ok(204);
+    home.day_comes(date(YEAR + 1, 5, 4)).await;
+    let messages = home.messages().await;
+    let people = messages.last().unwrap()["celebration"]["people"].as_array().unwrap().clone();
+    assert_eq!(people.len(), 3, "{people:?}");
+}
+
+#[sqlx::test]
+async fn an_unknown_time_zone_becomes_utc(db: PgPool) {
+    assert_eq!(known_zone(&db, "Europe/Berlin").await.unwrap(), "Europe/Berlin");
+    assert_eq!(known_zone(&db, "Nowhere/Land").await.unwrap(), "UTC");
+    // Not known yet, so it is asked again.
+    db.close().await;
+    assert!(known_zone(&db, "Nowhere/Land").await.is_err());
 }
 
 #[sqlx::test]

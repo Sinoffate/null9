@@ -24,6 +24,7 @@ use crate::{
     log::Entry,
     messages,
     overrides::Place,
+    permissions::Permissions,
     text,
 };
 
@@ -33,7 +34,7 @@ type State = axum::extract::State<App>;
 const MOST_DAYS: usize = 5;
 const WORDS_CHARS: usize = 60;
 /// In one message.
-const MOST_ENTRIES: i64 = 100;
+const MOST_ENTRIES: usize = 100;
 /// The hour of the day from which on people's days are celebrated.
 const HOUR: u8 = 9;
 const EVERY: Duration = Duration::from_secs(60);
@@ -59,11 +60,14 @@ struct Celebrated {
 }
 
 impl Celebration {
-    /// What an app shows that only knows the text of a message.
+    /// What an app shows that only knows the text of a message. It reads formatting and links in
+    /// it, and shows the server as the author, so what people typed must not become either.
     pub fn as_text(&self, server_name: &str) -> String {
+        let server_name = as_typed(server_name);
         let mut text = "Celebrating today:".to_owned();
         for Celebrated { name, words, years, .. } in &self.people {
-            text += &match (words, years) {
+            let name = as_typed(name);
+            text += &match (words.as_deref().map(as_typed), years) {
                 (Some(words), _) => format!(" {name}, \"{words}\"."),
                 (None, Some(1)) => format!(" {name}, 1 year in {server_name}."),
                 (None, years) => {
@@ -74,6 +78,18 @@ impl Celebration {
         // Nobody is mentioned.
         text.replace("<@", "< @")
     }
+}
+
+/// Puts a backslash before every sign that can start or end formatting, a link or an emoji.
+fn as_typed(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | ':') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -352,26 +368,32 @@ pub async fn set_channel(db: &mut PgConnection, access: &Access, new: Option<Uui
 
 /// Celebrates people's days, for ever.
 pub async fn watch(app: App) {
-    let zone = match is_known(&app.db, &app.config.time_zone).await {
-        Ok(false) => {
-            tracing::error!("NULL9_TIME_ZONE is not a known time zone, so this server uses UTC");
-            "UTC"
-        }
-        _ => &app.config.time_zone,
-    };
+    let mut zone = None;
     let mut ticks = tokio::time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         ticks.tick().await;
-        if let Err(error) = look(&app.db, zone).await {
+        let looked = async {
+            let zone = match zone {
+                Some(zone) => zone,
+                None => *zone.insert(known_zone(&app.db, &app.config.time_zone).await?),
+            };
+            look(&app.db, zone).await
+        };
+        if let Err(error) = looked.await {
             tracing::warn!(?error, "could not look for days to celebrate, trying again");
         }
     }
 }
 
-async fn is_known(db: &PgPool, zone: &str) -> Result<bool> {
+/// The time zone, or UTC if PostgreSQL doesn't know it.
+pub async fn known_zone<'a>(db: &PgPool, zone: &'a str) -> Result<&'a str> {
     let query = "SELECT EXISTS (SELECT FROM pg_timezone_names WHERE name = $1)";
-    Ok(sqlx::query_scalar(query).bind(zone).fetch_one(db).await?)
+    if sqlx::query_scalar(query).bind(zone).fetch_one(db).await? {
+        return Ok(zone);
+    }
+    tracing::error!("NULL9_TIME_ZONE is not a known time zone, so this server uses UTC");
+    Ok("UTC")
 }
 
 async fn look(db: &PgPool, zone: &str) -> Result<()> {
@@ -417,7 +439,7 @@ async fn celebrate_in(db: &PgPool, server_id: Uuid, zone: &str, today: Date) -> 
     .fetch_optional(&mut *tx)
     .await?;
     let Some(channel_id) = channel_id else { return Ok(()) };
-    let due: Vec<(Uuid, Option<Uuid>, Option<i32>)> = sqlx::query_as(
+    let mut due: Vec<(Uuid, Option<Uuid>, Option<i32>)> = sqlx::query_as(
         "SELECT due.user_id, due.day_id, due.years FROM (
              SELECT user_id, id AS day_id, NULL::integer AS years, NULL::timestamptz AS joined_at,
                  month * 100 + day AS on_day
@@ -427,18 +449,24 @@ async fn celebrate_in(db: &PgPool, server_id: Uuid, zone: &str, today: Date) -> 
                  joined_at, to_char(joined_at AT TIME ZONE $4, 'MMDD')::integer
              FROM members WHERE server_id = $1 AND celebrates_years) due
          WHERE on_day = ANY($2) AND coalesce(years > 0, true)
-             -- They can't write anything else at the moment either.
-             AND NOT EXISTS (SELECT FROM timeouts t
-                 WHERE t.server_id = $1 AND t.user_id = due.user_id AND t.until > now())
-         ORDER BY joined_at NULLS FIRST, day_id, user_id LIMIT $5",
+         ORDER BY joined_at NULLS FIRST, day_id, user_id",
     )
     .bind(server_id)
     .bind(days_on(today))
     .bind(today.year())
     .bind(zone)
-    .bind(MOST_ENTRIES)
     .fetch_all(&mut *tx)
     .await?;
+    let ids: Vec<Uuid> = due.iter().map(|(user_id, ..)| *user_id).collect();
+    let access = Access::find_all(&mut tx, server_id, &ids).await?;
+    due.retain(|(user_id, day_id, _)| {
+        access.get(user_id).is_some_and(|access| {
+            // Years hold no words of theirs, so they don't take permission to write.
+            let may_write = access.channel(channel_id).contains(Permissions::SEND_MESSAGES);
+            access.timed_out_until.is_none() && (day_id.is_none() || may_write)
+        })
+    });
+    due.truncate(MOST_ENTRIES);
     if !due.is_empty() {
         let place = (server_id, channel_id);
         let (message, _) = messages::write_line(&mut tx, place, "celebration", None, BODY).await?;
