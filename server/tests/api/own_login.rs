@@ -1118,6 +1118,34 @@ async fn a_logout_message_ends_only_what_it_is_about(db: PgPool) {
     bob.get("/me").await.ok(200);
 }
 
+/// A login service need not name the sign-in in its token. Then a message about one sign-in
+/// can't say whether it is this one, so the server asks.
+#[sqlx::test]
+async fn a_logout_message_about_an_unknown_sign_in_makes_the_server_ask(db: PgPool) {
+    let s = Scene::start(db).await;
+    let ann = s.tied("ann").await;
+    let bob = s.tied("bob").await;
+    let unknown = "UPDATE login_renewals SET service_session = NULL";
+    sqlx::raw_sql(unknown).execute(&s.server.db).await.unwrap();
+    let due = async || {
+        let query =
+            "SELECT u.username::text FROM login_renewals r JOIN sessions s ON s.id = r.session_id
+             JOIN users u ON u.id = s.user_id WHERE r.next_at <= now() + interval '1 minute'";
+        sqlx::query_scalar::<_, String>(query).fetch_all(&s.server.db).await.unwrap()
+    };
+    assert!(due().await.is_empty());
+    s.login.does("ann", Does::Refuse);
+    s.login.does("bob", Does::Refuse);
+    let message = json!({ "sub": subject("ann"), "sid": "another" });
+    let message = s.login.logout_message("logout+jwt", message);
+    let request = s.browser(Method::POST, "/own-login/logout");
+    let reply = form(request, "logout_token", &message).send().await.unwrap();
+    assert_eq!(reply.status().as_u16(), 200);
+    until(&ann, 401, Some("login_service_ended")).await;
+    assert!(due().await.is_empty());
+    bob.get("/me").await.ok(200);
+}
+
 /// Authentik ends the sign-in from before when someone signs in anew in the same browser, and
 /// says so before the browser is back. The step has to work all the same.
 #[sqlx::test]

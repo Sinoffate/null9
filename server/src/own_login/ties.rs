@@ -222,6 +222,23 @@ pub async fn end_soon(db: &PgPool, sessions: &[Uuid]) -> Result<()> {
     Ok(())
 }
 
+/// One sign-in of this person ended, and the login service never named the ones of these
+/// sessions. It may be another device's, so they are renewed at once and not ended.
+pub async fn ask_soon(db: &PgPool, issuer: &str, subject: &str) -> Result<()> {
+    sqlx::query(
+        // As in `end_soon`, one that is under way stays alone.
+        "UPDATE login_renewals r SET next_at = now()
+         FROM sessions s JOIN login_ties t ON t.user_id = s.user_id
+         WHERE s.id = r.session_id AND t.issuer = $1 AND t.subject = $2
+             AND r.service_session IS NULL AND r.next_at > now() + interval '1 minute'",
+    )
+    .bind(issuer)
+    .bind(subject)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// The session belongs to this newer sign-in of the same person from now on.
 pub async fn goes_on_with(db: &mut PgConnection, session_id: Uuid, sign_in: &SignIn) -> Result<()> {
     sqlx::query(

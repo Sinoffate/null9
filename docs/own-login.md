@@ -103,7 +103,8 @@ log of a proxy in front of Null9. It is worth nothing there: it works once, and 
 - **At once:** the server also takes the [back-channel logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) of the login service.
   [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/frontchannel_and_backchannel_logout/) sends it also when an account is disabled or deleted, and Keycloak only when someone signs out or the host ends the sessions. Authelia 4.39 has none. That address is open to
   the internet, so it takes 64 KB at most, checks the signature, the issuer, `typ`, for whom it is, that it has not ended, and that it has not seen this one before then, and answers everything else the same. A message
-  with `sid` ends that session, and one with only `sub` ends all sessions of that person.
+  with `sid` ends that session, and one with only `sub` ends all sessions of that person. If the service never named the sign-in of
+  a session, one with `sid` makes the server renew that person's session at once, because the message may be about another device.
 - **The account stays,** with its messages, until the person or the host deletes it. Only getting in has ended.
 - **Renewal tokens are secrets.** They stand in the database sealed with `two-factor-key` from `secrets/`, like the keys for [two-factor sign-in](security-model.md#two-factor-sign-in), but each for its own purpose and session: one that is moved to another row, or read as the key of an authenticator app, doesn't open.
   Without that key, own login can't be turned on. A new key seals both tables in one step. A session that ends deletes its own. If the

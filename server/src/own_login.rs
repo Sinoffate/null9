@@ -670,7 +670,7 @@ pub async fn log_out(
              AND ($3::text IS NULL OR r.service_session = $3)",
     )
     .bind(service.settings.issuer())
-    .bind(message.subject)
+    .bind(&message.subject)
     .bind(message.session)
     .fetch_all(&app.db)
     .await?;
@@ -680,5 +680,8 @@ pub async fn log_out(
     });
     ties::end_these(&app.db, &now).await?;
     ties::end_soon(&app.db, &soon).await?;
+    if let (true, Some(subject)) = (is_about_one, message.subject) {
+        ties::ask_soon(&app.db, service.settings.issuer(), &subject).await?;
+    }
     Ok(StatusCode::OK)
 }
