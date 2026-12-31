@@ -87,12 +87,15 @@ pub struct Limits {
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
+    move_ins: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
     whisper_messages: Bucket<Uuid>,
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    rounds: Bucket<Uuid>,
+    round_answers: Bucket<Uuid>,
     call_signs: Bucket<Uuid>,
     talking: Bucket<Uuid>,
     conversations: Bucket<Uuid>,
@@ -154,6 +157,8 @@ impl Default for Limits {
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
+            // Each can be many changes, with the server locked meanwhile.
+            move_ins: Bucket::new(5.0, 1.0 / 60.0),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
             // Someone may have to set up 10 groups at once, or answer 50 invites.
@@ -162,6 +167,8 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            rounds: Bucket::new(5.0, 1.0 / 20.0),
+            round_answers: Bucket::new(20.0, 1.0),
             call_signs: Bucket::new(10.0, 0.2),
             // Pauses between words make at most three or four in a second.
             talking: Bucket::new(40.0, 5.0),
@@ -354,6 +361,10 @@ impl Limits {
         self.rings.take(user)
     }
 
+    pub fn move_in(&self, user: Uuid) -> Result<()> {
+        self.move_ins.take(user)
+    }
+
     pub fn call_message(&self, session: Uuid) -> Result<()> {
         self.call_messages.take(session)
     }
@@ -379,6 +390,16 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    /// For starting something in a call. Everyone there hears a sound.
+    pub fn round(&self, user: Uuid) -> Result<()> {
+        self.rounds.take(user)
+    }
+
+    /// Every app in the call hears of it.
+    pub fn round_answer(&self, user: Uuid) -> Result<()> {
+        self.round_answers.take(user)
     }
 
     pub fn dice(&self, user: Uuid) -> Result<()> {

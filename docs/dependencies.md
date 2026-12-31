@@ -10,6 +10,7 @@ would warn us.
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
+| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md). Not part of what we ship |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
@@ -85,7 +86,7 @@ would warn us.
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
-| windows | 0.101.0 | MIT or Apache 2.0 | None found | By Microsoft. Lets the app use the voices of Windows, which turn text into sound on the device. Brings in only its own parts, all from the same project. The "Speech" workflow checks it |
+| windows | 0.101.0 | MIT or Apache 2.0 | None found | By Microsoft. Lets the app use the voices of Windows, which turn text into sound on the device. Brings in only its own parts, all from the same project. The "Speech" workflow checks it. Also the only part of the [trial of apps that never show](../tests/never_show/README.md) |
 | alacritty_terminal | 0.26.0 | Apache 2.0 | None found | Works out the screen of a [shared terminal](shared-terminal.md), and starts the shell, in a [program of its own](../app/terminal_part/README.md). By the Alacritty project, released in April 2026. Its clipboard is off. Brings in about 40 crates under MIT, Apache 2.0 or Unicode 3.0. Not in the app yet. The "Terminal part" workflow checks it |
 | polling | 3.12 | MIT or Apache 2.0 | None found | Waits for the shell and the app at once. alacritty_terminal already uses it, and takes nothing else |
 | unicode-width | 0.2 | MIT or Apache 2.0 | None found | Says which characters are marks on another one, for a shared terminal. alacritty_terminal already uses it |

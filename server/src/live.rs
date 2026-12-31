@@ -35,7 +35,7 @@ use crate::{
     planned, pokes,
     presence::Present,
     quality::{self, Qualities},
-    statuses, table,
+    rounds, statuses, table,
     talking::{self, Talkers},
     typing::{self, Typing},
     voice_state,
@@ -127,6 +127,8 @@ enum ToApp {
         #[serde(flatten)]
         news: Arc<pokes::News>,
     },
+    /// Something that the people in this device's call do together started, changed or ended.
+    RoundChanged { channel_id: Uuid, round: rounds::Shown },
     /// Another device wants to connect directly.
     DirectSignal {
         #[serde(flatten)]
@@ -249,6 +251,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut typing = app.typing.subscribe();
     let mut pokes = app.pokes.subscribe();
     let mut rings = app.rings.told.subscribe();
+    let mut rounds = app.rounds.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
@@ -363,6 +366,23 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(poke) = pokes.recv() => {
                     if poke.to == feed.wire.caller.user_id {
                         feed.wire.send(&ToApp::Poke { news: poke.news }).await?;
+                    }
+                }
+                news = rounds.recv() => {
+                    let news = match news {
+                        Ok(news) => vec![news],
+                        // Whatever was missed, this is how it stands now. An app that missed
+                        // the end asks for it, once the time is up.
+                        Err(RecvError::Lagged(_)) => app.rounds.running(),
+                        Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                    };
+                    for news in news {
+                        let (user_id, channel_id) = (feed.wire.caller.user_id, news.channel_id);
+                        let device = (user_id, feed.wire.caller.session_id);
+                        if app.keys.is_in_call(device, channel_id) {
+                            let round = news.seen_by(user_id);
+                            feed.wire.send(&ToApp::RoundChanged { channel_id, round }).await?;
+                        }
                     }
                 }
                 Ok(news) = tables.recv() => feed.show_table(news).await?,

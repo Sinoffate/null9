@@ -26,6 +26,7 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
         val title: String,
         val text: String,
         val isPrivate: Boolean,
+        val lockedTitle: String?,
         val isSilent: Boolean,
         /** The id and the words of each button. */
         val actions: List<Pair<String, String>>,
@@ -72,6 +73,7 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
                     call.argument("title")!!,
                     call.argument("body")!!,
                     call.argument("isPrivate")!!,
+                    call.argument("lockedTitle"),
                     call.argument("isSilent")!!,
                     call.argument<List<String>>("actionIds")!!
                         .zip(call.argument<List<String>>("actionLabels")!!),
@@ -110,7 +112,8 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
 
     private fun post(id: Int, alerts: Boolean) {
         val notice = shown[id]!!
-        val hidden = builder(alerts, notice.isSilent).setContentTitle(context.getString(R.string.new_message))
+        val hidden = builder(alerts, notice.isSilent)
+            .setContentTitle(notice.lockedTitle ?: context.getString(R.string.new_message))
         // Android may not have said yet that the phone was locked. Only [onScreen] may change
         // [isLocked], because it then also hides the notifications from before.
         val locked = isLocked || keyguard.isKeyguardLocked
@@ -126,14 +129,15 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
             builder.setVisibility(Notification.VISIBILITY_PUBLIC)
         }
         notice.actions.forEachIndexed { at, (action, label) ->
-            builder.addAction(
-                Notification.Action.Builder(null, label, pressed(id, at, action)).build(),
-            )
+            val button = Notification.Action.Builder(null, label, pressed(id, at, action))
+            // Whoever holds a locked phone may not answer for its owner.
+            if (Build.VERSION.SDK_INT >= 31) button.setAuthenticationRequired(notice.isPrivate)
+            builder.addAction(button.build())
         }
         manager.notify(id, finish(builder, id))
     }
 
-    /** Only this app can send it, and it does the same on a locked phone. */
+    /** Only this app can send it. */
     private fun pressed(id: Int, at: Int, action: String): PendingIntent =
         PendingIntent.getBroadcast(
             context,
