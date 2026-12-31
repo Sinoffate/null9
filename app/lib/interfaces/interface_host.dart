@@ -17,6 +17,7 @@ enum InterfacePage {
   search,
   threads,
   streams,
+  requests,
   settings,
   serverSettings,
   people,

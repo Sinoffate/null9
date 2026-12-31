@@ -27,6 +27,8 @@ services:
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       NULL9_FILES_DIR: /files
+      # Docker keeps this folder next to the database, so it shows how full that disk is.
+      NULL9_DATABASE_DISK: /run/postgresql
       NULL9_UPDATE_DIR: /update
     volumes:
       - database-socket:/run/postgresql
@@ -130,6 +132,7 @@ services:
       NULL9_HTTPS_PORT: ${NULL9_HTTPS_PORT:-443}
     volumes:
       - {type: bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true, bind: *existing}
+      - {type: bind, source: ./invite.html, target: /srv/invite.html, read_only: true, bind: *existing}
       - caddy-data:/data
       - caddy-config:/config
     read_only: true
@@ -139,8 +142,65 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # The next two are off until backups.sh turns them on. This one backs up the server every
+  # night and restores a backup every week, into a database of its own.
+  backup:
+    profiles: [backups]
+    # The same as for the database, so that its programs fit. The quotes matter: helpers of
+    # app-updates.sh from before this was here refuse a second line that looks like the first.
+    image: "postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    command: [run]
+    network_mode: none
+    user: ${NULL9_USER:?run setup.sh first}
+    env_file: [{path: settings.env, required: false}]
+    environment:
+      # A copy of the machine's own time zone. Without it, night is by UTC.
+      TZ: ":/nightly/localtime"
+      NULL9_BACKUP_COPY: ${NULL9_BACKUP_COPY:-}
+    volumes:
+      - {type: bind, source: ./backup.sh, target: /backup.sh, read_only: true, bind: *existing}
+      - {type: bind, source: ./files, target: /files, read_only: true, bind: *existing}
+      - {type: bind, source: ./nightly, target: /nightly, bind: *existing}
+      # The second folder. If its disk is missing, the other backups must go on, so this may
+      # make an empty folder. backup.sh notices.
+      - {type: bind, source: "${NULL9_BACKUP_COPY:-./nightly}", target: /copy}
+      - {type: volume, source: database-socket, target: /database, read_only: true}
+      # The database for the test. The real one is never in here.
+      - backup-test:/var/lib/postgresql/data
+      - backup-socket:/var/run/postgresql
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+  # Tries whether the Null9 server runs on a restored backup. It sees only that.
+  backup-check:
+    profiles: [backups]
+    # The one that the server uses, which is only ever built or loaded here.
+    image: ${COMPOSE_PROJECT_NAME}-server
+    pull_policy: never
+    command: [check-backups]
+    network_mode: none
+    user: ${NULL9_USER:?run setup.sh first}
+    environment:
+      DATABASE_URL: postgres:///null9?host=/run/postgresql&user=null9
+    volumes:
+      - backup-socket:/run/postgresql
+    healthcheck: {disable: true}
+    depends_on: [backup]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
 volumes:
   database:
   database-socket:
+  backup-test:
+  backup-socket:
   caddy-data:
   caddy-config:

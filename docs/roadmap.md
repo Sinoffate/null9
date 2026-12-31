@@ -111,8 +111,15 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
   [#484](https://github.com/Sinoffate/null9/issues/484) build it, then
   [#494](https://github.com/Sinoffate/null9/issues/494) and
   [#496](https://github.com/Sinoffate/null9/issues/496) for the history on a new device)
+- Calls, messages and files between two people go [directly](direct-connections.md) from device to
+  device. Decided by the project owner, 2026-12-30. The server holds a sealed message only while
+  someone is away, and carries a call only when no direct connection works
+  ([#691](https://github.com/Sinoffate/null9/issues/691),
+  [#692](https://github.com/Sinoffate/null9/issues/692))
 - Cameras in calls ([#473](https://github.com/Sinoffate/null9/issues/473)), and sharing a
   screen from Android ([#474](https://github.com/Sinoffate/null9/issues/474))
+- [Watching videos](watch-together.md) from YouTube and Plex together, in step
+  ([#529](https://github.com/Sinoffate/null9/issues/529)). The release does not wait for it
 - A status people write themselves ([#475](https://github.com/Sinoffate/null9/issues/475))
 - Pinned messages ([#476](https://github.com/Sinoffate/null9/issues/476)), voice messages
   ([#479](https://github.com/Sinoffate/null9/issues/479)), custom emoji
@@ -128,6 +135,12 @@ The [plan](plans/step-5-social.md) says who builds what, and in which order.
   ([#542](https://github.com/Sinoffate/null9/issues/542)). The release does not wait for it
 
 **Done when:** the group no longer opens another app to message or see each other.
+
+### Game nights, after 0.5.0
+
+Five small releases, 0.5.1 to 0.5.5, with 19 features that the project owner picked on
+2026-12-30, before step 6. The [plan](plans/game-nights.md) has them: planning game nights, the group's own game
+servers, shared memories, a whiteboard and tabletop, and sound.
 
 ## 6. Match Slack for development work
 
@@ -153,7 +166,6 @@ review. Check the Null9 name for trademarks, domains and app stores.
 - Legal advice on children's privacy and app laws, before strangers can install Null9
 - Staying signed in to several Null9 addresses at once
   ([#93](https://github.com/Sinoffate/null9/issues/93))
-- Events with reminders
 - The app in more languages
 
 **Done when:** someone outside the group sets up a server using only the

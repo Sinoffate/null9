@@ -148,7 +148,10 @@ fetch() {
     docker load -q -i "$work/new/image.tar" >&2 || return 1
     [ "$(label "null9-server:$version")" = "$version" ] || return 1
     problem=download
-    sed -n 's/^ *image: \([^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$work/new/deploy/compose.yaml" > "$work/images"
+    set -- "$work/new/deploy/compose.yaml"
+    # What a server with spares runs besides. See spare.sh.
+    [ ! -s "$dir/spare/settings" ] || set -- "$@" "$work/new/deploy/compose.spare-main.yaml"
+    sed -n 's/^ *image: \([^ ]*@sha256:[0-9a-f]*\)$/\1/p' "$@" | sort -u > "$work/images"
     while read -r other; do
         docker image inspect "$other" > /dev/null 2>&1 || docker pull -q "$other" < /dev/null >&2 || return 1
     done < "$work/images"
@@ -204,7 +207,20 @@ start_database() {
     return 1
 }
 start_all_but_proxy() { start_database && start livekit server; }
-stop_all_but_database() { compose stop caddy livekit server >&2; }
+# The tunnel for spares, if there are any. The server is well without it.
+start_spare_parts() {
+    parts=$(compose config --services | grep '^spare-')
+    # shellcheck disable=SC2086 # One word for each.
+    [ -z "$parts" ] || start $parts || log "the parts for spares did not start"
+}
+# The parts that backups.sh turned on, if it did. A backup must not be in the way of an update.
+backups() { compose config --services 2> /dev/null | grep -Ex 'backup|backup-check'; }
+# shellcheck disable=SC2046 # One name for each.
+stop_all_but_database() { compose stop caddy livekit server $(backups) >&2; }
+# The server is well without them, so this never makes an update fail.
+start_backups() {
+    for part in $(backups); do start "$part" || log "cannot start $part"; done
+}
 
 # Remembers how far an update got, also when the machine stops. No file means that none is
 # on its way.
@@ -216,10 +232,16 @@ install() {
     phase stopped && stop_all_but_database || return 1
 
     tell working backing-up
-    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups null9 < /dev/null > "$work/database" || return 1
+    # For going back. Nobody can write in between, so private messages stay as they are.
+    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups null9 \
+        < /dev/null > "$work/database" || return 1
     [ -s "$work/database" ] || return 1
     mkdir -p "$dir/backups" && chmod 700 "$dir/backups" || return 1
-    cp "$work/database" "$dir/backups/before-$version.backup" || return 1
+    # For restoring later. By then the apps are further on, and need new groups.
+    in_database pg_dump -U null9 -Fc --exclude-table-data=call_groups \
+        --exclude-table-data='direct_*' null9 < /dev/null > "$work/backup" || return 1
+    [ -s "$work/backup" ] || return 1
+    mv "$work/backup" "$dir/backups/before-$version.backup" || return 1
     # The newest three stay. Only our own names are in there.
     # shellcheck disable=SC2012
     ls -t "$dir"/backups/before-*.backup | tail -n +4 | while read -r old; do rm -f "${old:?}"; done
@@ -255,7 +277,9 @@ install() {
 }
 
 finish() {
+    start_backups
     if start caddy; then
+        start_spare_parts
         clear_work
         docker image rm "null9-server:$version" > /dev/null 2>&1
         tell "done"
@@ -287,6 +311,8 @@ undo() {
     fi
     start_all_but_proxy && is_well || return 1
     phase undone && start caddy || return 1
+    start_spare_parts
+    start_backups
     in_database psql -qU postgres -c "DROP DATABASE IF EXISTS null9_replaced" < /dev/null >&2
     return 0
 }
@@ -340,6 +366,7 @@ if [ -e "$work/phase" ]; then
         open) finish ;;
         undone)
             start caddy
+            start_backups
             clear_work
             tell failed interrupted
             ;;

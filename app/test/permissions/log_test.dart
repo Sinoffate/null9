@@ -6,6 +6,8 @@ import 'package:null9/permissions/log_text.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/theme/palette.dart';
 
+import 'package:null9/streamer_mode/streamer_mode.dart';
+
 import 'open_app.dart';
 
 LogEntry entry(
@@ -88,6 +90,10 @@ void main() {
           'moved Tess into the call in Staff room',
       entry('message_deleted', user: 'tess', channel: 'gone'):
           'deleted a message by Tess in a deleted channel',
+      entry('message_pinned', user: 'tess', channel: 'netcode'):
+          'pinned a message by Tess in netcode',
+      entry('message_unpinned', user: 'tess', channel: 'netcode'):
+          'unpinned a message by Tess in netcode',
       entry(
         'role_given',
         user: 'tess',
@@ -167,6 +173,8 @@ void main() {
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
+      entry('sound_pack_removed', user: 'tess'):
+          'took out a sound pack that Tess shared',
       entry('member_joined', by: 'mako', user: 'tess'):
           'joined with an invite that Tess made',
       entry('member_joined'): 'joined with an invite',
@@ -336,6 +344,27 @@ void main() {
         label: value,
     };
   }
+
+  testDesktop('streamer mode hides the address of Seerr', (tester) async {
+    final changed = entry(
+      'server_updated',
+      details: {
+        'seerr_address': {'from': null, 'to': 'https://a.example'},
+      },
+    );
+    const label = 'Address of Seerr, for films and series';
+    var found = await details(tester, changed);
+    expect(found['$label, before'], 'None');
+    expect(found['$label, now'], 'https://a.example');
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(Scaffold).first);
+    found = {
+      for (final (label, value) in logDetails(context, it.session, changed))
+        label: value,
+    };
+    expect(found['$label, now'], 'Hidden by streamer mode');
+  });
 
   testDesktop('the details say who, when and what it was before', (
     tester,
