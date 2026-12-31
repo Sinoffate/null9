@@ -308,6 +308,8 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::ReportsChanged { .. }
+            | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }

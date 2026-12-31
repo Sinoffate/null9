@@ -43,6 +43,7 @@ mod profiles;
 mod quality;
 mod reactions;
 mod recording;
+mod reports;
 mod security_keys;
 mod seerr;
 mod setup;

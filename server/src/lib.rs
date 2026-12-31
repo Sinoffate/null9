@@ -18,6 +18,8 @@ use tokio::{
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
+use reports::handling;
+
 pub mod about;
 mod access;
 pub mod accounts;
@@ -75,6 +77,7 @@ mod priority;
 mod profiles;
 mod quality;
 mod reactions;
+pub mod reports;
 mod role_limits;
 mod roles;
 mod security_keys;
@@ -127,6 +130,7 @@ pub struct Shared {
     typing: broadcast::Sender<typing::Typing>,
     pokes: broadcast::Sender<pokes::Poke>,
     rings: direct::Rings,
+    signals: broadcast::Sender<direct::Signal>,
     counters: broadcast::Sender<counters::News>,
     undos: counters::Undos,
     /// Woken when there is a deleted account to erase.
@@ -195,6 +199,7 @@ impl App {
             typing: broadcast::Sender::new(256),
             pokes: broadcast::Sender::new(256),
             rings: direct::Rings::default(),
+            signals: broadcast::Sender::new(256),
             counters: broadcast::Sender::new(256),
             undos: counters::Undos::default(),
             erase: Notify::new(),
@@ -331,6 +336,20 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/reports", get(handling::list).post(reports::send))
+        .route("/servers/{server}/reports/sent", get(reports::list_sent))
+        .route("/servers/{server}/reports/readers", get(reports::readers))
+        .route(
+            "/servers/{server}/reports/{code}/taken",
+            put(handling::take).delete(handling::let_go),
+        )
+        .route(
+            "/servers/{server}/reports/{code}/hidden",
+            put(handling::hide).delete(handling::show_again),
+        )
+        .route("/servers/{server}/reports/{code}/pass-on", post(handling::pass_on))
+        .route("/servers/{server}/reports/{code}/close", post(handling::close))
+        .route("/servers/{server}/reports/{code}/reopen", post(handling::reopen))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route(
             "/servers/{server}/sound-packs/{pack}",
@@ -471,8 +490,9 @@ fn router(app: App) -> Router {
         .route("/counters/{counter}/count", post(counters::count))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
+        .route("/files/{file}/have", post(direct::has_file))
         .route("/live", get(live::connect))
-        .route("/me/direct", get(direct::settings).put(direct::set_who_may_write))
+        .route("/me/direct", get(direct::settings).put(direct::change_settings))
         .route("/me/key-packages", put(direct::store_key_packages))
         .route("/me/direct/ask", post(direct::ask))
         .route("/me/direct/start", post(direct::start).layer(large()))
@@ -490,6 +510,8 @@ fn router(app: App) -> Router {
         .route("/conversations/{conversation}/entries", get(direct::entries))
         .route("/conversations/{conversation}/welcome", get(direct::welcome))
         .route("/conversations/{conversation}/messages", post(direct::send))
+        .route("/conversations/{conversation}/signal", post(direct::send_signal))
+        .route("/conversations/{conversation}/entries/{number}/message", put(direct::fill))
         .route("/conversations/{conversation}/commits", post(direct::commit).layer(large()))
         .route("/conversations/{conversation}/have", post(direct::have))
         .route("/conversations/{conversation}/put-back", post(direct::put_back))
