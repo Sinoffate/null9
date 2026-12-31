@@ -11,7 +11,7 @@ Six features that the project owner picked from a list on 30 December 2026, afte
 | **More ways to talk** | [Voices here, other sounds there](#voices-here-other-sounds-there) | Large | A new build of the media library |
 | | [Jam mode](#jam-mode) | Large | A trial that decides whether it can work, [direct connections](https://github.com/Sinoffate/null9/pull/516) |
 | **Livelier streams** | [Zoom in for everyone](#zoom-in-for-everyone) | Medium | The [pause card](calls-and-streams.md#pause-card) |
-| **Phone and couch** | [Null9 on your home screen](#null9-on-your-home-screen) | Medium | An answer from `security-engineer` |
+| **Phone and couch** | [Null9 on your home screen](#null9-on-your-home-screen) | Medium | |
 
 One size is larger than on the list: "Voices here, other sounds there" was medium.
 
@@ -129,22 +129,20 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
 
 - **At once:** what we are doing right now, and the sleep timer. The server part of the first belongs next to raised hands, so it
   comes after [#624](https://github.com/Sinoffate/null9/issues/624).
-- **Trials at once,** each in a folder of its own: how little delay is possible, a second sound device with echo removal, and the mouse
-  under Wayland.
+- **After their trials,** which are done: a second sound device now, and jam mode only if two people can play together between
+  [two real homes](https://github.com/Sinoffate/null9/issues/890).
 - **After the pause card:** zoom in for everyone.
-- **After an answer from `security-engineer`:** the widget.
+- **The widget** at any time. `security-engineer` said yes, with the conditions in [#653](https://github.com/Sinoffate/null9/issues/653).
 - The patch for the echo removal goes into the same build of the media library as the one for
   [rewind](calls-and-streams.md#rewind-a-stream), if both are ready at about the same time.
 
-**Open issues:** the line on a channel ([#647](https://github.com/Sinoffate/null9/issues/647)), the sleep timer ([#648](https://github.com/Sinoffate/null9/issues/648)), a second sound device ([#887](https://github.com/Sinoffate/null9/issues/887)), the trials of
-music with little delay ([#650](https://github.com/Sinoffate/null9/issues/650)) and of the mouse under Wayland ([#651](https://github.com/Sinoffate/null9/issues/651)), zoom ([#652](https://github.com/Sinoffate/null9/issues/652)) and the widget ([#653](https://github.com/Sinoffate/null9/issues/653)).
+**Open issues:** the line on a channel ([#647](https://github.com/Sinoffate/null9/issues/647)), the sleep timer ([#648](https://github.com/Sinoffate/null9/issues/648)), a second sound device ([#887](https://github.com/Sinoffate/null9/issues/887)), jam
+mode between two homes ([#890](https://github.com/Sinoffate/null9/issues/890)), zoom ([#652](https://github.com/Sinoffate/null9/issues/652)) and the widget ([#653](https://github.com/Sinoffate/null9/issues/653)).
 
 ## What needs an answer first
 
-From `security-engineer`:
+From `security-engineer`, once jam mode is to be built: do the rules for direct connections between two people hold for a channel too, and what has to change for
+more than two?
 
-1. [Null9 on your home screen](#null9-on-your-home-screen): may the quiet connection carry who is in the chosen channels?
-2. [Jam mode](#jam-mode): do the rules for direct connections between two people hold for a channel too, and what has to change for more than two?
-
-Not known yet: **nothing was tried.** The facts about our own code come from reading it on 30 December 2026, and those about
-other projects from their own pages.
+**What was tried:** only the three trials, for [little delay](../../tests/jam/README.md), a [second sound device](https://github.com/Sinoffate/null9/issues/649#issuecomment-8242779116) and the
+[mouse under Wayland](https://github.com/Sinoffate/null9/pull/908). The other facts come from reading our code on 30 December 2026, and from other projects' own pages.
