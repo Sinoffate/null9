@@ -247,6 +247,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM channel_backgrounds b JOIN channels c ON c.id = b.channel_id
+         WHERE b.set_by = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -303,6 +305,8 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            "DELETE FROM channel_backgrounds b USING channels c
+             WHERE b.set_by = $1 AND c.id = b.channel_id AND c.server_id = $2",
             // The tasks stay, for whoever has them.
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false

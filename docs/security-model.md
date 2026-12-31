@@ -204,6 +204,22 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Backgrounds of channels
+
+Whoever manages a text channel chooses what stands behind its messages, and everyone who opens it
+sees that.
+
+- **A drawing is a word from a fixed list,** and the app has the drawings.
+- **A picture is from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who can see the channel can load it, and a browser would save it and not open it.
+- Each change is in the server's log, with who made it.
+- A picture can show anything, also something that looks like a sign of the app. So the app has to
+  keep signs and warnings above it, on solid ground of their own, and text readable.
+- A picture is erased with the account of whoever chose it. The server never learns who turned
+  backgrounds off.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs

@@ -1,7 +1,8 @@
 # Club nights and backgrounds
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Nothing of it is built.** The
+the same day. Only the server's part of
+[backgrounds](../server-api.md#backgrounds) is built, and nothing of it shows in the app yet. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |

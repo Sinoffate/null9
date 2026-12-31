@@ -24,6 +24,7 @@ pub mod accounts;
 mod activity;
 pub mod auth;
 mod away;
+mod backgrounds;
 mod badges;
 mod batches;
 mod brackets;
@@ -361,6 +362,11 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route(
+            "/channels/{channel}/background",
+            put(backgrounds::set_scene).delete(backgrounds::remove),
+        )
+        .route("/channel-backgrounds/{background}", get(backgrounds::picture))
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/copy", post(overrides::copy_to_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
@@ -512,6 +518,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/channels/{channel}/background/picture", put(backgrounds::set_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(

@@ -7,6 +7,7 @@ use crate::{
     App,
     access::{self, Access, require_changes},
     auth::Caller,
+    backgrounds::{self, Background},
     color::Color,
     error::{Error, Result, invalid},
     events::{self, Event},
@@ -66,6 +67,9 @@ pub struct Channel {
     emoji: Option<String>,
     /// The color of its icon in the list.
     color: Option<Color>,
+    /// What stands behind its messages.
+    #[sqlx(skip)]
+    background: Option<Background>,
     /// How long everyone waits between two messages. 0 when slow mode is off.
     slow_mode_seconds: i32,
     /// How many seconds this person still has to wait before they can write here.
@@ -207,9 +211,11 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
+    let mut backgrounds = backgrounds::among(&mut *db, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
     for channel in &mut channels {
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
+        channel.background = backgrounds.remove(&channel.id);
         channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
@@ -383,6 +389,7 @@ pub async fn create(
         sound,
         emoji: None,
         color: None,
+        background: None,
         slow_mode_seconds: 0,
         slow_mode_wait: 0,
         follows_group: in_group && !own,
@@ -622,6 +629,14 @@ async fn kind_and_sound(db: &mut PgConnection, channel_id: Uuid) -> Result<(Kind
             .fetch_one(db)
             .await?;
     Ok((row.kind, row.sound))
+}
+
+pub async fn kind(db: &mut PgConnection, channel_id: Uuid) -> Result<Kind> {
+    let kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(db)
+        .await?;
+    Ok(kind)
 }
 
 pub async fn name(db: &mut PgConnection, channel_id: Uuid) -> Result<String> {

@@ -11,7 +11,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
-  [sound pack](#sound-packs) or an [emoji](#emoji), or
+  [sound pack](#sound-packs), an [emoji](#emoji) or the [background](#backgrounds) of a channel, or
   [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
@@ -389,6 +389,7 @@ see it, in the account, the profile and the list of members:
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
+- A picture that they chose as the [background](#backgrounds) of a channel goes in the same way.
 - Other people get `resync` for each server once that is done, and load it again.
 - Bans, timeouts, mutes and removals on the person go too. Those they gave stay, and
   `banned_by`, `given_by` or `set_by` becomes `null`.
@@ -618,7 +619,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people`, `background` (the name of a drawing, `picture`, or `null` for none). A new picture in place of another is `picture` twice |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -896,6 +897,34 @@ it is only about channels that the person asking can see, and says nothing of ot
 - `position` is the place in the list of what the caller sees. It differs between people,
   because the real numbers would tell someone that hidden channels lie in between.
   Channels and spacers are numbered together.
+
+### Backgrounds
+
+What stands behind the messages of a text channel, for everyone who opens it.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/background` | `scene` | `manage_channels` in the channel |
+| `PUT /channels/{channel}/background/picture` | The picture itself, not JSON | `manage_channels` in the channel |
+| `DELETE /channels/{channel}/background` | | `manage_channels` in the channel. Also succeeds without one |
+| `GET /channel-backgrounds/{picture}` | | `view_channel` in its channel |
+
+- In the list of channels, `background` is `null` for none, `{ "scene": "city", "picture": null }`
+  for a drawing, or `{ "scene": null, "picture": "<id>" }`. Each `PUT` replaces what was there.
+- **`scene`** is one of the app's drawings: `grid`, `rain`, `stars`, `city`, `aurora`, `embers`,
+  `waves`, `petals`, `contours` or `peaks`. The server refuses any other word. An app shows the
+  person's own backdrop for one it doesn't know.
+- **`picture`** is an id. A new picture has a new one, and the old one stops working. It is the same
+  kind of picture as [in a theme](#themes): a still PNG with 8 bits each of red, green and blue, not
+  interlaced, up to 1600 pixels on each side and 1,000,000 bytes. Send `Content-Length`. An app
+  must check one in the same way before it decodes it.
+- Each change comes as `channels_changed`, and is in [the log](#the-log). Setting the drawing that is
+  there already changes nothing.
+- 100 channels of a server can have a picture. Someone who can't see all of them is only held to
+  those that they see.
+- A voice channel answers `400`.
+- **What an app must keep to:** text stays readable, and signs and warnings stay above it. Each person
+  can turn backgrounds off. Nobody else is told, and the server doesn't know.
 
 ### Spacers
 
@@ -2388,6 +2417,7 @@ nobody else, not even the person themselves:
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
+| Pictures sent by one person for the backgrounds of channels | 10, then 1 a minute |
 | Emoji added by one person | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |

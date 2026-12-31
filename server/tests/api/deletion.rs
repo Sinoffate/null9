@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    backgrounds::set_picture,
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     direct::Device,
@@ -36,6 +37,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("bans.user_id", "goes with the row"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
+    ("channel_backgrounds.set_by", "goes with the row, and the picture with it"),
     ("channel_notify.user_id", "goes with the row"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
@@ -136,6 +138,7 @@ const OTHERS: &str = "
     given_badges: server_id badge_id state given_at
     bans: server_id created_at until
     call_groups: channel_id state
+    channel_backgrounds: id channel_id scene image
     call_limits: server_id channel_id kind created_at
     certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position
@@ -298,6 +301,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     emoji::add(zan, id, "wave").await;
+    set_picture(zan, channel, banner()).await.ok(204);
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
