@@ -52,3 +52,5 @@ without the switch "Try what comes after 0.5.0", which
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
   warning comes once, on your computer or your phone.
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
+- An update from the app first tries the new version on a copy of your database. If it does not
+  start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.

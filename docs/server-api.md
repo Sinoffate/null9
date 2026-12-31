@@ -101,12 +101,15 @@ helper that installs them runs. Older servers leave it out.
 | `detail` | One word for the step or the reason. Show a general sentence for one you don't know |
 | `version` | The version it is about, or empty |
 | `at` | When it said this, in seconds since 1970 |
+| `change_seconds` | How long the change of the database took on a copy. Missing until the version was tried, and with older helpers |
 
-- While `working`, `detail` is `looking`, `downloading`, `stopping`, `backing-up`,
+- While `working`, `detail` is `looking`, `downloading`, `checking`, `stopping`, `backing-up`,
   `installing`, `starting` or `going-back`.
 - After `failed`, it is `machine`, `failed`, `download`, `nothing-newer`, `not-trusted`,
-  `database`, `space`, `database-version`, `did-not-start`, `interrupted`, `stuck`,
-  `too-soon` or `proxy`.
+  `database`, `space`, `database-version`, `check-failed`, `check-space`, `did-not-start`,
+  `interrupted`, `stuck`, `too-soon` or `proxy`.
+- `check-space` means that there was no space to try the version on a copy of the database. Say
+  that asking again goes on without that, because it does.
 - `POST /version/update` answers a wrong password or proof like the changes to
   [two-factor sign-in](#two-factor-sign-in), and `409` if updates are off or one is on its way.
 - `204` only means that the helper was asked. Read `GET /version` every few seconds to follow
