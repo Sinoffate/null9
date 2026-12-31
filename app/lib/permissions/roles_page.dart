@@ -14,6 +14,7 @@ import 'permission_search.dart';
 import 'ranks.dart';
 import 'role_change.dart';
 import 'role_colour.dart';
+import 'role_in_list.dart';
 import 'role_says.dart';
 
 /// The roles of a server, and what one of them allows everywhere.
@@ -158,6 +159,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   final Map<String, RoleSays> _changes = {};
   final Map<RoleLimit, int?> _limits = {};
   ({Color? to})? _newColour;
+  bool? _newHidden;
   bool _isBusy = false;
 
   /// The rows whose parts are shown.
@@ -199,9 +201,12 @@ class _RoleEditorState extends State<_RoleEditor> {
     null => _role.color,
   };
 
+  bool? get _isHidden => _newHidden ?? _role.isHiddenInList;
+
   bool get _isChanged =>
       _name.text.trim() != _role.name ||
       _colour != _role.color ||
+      _isHidden != _role.isHiddenInList ||
       _changes.entries.any(
         (change) => change.value != _role.says(change.key),
       ) ||
@@ -266,6 +271,7 @@ class _RoleEditorState extends State<_RoleEditor> {
         expectedAlways: sendsFirm ? loaded.always : null,
         expectedNever: sendsFirm ? loaded.never : null,
         color: _colour == _role.color ? null : _newColour,
+        isHiddenInList: _isHidden == _role.isHiddenInList ? null : _newHidden,
         limits: limits,
         expectedLimits: {for (final id in limits.keys) id: _role.limits[id]},
       );
@@ -273,6 +279,7 @@ class _RoleEditorState extends State<_RoleEditor> {
       _changes.clear();
       _limits.clear();
       _newColour = null;
+      _newHidden = null;
       messenger.showSnackBar(const SnackBar(content: Text('Role saved.')));
     } on ApiException catch (error) {
       if (error.problem == ApiProblem.conflict) {
@@ -293,6 +300,7 @@ class _RoleEditorState extends State<_RoleEditor> {
       _changes.clear();
       _limits.clear();
       _newColour = null;
+      _newHidden = null;
       _name.text = _session.roleOf(_role.id)?.name ?? _role.name;
     }
     messenger.showSnackBar(
@@ -612,6 +620,14 @@ class _RoleEditorState extends State<_RoleEditor> {
                 ? (colour) => setState(() => _newColour = (to: colour))
                 : null,
           ),
+        if (!_role.isEveryone)
+          if (_isHidden case final isHidden?)
+            RoleInListSwitch(
+              isHidden: isHidden,
+              onChanged: mayChange && !_isBusy
+                  ? (isHidden) => setState(() => _newHidden = isHidden)
+                  : null,
+            ),
         Row(
           spacing: 12,
           children: [

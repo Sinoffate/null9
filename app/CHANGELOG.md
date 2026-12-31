@@ -181,6 +181,9 @@ The first version of the app, for testing calls between a few people.
 - Open a second channel, call or shared screen beside the first in a wide window, with the
   button at the top of a channel or a right click in the list.
 - Give roles a color. People's names have the color of their highest role that has one.
+- People who are online stand under their highest role in the people list. A switch in each role
+  hides it there, and its people then stand under their next role. The person who runs the server
+  has to update it first to hide roles.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
 - Change how loud each person is for you: right click them in a voice channel, or hold a finger
