@@ -117,6 +117,7 @@ mod upload_test;
 mod version;
 mod voice;
 mod voice_state;
+mod wheel;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -453,7 +454,9 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
         .route("/channels/{channel}/round", get(rounds::get))
         .route("/channels/{channel}/round/ready-check", post(rounds::start_ready_check))
+        .route("/channels/{channel}/round/wheel", post(rounds::start_wheel))
         .route("/channels/{channel}/rounds/{round}", delete(rounds::stop))
+        .route("/channels/{channel}/rounds/{round}/spin", post(rounds::spin))
         .route(
             "/channels/{channel}/rounds/{round}/ready",
             put(rounds::say_ready).delete(rounds::take_back),
