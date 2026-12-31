@@ -2106,6 +2106,33 @@ async fn a_locked_backup_is_there_for_its_owner_alone(db: PgPool) {
     ann.delete(BACKUP).await.ok(204);
 }
 
+/// The tidying and a new index can want the same part at the same moment.
+#[sqlx::test]
+async fn no_index_names_a_part_that_is_being_deleted(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    Device::first(ann.clone()).await;
+    let gone = part(&ann, b"gone").await;
+    let mut tidying = db.begin().await.unwrap();
+    sqlx::query("DELETE FROM files").execute(&mut *tidying).await.unwrap();
+    let parts = [&gone];
+    let (reply, ()) = tokio::join!(index(&ann, 0, "x", &parts), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tidying.commit().await.unwrap();
+    });
+    assert_eq!(code(reply, 400), "invalid");
+
+    let used = part(&ann, b"used").await;
+    let old = "UPDATE files SET created_at = now() - interval '2 days'";
+    sqlx::query(old).execute(&db).await.unwrap();
+    let mut using = db.begin().await.unwrap();
+    sqlx::query("UPDATE files SET in_backup = true").execute(&mut *using).await.unwrap();
+    // It doesn't wait either.
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    using.commit().await.unwrap();
+    assert_eq!(load_part(&ann, &used).await.0, 200);
+}
+
 #[sqlx::test]
 async fn a_locked_backup_has_limits_of_its_own(db: PgPool) {
     // 200,000 bytes for each person's files, and 250,000 for everyone's together.

@@ -161,9 +161,12 @@ pub async fn replace(
     if body.replaces != lock(&mut tx, caller).await? {
         return Err(STALE);
     }
+    // Locked, so that the tidying can't delete one of them before the index names it.
     let (found, bytes): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), coalesce(sum(size), 0)::bigint FROM files
-         WHERE id = ANY($1) AND uploader_id = $2 AND in_backup IS NOT NULL AND uploaded",
+        "SELECT count(*), coalesce(sum(size), 0)::bigint FROM (
+             SELECT size FROM files
+             WHERE id = ANY($1) AND uploader_id = $2 AND in_backup IS NOT NULL AND uploaded
+             FOR UPDATE) parts",
     )
     .bind(&body.parts)
     .bind(caller.user_id)
