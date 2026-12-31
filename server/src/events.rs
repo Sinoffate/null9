@@ -15,6 +15,7 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const DECISIONS_CHANGED: &str = "decisions_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
 
 /// Tells live connections that there may be something to do.
@@ -27,6 +28,8 @@ pub enum Wake {
     Personal(Uuid, Personal),
     /// The counters of a channel changed: its server, and the channel.
     Counters(Uuid, Uuid),
+    /// The same for the list of who picks next.
+    Picks(Uuid, Uuid),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
     /// This server now listens for changes. Look for any from just before.
@@ -94,6 +97,15 @@ pub enum Personal {
     NotificationsChanged,
     /// The person changed whose whispers they accept.
     WhispersChanged,
+    /// Only for those who can read the report that this is about.
+    ReportsChanged {
+        server_id: Uuid,
+        is_new: bool,
+    },
+    /// Someone looked at a report that the person sent.
+    ReportHandled {
+        server_id: Uuid,
+    },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
     /// Someone else gave the person a task.
@@ -165,6 +177,11 @@ pub enum Event {
         channel: Uuid,
         task: Uuid,
     },
+    /// What counts as decided in this channel, or something about it. Says no more, so apps
+    /// load the list again.
+    DecisionsChanged {
+        channel: Uuid,
+    },
     /// Made, changed or deleted.
     TournamentChanged {
         channel: Uuid,
@@ -195,6 +212,7 @@ impl Event {
                 ("message_updated", Some(channel), Some(message))
             }
             Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::DecisionsChanged { channel } => (DECISIONS_CHANGED, Some(channel), None),
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
@@ -263,6 +281,11 @@ pub async fn counters_changed(
     notify(db, format!("counters:{server_id}:{channel_id}")).await
 }
 
+/// The same for the list of who picks next.
+pub async fn picks_changed(db: &mut PgConnection, server_id: Uuid, channel_id: Uuid) -> Result<()> {
+    notify(db, format!("picks:{server_id}:{channel_id}")).await
+}
+
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
     sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
@@ -288,6 +311,9 @@ fn parse(payload: &str) -> Option<Wake> {
         }
         ["counters", server, channel] => {
             Some(Wake::Counters(server.parse().ok()?, channel.parse().ok()?))
+        }
+        ["picks", server, channel] => {
+            Some(Wake::Picks(server.parse().ok()?, channel.parse().ok()?))
         }
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
@@ -359,11 +385,22 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
-        // They left the page before, at the latest a day after they were called off.
+        // Closed ones as long as the log, and those that nobody closed for a year.
+        "DELETE FROM reports WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host
+                 AND (closed_at < now() - interval '90 days'
+                      OR created_at < now() - interval '1 year') LIMIT 5000))",
+        // They left the page before, at the latest a day after they were called off. A planned
+        // stream did so an hour after its start.
         "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM planned_events
-             WHERE coalesce(called_off_at, ends_at, starts_at + interval '4 hours')
+             WHERE coalesce(called_off_at, ends_at, starts_at + CASE
+                 WHEN streamer_id IS NULL THEN interval '4 hours' ELSE interval '1 hour' END)
                  < now() - interval '1 day' LIMIT 5000))",
+        // A week after the last day that the question was about.
+        "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
+             SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
+             WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent. Also parts of a backup that no
         // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
