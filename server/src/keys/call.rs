@@ -244,7 +244,7 @@ impl Call {
         let members: HashSet<Device> = members.into_iter().collect();
         let place = |(device, seat): (&Device, &Seat)| {
             let member = members.contains(device) && !seat.stranded;
-            (*device, Place { line: seat.connection, member })
+            (*device, Place { line: seat.connection, member, guest: self.is_guest(device.user) })
         };
         self.seats.iter().map(place).collect()
     }

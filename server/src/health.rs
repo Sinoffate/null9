@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use tokio::{
@@ -53,6 +53,12 @@ pub enum About {
     Database,
     Memory,
     Upload,
+    /// The nightly backups.
+    Backup,
+    /// Restoring one every week, to see that it works.
+    BackupTest,
+    /// The backups on a second disk.
+    BackupCopy,
 }
 
 /// Something that the host is warned about once, until it is fine again.
@@ -130,18 +136,27 @@ impl Gauge {
             warnings.retain(|warning| warning.about != about);
             return;
         }
-        let level = self.level();
-        let before = warnings.iter().find(|warning| warning.about == about);
-        if level > before.map_or(Level::Fine, |warning| warning.level) {
-            tracing::warn!(?about, ?level, "this machine is running short");
-            warnings.retain(|warning| warning.about != about);
-            // The database keeps no more than this.
-            let at = OffsetDateTime::now_utc().truncate_to_microsecond();
-            warnings.push(Warning { about, id: Uuid::now_v7(), level, at });
-        } else if self.has_all(|left| left >= self.limits.fine) {
-            warnings.retain(|warning| warning.about != about);
+        let is_over = self.has_all(|left| left >= self.limits.fine);
+        if warn(about, self.level(), is_over, warnings) {
+            tracing::warn!(?about, level = ?self.level(), "this machine is running short");
         }
     }
+}
+
+/// Whether there is a new one now.
+fn warn(about: About, level: Level, is_over: bool, warnings: &mut Vec<Warning>) -> bool {
+    let before = warnings.iter().find(|warning| warning.about == about);
+    if level > before.map_or(Level::Fine, |warning| warning.level) {
+        warnings.retain(|warning| warning.about != about);
+        // The database keeps no more than this.
+        let at = OffsetDateTime::now_utc().truncate_to_microsecond();
+        warnings.push(Warning { about, id: Uuid::now_v7(), level, at });
+        return true;
+    }
+    if is_over {
+        warnings.retain(|warning| warning.about != about);
+    }
+    false
 }
 
 /// In bytes, as `df` and `free` count it.
@@ -215,13 +230,18 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// This one. `database` is a folder on the disk that holds the database.
+    /// This one. `database` is a folder on the disk that holds the database, and `backups` the
+    /// one where the nightly backups say how they went.
     pub fn real(
         files: Option<PathBuf>,
         database: Option<PathBuf>,
+        backups: Option<PathBuf>,
         upload_mbps: Option<i64>,
     ) -> Self {
-        let look = move || Look::take(files.as_deref(), database.as_deref());
+        let look = move || Look {
+            backups: backups.as_deref().and_then(Backups::read),
+            ..Look::take(files.as_deref(), database.as_deref())
+        };
         Self { look: Arc::new(look), every: EVERY, upload_mbps }
     }
 }
@@ -234,6 +254,8 @@ pub struct Look {
     pub same_disk: bool,
     pub memory: Option<Space>,
     pub counters: Counters,
+    /// None while they are off.
+    pub backups: Option<Backups>,
 }
 
 impl Look {
@@ -251,8 +273,134 @@ impl Look {
                 processor: read("/proc/stat").and_then(|text| processor(&text)),
                 network: network(),
             },
+            backups: None,
         }
     }
+}
+
+/// What is wrong with a backup, as backup.sh says it. An app has its own words for each.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Problem {
+    /// There is no backup yet.
+    #[serde(rename = "none")]
+    NoBackup,
+    Space,
+    Database,
+    Write,
+    /// The second disk is not there.
+    Missing,
+    /// Others on the machine could read the second folder.
+    Open,
+    Damaged,
+    FileDamaged,
+    FileMissing,
+    Start,
+    Restore,
+    Counts,
+    Server,
+    NoAnswer,
+    #[serde(other)]
+    Other,
+}
+
+/// How the nightly backups do.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Backups {
+    #[serde(skip)]
+    on_since: OffsetDateTime,
+    /// When the last good one was made.
+    #[serde(with = "time::serde::rfc3339::option")]
+    last: Option<OffsetDateTime>,
+    /// Why the last try failed, if it did.
+    problem: Option<Problem>,
+    /// When one last passed the test.
+    #[serde(with = "time::serde::rfc3339::option")]
+    last_test: Option<OffsetDateTime>,
+    test_problem: Option<Problem>,
+    /// None without a second folder.
+    copy: Option<BackupCopy>,
+    /// How many shared files the server itself has lost.
+    lost_files: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct BackupCopy {
+    #[serde(skip)]
+    on_since: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    last: Option<OffsetDateTime>,
+    problem: Option<Problem>,
+}
+
+impl Backups {
+    /// After so long without a good one, it is more than bad luck.
+    const LONGEST: time::Duration = time::Duration::days(3);
+
+    /// Reads what backup.sh wrote into this folder.
+    fn read(dir: &Path) -> Option<Self> {
+        let on = fs::read_to_string(dir.join("on"));
+        if let Err(error) = &on
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "could not read how the backups do");
+        }
+        let on = on.ok()?;
+        Self::parse(&on, &fs::read_to_string(dir.join("state")).unwrap_or_default())
+    }
+
+    /// Nothing in there comes further than a time, a number or one of our own words.
+    fn parse(on: &str, state: &str) -> Option<Self> {
+        let on_since = moment(on.trim())?;
+        let get = |name: &str| {
+            let value = state.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix('='));
+            value.filter(|value| !value.is_empty())
+        };
+        let problem = |name| {
+            let word = get(name)?.replace('-', "_");
+            Some(serde_json::from_value(word.into()).unwrap_or(Problem::Other))
+        };
+        Some(Self {
+            on_since,
+            last: get("backup_at").and_then(moment),
+            problem: problem("backup_problem"),
+            last_test: get("test_at").and_then(moment),
+            test_problem: problem("test_problem"),
+            copy: get("copy_since").and_then(moment).map(|on_since| BackupCopy {
+                on_since,
+                last: get("copy_at").and_then(moment),
+                problem: problem("copy_problem"),
+            }),
+            lost_files: get("files_lost").and_then(|count| count.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    /// What to warn about. All is fine while the backups are off.
+    fn levels(found: Option<&Self>, now: OffsetDateTime) -> [(About, Level); 3] {
+        let rate = |on_since: OffsetDateTime, last: Option<OffsetDateTime>, problem| {
+            let since = last.map_or(on_since, |last| last.max(on_since));
+            match problem {
+                _ if now - since >= Self::LONGEST => Level::Act,
+                Some(_) => Level::Watch,
+                None => Level::Fine,
+            }
+        };
+        let backup = found.map(|it| rate(it.on_since, it.last, it.problem));
+        let test = found.and_then(|it| it.test_problem).map(|problem| match problem {
+            // The test could not be done, which says nothing about the backup.
+            Problem::NoBackup | Problem::Space | Problem::Start | Problem::NoAnswer => Level::Watch,
+            _ => Level::Act,
+        });
+        let copy = found.and_then(|it| it.copy.as_ref());
+        let copy = copy.map(|it| rate(it.on_since, it.last, it.problem));
+        [(About::Backup, backup), (About::BackupTest, test), (About::BackupCopy, copy)]
+            .map(|(about, level)| (about, level.unwrap_or(Level::Fine)))
+    }
+}
+
+/// Reads seconds since 1970.
+fn moment(text: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::from_unix_timestamp(text.parse().ok()?).ok()
 }
 
 #[cfg(unix)]
@@ -378,6 +526,7 @@ pub struct Now {
     memory: Option<Rated<Space>>,
     processor: Option<Rated<Processor>>,
     network: Option<Rated<Network>>,
+    backups: Option<Backups>,
     calls: InCalls,
 }
 
@@ -547,8 +696,14 @@ impl Watcher {
                 amount: Network { sent, received, most: self.most_upload },
                 state: upload_state,
             }),
+            backups: look.backups.clone(),
             calls,
         };
+        for (about, level) in Backups::levels(look.backups.as_ref(), now.at) {
+            if warn(about, level, level == Level::Fine, &mut self.warnings) {
+                tracing::warn!(?about, ?level, "the nightly backups need a look");
+            }
+        }
         self.database.update(About::Database, &mut self.warnings);
         self.memory.update(About::Memory, &mut self.warnings);
         self.upload.update(About::Upload, &mut self.warnings);
@@ -673,6 +828,7 @@ mod tests {
             same_disk,
             memory: None,
             counters: none,
+            backups: None,
         };
         let about = |same_disk| {
             let mut watcher = Watcher::new(machine(), Vec::new());
@@ -698,6 +854,7 @@ mod tests {
                 processor: None,
                 network: Some(Bytes { sent: minute * 60 * 900_000, received: 0 }),
             },
+            backups: None,
         };
         let mut watcher = Watcher::new(machine(), Vec::new());
         for minute in 0..10 {
@@ -711,7 +868,7 @@ mod tests {
     }
 
     fn machine() -> Machine {
-        Machine::real(None, None, Some(8))
+        Machine::real(None, None, None, Some(8))
     }
 
     #[test]
@@ -726,6 +883,63 @@ mod tests {
         // Not when it fails once.
         assert!((0..MISSING).all(|_| left() == 1));
         assert_eq!(left(), 0);
+    }
+
+    /// The levels for the backup, its test and its copy, so many hours after they were turned
+    /// on. `$n` in the state stands for the hour n.
+    fn backup_levels(hours: i64, state: &str) -> [Level; 3] {
+        let start = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+        let at = |hour: i64| (start + time::Duration::hours(hour)).unix_timestamp().to_string();
+        let state = (0..200).rev().fold(state.replace(' ', "\n"), |state, hour| {
+            state.replace(&format!("${hour}"), &at(hour))
+        });
+        let found = Backups::parse(&(at(0) + "\n"), &state).unwrap();
+        Backups::levels(Some(&found), start + time::Duration::hours(hours)).map(|(_, level)| level)
+    }
+
+    #[test]
+    fn the_host_hears_of_backups_that_fail_or_stay_away() {
+        use Level::{Act, Fine, Watch};
+        // Turned on just now, then nothing for three days.
+        assert_eq!(backup_levels(71, ""), [Fine, Fine, Fine]);
+        assert_eq!(backup_levels(72, ""), [Act, Fine, Fine]);
+        assert_eq!(backup_levels(100, "backup_at=$99 backup_problem="), [Fine, Fine, Fine]);
+        assert_eq!(backup_levels(100, "backup_at=$90 backup_problem=space"), [Watch, Fine, Fine]);
+        assert_eq!(backup_levels(100, "backup_at=$28 backup_problem=space"), [Act, Fine, Fine]);
+        // Also if the program for the backups stopped and says nothing.
+        assert_eq!(backup_levels(100, "backup_at=$28 backup_problem="), [Act, Fine, Fine]);
+        // A backup from before they were off for a while.
+        assert_eq!(backup_levels(10, "backup_at=1700000000"), [Fine, Fine, Fine]);
+
+        let good = "backup_at=$99 test_problem=";
+        assert_eq!(backup_levels(100, &format!("{good}restore")), [Fine, Act, Fine]);
+        assert_eq!(backup_levels(100, &format!("{good}no-answer")), [Fine, Watch, Fine]);
+
+        // A second folder that was named only yesterday.
+        let good = "backup_at=$99 copy_since=$80";
+        assert_eq!(backup_levels(100, good), [Fine, Fine, Fine]);
+        assert_eq!(
+            backup_levels(100, &format!("{good} copy_problem=missing")),
+            [Fine, Fine, Watch]
+        );
+        assert_eq!(
+            backup_levels(160, "backup_at=$159 copy_since=$80 copy_at=$81"),
+            [Fine, Fine, Act]
+        );
+    }
+
+    #[test]
+    fn only_known_words_come_out_of_the_state_of_the_backups() {
+        assert_eq!(Backups::parse("", "backup_at=1800000000"), None);
+        let state = "backup_at=soon\nbackup_problem=file-missing\ntest_problem=<b>hello</b>\n\
+             files_lost=2\nsecret=x\nold_copy_since=1800000000\n";
+        assert_eq!(
+            serde_json::to_value(Backups::parse("1800000000", state).unwrap()).unwrap(),
+            serde_json::json!({
+                "last": null, "problem": "file_missing", "last_test": null,
+                "test_problem": "other", "copy": null, "lost_files": 2,
+            })
+        );
     }
 
     #[test]

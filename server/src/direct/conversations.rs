@@ -10,10 +10,11 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{
-    CONVERSATIONS_PER_PERSON, Entry, Kind, Locked, NEEDS_GROUP, NOT_APPROVED, NOT_REACHABLE,
-    NUMBERS_SKIPPED, News, Now, PEOPLE, Placed, STALE, State, UNANSWERED_REQUESTS, append, full,
-    group, handouts, identity, line, news,
+    CONVERSATIONS_PER_PERSON, Contents, Entry, Kind, Locked, NEEDS_GROUP, NOT_APPROVED,
+    NOT_REACHABLE, NUMBERS_SKIPPED, News, Now, PEOPLE, Placed, STALE, State, UNANSWERED_REQUESTS,
+    append, full, group, handouts, identity, line, news,
     people::{self, Waiting},
+    places::{self, Which},
     remember, saved, sent_before, server_key, stored, upkeep,
 };
 use crate::{
@@ -42,6 +43,8 @@ pub struct Conversation {
     #[sqlx(skip)]
     waiting: Vec<Waiting>,
     needs_group: bool,
+    /// Whether devices may connect directly now. Never says why not.
+    direct: bool,
 }
 
 #[derive(Serialize)]
@@ -62,7 +65,9 @@ async fn load(
         is_closed!(),
         " THEN 'closed' WHEN me.accepted THEN 'open' ELSE 'request' END AS state,
              g.group_id, g.epoch, c.last_number, c.last_message, me.read, me.level,
-             g.conversation_id IS NULL AS needs_group
+             g.conversation_id IS NULL AS needs_group, ",
+        is_direct!(),
+        " AS direct
          FROM conversations c
          JOIN conversation_people me ON me.conversation_id = c.id AND me.user_id = $1
          LEFT JOIN direct_groups g ON g.conversation_id = c.id
@@ -434,7 +439,16 @@ pub async fn begin(
         return invalid("Against the rules: a welcome without a commit.");
     }
     let sessions: Vec<Uuid> = added.iter().map(|device| device.session).collect();
-    line::require_all(db, caller, people, &sessions).await?;
+    // After a lost group, only the apps know who had left it before. They leave those people out,
+    // who then wait to be added like anyone without a device in the group.
+    let comes = |user: &Uuid| {
+        asked_in.is_none()
+            || rules != Rules::Group
+            || *user == caller.user_id
+            || added.iter().any(|device| device.user == *user)
+    };
+    let whole: Vec<Uuid> = people.iter().copied().filter(comes).collect();
+    line::require_all(db, caller, &whole, &sessions).await?;
 
     let started = sqlx::query(
         "INSERT INTO direct_groups (conversation_id, group_id, epoch, state) VALUES ($1, $2, $3, $4)
@@ -465,7 +479,7 @@ pub async fn begin(
             from: Some(caller),
             nonce: Some(nonce),
             is_quiet: true,
-            data: &commit.0,
+            contents: Contents::Here(&commit.0),
             file_ids: &[],
         };
         let placed = append(db, id, entry).await?;
@@ -513,6 +527,8 @@ pub async fn start_group(
     if people::is_closed(&mut tx, id).await? {
         return Err(NOT_REACHABLE);
     }
+    // Their senders have to hear that they are gone.
+    places::end(&mut tx, id, Which::All).await?;
     for query in [
         "DELETE FROM direct_members WHERE conversation_id = $1",
         "DELETE FROM direct_put_back WHERE conversation_id = $1",
@@ -643,7 +659,7 @@ pub async fn leave(
             from: Some(caller),
             nonce: Some(body.nonce),
             is_quiet: true,
-            data: &proposal.0,
+            contents: Contents::Here(&proposal.0),
             file_ids: &[],
         };
         append(&mut tx, id, entry).await?

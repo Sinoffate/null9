@@ -28,7 +28,7 @@ type State = axum::extract::State<App>;
 const MOST_ENTRANTS: usize = 32;
 const MOST_IN_A_TEAM: usize = 20;
 const MOST_IN_A_CHANNEL: i64 = 50;
-const MOST_IN_A_LIST: i64 = 100;
+const MOST_IN_A_LIST: i64 = 50;
 const HIGHEST_SCORE: i32 = 1_000_000;
 
 /// So that everything read about a tournament fits together.
@@ -391,7 +391,7 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
     let full = load(&mut tx, id).await?;
-    announce(&mut tx, access.server_id, &full, &[]).await?;
+    announce(&mut tx, access.server_id, caller.user_id, &full, &[]).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(full)))
 }
@@ -404,7 +404,7 @@ fn names(entrants: &[NewEntrant]) -> Result<Vec<Option<String>>> {
     let name = |entrant: &NewEntrant| {
         text::at_most("The number of people in a team", entrant.user_ids.len(), MOST_IN_A_TEAM)?;
         match &entrant.name {
-            Some(name) => text::name("The name", name, 40).map(Some),
+            Some(name) => text::name("The name of a team or guest", name, 40).map(Some),
             None if entrant.user_ids.len() == 1 => Ok(None),
             None => invalid("Give every team and every guest a name."),
         }
@@ -492,7 +492,7 @@ pub async fn set_result(
     .execute(&mut *tx)
     .await?;
     let now = load(&mut tx, id).await?;
-    announce(&mut tx, access.server_id, &now, &full.matches).await?;
+    announce(&mut tx, access.server_id, caller.user_id, &now, &full.matches).await?;
     tx.commit().await?;
     Ok(Json(now))
 }
@@ -612,10 +612,11 @@ async fn emit(db: &mut PgConnection, server_id: Uuid, tournament: &Tournament) -
 }
 
 /// Tells everyone that it changed, and players that their next match can start now, if that
-/// was not so `before`.
+/// was not so `before`. Those who blocked `by`, who did it, don't hear of their match.
 async fn announce(
     db: &mut PgConnection,
     server_id: Uuid,
+    by: Uuid,
     full: &Full,
     before: &[Shown],
 ) -> Result<()> {
@@ -633,10 +634,18 @@ async fn announce(
     }
     let people: Vec<Uuid> = told.iter().map(|(id, _)| *id).collect();
     let all = Access::find_all(db, server_id, &people).await?;
+    let blocked_by: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM whisper_blocks WHERE blocked_id = $1 AND user_id = ANY($2)",
+    )
+    .bind(by)
+    .bind(&people)
+    .fetch_all(&mut *db)
+    .await?;
     let channel_id = tournament.channel_id;
     for (person, number) in told {
         // They may have lost sight of the channel since they were put into it.
-        if all.get(&person).is_some_and(|access| access.can_view(channel_id)) {
+        let sees_it = all.get(&person).is_some_and(|access| access.can_view(channel_id));
+        if sees_it && !blocked_by.contains(&person) {
             let news = Personal::MatchReady { channel_id, tournament_id: tournament.id, number };
             events::tell_person(db, person, news).await?;
         }

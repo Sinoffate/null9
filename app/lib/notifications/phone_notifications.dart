@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../api/live_updates.dart';
 import '../api/server_address.dart';
 import '../call/call_service.dart';
+import '../events/planned_event.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import 'phone.dart';
@@ -21,6 +22,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._device,
     required this._connect,
     required this._onNotices,
+    required this._onEvents,
     required this._onTurnedOff,
   }) {
     _phone.listen(onWake: _onWake, onStopped: _onStopped);
@@ -40,6 +42,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
 
   /// [known] is what [Session.pause] answered.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
+  final void Function(List<EventNotice> notices) _onEvents;
   final void Function() _onTurnedOff;
 
   Session? _session;
@@ -128,6 +131,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         connect: () => _connect(session.address, session.api.token!),
         phone: _phone,
         onNotices: (notices) => _onNotices(notices, known),
+        onEvents: _onEvents,
         onWarnings: (warnings) => session.healthWarnings.value = warnings,
         onSignedOut: () => session.api.onSignedOut?.call(),
         onAccountDeleted: session.onAccountDeleted,

@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../events/event_clock.dart';
+import '../events/event_words.dart';
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -89,6 +92,7 @@ class ChannelList extends StatefulWidget {
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onEvents,
     required this.onStreams,
     this.onRequests,
     required this.onSettings,
@@ -97,6 +101,7 @@ class ChannelList extends StatefulWidget {
     this.above,
     this.isElsewhere = false,
     this.isInThreads = false,
+    this.isInEvents = false,
     this.isInStreams = false,
     this.isInRequests = false,
     this.showSelection = true,
@@ -121,6 +126,7 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
+  final VoidCallback onEvents;
 
   /// Opens the list of streams.
   final VoidCallback onStreams;
@@ -143,6 +149,7 @@ class ChannelList extends StatefulWidget {
   /// Whether something from [above] is on screen.
   final bool isElsewhere;
   final bool isInThreads;
+  final bool isInEvents;
   final bool isInStreams;
   final bool isInRequests;
   final bool showSelection;
@@ -211,6 +218,114 @@ class _ChannelListState extends State<ChannelList> {
   void initState() {
     super.initState();
     widget.settings.addListener(_onSettings);
+  }
+
+  /// The channel of this person's call when the list was last built.
+  String? _callId;
+
+  /// Whether the list keeps that channel in sight. Not after the person scrolled away from it.
+  bool _followsCall = false;
+
+  /// Whether the list scrolls by itself now.
+  bool _isFollowing = false;
+
+  /// Whether every row is made for one frame, because the channel is too far away to have one.
+  bool _makesAll = false;
+
+  /// The channels with everyone in their calls.
+  final _callKeys = <String, GlobalKey>{};
+  GlobalKey _callKey(String channelId) =>
+      _callKeys.putIfAbsent(channelId, GlobalKey.new);
+
+  /// How many people are kept in sight with the channel.
+  static const _peopleInSight = 3;
+
+  void _watchCall() {
+    final id = session.callChannel?.id;
+    if (id == _callId) return;
+    _callId = id;
+    _followsCall = id != null;
+    if (_followsCall) _followLater();
+  }
+
+  /// Whether a text field stands in place of that channel now.
+  bool get _isCallRenamed => switch (_callId) {
+    final id? => _renamed == Place.channel(id),
+    null => false,
+  };
+
+  void _followLater() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
+
+  /// Scrolls no further than it takes to see this person's channel and the first people in it.
+  void _follow() {
+    if (!mounted) return;
+    final wasMade = _makesAll;
+    if (!_followsCall || _isCallRenamed) {
+      if (wasMade) setState(() => _makesAll = false);
+      return;
+    }
+    if (_callPlace() case (final position, final least, final most)?) {
+      _isFollowing = true;
+      if (position.pixels < least || position.pixels > most) {
+        position.jumpTo(position.pixels < least ? least : most);
+      }
+      _isFollowing = false;
+    } else if (!wasMade &&
+        (session.server?.channels.any((one) => one.id == _callId) ?? false)) {
+      setState(() => _makesAll = true);
+      return _followLater();
+    } else if (wasMade) {
+      // The list has no row for it.
+      _followsCall = false;
+    }
+    if (wasMade) setState(() => _makesAll = false);
+  }
+
+  /// Between which places of the list all of that is in sight. Null while it has no row.
+  (ScrollPosition, double, double)? _callPlace() {
+    final context = _callKeys[_callId]?.currentContext;
+    final box = context?.findRenderObject();
+    if (context == null || box is! RenderFlex || !box.hasSize) return null;
+    final position = Scrollable.of(context).position;
+    final last = box.getChildrenAsList().take(1 + _peopleInSight).last;
+    final rows =
+        Offset.zero &
+        Size(
+          box.size.width,
+          (last.parentData! as FlexParentData).offset.dy + last.size.height,
+        );
+    final viewport = RenderAbstractViewport.of(box);
+    double at(double alignment) => viewport
+        .getOffsetToReveal(box, alignment, rect: rows)
+        .offset
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    final top = at(0);
+    // Where not all of it fits, the channel itself counts.
+    return (position, min(at(1), top), top);
+  }
+
+  bool _onScrolled(ScrollUpdateNotification scrolled) {
+    // A text field in the list scrolls too.
+    if (scrolled.depth > 0 ||
+        _isFollowing ||
+        _callId == null ||
+        _isCallRenamed) {
+      return false;
+    }
+    _followsCall = switch (_callPlace()) {
+      (final position, final least, final most)? =>
+        position.pixels >= least && position.pixels <= most,
+      null => false,
+    };
+    return false;
+  }
+
+  /// The call panel took some of the room, or rows came or went.
+  bool _onResized(ScrollMetricsNotification resized) {
+    // Until that frame, the row may still be missing.
+    if (resized.depth == 0 && !_makesAll) _follow();
+    return false;
   }
 
   /// The rows of channels without a call, each with everything that it was made from. The
@@ -304,6 +419,7 @@ class _ChannelListState extends State<ChannelList> {
 
   @override
   Widget build(BuildContext context) {
+    _watchCall();
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final server = session.server;
@@ -576,6 +692,7 @@ class _ChannelListState extends State<ChannelList> {
         widget.showSelection &&
         !widget.isElsewhere &&
         !widget.isInThreads &&
+        !widget.isInEvents &&
         !widget.isInStreams &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
@@ -595,6 +712,7 @@ class _ChannelListState extends State<ChannelList> {
           : null,
       isLast: isLast,
       child: Column(
+        key: _callKey(channel.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListenableBuilder(
@@ -854,6 +972,7 @@ class _ChannelListState extends State<ChannelList> {
     }
 
     final list = ListView(
+      scrollCacheExtent: _makesAll ? const ScrollCacheExtent.pixels(1e6) : null,
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
         SizedBox(height: palette.headingTop / 2),
@@ -908,6 +1027,36 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.hasEventsPage)
+          EventClock(
+            events: session.events,
+            builder: (context, now) {
+              final next = session.events.nextOn(server.id, now);
+              final when = next == null
+                  ? null
+                  : nextEventText(context, next, now);
+              return ListButton(
+                icon: eventsIcon,
+                text: 'Events',
+                label: when == null ? 'Events' : 'Events, your next one: $when',
+                isBold: widget.isInEvents,
+                isSelected: widget.isInEvents,
+                colour: widget.isInEvents
+                    ? palette.listText
+                    : palette.listMuted,
+                trailing: when == null
+                    ? null
+                    : Text(
+                        when,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onEvents,
+              );
+            },
+          ),
         if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,
@@ -959,10 +1108,22 @@ class _ChannelListState extends State<ChannelList> {
         ChannelKind.text,
         after: server.lastingRowsOf(ChannelKind.text, null).lastOrNull?.id,
       ),
-      builder: (_) => list,
+      builder: (_) => NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onResized,
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: _onScrolled,
+          child: list,
+        ),
+      ),
     );
   }
 }
+
+/// The [pages] of settings below their [heading], which is not there without any.
+List<Widget> underHeading(String heading, List<Widget> pages) => [
+  if (pages.isNotEmpty) SectionHeading(heading, isClosed: false, onTap: null),
+  ...pages,
+];
 
 /// The heading of a part of the list. A press on it closes that part or opens it again.
 /// While it is closed, it says what is new in there.

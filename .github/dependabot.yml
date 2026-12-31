@@ -25,12 +25,20 @@ updates:
     directory: "/tests/voices"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "pip"
+    directory: "/tests/headset/android"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "npm"
     directory: "/tests/media"
     schedule:
       interval: "weekly"
   - package-ecosystem: "cargo"
     directory: "/tests/gamepad"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/tests/never_show"
     schedule:
       interval: "weekly"
   - package-ecosystem: "cargo"
@@ -59,6 +67,10 @@ updates:
       interval: "weekly"
   - package-ecosystem: "cargo"
     directory: "/app/packages/voice_messages/rust"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/tests/extensions"
     schedule:
       interval: "weekly"
   - package-ecosystem: "cargo"
