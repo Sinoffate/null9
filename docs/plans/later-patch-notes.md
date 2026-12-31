@@ -6,6 +6,13 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Calls
+
+- **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
+  at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
+  Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
+  computer or phone stays on.
+
 ## Chat
 
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
@@ -18,6 +25,18 @@ without the switch "Try what comes after 0.5.0", which
   give the file another name.
 - **Text files show their first ten lines** with numbers. Open one to see all of it, search in it and
   copy it. Press a line number to copy a link that leads others to that line.
+
+## Game nights
+
+- **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
+  in your own time zone. Say "I'm coming" with one press, and take it back with another.
+- Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
+  time or is called off. You can turn the reminder off for one event, or for all of them in the
+  settings under "Notifications".
+- While an event runs, "Join voice" takes you to where people meet.
+- A role can have the new permission "Plan events". At first only the owner, administrators and
+  the ready-made role Moderator have it.
+- Only people who can see the voice channel of an event see the event.
 
 ## New people
 
@@ -39,3 +58,5 @@ without the switch "Try what comes after 0.5.0", which
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each
   warning comes once, on your computer or your phone.
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
+- An update from the app first tries the new version on a copy of your database. If it does not
+  start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.

@@ -255,6 +255,8 @@ first.
   never has its text. `desktop_notices.dart` is the only file
   there that uses the system's notifications on a computer. `phone.dart` does it for
   Android, with the Kotlin code in `android/app/src/main/kotlin/`.
+- `lib/events/` has what people plan to do together: the page, the window to plan something, and
+  its notifications. Live updates have events too, which are something else.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/updates/` has the Updates page.

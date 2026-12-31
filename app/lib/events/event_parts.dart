@@ -1,0 +1,312 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../permissions/parts.dart';
+import '../profiles/person_picture.dart';
+import '../screens/menu_parts.dart';
+import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
+import '../theme/palette.dart';
+import 'event_words.dart';
+import 'plan_window.dart';
+import 'planned_event.dart';
+
+/// The day of an event, as a leaf of a calendar.
+class DateBlock extends StatelessWidget {
+  const DateBlock(this.day, {super.key, required this.isToday});
+
+  final DateTime day;
+  final bool isToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final small = TextStyle(
+      fontSize: 14,
+      height: 1.2,
+      color: isToday ? palette.onAccent : palette.text,
+    );
+    return Container(
+      constraints: const BoxConstraints(minWidth: 62),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: isToday ? palette.accent : palette.line,
+        borderRadius: palette.corners,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(shortWeekday(day), style: small),
+          Text(
+            '${day.day}',
+            style: small.copyWith(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          Text(
+            MaterialLocalizations.of(context)
+                .formatShortMonthDay(day)
+                .replaceAll(RegExp(r'[\d\s.]'), ''),
+            style: small,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The name of the voice channel where people meet.
+class EventPlace extends StatelessWidget {
+  const EventPlace(this.session, this.event, {super.key, required this.style});
+
+  final Session session;
+  final PlannedEvent event;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = session.channelHere(event.channelId)?.name;
+    if (name == null) return const SizedBox.shrink();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(Icons.volume_up_outlined, size: 18, color: style.color),
+        Flexible(
+          child: Text(
+            name,
+            style: style,
+            overflow: TextOverflow.ellipsis,
+            semanticsLabel: 'in $name',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Says that an event was called off, and by whom.
+class CalledOff extends StatelessWidget {
+  const CalledOff(this.session, this.event, {super.key});
+
+  final Session session;
+  final PlannedEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = context.palette.danger;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(Icons.block, size: 18, color: colour),
+        Flexible(
+          child: Text(
+            calledOffText(session, event),
+            style: TextStyle(
+              fontSize: 15,
+              color: colour,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The first few of those who come.
+class EventPeople extends StatelessWidget {
+  const EventPeople(this.session, this.event, {super.key});
+
+  final Session session;
+  final PlannedEvent event;
+
+  static const _most = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final people = event.people;
+    final style = TextStyle(fontSize: 15, color: context.palette.muted);
+    if (people.isEmpty) return Text(peopleText(0), style: style);
+    final more = people.length - _most;
+    return Semantics(
+      label: peopleText(people.length),
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          for (final id in people.take(_most))
+            Tooltip(
+              message: session.nameOf(id),
+              child: PersonPicture(id: id, name: session.nameOf(id), size: 24),
+            ),
+          if (more > 0)
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text('and $more more', style: style),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Does something with an event of [serverId], or says why it did not work out. Then what is
+/// on screen may be out of date.
+Future<void> tryWithEvent(
+  BuildContext context,
+  Session session,
+  String serverId,
+  Future<void> Function() action,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await action();
+  } on ApiException catch (error) {
+    messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    unawaited(session.events.load(serverId));
+  }
+}
+
+/// Says yes to an event, and takes that back.
+class ComingButton extends StatefulWidget {
+  const ComingButton(this.session, this.event, {super.key});
+
+  final Session session;
+  final PlannedEvent event;
+
+  @override
+  State<ComingButton> createState() => _ComingButtonState();
+}
+
+class _ComingButtonState extends State<ComingButton> {
+  bool _isBusy = false;
+
+  Future<void> _answer() async {
+    final session = widget.session;
+    final serverId = session.serverId!;
+    setState(() => _isBusy = true);
+    await tryWithEvent(
+      context,
+      session,
+      serverId,
+      () => session.events.answer(
+        serverId,
+        widget.event.id,
+        isComing: !widget.event.isComing,
+      ),
+    );
+    if (mounted) setState(() => _isBusy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final onPressed = _isBusy ? null : _answer;
+    return widget.event.isComing
+        ? FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.line,
+              foregroundColor: palette.text,
+            ),
+            onPressed: onPressed,
+            icon: const Icon(Icons.check, size: 20),
+            label: const Text(
+              "You're coming",
+              semanticsLabel: "You're coming. Press to take it back",
+            ),
+          )
+        : FilledButton(onPressed: onPressed, child: const Text("I'm coming"));
+  }
+}
+
+/// Joins the call of an event that runs, and says who is there.
+class JoinEvent extends StatelessWidget {
+  const JoinEvent(this.session, this.event, {super.key, required this.onJoin});
+
+  final Session session;
+  final PlannedEvent event;
+  final ValueChanged<Channel> onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    final channel = session.channelHere(event.channelId);
+    if (channel == null) return const SizedBox.shrink();
+    final there = session.callers(channel.id).keys;
+    final isThere = session.callChannel?.id == channel.id;
+    final who = isThere
+        ? 'You are there'
+        : whoIsThere([for (final id in there) session.nameOf(id)]);
+    return Wrap(
+      spacing: 10,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (!isThere)
+          FilledButton.icon(
+            onPressed: session.canJoin(channel) ? () => onJoin(channel) : null,
+            icon: const Icon(Icons.volume_up_outlined, size: 20),
+            label: const Text('Join voice'),
+          ),
+        if (who != null) Muted(who),
+      ],
+    );
+  }
+}
+
+/// What else someone who may change an event can do with it. Shows nothing for others.
+class EventMenu extends StatelessWidget {
+  const EventMenu(this.session, this.event, {super.key});
+
+  final Session session;
+  final PlannedEvent event;
+
+  Future<void> _callOff(BuildContext context) {
+    final serverId = session.serverId!;
+    final others = event.people.where((id) => id != session.account.id).length;
+    final title = StreamerScope.safeText(context, event.title);
+    return askFirst(
+      context,
+      session,
+      title: 'Call off $title?',
+      text: switch (others) {
+        0 => 'Nobody else has said that they come, so nobody is told.',
+        1 => 'The other person who comes is told.',
+        _ => 'The $others others who come are told.',
+      },
+      action: 'Call it off',
+      onAction: () => session.events.callOff(serverId, event.id),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!event.mayChange || event.isCalledOff) return const SizedBox.shrink();
+    return MenuAnchor(
+      menuChildren: [
+        MenuRow(
+          icon: Icons.edit_outlined,
+          text: 'Change…',
+          onPressed: () =>
+              unawaited(showPlanWindow(context, session, before: event)),
+        ),
+        MenuRow(
+          icon: Icons.event_busy_outlined,
+          text: 'Call it off…',
+          isHarmful: true,
+          onPressed: () => unawaited(_callOff(context)),
+        ),
+      ],
+      builder: (context, menu, _) => IconButton(
+        tooltip: 'More',
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.more_horiz),
+      ),
+    );
+  }
+}

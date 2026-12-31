@@ -43,7 +43,10 @@ class WhyPage extends StatelessWidget {
         place,
         Subject.role(everyone.id),
       ),
-      'roles' || 'administrator' when role != null => RolesPlace(role),
+      'roles' ||
+      'administrator' ||
+      'never' ||
+      'always' when role != null => RolesPlace(role),
       _ => null,
     };
     if (source is ChannelsPlace && !session.manageablePlaces.contains(place)) {
