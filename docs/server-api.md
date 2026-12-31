@@ -2092,14 +2092,16 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. So far there is one kind, the
-ready check. The app does not use it yet.
+A round is something short that the people in one call do together. There are two kinds: the
+ready check and the wheel. The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/round` | This device in the call |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
+| `POST /channels/{channel}/round/wheel` | This device in the call |
+| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2126,16 +2128,27 @@ ready check. The app does not use it yet.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up` after 2 minutes, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
-  id of the person who stopped it. It is missing if it stopped because fewer than two people with
-  an account were left, which splitting a call into teams can do too. An app whose `seconds_left` ran out without
-  that message loads the round again.
-- **A ready check** asks everyone with an account in the call. Whoever starts it is ready. Those who come later are
+  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  id of the person who stopped it. It is missing if it stopped because fewer than two people with an
+  account were left in a ready check, or nobody at a wheel. Splitting a call into teams can do that too. An app whose
+  `seconds_left` ran out without that message loads the round again.
+- **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
   an answer back while the check goes on. After that, the answer is `409`.
 - **[Guests](guests.md) take no part.** They can't start a round or answer one, no round lists or counts
-  them, and they don't hear of any. So someone alone with guests can't start a ready check. Joining a call as a guest answers without `rounds`.
+  them, and they don't hear of any. So someone alone with guests can't start a ready check, and a wheel takes a guest only as a typed name. Joining a call as a guest answers without `rounds`.
 - **It belongs to a person,** so an answer on one of their devices in the call counts for all.
+- **A wheel** takes 2 to 30 `entries`, which are typed or people in the call:
+  `[{ "text": "Valheim" }, { "user_id": "…" }]`. A text has up to 60 characters. The same person or
+  the same text twice is a `409`, whatever the capitals.
+- The server picks an entry at random, each with the same chance, and only then answers. The round
+  has the `entries`, the place of the picked one in them as `chosen`, how often it was spun as
+  `spins`, and `turned_for`, the milliseconds since the last spin. Apps show it turning until that
+  is 5000. An entry for a person has their name as `text`, and their `user_id`.
+- `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
+  and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
+  wheel turns, and once one entry is left, the answer is `409`.
+- A wheel goes away 10 minutes after the last spin, with `time_up`.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound, and never touches the call.
 
