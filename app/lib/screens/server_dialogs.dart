@@ -17,6 +17,7 @@ import '../state/session.dart';
 import '../streamer_mode/covered.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import 'call_places.dart';
 import 'parts.dart';
 import 'temporary_channel.dart';
 
@@ -202,24 +203,26 @@ class _InviteMakerState extends State<InviteMaker> {
 }
 
 Future<void> showAddServerDialog(BuildContext context, Session session) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add a server'),
-        scrollable: true,
-        content: SizedBox(
-          width: 420,
-          child: ServerAdder(
-            session: session,
-            onDone: () => Navigator.pop(context),
+    showCallWindow<void>(
+      context,
+      Builder(
+        builder: (context) => AlertDialog(
+          title: const Text('Add a server'),
+          scrollable: true,
+          content: SizedBox(
+            width: 420,
+            child: ServerAdder(
+              session: session,
+              onDone: () => Navigator.pop(context),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
 
@@ -277,10 +280,14 @@ class _ServerAdderState extends State<ServerAdder> {
   });
 
   void _moveIn() {
-    // Its window takes the place of this one.
-    final navigator = Navigator.of(context, rootNavigator: true);
-    widget.onDone?.call();
-    unawaited(showMoveIn(navigator.context, widget.session, toNewServer: true));
+    unawaited(
+      showMoveIn(
+        context,
+        widget.session,
+        toNewServer: true,
+        replaces: widget.onDone != null,
+      ),
+    );
   }
 
   Future<void> _make() => _do(() async {

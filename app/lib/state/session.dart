@@ -1865,9 +1865,11 @@ class Session extends ChangeNotifier {
     _onEnded(isUnsure ? SessionEnd.perhapsDeleted : end);
   }
 
-  /// With [moveIn] it starts with what comes from an old server.
-  Future<void> createServer(String name, {Json? moveIn}) async {
-    final made = await api.createServer(name, moveIn: moveIn);
+  Future<void> createServer(String name) async =>
+      openMade(await api.createServer(name));
+
+  /// Opens a server that was just made.
+  Future<void> openMade(ServerSummary made) async {
     await _join(made.id, made.seq);
     selectServer(made.id);
   }

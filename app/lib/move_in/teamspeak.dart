@@ -256,7 +256,9 @@ class TeamSpeakReader {
     final server = servers.length == 1 ? servers.first : await choose(servers);
     final at = server.id;
     // There is more in it, like the password of the server, scrambled. Keep only these.
-    final info = (await next('$at/serverinfo')).first;
+    final info =
+        (await next('$at/serverinfo')).firstOrNull ??
+        (throw const FormatException('no name'));
     final about = {
       for (final name in const [
         'virtualserver_name',

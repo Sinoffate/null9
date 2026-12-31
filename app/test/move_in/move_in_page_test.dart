@@ -7,6 +7,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/move_in/move_in_page.dart';
 import 'package:null9/move_in/plan.dart';
 import 'package:null9/move_in/teamspeak.dart';
+import 'package:null9/screens/call_places.dart';
 
 import '../permissions/open_app.dart';
 
@@ -88,7 +89,14 @@ void main() {
     await it.open(tester, size: size);
     unawaited(
       showMoveIn(
-        tester.element(find.byType(Scaffold).first),
+        tester.element(
+          find
+              .descendant(
+                of: find.byType(CallPlaces),
+                matching: find.byType(LayoutBuilder),
+              )
+              .first,
+        ),
         it.session,
         toNewServer: toNewServer,
         readDiscord:
@@ -265,6 +273,33 @@ void main() {
     expect(it.api.log, isNot(contains('move in s1')));
   });
 
+  testDesktop('says that it moved in before the server is loaded', (
+    tester,
+  ) async {
+    await open(tester);
+    await preview(tester);
+    final hold = it.api.holdServers = Completer();
+    await tapOn(tester, button('Move in'));
+    expect(find.text('You have moved in'), findsOneWidget);
+    // An invite would still be for the server that was open before.
+    expect(find.text('Now bring the people'), findsNothing);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(it.session.serverId, 's-Friday Raiders');
+    expect(find.text('You have moved in'), findsOneWidget);
+  });
+
+  testDesktop('is unsure if something between answered', (tester) async {
+    await open(tester, toNewServer: false);
+    await preview(tester);
+    it.api.failure = const ApiException(ApiProblem.notNull9, 'Not Null9.');
+    await tapOn(tester, button('Move in'));
+    expect(
+      find.textContaining('Everything was made, or nothing'),
+      findsOneWidget,
+    );
+  });
+
   testDesktop('finds a new server whose answer was lost', (tester) async {
     await open(tester);
     await preview(tester);
@@ -297,8 +332,8 @@ void main() {
   });
 
   group('TeamSpeak', () {
-    Future<void> ask(WidgetTester tester) async {
-      await open(tester);
+    Future<void> ask(WidgetTester tester, {Size size = desktop}) async {
+      await open(tester, size: size);
       await tapOn(tester, find.text('TeamSpeak').last);
       await tester.enterText(
         field('Address of the TeamSpeak server'),
@@ -326,6 +361,44 @@ void main() {
       expect(find.text('Friday Raiders moves in'), findsOneWidget);
       await tapOn(tester, button('Back'));
       expect(key(tester), isEmpty);
+    });
+
+    for (final size in [desktop, phone, const Size(844, 390)]) {
+      testDesktop('leaves the buttons of a call in reach, at $size', (
+        tester,
+      ) async {
+        await ask(tester, size: size);
+        await it.session.joinCall(it.session.channelHere('room')!);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3 of 12'), findsOneWidget);
+        Finder ofCall(String label) =>
+            find.bySemanticsLabel(label).hitTestable();
+        await tapOn(tester, ofCall('Mute'));
+        expect(ofCall('Unmute'), findsOneWidget);
+        await tapOn(tester, ofCall('Leave call'));
+        expect(it.calls.leaveCount, 1);
+        expect(find.text('Move in from another app'), findsOneWidget);
+
+        // Also beside the preview.
+        await it.session.joinCall(it.session.channelHere('room')!);
+        reader!.answer.complete(_plan);
+        await tester.pumpAndSettle();
+        expect(ofCall('Leave call'), findsOneWidget);
+        expect(button('Move in').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('leaves them in reach while someone types on a phone', (
+      tester,
+    ) async {
+      await open(tester, size: phone);
+      await it.session.joinCall(it.session.channelHere('room')!);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.bySemanticsLabel('Mute').hitTestable(), findsOneWidget);
     });
 
     testDesktop('stops when the person leaves', (tester) async {

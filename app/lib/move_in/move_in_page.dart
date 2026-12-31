@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../permissions/parts.dart' show Muted, SectionTitle, problemText;
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../screens/server_dialogs.dart' show InviteMaker;
 import '../state/session.dart';
@@ -24,31 +25,51 @@ Future<void> showMoveIn(
   Future<MovePlan> Function(String code)? readDiscord,
   TeamSpeakReader Function(TeamSpeakAddress address) readTeamSpeak =
       TeamSpeakReader.new,
-}) => showDialog<void>(
-  context: context,
-  // A tap beside it would throw away what was ticked.
-  barrierDismissible: false,
-  builder: (context) {
-    final page = _MoveIn(
-      session: session,
-      toNewServer: toNewServer,
-      readDiscord: readDiscord ?? DiscordTemplates().read,
-      readTeamSpeak: readTeamSpeak,
-    );
-    if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      return Dialog.fullscreen(
-        backgroundColor: context.palette.main,
-        child: SafeArea(child: page),
+
+  /// Takes the place of the window that is open.
+  bool replaces = false,
+}) => showCallWindow<void>(
+  context,
+  Builder(
+    builder: (context) {
+      final MediaQueryData(:size, :viewInsets) = MediaQuery.of(context);
+      final page = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _MoveIn(
+              session: session,
+              toNewServer: toNewServer,
+              readDiscord: readDiscord ?? DiscordTemplates().read,
+              readTeamSpeak: readTeamSpeak,
+            ),
+          ),
+          // Reading a TeamSpeak server takes minutes.
+          CallBarBelow(
+            isTyping: viewInsets.bottom > 0,
+            isLow: size.height < 500,
+          ),
+        ],
       );
-    }
-    return Dialog(
-      backgroundColor: context.palette.main,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 760),
-        child: page,
-      ),
-    );
-  },
+      if (size.width < phoneWidth) {
+        return Dialog.fullscreen(
+          backgroundColor: context.palette.main,
+          child: SafeArea(child: page),
+        );
+      }
+      return Dialog(
+        backgroundColor: context.palette.main,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820, maxHeight: 760),
+          child: page,
+        ),
+      );
+    },
+  ),
+  replaces: replaces,
+  // A tap beside it would throw away what was ticked.
+  closesBeside: false,
 );
 
 class _MoveIn extends StatefulWidget {
@@ -88,9 +109,7 @@ class _MoveInState extends State<_MoveIn> {
   String? _made;
 
   /// Where it goes. Someone can look at another server meanwhile on another device.
-  late final String? _serverId = widget.toNewServer
-      ? null
-      : widget.session.serverId;
+  late String? _serverId = widget.toNewServer ? null : widget.session.serverId;
 
   @override
   void dispose() {
@@ -168,22 +187,38 @@ class _MoveInState extends State<_MoveIn> {
       _isBusy = true;
       _problem = null;
     });
+    // Only an error of the request itself says that nothing was made.
+    final Future<void> Function() show;
     try {
       if (_serverId case final serverId?) {
         await session.api.moveIn(serverId, choices.toJson());
-        if (session.serverId == serverId) await session.reload();
+        show = () async {
+          if (session.serverId == serverId) await session.reload();
+        };
       } else {
-        await session.createServer(choices.plan.name, moveIn: choices.toJson());
+        final made = await session.api.createServer(
+          choices.plan.name,
+          moveIn: choices.toJson(),
+        );
+        _serverId = made.id;
+        show = () => session.openMade(made);
       }
-      _made = choices.inWords;
     } on ApiException catch (error) {
-      _isUnsure = error.problem == ApiProblem.offline;
+      _isUnsure = switch (error.problem) {
+        ApiProblem.offline || ApiProblem.notNull9 => true,
+        _ => false,
+      };
       _problem = _isUnsure
           ? 'The connection broke. Everything was made, or nothing. Look '
                 'whether it is there before you try again.'
           : 'Nothing was made. ${problemText(session, error)}';
+      if (mounted) setState(() => _isBusy = false);
+      return;
     }
+    _made = choices.inWords;
     if (mounted) setState(() => _isBusy = false);
+    // It tries again by itself until it is loaded.
+    await show();
   }
 
   Future<void> _look() async {
@@ -211,7 +246,10 @@ class _MoveInState extends State<_MoveIn> {
     child: Padding(
       padding: const EdgeInsets.all(20),
       child: switch ((_made, _choices)) {
-        (final made?, _) => _after(made),
+        (final made?, _) => ListenableBuilder(
+          listenable: widget.session,
+          builder: (context, _) => _after(made),
+        ),
         (_, final choices?) => ListenableBuilder(
           listenable: choices,
           builder: (context, _) => _preview(choices),
@@ -414,9 +452,8 @@ class _MoveInState extends State<_MoveIn> {
 
   Widget _after(String made) {
     final session = widget.session;
-    final isHere = _serverId == null || session.serverId == _serverId;
     final mayInvite =
-        isHere &&
+        session.serverId == _serverId &&
         (session.server?.permissions.contains('create_invites') ?? false);
     return _page(
       title: 'You have moved in',

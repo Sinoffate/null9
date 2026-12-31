@@ -288,6 +288,27 @@ void main() {
       expect(server.asked, hasLength(1));
     });
 
+    test('refuses to go on without the name of the server', () async {
+      final answers = <void Function(HttpRequest)>[
+        (request) => server.refuse(request, 200, 1281),
+        (request) => server.send(request, 200, {
+          'body': <Object>[],
+          'status': {'code': 0, 'message': 'ok'},
+        }),
+      ];
+      for (final answer in answers) {
+        server.instead = (request) {
+          if (!request.uri.path.endsWith('/serverinfo')) return false;
+          answer(request);
+          return true;
+        };
+        expect(
+          await problem(reader().read(_key, choose: _only)),
+          'The server answered something unexpected.',
+        );
+      }
+    });
+
     test('refuses other answers', () async {
       server.instead = (request) {
         server.send(request, 200, ['hello']);
