@@ -23,7 +23,7 @@ before opening a server to the public.
 | The sound they chose for joining a call. It is optional, and only people who share a server with them can hear it | They change or remove it, or the account is deleted |
 | Their status: whether they are away or do not want to be disturbed, and up to 128 characters of their own. It is optional, and only people who share a server with them can see it | It ends at the time they chose, they change or remove it, or the account is deleted |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
-| Messages, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |
 | Files in private messages, sealed too, and which devices still need them | Every device has them, 30 days pass, or the sender or their account deletes them |
@@ -35,7 +35,8 @@ before opening a server to the public.
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
-| Events they planned, and to which events they said yes. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server |
+| Messages in which they asked when people are free, and at which hours they said that they are free, which everyone who can read the channel sees | The message or their account is deleted. What they said also goes when they take it back, when they leave the server, and a week after the last day it was about |
+| Events and streams they planned, and to which events they come: they said yes, or had marked its time as free. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server, and a planned stream when they leave |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |

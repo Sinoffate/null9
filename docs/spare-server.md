@@ -72,6 +72,7 @@ members know that there are copies.
 | `link-key` of [linked servers](linked-servers.md) | Yes | Otherwise a takeover ends all links |
 | `spare-key`, new, signs [takeovers](#one-in-charge) | Yes | Each spare must be able to take over |
 | The client secret of the [login service](own-login.md) and the key for its renewal tokens | Yes, if there are any | Otherwise nobody with a tied account could sign in after a takeover |
+| The key for the host's [own AI](own-ai.md) | Yes, if there is one | Otherwise it stops answering after a takeover |
 | `call-signing-key` | **No** | Groups start again after a takeover, and apps get the key when they join. So each machine has its own. That alone keeps nobody out of an old group: [deleting the groups](#before-the-door-opens) does |
 | Keys of the media server | **No** | Each machine has its own media server |
 | `setup-code` | **No** | It is for a server without accounts |

@@ -938,7 +938,7 @@ class _Pages extends StatelessWidget {
         if (host.session.server case final server?
             when host.session.streams.of(server.id) != null)
           (InterfacePage.streams, Icons.podcasts, 'Streams'),
-        if (host.session.showsEvents)
+        if (host.session.hasEventsPage)
           (InterfacePage.events, eventsIcon, 'Events'),
         if (host.session.seerrAddress != null)
           (InterfacePage.requests, Icons.movie_outlined, 'Requests on Plex'),

@@ -608,7 +608,8 @@ Good to know:
 - **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
   accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
   off, nobody deletes the old ones but you.
-- **Look at `./backups.sh status` now and then.** The app doesn't warn you yet when a backup fails.
+- **The server knows when a backup or a test fails,** or when none was made for 3 days. The app doesn't show it
+  yet, so look at `./backups.sh status` now and then.
 - If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
   copied within the hour.
 - If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,

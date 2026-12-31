@@ -22,6 +22,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
 | Who pokes whom, and the message with it | Encrypted in transit, never stored or logged | Yes, as it passes through |
+| Who is asked in a [ready check](server-api.md#rounds), and who is ready | Encrypted in transit, never stored or logged. Only people with an account in the call get it | Yes, for up to 2 minutes |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
@@ -224,6 +225,39 @@ has to say.
   there?" is almost silent, or so low or high that hardly anyone would hear it. It can't tell
   whether a sound suits its name, so people should listen to a pack before they use it.
 - Only members of a server can load its packs, and a browser would save one and not open it.
+
+## Shared saves
+
+Only the unpacking is built. Nothing in the app uses it yet. A save is a zip file that another member
+made, so the app treats it like any stranger's file:
+
+- **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
+  refused. Before each file, the app checks where its folder really is, and it never writes over
+  a file.
+- **All of it or nothing.** The app looks at every name and size first, then unpacks into a new folder,
+  and only then puts it in the place of the old one. What was there is put aside next to it. The
+  last 3 stay.
+- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them. A save over 64 MB may be
+  at most 100 times as large as its zip file. The app stops where a file says it ends, whatever is
+  packed in it.
+- **One way to read it.** The app takes only plain zip files, without gaps, comments, passwords or
+  extra fields. The list and the files have to say the same. Each file is checked against its checksum.
+- **Names** that Windows changes or takes for a device are refused on every system, and so are two names
+  that differ only in capital letters, and signs that turn text around.
+- **Shortcuts, and files that Windows or Linux acts on by itself,** such as `.lnk`, `.url`, `.desktop`
+  and `desktop.ini`, are refused with the whole save. The app has to say which file it was. Whatever sends
+  a save has to leave them out.
+- **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
+  each gets the mark for files from the internet.
+- **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such
+  as `.ssh`, or Null9's own. The app also checks where links lead, and
+  asks Windows where someone moved Documents and the like. The list can't know every such folder.
+- **If the power goes while a save takes its place,** the old one can be left next to where it was, with
+  nothing in its place. The app can find it there.
+- **Not promised:** that the game reads a save safely. A bad one could still harm the game, and the app
+  has to say so and name who made it.
+
+The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
 
 ## Deleting an account
 
@@ -527,6 +561,8 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Signing in with your own login service](own-login.md), and losing the way in when removed there
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
+- [Moving a server](move-server.md) to another machine, in a file that only that machine can open
+- [Looking around in a copy](look-around.md) before an update, which only the real server can reach
 
 ## What we do not promise
 

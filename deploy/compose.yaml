@@ -30,6 +30,7 @@ services:
       # Docker keeps this folder next to the database, so it shows how full that disk is.
       NULL9_DATABASE_DISK: /run/postgresql
       NULL9_UPDATE_DIR: /update
+      NULL9_BACKUP_STATUS: /backup-status
     volumes:
       - database-socket:/run/postgresql
       # A folder made by setup.sh, because a volume would not belong to this user.
@@ -37,6 +38,8 @@ services:
       # How it asks the helper of app-updates.sh for an update, and sees how that goes.
       - {type: bind, source: ./update/request, target: /update/request, bind: *existing}
       - {type: bind, source: ./update/status, target: /update/status, read_only: true, bind: *existing}
+      # How the nightly backups went, to warn the host. It can't see the backups.
+      - {type: bind, source: ./nightly/status, target: /backup-status, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}

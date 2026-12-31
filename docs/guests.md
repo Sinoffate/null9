@@ -71,6 +71,7 @@ out. Otherwise a link that got around would give strangers free calls on someone
 
 **Everything else is closed:** other channels and their names, the list of members, profiles, messages, files, search, statuses, games,
 friends, private messages, pokes, whispers in either direction, the soundboard, join sounds, starting a recording, themes, emoji, reports and settings.
+A [ready check](server-api.md#rounds) goes on without guests: they are not asked, listed or told.
 
 - **The live connection is a separate one.** It sends only the kinds in the table, picked by name. It is not the members' connection
   with parts taken out, because a new kind of message would then reach guests until someone notices.
