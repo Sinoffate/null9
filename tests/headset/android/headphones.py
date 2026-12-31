@@ -58,7 +58,7 @@ class Headphones:
         self.player.on("start", self.on_player)
         self.player.listen(device)
         device.on("sco_request", self.on_sound_wanted)
-        device.on("sco_connection", lambda link: say("sound of a call: on"))
+        device.on("sco_connection", self.on_sound)
         device.on("connection", lambda connection: say("connected"))
 
     def start(self, work):
@@ -112,6 +112,10 @@ class Headphones:
                 )
             )
         )
+
+    def on_sound(self, link):
+        say("sound of a call: on")
+        link.on("disconnection", lambda reason: say("sound of a call: off"))
 
     async def press(self, button):
         if button in CALL_BUTTONS and self.calls:

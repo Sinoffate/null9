@@ -41,6 +41,9 @@ public final class PhoneWay extends ConnectionService {
         PhoneAccountHandle account, ConnectionRequest request) {
         call = new TrialCall();
         call.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
+        // Without this, Android ends the call when the person answers their phone.
+        call.setConnectionCapabilities(
+            Connection.CAPABILITY_HOLD | Connection.CAPABILITY_SUPPORT_HOLD);
         call.setAudioModeIsVoip(true);
         call.setActive();
         Report.add("phone: the call began");
@@ -77,11 +80,13 @@ public final class PhoneWay extends ConnectionService {
         @Override
         public void onHold() {
             Report.add("phone: hold");
+            setOnHold();
         }
 
         @Override
         public void onUnhold() {
             Report.add("phone: go on");
+            setActive();
         }
 
         @Override

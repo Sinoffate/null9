@@ -4,8 +4,10 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
@@ -21,7 +23,6 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
-import android.os.SystemClock;
 import android.view.KeyEvent;
 
 /**
@@ -105,30 +106,38 @@ public final class TrialService extends Service {
     private final AudioManager.OnModeChangedListener onMode =
         Build.VERSION.SDK_INT >= 31 ? (mode) -> Report.add("sound mode " + mode) : null;
 
-    /** The kind only, because people give their headphones their own names. */
+    /**
+     * Opens the way to Bluetooth headphones as WebRTC's older part does, which every version
+     * of Android has. Only the kinds of devices are written down, because people give their
+     * headphones their own names.
+     */
+    @SuppressWarnings("deprecation")
     private void useHeadset() {
-        if (Build.VERSION.SDK_INT < 31) {
-            if (!asPhone && audio.isBluetoothScoAvailableOffCall()) {
-                audio.startBluetoothSco();
-                audio.setBluetoothScoOn(true);
-            }
-            return;
-        }
         StringBuilder kinds = new StringBuilder();
-        AudioDeviceInfo best = null;
-        for (AudioDeviceInfo device : audio.getAvailableCommunicationDevices()) {
-            int type = device.getType();
-            kinds.append(' ').append(type);
-            if (type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-                && type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
-                best = device;
-            }
+        for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            kinds.append(' ').append(device.getType());
         }
-        // With a phone call, Android chooses.
-        boolean isSet = best != null && !asPhone && audio.setCommunicationDevice(best);
-        Report.add("kinds of devices:" + kinds + ", using "
-            + (best == null ? "the phone itself" : best.getType() + (isSet ? "" : " by Android")));
+        Report.add("kinds of devices:" + kinds);
+        registerReceiver(onBluetooth, new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
+        // With a phone call, Android does this.
+        if (!asPhone) {
+            audio.startBluetoothSco();
+            audio.setBluetoothScoOn(true);
+        }
     }
+
+    private final BroadcastReceiver onBluetooth = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            int state = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1);
+            Report.add("sound over Bluetooth: " + switch (state) {
+                case AudioManager.SCO_AUDIO_STATE_CONNECTED -> "on";
+                case AudioManager.SCO_AUDIO_STATE_CONNECTING -> "begins";
+                case AudioManager.SCO_AUDIO_STATE_DISCONNECTED -> "off";
+                default -> "unknown";
+            });
+        }
+    };
 
     private void listen() {
         session = new MediaSession(this, "headset-trial");
@@ -137,11 +146,9 @@ public final class TrialService extends Service {
             public boolean onMediaButtonEvent(Intent intent) {
                 KeyEvent key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                 if (key == null) return false;
-                long late = SystemClock.uptimeMillis() - key.getEventTime();
                 boolean isDown = key.getAction() == KeyEvent.ACTION_DOWN;
                 Report.add("player: " + KeyEvent.keyCodeToString(key.getKeyCode())
-                    + (isDown ? " down" : " up") + ", repeat " + key.getRepeatCount()
-                    + ", after " + late + " ms");
+                    + (isDown ? " down" : " up") + ", repeat " + key.getRepeatCount());
                 if (isDown && key.getRepeatCount() == 0) onPress("player");
                 return true;
             }
@@ -224,8 +231,9 @@ public final class TrialService extends Service {
             running = null;
             if (Build.VERSION.SDK_INT >= 31) {
                 audio.removeOnModeChangedListener(onMode);
-                audio.clearCommunicationDevice();
-            } else if (!asPhone) {
+            }
+            unregisterReceiver(onBluetooth);
+            if (!asPhone) {
                 audio.setBluetoothScoOn(false);
                 audio.stopBluetoothSco();
             }

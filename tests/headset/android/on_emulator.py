@@ -5,6 +5,7 @@ fails only if the button of a player doesn't arrive with the screen off, because
 what Null9 needs most. Everything else is there to be read.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -12,7 +13,15 @@ import time
 import xml.etree.ElementTree as xml
 
 APP = "io.github.sinoffate.null9.headsettrial"
-KEYS = ["HEADSETHOOK", "MEDIA_PLAY_PAUSE", "MEDIA_PLAY", "MEDIA_PAUSE", "MUTE"]
+
+# What Android calls the buttons, and their numbers in Linux.
+KEYS = {
+    "HEADSETHOOK": 226,
+    "MEDIA_PLAY_PAUSE": 164,
+    "MEDIA_PLAY": 200,
+    "MEDIA_PAUSE": 201,
+    "MUTE": 248,
+}
 
 
 def adb(*words):
@@ -43,18 +52,60 @@ def tap(text, tries=10):
     sys.exit(f'There is no "{text}" on the screen')
 
 
-def news(what, seconds=2):
-    """What the trial wrote since the last time."""
+def news(what, seconds=2, since=None):
+    """What the trial wrote since the last time, and how long after [since]."""
     time.sleep(seconds)
-    lines = re.findall(r"HeadsetTrial: (.*)", adb("logcat", "-d", "-s", "HeadsetTrial"))
+    log = adb("logcat", "-d", "-v", "epoch", "-s", "HeadsetTrial")
+    lines = re.findall(r"([\d.]+) .*HeadsetTrial: (.*)", log)
     adb("logcat", "-c")
     print(f"\n{what}")
-    for line in lines or ["(nothing)"]:
-        print("   ", line.strip())
-    return lines
+    for at, line in lines:
+        after = "" if since is None else f"  [{(float(at) - since) * 1000:.0f} ms]"
+        print("   ", line.strip() + after)
+    if not lines:
+        print("    (nothing)")
+    return [line for _, line in lines]
 
 
-def try_way(button):
+class WiredHeadphones:
+    """Buttons on a device that Android takes for a real one.
+
+    `input keyevent` is no stand-in: with the screen off, Android drops those keys.
+    """
+
+    def __init__(self):
+        self.program = subprocess.Popen(["adb", "shell", "uinput", "-"], stdin=subprocess.PIPE, text=True)
+        # 100 allows a kind of event, and 101 a key.
+        allowed = [{"type": 100, "data": [1]}, {"type": 101, "data": list(KEYS.values())}]
+        self._send(
+            command="register", name="Trial headphones", vid=1, pid=1, bus="usb", configuration=allowed
+        )
+        time.sleep(3)
+
+    def _send(self, **command):
+        self.program.stdin.write(json.dumps({"id": 1, **command}) + "\n")
+        self.program.stdin.flush()
+
+    def press(self, key, held=0.05):
+        """Answers when it went down."""
+        at = time.time()
+        for is_down in 1, 0:
+            self._send(command="inject", events=[1, KEYS[key], is_down, 0, 0, 0])
+            if is_down:
+                time.sleep(held)
+        return at
+
+
+def phone_state():
+    states = re.findall(r"mCallState=(\d)", shell("dumpsys telephony.registry"))
+    return [("quiet", "rings", "in a call")[int(state)] for state in states]
+
+
+def is_awake():
+    return "mWakefulness=Awake" in shell("dumpsys power")
+
+
+def try_way(button, wired):
     print(f"\n===== {button} =====")
     shell("input keyevent WAKEUP")
     shell("wm dismiss-keyguard")
@@ -68,23 +119,22 @@ def try_way(button):
             # Long enough that Android has put the app in the background.
             news("The screen goes off", 10)
         for key in KEYS:
-            lines = news(f"{key}, screen {screen}: {shell(f'input keyevent {key}').strip()}")
+            if screen == "off" and is_awake():
+                shell("input keyevent SLEEP")
+                time.sleep(2)
+            lines = news(f"{key}, screen {screen}", since=wired.press(key))
             arrived[key, screen] = any(line.startswith("NOW") for line in lines)
-        shell("input keyevent --longpress HEADSETHOOK")
-        news(f"HEADSETHOOK held, screen {screen}")
+        news(f"HEADSETHOOK held, screen {screen}", since=wired.press("HEADSETHOOK", 1.5))
 
     adb("emu", "gsm", "call", "5550100")
     news("The phone rings", 5)
-    shell("input keyevent HEADSETHOOK")
-    rung = news("HEADSETHOOK while it rings", 3)
-    print("    state of the phone:", re.findall(r"mCallState=\d", shell("dumpsys telephony.registry")))
-    shell("input keyevent HEADSETHOOK")
-    news("HEADSETHOOK again", 3)
-    print("    state of the phone:", re.findall(r"mCallState=\d", shell("dumpsys telephony.registry")))
+    rung = news("HEADSETHOOK while it rings", 3, wired.press("HEADSETHOOK"))
+    print("    the phone:", phone_state())
+    news("HEADSETHOOK again", 3, wired.press("HEADSETHOOK"))
+    print("    the phone:", phone_state())
     adb("emu", "gsm", "cancel", "5550100")
     news("The phone call is over", 5)
-    shell("input keyevent HEADSETHOOK")
-    news("HEADSETHOOK after it", 2)
+    news("HEADSETHOOK after it", 2, wired.press("HEADSETHOOK"))
 
     shell("input keyevent WAKEUP")
     shell("wm dismiss-keyguard")
@@ -99,8 +149,9 @@ def main():
     adb("uninstall", APP)
     print(adb("install", "-g", sys.argv[1]).strip())
     adb("logcat", "-c")
-    arrived, rung = try_way("As a player")
-    try_way("As a phone call")
+    wired = WiredHeadphones()
+    arrived, rung = try_way("As a player", wired)
+    try_way("As a phone call", wired)
     wrong = [
         f"{key} with the screen {screen}"
         for (key, screen), came in arrived.items()

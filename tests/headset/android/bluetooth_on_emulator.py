@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from headphones import NAME
-from on_emulator import APP, adb, news, shell, tap
+from on_emulator import APP, adb, news, phone_state, shell, tap
 
 
 class Headphones:
@@ -40,9 +40,10 @@ class Headphones:
         return False
 
     def press(self, button, seconds=4):
+        at = time.time()
         self.program.stdin.write(button + "\n")
         self.program.stdin.flush()
-        return news(f"Headphones: {button}", seconds)
+        return news(f"Headphones: {button}", seconds, at)
 
 
 def pair(headphones):
@@ -72,8 +73,11 @@ def try_way(button, headphones):
         headphones.press(press)
     adb("emu", "gsm", "call", "5550100")
     news("The phone rings", 5)
+    print("    the phone:", phone_state())
     headphones.press("answer")
+    print("    the phone:", phone_state())
     headphones.press("hangup")
+    print("    the phone:", phone_state())
     adb("emu", "gsm", "cancel", "5550100")
     news("The phone call is over", 5)
     headphones.press("hangup")
