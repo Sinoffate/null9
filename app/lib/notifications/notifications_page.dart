@@ -18,6 +18,7 @@ class NotificationsPage extends StatelessWidget {
     required this.servers,
     this.phone,
     this.homeScreen,
+    this.readAloud,
   });
 
   final NotificationSettingsStore store;
@@ -31,6 +32,9 @@ class NotificationsPage extends StatelessWidget {
 
   /// Holds the choice for the widgets on the home screen. Null on a computer.
   final Settings? homeScreen;
+
+  /// The choices about reading messages out loud. They belong to this device only.
+  final Widget? readAloud;
 
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
@@ -125,6 +129,7 @@ class NotificationsPage extends StatelessWidget {
                     saveSetting(context, () => store.muteServer(id, on)),
               ),
           ],
+          ?readAloud,
         ],
       );
     },

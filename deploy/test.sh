@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e nightly ] || [ -e settings.env ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -36,7 +36,7 @@ clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     twins del || true
-    rm -rf .env secrets files settings.env "$work"
+    rm -rf .env secrets files nightly settings.env "$work"
 }
 # Two network interfaces with one address, which nothing else uses.
 twins() {
@@ -375,6 +375,9 @@ if ! as_server null9 || as_server postgres; then
     exit 1
 fi
 echo "ok: the Null9 server is not the database's administrator"
+
+# shellcheck source=deploy/test_backups.sh
+. ./test_backups.sh
 
 echo "$password" | docker compose exec -T server /null9-server create-admin leaver >/dev/null
 if echo tester | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1 ||

@@ -75,10 +75,13 @@ struct InChannel {
     people: Vec<Person>,
 }
 
-#[derive(Clone, Serialize, sqlx::FromRow)]
+#[derive(Clone, Serialize)]
 struct Person {
     user_id: Uuid,
     name: String,
+    /// They have no account, and typed the name themselves.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_guest: bool,
 }
 
 pub async fn answer(app: &App, user_id: Uuid, mut question: Question) -> Result<Answer> {
@@ -109,13 +112,22 @@ pub async fn answer(app: &App, user_id: Uuid, mut question: Question) -> Result<
     let mut names: Vec<Person> = Vec::new();
     if question.names && !found.is_empty() {
         let all: Vec<Uuid> = found.iter().flat_map(|(_, people)| people).copied().collect();
-        names = sqlx::query_as(
-            "SELECT id AS user_id, display_name AS name FROM users WHERE id = ANY($1)
-             ORDER BY lower(display_name), id",
-        )
-        .bind(all)
-        .fetch_all(&mut *db)
-        .await?;
+        let members: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, display_name FROM users WHERE id = ANY($1)")
+                .bind(all)
+                .fetch_all(&mut *db)
+                .await?;
+        let member = |(user_id, name)| Person { user_id, name, is_guest: false };
+        names.extend(members.into_iter().map(member));
+        for (channel, _) in &found {
+            let guests = present.values().filter_map(|one| one.guests_in(*channel)).flatten();
+            names.extend(guests.map(|(user_id, guest)| Person {
+                user_id: *user_id,
+                name: guest.name.clone(),
+                is_guest: true,
+            }));
+        }
+        names.sort_by_cached_key(|person| (person.name.to_lowercase(), person.user_id));
     }
     let calls = found.into_iter().map(|(channel, in_call)| {
         let people = names.iter().filter(|person| in_call.contains(&person.user_id));

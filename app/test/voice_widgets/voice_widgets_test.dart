@@ -268,6 +268,7 @@ void main() {
         'count': 5,
         'people': [
           {'user_id': benId, 'name': 'Ben'},
+          {'user_id': 'gus', 'name': 'Gus', 'is_guest': true},
         ],
       },
     });
@@ -275,7 +276,7 @@ void main() {
       {
         'workshop': {
           'count': 5,
-          'people': [_person(benId, 'Ben')],
+          'people': [_person(benId, 'Ben'), _person('gus', 'Gus (guest)')],
         },
       },
     ]);

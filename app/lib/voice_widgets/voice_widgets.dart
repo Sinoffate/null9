@@ -336,7 +336,13 @@ class VoiceWidgets extends ChangeNotifier implements WidgetListener {
                     'user_id': final String id,
                     'name': final String name,
                   })
-                    {'name': name, 'colour': _colourOf(id)},
+                    {
+                      // As the app says it, so that no guest passes for a member.
+                      'name': person['is_guest'] == true
+                          ? '$name (guest)'
+                          : name,
+                      'colour': _colourOf(id),
+                    },
             ],
           },
     });

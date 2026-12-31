@@ -26,6 +26,10 @@ class _FakeSounds implements OwnSounds {
   }
 
   @override
+  Future<OwnSound> keep(Int16List samples, String name) =>
+      throw UnimplementedError();
+
+  @override
   Future<Int16List?> read(OwnSound sound) async =>
       kept.contains(sound.id) ? Int16List(1) : null;
 

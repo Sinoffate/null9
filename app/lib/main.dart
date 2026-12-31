@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:speech/speech.dart';
 
 import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
@@ -22,11 +23,14 @@ import 'game_settings/game_switcher.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
+import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'plex/plex_account.dart';
+import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
+import 'screens/title_bar.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
@@ -45,6 +49,7 @@ import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
+import 'ui/window_frame.dart';
 import 'voice_widgets/voice_widgets.dart';
 import 'voice_widgets/widget_system.dart';
 import 'updates/update_checks.dart';
@@ -72,6 +77,11 @@ Future<void> main(List<String> arguments) async {
   settings.isTestVersion = (await loadPatchNotes()).first.version.isTest;
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
+  final frame = WindowFrame.forThisSystem();
+  await frame?.follow(
+    settings,
+    borderOf: () => frameColour(appPalette(settings)),
+  );
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
     nameOf: (id) => switch (HotkeyUse.fromId(id)) {
@@ -179,6 +189,11 @@ Future<void> main(List<String> arguments) async {
     device: settings,
     system: phone ?? desktopNotices(),
     phone: phone,
+    readAloud: ReadAloud(
+      app: app,
+      maker: SpeechMaker.forThisSystem(),
+      player: SoundPlayer.forJoinSounds(),
+    ),
   );
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
@@ -198,6 +213,7 @@ Future<void> main(List<String> arguments) async {
       links: InviteLinks(settings, arguments: arguments),
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       voiceWidgets: voiceWidgets,
+      frame: frame,
     ),
   );
   unawaited(updates.start());

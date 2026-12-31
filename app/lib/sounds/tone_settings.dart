@@ -28,6 +28,8 @@ class ToneSettings extends StatefulWidget {
     required this.player,
     this.speakerId,
     this.pickFile = _pickWav,
+    this.actions = const [],
+    this.above,
   });
 
   static const microphone = [
@@ -48,6 +50,12 @@ class ToneSettings extends StatefulWidget {
   final TonePlayer player;
   final String? speakerId;
   final Future<XFile?> Function() pickFile;
+
+  /// More buttons for all these sounds. With any, they are above the list.
+  final List<Widget> actions;
+
+  /// Between [actions] and the list.
+  final Widget? above;
 
   @override
   State<ToneSettings> createState() => _ToneSettingsState();
@@ -122,15 +130,18 @@ class _ToneSettingsState extends State<ToneSettings> {
     final before = {for (final tone in _tones) tone: ?widget.choices[tone]};
     setState(_problems.clear);
     _replace(const {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('The original sounds are back.'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => _replace(before),
+    ScaffoldMessenger.of(context)
+      // An older "Undo" would take back something else.
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('The original sounds are back.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => _replace(before),
+          ),
         ),
-      ),
-    );
+      );
   }
 
   /// Only files can be alike, because the built-in sounds all differ.
@@ -141,10 +152,28 @@ class _ToneSettingsState extends State<ToneSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final reset = _tones.any((tone) => _choice(tone) != const ToneChoice())
+        ? TextButton(
+            onPressed: _reset,
+            child: const Text('Use the original sounds'),
+          )
+        : null;
+    final actions = widget.actions;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
+        if (actions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [...actions, ?reset],
+            ),
+          ),
+        ?widget.above,
         for (final group in widget.groups) ...[
           for (final tone in group) ...[
             _ToneRow(
@@ -167,11 +196,7 @@ class _ToneSettingsState extends State<ToneSettings> {
                       "can't tell them apart.",
                 ),
         ],
-        if (_tones.any((tone) => _choice(tone) != const ToneChoice()))
-          TextButton(
-            onPressed: _reset,
-            child: const Text('Use the original sounds'),
-          ),
+        if (actions.isEmpty) ?reset,
       ],
     );
   }

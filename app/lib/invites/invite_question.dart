@@ -32,40 +32,62 @@ class InviteQuestion extends StatefulWidget {
 
 class _InviteQuestionState extends State<InviteQuestion> {
   bool _isAsking = false;
+  Timer? _afterCall;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _note;
 
   @override
   void initState() {
     super.initState();
     widget.links.addListener(_ask);
+    widget.session.calls.state.addListener(_onCall);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
   }
 
   @override
   void dispose() {
     widget.links.removeListener(_ask);
+    widget.session.calls.state.removeListener(_onCall);
+    _afterCall?.cancel();
     super.dispose();
+  }
+
+  bool get _isInCall =>
+      widget.session.calls.state.value.phase != CallPhase.idle;
+
+  /// An invite that waited for the end of a call is next. Changing to another channel ends a
+  /// call too, so this waits a moment.
+  void _onCall() {
+    _afterCall?.cancel();
+    if (!_isInCall) _afterCall = Timer(const Duration(seconds: 2), _ask);
   }
 
   /// One at a time. The newest of those that came in between is next.
   Future<void> _ask({bool lookNow = false}) async {
     if (_isAsking || !mounted) return;
     // A window over a call would be in the way of its buttons.
-    if (widget.session.calls.state.value.phase != CallPhase.idle && !lookNow) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 30),
-            showCloseIcon: true,
-            content: const Text('You opened an invite. It can wait.'),
-            action: SnackBarAction(
-              label: 'Look at it',
-              onPressed: () => _ask(lookNow: true),
-            ),
+    if (_isInCall && !lookNow) {
+      final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+      final note = _note = messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 30),
+          persist: false,
+          showCloseIcon: true,
+          content: const Text('You opened an invite. It can wait.'),
+          action: SnackBarAction(
+            label: 'Look at it',
+            onPressed: () => _ask(lookNow: true),
           ),
-        );
+        ),
+      );
+      unawaited(
+        note.closed.then((_) {
+          if (_note == note) _note = null;
+        }),
+      );
       return;
     }
+    _note?.close();
+    _note = null;
     _isAsking = true;
     while (mounted) {
       final invite = widget.links.take();

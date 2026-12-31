@@ -115,7 +115,7 @@ impl<'a> Kept<'a> {
     /// Whether it belongs into a copy for another device: what people see, and what changes
     /// that. Not what is about devices.
     pub fn goes_along(&self) -> bool {
-        !matches!(self.kind, "other" | "history")
+        !matches!(self.kind, "other" | "history" | "backup")
     }
 }
 
@@ -194,9 +194,10 @@ impl Change<'_> {
         doubtful: bool,
     ) -> Result<()> {
         let kind = match (kept.kind, conversation.kind) {
-            // Only a group has a name, and copies come only from the person's own devices.
+            // Only a group has a name, and copies and the key of the backup come only from the
+            // person's own devices.
             ("name", Kind::Own(_) | Kind::Pair(..)) => "other",
-            ("history", Kind::Pair(..) | Kind::Group) => "other",
+            ("history" | "backup", Kind::Pair(..) | Kind::Group) => "other",
             (kind, _) => kind,
         };
         // The key of a copy is only of use to the device that it is for.
@@ -565,7 +566,10 @@ impl Change<'_> {
             [id],
         )?;
         self.db.execute("DELETE FROM news WHERE conversation = ?1", [id])?;
-        self.db.execute("UPDATE conversation SET emptied = number WHERE id = ?1", [id])?;
+        self.db.execute(
+            "UPDATE conversation SET emptied = max(number, copied_to) WHERE id = ?1",
+            [id],
+        )?;
         Ok(())
     }
 

@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
 import 'parts.dart';
@@ -64,6 +65,7 @@ class PreviewPage extends StatelessWidget {
             if (!seen.containsKey(channel.id)) channel.name,
         ];
         final everywhere = session.wordsFor(preview.permissions, isHere: false);
+        final limits = limitsText(preview.limits);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 16,
@@ -93,6 +95,10 @@ class PreviewPage extends StatelessWidget {
               everywhere.isEmpty ? 'Nothing' : everywhere.join(', '),
               style: const TextStyle(fontSize: 16),
             ),
+            if (limits.isNotEmpty) ...[
+              const SectionTitle('Limits'),
+              Text(limits.join('\n'), style: const TextStyle(fontSize: 16)),
+            ],
           ],
         );
       },

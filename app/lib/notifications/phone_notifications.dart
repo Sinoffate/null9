@@ -39,7 +39,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   final Future<LiveSocket> Function(ServerAddress address, String token)
   _connect;
 
-  /// [known] holds, for each server, the last event that the app saw on screen.
+  /// [known] is what [Session.pause] answered.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
   final void Function() _onTurnedOff;
 
@@ -72,6 +72,9 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isOn => _device.choice<bool>(_on) ?? false;
   bool get showsWhenLocked => _device.choice<bool>(_whenLocked) ?? false;
+
+  /// Whether the server chooses what to show, and so knows about do not disturb.
+  bool get isQuiet => _quiet != null;
 
   /// Whether the phone refused to let the app run in the background, or ended that.
   bool get hasStopped => _hasStopped;
@@ -147,6 +150,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         connect: () => _connect(session.address, session.api.token!),
         phone: _phone,
         onNotices: (notices) => _onNotices(notices, known),
+        onWarnings: (warnings) => session.healthWarnings.value = warnings,
         onSignedOut: () => session.api.onSignedOut?.call(),
         onAccountDeleted: session.onAccountDeleted,
         onConnected: () => onQuietConnected?.call(),
