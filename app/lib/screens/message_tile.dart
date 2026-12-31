@@ -10,6 +10,7 @@ import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -21,6 +22,7 @@ import '../theme/people_look.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
+import 'pins_view.dart';
 
 String timeOf(BuildContext context, DateTime time) =>
     TimeOfDay.fromDateTime(time).format(context);
@@ -42,6 +44,8 @@ class MessageTile extends StatefulWidget {
     this.mayModerate = false,
     required this.onReact,
     this.onEdit,
+    this.onEndPoll,
+    this.onPin,
     this.onDelete,
   });
 
@@ -59,6 +63,12 @@ class MessageTile extends StatefulWidget {
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
+
+  /// Ends the poll of the message before its time.
+  final VoidCallback? onEndPoll;
+
+  /// Pins the message to its channel, or takes that back.
+  final VoidCallback? onPin;
   final VoidCallback? onDelete;
 
   @override
@@ -84,6 +94,13 @@ class _MessageTileState extends State<MessageTile> {
   }
 
   EmojiList? get _ownEmoji => widget.session.emojiIn(widget.message.channelId);
+
+  /// What someone gets who copies the message.
+  static String _textOf(Message message) => [
+    message.words,
+    for (final answer in message.poll?.answers ?? const <PollAnswer>[])
+      '- ${answer.text}',
+  ].join('\n');
 
   Future<void> _addReaction() async {
     final chosen = await chooseEmoji(
@@ -138,12 +155,18 @@ class _MessageTileState extends State<MessageTile> {
             text: 'Copy text',
             onPressed: () => Clipboard.setData(
               ClipboardData(
-                text: readMentions(message.body, session.usernameOf),
+                text: readMentions(_textOf(message), session.usernameOf),
               ),
             ),
           ),
         if (widget.onEdit case final edit? when !message.isDeleted)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
+        if (widget.onEndPoll case final end? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.timer_off_outlined,
+            text: 'End the poll',
+            onPressed: end,
+          ),
       ],
       [
         if (about.isNotEmpty)
@@ -151,6 +174,14 @@ class _MessageTileState extends State<MessageTile> {
             leadingIcon: const Icon(Icons.person_outline),
             menuChildren: about,
             child: Text(session.nameOf(message.authorId)),
+          ),
+      ],
+      [
+        if (widget.onPin case final pin? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.push_pin_outlined,
+            text: message.isPinned ? 'Unpin' : 'Pin to this channel',
+            onPressed: pin,
           ),
       ],
       [
@@ -243,6 +274,7 @@ class _MessageTileState extends State<MessageTile> {
           ),
           time: message.createdAt,
           detail: message.isEdited && !message.isDeleted ? 'edited' : null,
+          isPinned: message.isPinned && PinsScope.of(context) != null,
           follows: widget.follows,
           trailing: _menu(),
           children: [
@@ -251,6 +283,8 @@ class _MessageTileState extends State<MessageTile> {
                 'This message was deleted.',
                 style: TextStyle(fontSize: 16, color: palette.muted),
               )
+            else if (message.poll case final poll? when session.showsPolls)
+              PollView(session: session, message: message, poll: poll)
             else
               MessageContent(session: session, message: message),
             if (message.reactions.isNotEmpty)
@@ -283,7 +317,7 @@ Map<String, ServerEmoji>? emojiOfMessage(Session session, Message message) {
   };
 }
 
-/// The text and the files of a message.
+/// The text and the files of a message. Nobody can vote here.
 class MessageContent extends StatelessWidget {
   const MessageContent({
     super.key,
@@ -304,8 +338,10 @@ class MessageContent extends StatelessWidget {
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
         )
+      else if (message.poll != null && session.showsPolls)
+        PollName(session: session, message: message)
       else if (message.body.isNotEmpty)
-        _Readable(
+        ReadableWidth(
           child: MessageBody(
             text: message.body,
             mentionName: session.nameOf,
@@ -323,8 +359,8 @@ class MessageContent extends StatelessWidget {
 }
 
 /// Keeps lines of text short enough to read in a wide window.
-class _Readable extends StatelessWidget {
-  const _Readable({required this.child});
+class ReadableWidth extends StatelessWidget {
+  const ReadableWidth({super.key, required this.child});
 
   final Widget child;
 
@@ -346,6 +382,7 @@ class MessageFrame extends StatelessWidget {
     this.nameColour,
     required this.time,
     this.detail,
+    this.isPinned = false,
     this.trailing,
     this.follows = false,
     required this.children,
@@ -358,12 +395,34 @@ class MessageFrame extends StatelessWidget {
   final Color? nameColour;
   final DateTime time;
   final String? detail;
+
+  /// Whether it says that the message is pinned.
+  final bool isPinned;
   final Widget? trailing;
 
   /// Whether it goes under the picture and name of the message above. Only a screen reader
   /// gets [name] and [time] then.
   final bool follows;
   final List<Widget> children;
+
+  bool get _hasSigns => detail != null || isPinned;
+
+  /// What stands beside the time.
+  List<Widget> _signs(TextStyle small) => [
+    if (detail case final detail?) Text(detail, style: small),
+    if (isPinned)
+      // Nobody wants to copy it.
+      SelectionContainer.disabled(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(Icons.push_pin_outlined, size: 14, color: small.color),
+            Text('Pinned', style: small),
+          ],
+        ),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -413,12 +472,12 @@ class MessageFrame extends StatelessWidget {
                               ),
                     ),
                     Text(timeOf(context, time), style: small),
-                    if (detail case final detail?) Text(detail, style: small),
+                    ..._signs(small),
                   ],
                 ),
               ...children,
-              if (detail case final detail? when follows)
-                Text(detail, style: small),
+              if (follows && _hasSigns)
+                Wrap(spacing: 10, children: [..._signs(small)]),
             ],
           ),
         ),
@@ -452,7 +511,7 @@ class MessageFrame extends StatelessWidget {
       spacing: palette.nameGap,
       children: [
         ...children,
-        if (detail case final detail?) Text(detail, style: small),
+        if (_hasSigns) Wrap(spacing: 10, children: [..._signs(small)]),
       ],
     );
     // On a phone, columns would leave a word or two for each line.
@@ -590,7 +649,7 @@ class PendingTile extends StatelessWidget {
         follows: follows,
         children: [
           if (message.body.isNotEmpty)
-            _Readable(
+            ReadableWidth(
               child: MessageBody(
                 text: message.body,
                 mentionName: session.nameOf,

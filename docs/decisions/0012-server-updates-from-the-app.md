@@ -39,7 +39,10 @@ The server and the helper share two folders, and no network connection:
   name is there, follows no link, and removes what it finds. It also does that when it starts,
   so an old request counts for nothing.
   So there is no version, address or command that a harmful server could choose.
-- The status holds fixed words and version numbers. The app has the sentences for them. Errors
+- One answer changes what the next press means: after "too little space to try it", another press
+  goes on without trying that version. The helper remembers that from its own status, which the
+  server can't write, so a harmful server can't choose to skip the check.
+- The status holds fixed words, version numbers and one number of seconds. The app has the sentences for them. Errors
   from Docker stay in the helper's own log on the machine.
 - The helper runs one update at a time, and starts at most one every 10 minutes.
 
@@ -70,21 +73,41 @@ version.** The worst it can do with that is end calls.
 
 1. Find the version, download it to the disk, check it, load the server's image and pull the
    others. The server still runs. If any of this fails, nothing has changed.
-2. Stop the web proxy and the Null9 server. From here on nobody can change anything.
-3. Back up the database to `deploy/backups/`, which only root can read. The newest three
+2. Start the new version on a copy of the database, as described below. If it does not start,
+   the update ends here, and the server was never away.
+3. Stop the web proxy and the Null9 server. From here on nobody can change anything.
+4. Back up the database to `deploy/backups/`, which only root can read. The newest three
    stay. Also set aside the files that the next step changes, with `secrets/`.
-4. Put the new files in `deploy/` and run the new `setup.sh` with the answers it had before, so
+5. Put the new files in `deploy/` and run the new `setup.sh` with the answers it had before, so
    that new keys get made. `settings.env`, `secrets/` and `files/` stay as they are.
-5. Start everything but the web proxy, and wait until the server, the database and the media
+6. Start everything but the web proxy, and wait until the server, the database and the media
    server are well.
-6. Start the web proxy and report the new version.
+7. Start the web proxy and report the new version.
 
-If step 3, 4 or 5 fails, the helper puts back the old files and keys, the old image and the database
-from step 3, and starts the old version. Nobody could reach the server in between, so nothing
+If step 4, 5 or 6 fails, the helper puts back the old files and keys, the old image and the database
+from step 4, and starts the old version. Nobody could reach the server in between, so nothing
 is lost and nobody has to sign in again.
 
 If the machine restarts in the middle, the helper finds its own note of the step when it
 starts, and goes back to the old version in the same way.
+
+### Trying it on a copy
+
+Added on 2026-12-31. Going back worked, but everyone was sent away for it.
+
+- `deploy/try-update.sh` does it, and hosts can run it by hand too. The helper has its own copy of the
+  script in its image, so an update can't change that one.
+- The copy is a database server of its own, in volumes of its own. The new version gets only that: no
+  network, no shared files, no `settings.env`, and none of the server's keys. Both containers have a
+  read-only system and no rights.
+- The copy holds everything that the database does except the groups of calls, because a change can fail
+  on any table. It never leaves the machine. It is deleted at the end, when the helper starts, and when it is
+  turned off.
+- It needs three times the size of the database, and 2 GB that stay free, because the real database is on the
+  same disk. Both containers give way when the real server needs the processor.
+- What the new version and the database say can hold a piece of a message. So only the number of the change, the
+  code of PostgreSQL's error and how the program ended go to the helper's log.
+- It counts as started when it is healthy twice in a row within ten minutes, as in step 6.
 
 ### How the helper runs
 

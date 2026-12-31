@@ -88,7 +88,14 @@ extension Ranks on Session {
   Iterable<PermissionGroup> get permissionRows {
     final server = this.server;
     final held = server?.permissions ?? const {};
-    final all = permissionGroups(hasParts: server?.hasPermissionParts ?? false);
+    final all = permissionGroups(hasParts: server?.hasPermissionParts ?? false)
+        .thatAre(
+          (permission) => switch (permission.name) {
+            'use_camera' => showsCameras,
+            makeEvents => triesLater,
+            _ => true,
+          },
+        );
     return held.contains('administrator')
         ? all.thatAre((permission) => held.contains(permission.name))
         : all;

@@ -1,9 +1,13 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call/cameras.dart';
+import '../cameras/camera_room.dart';
+import '../cameras/camera_tile.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
@@ -13,14 +17,14 @@ import '../recording/recordings.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
-import '../state/settings.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart' show CallActions;
+import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
+import 'call_places.dart';
 import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
@@ -38,7 +42,7 @@ class VoiceView extends StatelessWidget {
     required this.volumes,
     required this.priority,
     required this.recordings,
-    required this.settings,
+    required this.onShowCameras,
     this.isPhone = false,
   });
 
@@ -47,14 +51,20 @@ class VoiceView extends StatelessWidget {
   final CallVolumes volumes;
   final PrioritySpeakers priority;
   final Recordings recordings;
-  final Settings settings;
+
+  /// Receives cameras that wait on mobile data.
+  final VoidCallback onShowCameras;
 
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session.calls.state, recordings]),
+    listenable: Listenable.merge([
+      session.calls.state,
+      session.calls.cameras,
+      recordings,
+    ]),
     builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
             session: session,
@@ -63,7 +73,7 @@ class VoiceView extends StatelessWidget {
             volumes: volumes,
             priority: priority,
             recordings: recordings,
-            settings: settings,
+            onShowCameras: onShowCameras,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -185,7 +195,7 @@ class _ForMusic extends StatelessWidget {
 }
 
 /// The call while this person is in it, or on their way in.
-class _InCall extends StatelessWidget {
+class _InCall extends StatefulWidget {
   const _InCall({
     required this.session,
     required this.state,
@@ -193,7 +203,7 @@ class _InCall extends StatelessWidget {
     required this.volumes,
     required this.priority,
     required this.recordings,
-    required this.settings,
+    required this.onShowCameras,
     required this.isPhone,
   });
 
@@ -203,8 +213,158 @@ class _InCall extends StatelessWidget {
   final CallVolumes volumes;
   final PrioritySpeakers priority;
   final Recordings recordings;
-  final Settings settings;
+  final VoidCallback onShowCameras;
   final bool isPhone;
+
+  @override
+  State<_InCall> createState() => _InCallState();
+}
+
+class _InCallState extends State<_InCall> {
+  Session get session => widget.session;
+  Channel get channel => widget.channel;
+  CallState get state => widget.state;
+  CallVolumes get volumes => widget.volumes;
+  PrioritySpeakers get priority => widget.priority;
+  Recordings get recordings => widget.recordings;
+  bool get isPhone => widget.isPhone;
+
+  /// Whose camera stands large, by [CallPerson.id].
+  String? _large;
+
+  void _enlarge(String? personId) => setState(() => _large = personId);
+
+  /// Those that this person wants to see something of.
+  Map<String, CallCamera> get _cameras => {
+    for (final camera in session.camerasOfCall)
+      if (camera.isMine || !session.calls.cameras.areHidden)
+        camera.personId: camera,
+  };
+
+  Widget _cameraTile(
+    CallPerson person, {
+    required CallCamera? camera,
+    bool isSmall = false,
+    bool isLarge = false,
+  }) {
+    final cameras = session.calls.cameras;
+    final facts = PersonInCall(
+      session: session,
+      channel: channel,
+      person: person,
+      state: state,
+      priority: priority,
+      recordings: recordings,
+    );
+    Widget tile(Widget? menu) => CameraTile(
+      facts: facts,
+      camera: camera,
+      onLarge: () => _enlarge(isLarge ? null : person.id),
+      onShow: camera?.sign == CameraSign.hidden
+          ? () => cameras.show(person.id)
+          : widget.onShowCameras,
+      menu: menu,
+      isSmall: isSmall,
+      isLarge: isLarge,
+    );
+    if (person.isMe) return tile(camera == null ? null : const _OwnMenu());
+    return CallerMenu.withButton(
+      session: session,
+      userId: person.userId,
+      channel: channel,
+      volumes: volumes,
+      before: [
+        ...facts.deviceEntries(context),
+        if (camera != null)
+          camera.sign == CameraSign.hidden
+              ? MenuItemButton(
+                  leadingIcon: const Icon(Icons.visibility_outlined),
+                  onPressed: () => cameras.show(person.id),
+                  child: const Text('Show this camera'),
+                )
+              : MenuItemButton(
+                  leadingIcon: const Icon(Icons.visibility_off_outlined),
+                  onPressed: () => cameras.hide(person.id),
+                  child: const Text('Hide this camera'),
+                ),
+      ],
+      builder: tile,
+    );
+  }
+
+  /// The call while someone has a camera on.
+  Widget _cameraRoom(
+    BuildContext context,
+    Map<String, CallCamera> cameras, {
+    required Widget? above,
+    required Widget below,
+  }) {
+    final people = state.people;
+    final large = people
+        .where((one) => one.id == _large && cameras[one.id] != null)
+        .firstOrNull;
+    final small = [
+      for (final person in people)
+        if (person != large) person,
+    ];
+    return CallbackShortcuts(
+      bindings: {
+        if (large != null)
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              _enlarge(null),
+      },
+      child: CameraRoom(
+        people: small.length,
+        above: above,
+        large: [
+          for (final share in state.shares) _picture(share),
+          if (large != null)
+            Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        large.isMe ? 'Your camera' : "${large.name}'s camera",
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Show all',
+                      icon: const Icon(Icons.grid_view),
+                      onPressed: () => _enlarge(null),
+                    ),
+                    StreamButtons(
+                      source: CameraSource(session, large.id, large.name),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: StreamPicture(
+                    source: CameraSource(session, large.id, large.name),
+                    hasHeading: false,
+                    child: _cameraTile(
+                      large,
+                      camera: cameras[large.id],
+                      isLarge: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+        below: below,
+        person: (index, {required isSmall}) => KeyedSubtree(
+          key: ValueKey(small[index].id),
+          child: _cameraTile(
+            small[index],
+            camera: cameras[small[index].id],
+            isSmall: isSmall,
+          ),
+        ),
+      ),
+    );
+  }
 
   /// Everyone whom the server lists, because nothing else is known yet.
   List<Widget> _waitingFor(BuildContext context) {
@@ -283,22 +443,12 @@ class _InCall extends StatelessWidget {
       ),
       _ => null,
     };
-    final actions = CallActions(context, session, settings, priority);
+    final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
     final about = [
-      // Elsewhere the call bar has it.
-      if (isPhone && actions.canShareHere)
-        if (actions.stopSharing case final stop?)
-          FilledButton.icon(
-            onPressed: stop,
-            icon: const Icon(Icons.stop_screen_share_outlined),
-            label: const Text('Stop sharing'),
-          )
-        else if (channel.may('share_screen'))
-          OutlinedButton.icon(
-            onPressed: actions.share,
-            icon: const Icon(Icons.monitor),
-            label: const Text('Share your screen'),
-          ),
+      if (isPhone && state.phase == CallPhase.inCall) ...const [
+        _PhoneCamera(),
+        _PhoneShare(),
+      ],
       if (isPhone && state.phase == CallPhase.inCall)
         CallDetailsButton(
           connection: calls.connection,
@@ -324,6 +474,16 @@ class _InCall extends StatelessWidget {
         ],
       ),
     ];
+    // On a phone with large text, they would leave no room for the people.
+    final scrollsAbout = isPhone && hasLargeText(context);
+    final limits = CallLimits(session: session, channel: channel);
+    final below = scrollsAbout
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [limits, ...about],
+          )
+        : limits;
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
       child: Column(
@@ -350,10 +510,26 @@ class _InCall extends StatelessWidget {
               icon: Icons.mic_off_outlined,
               text:
                   '${session.muteReason(channel)}. You can still listen'
-                  '${channel.may('share_screen') && actions.canShareHere ? ', and share your screen without its sound' : ''}.'
+                  '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                   '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
             ),
-          if (voice.usesButton) ...[
+          if (cameras.isNotEmpty) ...[
+            Expanded(
+              child: _cameraRoom(
+                context,
+                cameras,
+                above: blocked,
+                below: below,
+              ),
+            ),
+            if (!scrollsAbout)
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: about.reversed.toList(),
+              ),
+          ] else if (voice.usesButton) ...[
             for (final share in state.shares)
               Expanded(flex: 3, child: _picture(share)),
             Expanded(
@@ -364,7 +540,7 @@ class _InCall extends StatelessWidget {
                     ..._waitingFor(context)
                   else
                     for (final person in state.people) _person(person),
-                  CallLimits(session: session, channel: channel),
+                  limits,
                   // The button to talk needs the room below the list.
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -390,17 +566,18 @@ class _InCall extends StatelessWidget {
                         for (final share in state.shares) _picture(share),
                       ],
                       above: blocked,
-                      below: CallLimits(session: session, channel: channel),
+                      below: below,
                       person: (index, {required isTile}) =>
                           _person(state.people[index], isTile: isTile),
                     ),
             ),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: about.reversed.toList(),
-            ),
+            if (!scrollsAbout || isJoining)
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: about.reversed.toList(),
+              ),
           ],
           if (voice.usesButton) ...[
             TalkButton(
@@ -420,6 +597,101 @@ class _InCall extends StatelessWidget {
               ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Turns this person's camera on or around, on the page of the call on a phone.
+class _PhoneCamera extends StatelessWidget {
+  const _PhoneCamera();
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    final CallPlaces(:session, :settings, :priority) = places;
+    if (session.callCameraLimits == null) return const SizedBox.shrink();
+    if (session.isCameraOn) {
+      return FilledButton.tonalIcon(
+        onPressed: session.calls.cameras.turnAround,
+        icon: const Icon(Icons.cameraswitch_outlined),
+        label: const Text('Turn around'),
+      );
+    }
+    final open = CallActions(context, session, settings, priority).camera;
+    return FilledButton.tonalIcon(
+      onPressed: open,
+      icon: const Icon(Icons.videocam_outlined),
+      label: Text(session.cameraRefusal ?? 'Camera'),
+    );
+  }
+}
+
+/// Shares the screen of a phone, on the page of the call. Elsewhere the call bar does that.
+class _PhoneShare extends StatelessWidget {
+  const _PhoneShare();
+
+  @override
+  Widget build(BuildContext context) {
+    final places = CallPlaces.of(context);
+    final CallPlaces(:session, :settings, :priority) = places;
+    return ListenableBuilder(
+      listenable: Listenable.merge([session, session.calls.state, settings]),
+      builder: (context, _) {
+        final actions = CallActions(context, session, settings, priority);
+        if (!actions.canShareHere) return const SizedBox.shrink();
+        if (actions.stopSharing case final stop?) {
+          return FilledButton.icon(
+            onPressed: stop,
+            icon: const Icon(Icons.stop_screen_share_outlined),
+            label: const Text('Stop sharing'),
+          );
+        }
+        if (!(session.callChannel?.may('share_screen') ?? false)) {
+          return const SizedBox.shrink();
+        }
+        return OutlinedButton.icon(
+          onPressed: actions.share,
+          icon: const Icon(Icons.monitor),
+          label: const Text('Share your screen'),
+        );
+      },
+    );
+  }
+}
+
+/// What this person can do with their own camera, on its tile.
+class _OwnMenu extends StatelessWidget {
+  const _OwnMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    final CallPlaces(:session, :settings, :priority) = CallPlaces.of(context);
+    final actions = CallActions(context, session, settings, priority);
+    return MenuAnchor(
+      menuChildren: [
+        if (actions.changeCamera case final change?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.videocam_outlined),
+            onPressed: change,
+            child: const Text('Change camera'),
+          )
+        else
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.cameraswitch_outlined),
+            onPressed: session.calls.cameras.turnAround,
+            child: const Text('Turn around'),
+          ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.videocam_off_outlined),
+          onPressed: actions.stopCamera,
+          child: const Text('Stop camera'),
+        ),
+      ],
+      builder: (_, menu, _) => IconButton(
+        tooltip: 'Options for your camera',
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.more_horiz),
       ),
     );
   }

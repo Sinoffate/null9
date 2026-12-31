@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../state/session.dart';
+import 'limits.dart';
+import '../streamer_mode/streamer_mode.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'names.dart';
@@ -32,6 +35,9 @@ const _labels = {
   'position': 'Rank',
   'people': 'People who had it',
   'permissions': 'Allows',
+  'always': 'Always allows',
+  'never': 'Never',
+  'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
   'moved': 'Moved to another group',
@@ -44,14 +50,17 @@ const _labels = {
   'text': 'Text',
   'align': 'Alignment',
   'screen_limits': 'Limits for shared screens',
+  'camera_limits': 'Limits for cameras',
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
+  'seerr_address': 'Address of Seerr, for films and series',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',
   'max_uses': 'Most uses',
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'starts_at': 'Start, before',
 };
 
 const _times = {
@@ -61,8 +70,10 @@ const _times = {
   'joined_at',
   'sent_at',
   'expires_at',
+  'starts_at',
 };
-const _permissionLists = {'permissions', 'allow', 'deny'};
+const _ofRole = {'permissions', 'always', 'never'};
+const _permissionLists = {..._ofRole, 'allow', 'deny'};
 
 /// Everything that is known about [entry], each with a label. What only a newer server knows
 /// is there too, in the server's own words.
@@ -165,9 +176,11 @@ String _value(
   String name,
   Object? value,
 ) {
-  final isHere = name != 'permissions';
+  final isHere = !_ofRole.contains(name);
   return switch (value) {
     null || '' || [] => 'None',
+    _ when name == 'seerr_address' && StreamerScope.hidesDetails(context) =>
+      'Hidden by streamer mode',
     true => 'Yes',
     false => 'No',
     final String text when _times.contains(name) => switch (DateTime.tryParse(
@@ -177,6 +190,8 @@ String _value(
       final time => _exactly(context, time.toLocal()),
     },
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
+    final Json limits when name == 'limits' =>
+      limits.isEmpty ? 'None' : limitsText(limits).join('; '),
     final List<Object?> names when _permissionLists.contains(name) =>
       names
           .map((name) => _permission(session, '$name', isHere: isHere))
@@ -191,6 +206,7 @@ String _value(
 }
 
 const _parts = {
+  'max_cameras': 'cameras',
   'max_height': 'height',
   'max_fps': 'frames per second',
   'max_kbps': 'kbps',

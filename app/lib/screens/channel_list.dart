@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../events/event_clock.dart';
+import '../events/event_words.dart';
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -89,12 +91,18 @@ class ChannelList extends StatefulWidget {
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onEvents,
     required this.onStreams,
+    this.onRequests,
     required this.onSettings,
     this.onBeside,
     this.onPeople,
+    this.above,
+    this.isElsewhere = false,
     this.isInThreads = false,
+    this.isInEvents = false,
     this.isInStreams = false,
+    this.isInRequests = false,
     this.showSelection = true,
   });
 
@@ -117,9 +125,13 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
+  final VoidCallback onEvents;
 
   /// Opens the list of streams.
   final VoidCallback onStreams;
+
+  /// Opens the page to ask for films and series. Null where the server has none.
+  final VoidCallback? onRequests;
 
   /// Opens the settings of the server.
   final VoidCallback onSettings;
@@ -129,8 +141,16 @@ class ChannelList extends StatefulWidget {
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
+
+  /// Stands above the channels.
+  final Widget? above;
+
+  /// Whether something from [above] is on screen.
+  final bool isElsewhere;
   final bool isInThreads;
+  final bool isInEvents;
   final bool isInStreams;
+  final bool isInRequests;
   final bool showSelection;
 
   @override
@@ -560,11 +580,15 @@ class _ChannelListState extends State<ChannelList> {
     );
     bool isSelected(Channel channel) =>
         widget.showSelection &&
+        !widget.isElsewhere &&
         !widget.isInThreads &&
+        !widget.isInEvents &&
         !widget.isInStreams &&
+        !widget.isInRequests &&
         channel.id == session.channel?.id;
     bool opensBeside(Channel channel) =>
-        widget.onBeside != null && channel.id != session.channel?.id;
+        widget.onBeside != null &&
+        (widget.isElsewhere || channel.id != session.channel?.id);
     Widget newChannelRow(
       Channel channel,
       Group? group, {
@@ -862,6 +886,16 @@ class _ChannelListState extends State<ChannelList> {
                   ),
             onTap: widget.onStreams,
           ),
+        if (widget.onRequests case final onRequests?)
+          ListButton(
+            icon: Icons.movie_outlined,
+            text: 'Requests on Plex',
+            label: 'Requests on Plex, for films and series',
+            isBold: widget.isInRequests,
+            isSelected: widget.isInRequests,
+            colour: widget.isInRequests ? palette.listText : palette.listMuted,
+            onTap: onRequests,
+          ),
         ListButton(
           icon: Icons.forum_outlined,
           text: 'Threads',
@@ -877,10 +911,40 @@ class _ChannelListState extends State<ChannelList> {
               ? palette.listText
               : palette.listMuted,
           trailing: server.mentionedThreads > 0
-              ? _Badge(server.mentionedThreads)
+              ? CountBadge(server.mentionedThreads)
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.showsEvents)
+          EventClock(
+            events: session.events,
+            builder: (context, now) {
+              final next = session.events.nextOn(server.id, now);
+              final when = next == null
+                  ? null
+                  : nextEventText(context, next, now);
+              return ListButton(
+                icon: eventsIcon,
+                text: 'Events',
+                label: when == null ? 'Events' : 'Events, your next one: $when',
+                isBold: widget.isInEvents,
+                isSelected: widget.isInEvents,
+                colour: widget.isInEvents
+                    ? palette.listText
+                    : palette.listMuted,
+                trailing: when == null
+                    ? null
+                    : Text(
+                        when,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onEvents,
+              );
+            },
+          ),
         if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,
@@ -899,6 +963,7 @@ class _ChannelListState extends State<ChannelList> {
             },
             onTap: onPeople,
           ),
+        ?widget.above,
         ...channelSections(server).expand(section),
         SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
@@ -947,6 +1012,7 @@ class SectionHeading extends StatelessWidget {
     this.inCalls = 0,
     this.mentions = 0,
     this.unread = 0,
+    this.countsUnread = false,
     this.actions = const [],
   });
 
@@ -960,6 +1026,9 @@ class SectionHeading extends StatelessWidget {
   final int inCalls;
   final int mentions;
   final int unread;
+
+  /// Whether [unread] shows as a number. Every private message is for this person.
+  final bool countsUnread;
 
   /// What its menu offers, for screen readers.
   final List<MenuAction> actions;
@@ -995,7 +1064,8 @@ class SectionHeading extends StatelessWidget {
               ],
             ),
           ),
-          if (mentions > 0) _Badge(mentions),
+          if (mentions > 0) CountBadge(mentions),
+          if (countsUnread && unread > 0) CountBadge(unread),
           if (onTap != null)
             Icon(
               isClosed ? Icons.expand_more : Icons.expand_less,
@@ -1130,7 +1200,7 @@ class _ChannelRow extends StatelessWidget {
       isSelected: isSelected,
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
-          ? _Badge(channel.mentions)
+          ? CountBadge(channel.mentions)
           : isJoining && temporary != null
           ? status('Joining…')
           : isRecorded
@@ -1368,6 +1438,7 @@ class _CallerRow extends StatelessWidget {
         if (sound != null) 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
+        if (caller.hasCameraOn && session.showsCameras) 'camera on',
         if (caller.isSharing) 'sharing a screen',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
@@ -1491,6 +1562,12 @@ class _CallerRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                if (caller.hasCameraOn && session.showsCameras)
+                  ClosedSign(
+                    Icons.videocam_outlined,
+                    'Camera on',
+                    colour: palette.listMuted,
+                  ),
                 if (badConnection case final words?)
                   Tooltip(
                     message: 'Bad connection: $words',
@@ -1547,8 +1624,9 @@ class _CallerRow extends StatelessWidget {
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.count);
+/// A number of messages to look at.
+class CountBadge extends StatelessWidget {
+  const CountBadge(this.count, {super.key});
 
   final int count;
 

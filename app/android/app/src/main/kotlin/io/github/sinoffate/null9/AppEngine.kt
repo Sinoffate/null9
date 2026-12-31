@@ -18,6 +18,9 @@ object AppEngine {
     var share: ScreenShare? = null
         private set
 
+    var links: LinkChannel? = null
+        private set
+
     var screen: MainActivity? = null
 
     /** The engine, for a screen. The screen starts the Dart code. */
@@ -40,10 +43,12 @@ object AppEngine {
         val madeNotices = PhoneNotices(context, messenger)
         val screenOffTime = ScreenOffTime(context, messenger)
         val madeShare = ScreenShare(context, messenger)
+        val speech = SpeechChannel(context, messenger)
         engine = made
         notices = madeNotices
         share = madeShare
         background = BackgroundChannel(context, messenger)
+        links = LinkChannel(messenger)
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
@@ -57,10 +62,12 @@ object AppEngine {
                     madeNotices.close()
                     screenOffTime.close()
                     madeShare.close()
+                    speech.close()
                     engine = null
                     notices = null
                     background = null
                     share = null
+                    links = null
                 }
             },
         )

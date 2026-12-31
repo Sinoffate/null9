@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../activity/game_sharing.dart';
+import '../game_settings/game_switcher.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
@@ -13,7 +14,11 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../direct/direct_messages.dart';
 import '../hotkeys/hotkeys.dart';
+import '../plex/plex_account.dart';
+import '../requests/seerr_accounts.dart';
+import '../run_timer/open_run.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -45,7 +50,12 @@ class AppModel extends ChangeNotifier {
     this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
+    this.now = DateTime.now,
     this.games,
+    this.plex,
+    this.gameSwitcher,
+    this.seerr,
+    this.makeDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -94,8 +104,23 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
 
+  /// The time of the day, for the sleep timer.
+  final DateTime Function() now;
+
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// The sign-in to Plex of whoever is signed in here.
+  final PlexAccount? plex;
+
+  /// Null on a phone too.
+  final GameSwitcher? gameSwitcher;
+
+  /// Their sign-ins to the Seerr of each server.
+  final SeerrAccounts? seerr;
+
+  /// Null in an app without private conversations.
+  final DirectMessages Function(Session session)? makeDirect;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -109,6 +134,9 @@ class AppModel extends ChangeNotifier {
     voice.calls,
     addressOf: () => session?.address.toString(),
   );
+
+  /// The person's own run timer.
+  late final openRun = OpenRun(settings, presses: hotkeys?.presses);
 
   bool isStarting = true;
   bool _isSigningOut = false;
@@ -236,6 +264,7 @@ class AppModel extends ChangeNotifier {
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
       games: games,
+      makeDirect: makeDirect,
       idleness: switch (idleTime) {
         final read? => (
           changes: settings,
@@ -246,6 +275,16 @@ class AppModel extends ChangeNotifier {
       },
     );
     opened.start();
+    unawaited(plex?.open('$address ${account.id}'));
+    gameSwitcher?.open();
+    if (seerr case final seerr?) {
+      unawaited(seerr.open('$address ${account.id}'));
+      opened.addListener(() {
+        if (opened.server case final server?) {
+          seerr.see(server.id, server.seerrAddress);
+        }
+      });
+    }
   }
 
   void _onEnded(SessionEnd end) {
@@ -253,6 +292,7 @@ class AppModel extends ChangeNotifier {
     if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      gameSwitcher?.forgetPeople();
       if (session case final session?) {
         settings.saveWhispers(session.account.id, const []);
       }
@@ -304,8 +344,20 @@ class AppModel extends ChangeNotifier {
     session = null;
     notice = reason;
     notifyListeners();
+    final directEnd = closing.closeDirect(erases: isByPerson);
     closing.dispose();
+    openRun.close();
+    gameSwitcher?.close();
+    // Another account can't see what stays, but their own can once they are back.
+    if (!isByPerson) {
+      plex?.close();
+      seerr?.close();
+    }
+    await directEnd;
     final left = [
+      if (isByPerson && !(await seerr?.signOut() ?? true)) "Your sign-in to Seerr could not be erased from the system's key store.",
+      if (isByPerson && !(await plex?.signOut() ?? true))
+        "Your sign-in to Plex could not be erased from the system's key store.",
       if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",
       if (isByPerson && !await knownDevices.delete())
@@ -343,6 +395,8 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     session?.dispose();
+    gameSwitcher?.dispose();
+    openRun.dispose();
     streamerMode.dispose();
     super.dispose();
   }
