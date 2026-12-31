@@ -32,6 +32,7 @@ wording:
 | 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong`, `certificate_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
+| 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
 [Private messages](#private-messages) and [guests](#guests) have a few codes of their own.
@@ -429,11 +430,11 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_events`, for servers with [events](#events), `has_tasks`, for those with [tasks](#tasks), and `has_counters`, for those with [counters](#counters). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
-and `slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode). `muted`,
+`slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `forms` and `form_only` for [forms](#forms). `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -600,6 +601,8 @@ or name of a person.
 | `guest_muted`, `guest_unmuted` | `pass_id` |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `form_created`, `form_deleted` | `name` |
+| `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
@@ -618,7 +621,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
 | `group_created`, `group_deleted` | `name` |
@@ -859,7 +862,7 @@ it is only about channels that the person asking can see, and says nothing of ot
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `make_channels` in the group, if there is one. Overrides also need `change_channel_permissions`, and a sound `change_channel_sound` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`? | `manage_channels` for its name and looks, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`?, `slow_mode_seconds`?, `form_only`? | `manage_channels` for its name, its looks and `form_only`, `change_channel_sound` for `sound`, `manage_messages` for `slow_mode_seconds`, `arrange_channels` for its place, also in a new group. `follows_group` is explained below |
 | `DELETE /channels/{channel}` | | `delete_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `arrange_channels` |
@@ -1073,7 +1076,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)? | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1163,7 +1166,7 @@ time, because saying it only sometimes would give a hidden channel away.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
+- **Deleting** erases the text, [form](#forms), files, reactions, pin and [poll](#polls) at once, and what [tasks](#tasks) copied from it. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -1201,6 +1204,60 @@ as unread like other text. A poll holds no files and can't be edited, which answ
   moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
 - A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
   nothing unread.
+
+### Forms
+
+A text channel can have up to 3 forms, so that a bug report always says what is needed. A filled
+in form is a message.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/forms` | | `view_channel` |
+| `POST /channels/{channel}/forms` | `name`, `fields` | `manage_channels` |
+| `PUT /forms/{form}` | `version`, `name`, `fields` | `manage_channels` |
+| `DELETE /forms/{form}` | | `manage_channels` |
+
+- **A form** has an `id`, a `version` that grows with each change, a `name` with up to 60
+  characters, and 1 to 10 `fields` in order. Each field has an `id`, a `kind`, a `name` with up to
+  60 characters that no other field of the form has, a `hint` with up to 200, `required`, and
+  `choices`. Only `kind` and `name` are needed to make one.
+
+| `kind` | The answer |
+| --- | --- |
+| `line` | A text with up to 300 characters on one line |
+| `lines` | A text with up to 4,000 characters |
+| `choice` | One of the 2 to 20 `choices`, each with up to 100 characters |
+| `yes_no` | `true` or `false` |
+| `file` | The id of a [file](#files) that the person uploaded to this channel |
+
+- **Changing** one sends all of it. A field that stays has its `id` with it, so that an app can
+  keep what someone has already typed there. A field without an `id` is new. If the `version` is
+  not the newest, the answer is `409` with the code `form_changed`, and nothing changes.
+- **In the list of channels**, `forms` has the `id`, `version` and `name` of each, the oldest
+  first. `channels_changed` announces every change.
+- **Filling in.** Send a message with `nonce` and `form`, and nothing else. `form` has the `id`,
+  the `version` that the person saw, and `answers`, each with a `field_id` and a `value`. Leave
+  out empty ones. It can't be a reply. If the form was changed or removed since, the answer is
+  `409` with the code `form_changed`: load it again, and keep what still fits.
+- **Wrong answers** get `400` with the code `form_wrong`. `fields` in the error has a `field_id`
+  and a `problem` for each of them: `missing`, `too_long`, `not_a_choice`, or `wrong` for any other.
+  Someone without `attach_files` can leave out a file, even a required one. Something has to be
+  filled in, and all of it has to fit into the 8,000 characters of a message.
+- **The message** has `form` with the `name` of the form and its `answers`, each with `name`,
+  `kind` and `value`, as they were at that moment. Later changes don't touch it. A message without
+  a form has no `form`. `files` holds the files as always. It can be deleted, but editing it answers
+  `409`.
+- **Older apps** only know `body`, which says the same as text. Show `form` instead. Only what the
+  person typed can mention people, not the names and choices of the form.
+- **Only with the form.** With `form_only` set to `true` by `PATCH /channels/{channel}`, every new message
+  needs a form, also from the owner. Any other answers `403` with the code `form_only`, and its
+  `message` says to update the app. Replies in threads are free, and so are tasks, counters and
+  tournaments, which are not messages. It needs a form in the channel, and the last form can't be
+  removed while it is on. Both answer `409`.
+- **Not secret.** Everyone who can read the channel reads the answers. An app has to say so, and
+  ask for no passwords there.
+- [Slow mode](#slow-mode) holds for forms as for any message. One that was refused does not start
+  the wait.
 
 ### Tasks
 

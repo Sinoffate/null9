@@ -44,6 +44,7 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+mod forms;
 mod friends;
 mod guests;
 pub mod health;
@@ -432,6 +433,8 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
+        .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/vote", put(polls::vote))

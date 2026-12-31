@@ -120,6 +120,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for polls.
     has_polls: bool,
+    /// The same for forms of a channel.
+    has_forms: bool,
     /// The same, for tasks.
     has_tasks: bool,
     /// Whether this server rolls dice, in calls and in messages.
@@ -255,6 +257,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_events: true,
         has_pins: true,
         has_polls: true,
+        has_forms: true,
         has_tasks: true,
         has_dice: true,
         has_counters: true,
