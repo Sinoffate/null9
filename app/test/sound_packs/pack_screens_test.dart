@@ -492,6 +492,23 @@ void main() {
     expect(find.text('Sounds for joining and leaving'), findsNothing);
   });
 
+  test('does not load a refused file again, but a failed one', () async {
+    var reads = 0;
+    Future<void> load(String id, Object? failure) => loadPack(it.api, id, () {
+      reads++;
+      return failure == null ? Future.value([1, 2, 3]) : Future.error(failure);
+    });
+    for (var i = 0; i < 2; i++) {
+      await expectLater(load('bad', null), throwsA(isA<SoundPackException>()));
+    }
+    expect(reads, 1);
+    const offline = ApiException(ApiProblem.offline, 'No.');
+    for (var i = 0; i < 2; i++) {
+      await expectLater(load('late', offline), throwsA(offline));
+    }
+    expect(reads, 3);
+  });
+
   test('what is in use comes back from what was saved', () {
     final pack = PackInUse(
       name: glass.name,

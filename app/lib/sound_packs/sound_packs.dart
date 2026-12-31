@@ -101,6 +101,10 @@ class SoundPackScope extends InheritedNotifier<Settings> {
 final _loaded = Expando<Map<String, SoundPack>>();
 const _mostLoaded = 8;
 
+/// Why a file was refused. Loading it again would not change that.
+final _refused = Expando<Map<String, SoundPackException>>();
+const _mostRefused = 100;
+
 /// A pack that is here already, or null.
 SoundPack? loadedPack(FileSource api, String id) => _loaded[api]?[id];
 
@@ -112,7 +116,17 @@ Future<SoundPack> loadPack(
   Future<List<int>> Function() read,
 ) async {
   if (loadedPack(api, id) case final pack?) return pack;
-  final pack = await readSoundPack(await read());
+  if (_refused[api]?[id] case final problem?) throw problem;
+  final file = await read();
+  final SoundPack pack;
+  try {
+    pack = await readSoundPack(file);
+  } on SoundPackException catch (problem) {
+    final refused = _refused[api] ??= {};
+    if (refused.length >= _mostRefused) refused.remove(refused.keys.first);
+    refused[id] = problem;
+    rethrow;
+  }
   final all = _loaded[api] ??= {};
   if (all.length >= _mostLoaded) all.remove(all.keys.first);
   return all[id] = pack;
