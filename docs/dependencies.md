@@ -10,6 +10,7 @@ would warn us.
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
+| libdatachannel | 0.25.1 | MPL 2.0. Brings in libjuice and plog (MPL 2.0, MIT) and usrsctp (BSD 3-Clause) | None found in a web search on 2026-12-31. Not in a database we could reach | Connects the two players in the [jam trial](../tests/jam/README.md). Not part of what we ship |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
