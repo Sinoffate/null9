@@ -5,6 +5,7 @@ mod activity;
 mod always_never;
 mod away;
 mod badges;
+mod bingo;
 mod call_signs;
 mod cameras;
 mod certificates;
