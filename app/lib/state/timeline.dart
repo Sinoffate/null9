@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
+import '../free_times/free_draft.dart';
 import '../polls/poll_draft.dart';
 import '../voice_messages/voice_draft.dart';
 
@@ -67,6 +68,9 @@ class Timeline extends ChangeNotifier {
 
   /// The poll that someone started to make here.
   PollDraft draftPoll = PollDraft();
+
+  /// The same for a question about when people are free.
+  FreeDraft draftFree = FreeDraft();
 
   /// The voice message that someone records here, until it is sent or thrown away.
   final voiceDraft = ValueNotifier<VoiceDraft?>(null);
@@ -288,6 +292,22 @@ class Timeline extends ChangeNotifier {
       poll: draft.poll,
     );
     if (draftPoll == draft) draftPoll = PollDraft();
+    if (_isDisposed) return;
+    apply(sent);
+    if (root != null) noteReply(sent);
+  }
+
+  /// Asks when people are free with [draftFree], as [sendPoll] does. [title] says what for.
+  Future<void> sendFreeTimes(String title) async {
+    final draft = draftFree;
+    final sent = await _api.send(
+      channelId,
+      body: title,
+      nonce: draft.nonce,
+      threadRootId: root?.id,
+      freeTimes: draft.asked,
+    );
+    if (draftFree == draft) draftFree = FreeDraft();
     if (_isDisposed) return;
     apply(sent);
     if (root != null) noteReply(sent);

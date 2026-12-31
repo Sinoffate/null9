@@ -26,6 +26,9 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import '../free_times/ask_window.dart';
+import '../free_times/free_view.dart';
+import '../free_times/free_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
 import 'pins_view.dart';
@@ -121,6 +124,7 @@ class _TimelineViewState extends State<TimelineView>
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
       _session.showsPolls,
+      _session.showsFreeTimes,
     );
   }
 
@@ -271,6 +275,11 @@ class _TimelineViewState extends State<TimelineView>
     if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
   }
 
+  Future<void> _findTime() async {
+    final isSent = await askForFreeTimes(context, _session, _timeline);
+    if (isSent && mounted) _toNewest();
+  }
+
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     final text = readMentions(message.body, _session.usernameOf);
@@ -367,7 +376,20 @@ class _TimelineViewState extends State<TimelineView>
         ),
       ),
       // The votes would stand for something else then.
-      onEdit: isMine && message.poll == null ? () => _edit(message) : null,
+      onEdit: isMine && message.poll == null && message.freeTimes == null
+          ? () => _edit(message)
+          : null,
+      onShowFreeList:
+          _session.showsFreeTimes &&
+              message.freeTimes?.areAnswersDeleted == false
+          ? () => unawaited(
+              showFreeTimes(context, _session, message, isList: true),
+            )
+          : null,
+      onTakeFreeBack:
+          _session.showsFreeTimes && (message.freeTimes?.isMine ?? false)
+          ? () => unawaited(takeFreeTimesBack(context, _session, message))
+          : null,
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
@@ -621,6 +643,9 @@ class _TimelineViewState extends State<TimelineView>
                       onMakePoll: _session.hasPolls
                           ? () => unawaited(_makePoll())
                           : null,
+                      onFindTime: _session.hasFreeTimes
+                          ? () => unawaited(_findTime())
+                          : null,
                       onSend: _send,
                       // Otherwise it would take the keyboard from the command line.
                       takesFocus: _isThread || !context.palette.hasLines,
@@ -836,6 +861,7 @@ class Composer extends StatelessWidget {
     this.timeline,
     required this.maxFileBytes,
     required this.onMakePoll,
+    required this.onFindTime,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -858,6 +884,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// The same for asking when people are free.
+  final VoidCallback? onFindTime;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -931,12 +960,16 @@ class Composer extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: hint,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
-                      prefixIcon: maxFileBytes == null && onMakePoll == null
+                      prefixIcon:
+                          maxFileBytes == null &&
+                              onMakePoll == null &&
+                              onFindTime == null
                           ? null
                           : AttachButton(
                               files: files,
                               maxFileBytes: maxFileBytes,
                               onMakePoll: onMakePoll,
+                              onFindTime: onFindTime,
                             ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,

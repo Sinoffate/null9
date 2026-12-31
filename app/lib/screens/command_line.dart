@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../free_times/ask_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
@@ -297,6 +298,7 @@ class _CommandLineState extends State<CommandLine> {
         ? _session.server?.maxFileBytes
         : null;
     final mayMakePolls = mayWrite && _session.hasPolls;
+    final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -356,12 +358,18 @@ class _CommandLineState extends State<CommandLine> {
                   ),
                 ),
                 Expanded(child: _field(channel, mayWrite: mayWrite)),
-                if (timeline != null && (maxBytes != null || mayMakePolls))
+                if (timeline != null &&
+                    (maxBytes != null || mayMakePolls || mayFindTimes))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
                     onMakePoll: mayMakePolls
                         ? () => unawaited(makePoll(context, _session, timeline))
+                        : null,
+                    onFindTime: mayFindTimes
+                        ? () => unawaited(
+                            askForFreeTimes(context, _session, timeline),
+                          )
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)

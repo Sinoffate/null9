@@ -23,6 +23,7 @@ import '../call/whisper_agreement.dart';
 import '../direct/direct_messages.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
+import '../free_times/own_times.dart';
 import '../health/machine_health.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show makeEvents;
@@ -247,6 +248,13 @@ class Session extends ChangeNotifier {
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
+
+  /// When people are free, for the questions that are open, with what the person marked.
+  late final ownTimes = OwnTimesBook(
+    api,
+    ownId: account.id,
+    changes: messageChanges,
+  );
   late final tournaments = Tournaments(api.tournaments);
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
@@ -1638,6 +1646,12 @@ class Session extends ChangeNotifier {
     _messageChanges.add(changed);
   }
 
+  /// Whether the person sees a question about when people are free as one.
+  bool get showsFreeTimes => triesLater;
+
+  /// Whether the person can ask that on this server.
+  bool get hasFreeTimes => showsFreeTimes && (server?.hasFreeTimes ?? false);
+
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
 
@@ -2697,6 +2711,7 @@ class Session extends ChangeNotifier {
     codeChecks.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
+    ownTimes.dispose();
     tournaments.dispose();
     _talking.dispose();
     _connections.dispose();

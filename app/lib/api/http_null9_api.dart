@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
+import '../free_times/free_times.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -169,6 +170,7 @@ class HttpNull9Api implements Null9Api {
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
           'conflict' => ApiProblem.conflict,
+          'answer_changed' => ApiProblem.answerChanged,
           'two_factor_needed' => ApiProblem.codeNeeded,
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
@@ -853,6 +855,7 @@ class HttpNull9Api implements Null9Api {
     String? threadRootId,
     List<String> fileIds = const [],
     NewPoll? poll,
+    List<AskedDay>? freeTimes,
   }) => readAnswer(
     _ask(
       'POST',
@@ -864,9 +867,36 @@ class HttpNull9Api implements Null9Api {
         if (fileIds.isNotEmpty) 'file_ids': fileIds,
         if (poll case (:final answers, :final several, :final minutes))
           'poll': {'answers': answers, 'several': several, 'minutes': minutes},
+        if (freeTimes != null)
+          'free_times': {
+            'days': [for (final day in freeTimes) day.toJson()],
+          },
       },
     ),
     Message.fromJson,
+  );
+
+  @override
+  Future<FreeTimes> freeTimes(String messageId) => readAnswer(
+    _ask('GET', '/messages/$messageId/free-times'),
+    FreeTimes.fromJson,
+  );
+
+  @override
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/free-times',
+      body: {
+        'days': marks == null ? const <String>[] : writeMarks(marks),
+        'instead_of': insteadOf,
+      },
+    ),
+    FreeTimes.fromJson,
   );
 
   @override

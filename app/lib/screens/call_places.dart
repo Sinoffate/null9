@@ -26,6 +26,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.openEvent,
     this.sheet,
     required super.child,
   });
@@ -53,6 +54,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
+
+  /// Shows an event on the server on screen.
+  final void Function(String eventId) openEvent;
 
   /// What a phone opens above the call panel. Null in a window of its own.
   final PhoneSheet? sheet;
@@ -99,6 +103,7 @@ Future<T?> showCallWindow<T>(
           leave(() => places.watch(channelId, userId)),
       openWatched: () => leave(places.openWatched),
       openStream: (id) => leave(() => places.openStream(id)),
+      openEvent: (id) => leave(() => places.openEvent(id)),
       child: window,
     ),
   );

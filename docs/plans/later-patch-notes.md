@@ -31,6 +31,11 @@ without the switch "Try what comes after 0.5.0", which
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
 - Only people who can see the voice channel of an event see the event.
+- **Find a time that suits everyone.** "Find a time", in the plus beside the message box, asks a
+  channel when people are free, on up to 14 days. Everyone marks their hours, in their own time
+  zone, and Null9 shows which times suit most. "Plan it" makes an event with whoever is free.
+- Everyone who can see the channel sees who is free when. The answers are deleted a week after
+  the last day, and you can delete yours at any time.
 - **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
   teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever

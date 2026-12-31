@@ -2323,6 +2323,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     openVerified: _openVerified,
                     watch: _watch,
                     openWatched: _openWatched,
+                    openEvent: _showEvents,
                     openStream: (id) {
                       if (_session.streams.find(id) case final stream?) {
                         _openStream(stream);

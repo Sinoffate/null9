@@ -13,13 +13,14 @@ import 'outgoing_file.dart';
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
 
-/// Adds files to a message that someone is writing, or makes a poll instead.
+/// Adds files to a message that someone is writing, or makes something else instead.
 class AttachButton extends StatefulWidget {
   const AttachButton({
     super.key,
     required this.files,
     required this.maxFileBytes,
     this.onMakePoll,
+    this.onFindTime,
     this.picker = const SystemFilePicker(),
   });
 
@@ -30,6 +31,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no polls can be made here.
   final VoidCallback? onMakePoll;
+
+  /// Asks when people are free. Null when nobody can do that here.
+  final VoidCallback? onFindTime;
   final FilePicker picker;
 
   @override
@@ -116,27 +120,44 @@ class _AttachButtonState extends State<AttachButton> {
       final max? => () => unawaited(_pick(max)),
       null => null,
     };
-    final makePoll = widget.onMakePoll;
-    if (addFiles == null || makePoll == null) {
+    final others = [
+      if (widget.onMakePoll case final makePoll?)
+        (icon: Icons.notes, text: 'Make a poll', onPressed: makePoll),
+      if (widget.onFindTime case final findTime?)
+        (
+          icon: Icons.event_available_outlined,
+          text: 'Find a time',
+          onPressed: findTime,
+        ),
+    ];
+    if (others.isEmpty || addFiles == null && others.length == 1) {
+      final only = others.firstOrNull;
       return IconButton(
-        tooltip: makePoll == null ? 'Add files' : 'Make a poll',
+        tooltip: only?.text ?? 'Add files',
         color: colour,
-        icon: Icon(makePoll == null ? Icons.attach_file : Icons.notes),
-        onPressed: _isBusy ? null : addFiles ?? makePoll,
+        icon: Icon(only?.icon ?? Icons.attach_file),
+        onPressed: _isBusy ? null : addFiles ?? only?.onPressed,
       );
     }
     return MenuAnchor(
-      menuChildren: [
-        MenuRow(
-          icon: Icons.insert_drive_file_outlined,
-          text: 'Add files',
-          onPressed: addFiles,
-        ),
-        const MenuLine(),
-        MenuRow(icon: Icons.notes, text: 'Make a poll', onPressed: makePoll),
-      ],
+      menuChildren: menuGroups([
+        [
+          if (addFiles != null)
+            MenuRow(
+              icon: Icons.insert_drive_file_outlined,
+              text: 'Add files',
+              onPressed: addFiles,
+            ),
+        ],
+        [
+          for (final (:icon, :text, :onPressed) in others)
+            MenuRow(icon: icon, text: text, onPressed: onPressed),
+        ],
+      ]),
       builder: (context, menu, _) => IconButton(
-        tooltip: 'Add files or a poll',
+        tooltip: widget.onFindTime == null
+            ? 'Add files or a poll'
+            : 'Add to the message',
         color: colour,
         icon: const Icon(Icons.add),
         onPressed: _isBusy

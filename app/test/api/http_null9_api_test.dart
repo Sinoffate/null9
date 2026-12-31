@@ -9,6 +9,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/free_times/free_times.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/tournaments/models.dart';
@@ -431,6 +432,99 @@ void main() {
       ('GET', '/api/v1/messages/m1/votes'),
     );
     expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
+  });
+
+  test('asks when people are free, reads the answers and saves one', () async {
+    final times = {
+      'title': 'Raid',
+      'days': [
+        {'starts_at': '2027-01-05T17:00:00Z', 'half_hours': 3},
+      ],
+      'ends_at': '2027-01-05T18:30:00Z',
+      'answered': 1,
+      'people': [
+        {'user_id': 'u2', 'name': 'Ben'},
+      ],
+      'mine': false,
+      'event': null,
+      'answers_deleted': false,
+    };
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'When are you free? Raid',
+      'free_times': times,
+    });
+    final day = AskedDay(DateTime.utc(2027, 1, 5, 17), 3);
+    final sent = await api.send(
+      'c1',
+      body: 'Raid',
+      nonce: 'n1',
+      freeTimes: [day],
+    );
+    expect(requests.last.$3, {
+      'body': 'Raid',
+      'nonce': 'n1',
+      'free_times': {
+        'days': [
+          {'starts_at': '2027-01-05T17:00:00.000Z', 'half_hours': 3},
+        ],
+      },
+    });
+    expect(sent.words, 'Raid');
+    expect(sent.freeTimes!.days.single.endsAt, sent.freeTimes!.endsAt);
+
+    answer = (request, _) => reply(request, 200, {
+      ...times,
+      'event': {'id': 'e1', 'starts_at': '2027-01-05T17:30:00Z'},
+      'answers': [
+        {
+          'user_id': 'u2',
+          'name': 'Ben',
+          'days': ['210'],
+        },
+      ],
+      'version': 'v1',
+    });
+    final all = await api.freeTimes('m1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('GET', '/api/v1/messages/m1/free-times'),
+    );
+    expect(all.version, 'v1');
+    expect(all.event!.startsAt, DateTime.utc(2027, 1, 5, 17, 30));
+    expect(all.answers.single.marks, [
+      [FreeMark.free, FreeMark.ifNeedBe, FreeMark.not],
+    ]);
+
+    await api.answerFreeTimes(
+      'm1',
+      all.answers.single.marks,
+      insteadOf: all.version,
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('PUT', '/api/v1/messages/m1/free-times'),
+    );
+    expect(requests.last.$3, {
+      'days': ['210'],
+      'instead_of': 'v1',
+    });
+    await api.answerFreeTimes('m1', null, insteadOf: 'v1');
+    expect(requests.last.$3, {'days': <String>[], 'instead_of': 'v1'});
+
+    answer = (request, _) => reply(request, 409, {
+      'error': {'code': 'answer_changed', 'message': 'Look at it again.'},
+    });
+    await expectLater(
+      api.answerFreeTimes('m1', null, insteadOf: 'v1'),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.answerChanged,
+        ),
+      ),
+    );
   });
 
   group('the emoji of a server', () {

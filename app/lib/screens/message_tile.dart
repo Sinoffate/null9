@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/file_list.dart';
+import '../free_times/free_view.dart';
+import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
@@ -45,6 +47,8 @@ class MessageTile extends StatefulWidget {
     required this.onReact,
     this.onEdit,
     this.onEndPoll,
+    this.onShowFreeList,
+    this.onTakeFreeBack,
     this.onPin,
     this.onDelete,
   });
@@ -66,6 +70,12 @@ class MessageTile extends StatefulWidget {
 
   /// Ends the poll of the message before its time.
   final VoidCallback? onEndPoll;
+
+  /// Shows the half hours that the message asks about as a list.
+  final VoidCallback? onShowFreeList;
+
+  /// Deletes what the person answered to when they are free.
+  final VoidCallback? onTakeFreeBack;
 
   /// Pins the message to its channel, or takes that back.
   final VoidCallback? onPin;
@@ -96,8 +106,9 @@ class _MessageTileState extends State<MessageTile> {
   EmojiList? get _ownEmoji => widget.session.emojiIn(widget.message.channelId);
 
   /// What someone gets who copies the message.
-  static String _textOf(Message message) => [
+  String _textOf(Message message) => [
     message.words,
+    if (message.freeTimes case final times?) askedText(context, times.days),
     for (final answer in message.poll?.answers ?? const <PollAnswer>[])
       '- ${answer.text}',
   ].join('\n');
@@ -166,6 +177,14 @@ class _MessageTileState extends State<MessageTile> {
             icon: Icons.timer_off_outlined,
             text: 'End the poll',
             onPressed: end,
+          ),
+        if (widget.onShowFreeList case final show? when !message.isDeleted)
+          MenuRow(icon: freeIcon, text: 'Show as a list', onPressed: show),
+        if (widget.onTakeFreeBack case final take? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.event_busy_outlined,
+            text: 'Delete your times',
+            onPressed: take,
           ),
       ],
       [
@@ -285,6 +304,9 @@ class _MessageTileState extends State<MessageTile> {
               )
             else if (message.poll case final poll? when session.showsPolls)
               PollView(session: session, message: message, poll: poll)
+            else if (message.freeTimes case final times?
+                when session.showsFreeTimes)
+              FreeView(session: session, message: message, times: times)
             else
               MessageContent(session: session, message: message),
             if (message.reactions.isNotEmpty)
@@ -340,6 +362,8 @@ class MessageContent extends StatelessWidget {
         )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
+      else if (message.freeTimes != null && session.showsFreeTimes)
+        FreeName(session: session, message: message)
       else if (message.body.isNotEmpty)
         ReadableWidth(
           child: MessageBody(

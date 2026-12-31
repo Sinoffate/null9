@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
+import '../free_times/free_times.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -181,6 +182,7 @@ class ServerDetails extends ServerSummary {
     this.maxViewers,
     this.hasPins = false,
     this.hasPolls = false,
+    this.hasFreeTimes = false,
     this.cameraLimits,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
@@ -215,6 +217,7 @@ class ServerDetails extends ServerSummary {
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
+      hasFreeTimes = json['has_free_times'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
@@ -289,6 +292,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for polls.
   final bool hasPolls;
+
+  /// Whether the server is new enough to ask when people are free.
+  final bool hasFreeTimes;
 
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
@@ -375,6 +381,7 @@ class ServerDetails extends ServerSummary {
     maxViewers: maxViewers,
     hasPins: hasPins,
     hasPolls: hasPolls,
+    hasFreeTimes: hasFreeTimes,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
@@ -988,6 +995,7 @@ class Message {
     this.streamEndedAt,
     this.isPinned = false,
     this.poll,
+    this.freeTimes,
     this.emoji = const {},
   });
 
@@ -1024,6 +1032,10 @@ class Message {
       isPinned = json['pinned'] as bool? ?? false,
       poll = switch (json['poll']) {
         final Json poll => Poll.fromJson(poll),
+        _ => null,
+      },
+      freeTimes = switch (json['free_times']) {
+        final Json times => FreeTimes.fromJson(times),
         _ => null,
       };
 
@@ -1065,8 +1077,11 @@ class Message {
   /// If there is one, [body] is only a text about it, for apps that know no polls.
   final Poll? poll;
 
+  /// When people are free, if it asks for that. [body] is only a text then too.
+  final FreeTimes? freeTimes;
+
   /// What was written, on its own.
-  String get words => poll?.question ?? body;
+  String get words => poll?.question ?? freeTimes?.title ?? body;
 
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
@@ -1099,6 +1114,7 @@ class Message {
       streamEndedAt: streamEndedAt,
       isPinned: isPinned,
       poll: poll,
+      freeTimes: freeTimes,
       emoji: emoji,
     );
   }

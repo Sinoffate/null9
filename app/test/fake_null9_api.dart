@@ -9,6 +9,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/free_times/free_times.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
@@ -168,7 +169,12 @@ class FakeNull9Api implements Null9Api {
     String? root,
     List<SharedFile> files = const [],
     NewPoll? poll,
+    List<AskedDay>? freeTimes,
   }) {
+    if (freeTimes != null) {
+      _asked['m${seq + 1}'] = (title: body, days: freeTimes);
+      body = 'When are you free? $body\n\nUpdate Null9 to answer.';
+    }
     if (poll != null) {
       _polls['m${seq + 1}'] = FakePoll(body, poll);
       body = '$body\n\nUpdate Null9 to vote.';
@@ -188,6 +194,7 @@ class FakeNull9Api implements Null9Api {
       threadRootId: root,
       files: files,
       poll: _pollOf('m$seq'),
+      freeTimes: freeTimesOf('m$seq'),
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1132,6 +1139,7 @@ class FakeNull9Api implements Null9Api {
     String? threadRootId,
     List<String> fileIds = const [],
     NewPoll? poll,
+    List<AskedDay>? freeTimes,
   }) async {
     _check('send $body');
     for (final message in posted) {
@@ -1145,12 +1153,93 @@ class FakeNull9Api implements Null9Api {
       root: threadRootId,
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
+      freeTimes: freeTimes,
     );
     if (losesNextAnswer) {
       losesNextAnswer = false;
       throw const ApiException(ApiProblem.offline, 'No answer.');
     }
     return sent;
+  }
+
+  final Map<String, ({String title, List<AskedDay> days})> _asked = {};
+
+  /// What people answered, by message and person.
+  final Map<String, Map<String, List<String>>> freeAnswers = {};
+
+  /// The events that were planned from a message.
+  final Map<String, ({String id, DateTime startsAt})> eventsFrom = {};
+
+  /// The messages whose answers were deleted.
+  final Set<String> deletedAnswers = {};
+
+  /// The next answer of this person, and how often it changed.
+  final Map<String, int> _freeVersions = {};
+
+  FreeTimes? freeTimesOf(String messageId, {bool withAnswers = false}) {
+    final asked = _asked[messageId];
+    if (asked == null) return null;
+    final answers = freeAnswers[messageId] ?? const {};
+    String name(String id) =>
+        memberList.firstWhere((member) => member.id == id).displayName;
+    return FreeTimes(
+      title: asked.title,
+      days: asked.days,
+      endsAt: asked.days.last.endsAt,
+      answered: answers.length,
+      people: [for (final id in answers.keys) (id: id, name: name(id))],
+      isMine: answers.containsKey(account.id),
+      event: eventsFrom[messageId],
+      areAnswersDeleted: deletedAnswers.contains(messageId),
+      version: withAnswers && answers.containsKey(account.id)
+          ? 'v${_freeVersions[messageId] ?? 0}'
+          : null,
+      answers: [
+        if (withAnswers)
+          for (final MapEntry(key: id, value: marks) in answers.entries)
+            FreeAnswer(
+              id: id,
+              name: name(id),
+              marks: readMarks(marks, asked.days),
+            ),
+      ],
+    );
+  }
+
+  /// As if [userId] answered this, or took it back.
+  Message answerFree(String messageId, String userId, List<String>? marks) {
+    final answers = freeAnswers[messageId] ??= {};
+    if (marks == null) {
+      answers.remove(userId);
+    } else {
+      answers[userId] = marks;
+    }
+    if (userId == account.id) {
+      _freeVersions[messageId] = (_freeVersions[messageId] ?? 0) + 1;
+    }
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<FreeTimes> freeTimes(String messageId) async {
+    _check('free times $messageId');
+    return freeTimesOf(messageId, withAnswers: true)!;
+  }
+
+  @override
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
+  }) async {
+    final days = marks == null ? null : writeMarks(marks);
+    _check('answer $messageId ${days?.join(' ')}');
+    final now = freeTimesOf(messageId, withAnswers: true)!;
+    if (now.version != insteadOf) {
+      throw const ApiException(ApiProblem.answerChanged, 'Look again.');
+    }
+    answerFree(messageId, account.id, days);
+    return freeTimesOf(messageId, withAnswers: true)!;
   }
 
   final Map<String, FakePoll> _polls = {};
@@ -1351,6 +1440,7 @@ class FakeNull9Api implements Null9Api {
       lastReplyBy: old.lastReplyBy,
       isPinned: pinned.any((pin) => pin.messageId == messageId),
       poll: isDeleted ? null : _pollOf(messageId),
+      freeTimes: isDeleted ? null : freeTimesOf(messageId),
     );
   }
 
@@ -1553,6 +1643,10 @@ class FakeNull9Api implements Null9Api {
     required String nonce,
   }) async {
     _check('plan $serverId ${plan.title} in ${plan.channelId}');
+    if (plan.fromMessage case final message?) {
+      eventsFrom[message] = (id: nonce, startsAt: plan.startsAt);
+      _change(message, null);
+    }
     return _planned(nonce, plan);
   }
 

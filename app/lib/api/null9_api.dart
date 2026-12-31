@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../friends/friends.dart';
 import '../call/voice_sound.dart';
 import '../events/planned_event.dart';
+import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
@@ -272,6 +273,19 @@ abstract interface class Null9Api implements FileSource {
     String? threadRootId,
     List<String> fileIds,
     NewPoll? poll,
+    List<AskedDay>? freeTimes,
+  });
+
+  /// The question of a message with what everyone answered.
+  Future<FreeTimes> freeTimes(String messageId);
+
+  /// Replaces the person's whole answer, or takes it back if [marks] is null. [insteadOf] is
+  /// the version that they changed. If there is another one by now, this gives
+  /// [ApiProblem.answerChanged] and saves nothing.
+  Future<FreeTimes> answerFreeTimes(
+    String messageId,
+    Marks? marks, {
+    required String? insteadOf,
   });
 
   /// Chooses these answers of a poll, by their places, and nothing else.
@@ -413,6 +427,9 @@ enum ApiProblem {
 
   /// It clashes with how things are now.
   conflict,
+
+  /// The person changed the same answer on another device.
+  answerChanged,
 
   /// The password was right, but the account also asks for a second step.
   codeNeeded,
