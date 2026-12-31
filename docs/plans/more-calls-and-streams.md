@@ -96,9 +96,9 @@ One size is larger than on the list: "Voices here, other sounds there" was mediu
   dots that the stream leaves out otherwise.
 - **It never shows more than what is shared.** At the edge of a shared window, it stops.
 - **The camera and a card aren't enlarged.** They stay in their place on top.
-- **Where the mouse is:** Windows tells the share part. Under Wayland, the desktop can
-  [send the mouse beside the picture](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.ScreenCast.html).
-  We have to try which desktops do. Where it doesn't work, the key does nothing, and the settings say so.
+- **Where the mouse is:** Windows tells the share part. Under Wayland, GNOME and KDE send the mouse beside the picture,
+  and desktops built on wlroots don't, as [our trial](../../tests/wayland_mouse/README.md) shows. There the key
+  does nothing, and the settings say so. With the mouse beside the picture, the share part has to draw it itself.
 - **Shares that the app captures itself,** on Linux under X11 and on Windows without a graphics card encoder, don't have it.
 - **Done when:** a viewer sees the enlarged part within a quarter of a second, and a game keeps its frame rate.
 - **Left out:** drawing on the screen, streams from OBS, and zooming by each viewer for themselves, which needs nothing from the host
