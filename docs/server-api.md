@@ -552,7 +552,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So is
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), and `has_counters`, for those with [counters](#counters). `has_dice` is
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), and `has_picks`, for those that know [who picks next](#who-picks-next). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
@@ -728,6 +728,7 @@ or name of a person.
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
 | `event_changed`, `event_called_off` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
@@ -1624,6 +1625,44 @@ channels can both have them.
   stream's own channel. It is left out when there is none, once the counter is removed, and when the
   stream ends. A removed counter sends no `message_updated`, only `counters`.
 
+### Who picks next
+
+Whose turn it is to choose the next game or film. Only voice channels have this list.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/picks` | | `view_channel` |
+| `PUT /channels/{channel}/picks/me` | | `send_messages` |
+| `DELETE /channels/{channel}/picks/me` | | Nothing |
+| `POST /channels/{channel}/picks/me/chosen` | `day`, `choice`? | `send_messages` |
+| `PUT /channels/{channel}/picks/me/pass` | | `send_messages`, and being in the channel's call |
+| `DELETE /channels/{channel}/picks/me/pass` | | `view_channel` |
+| `DELETE /channels/{channel}/picks/{user}` | | `manage_messages` |
+
+```json
+{ "people": [{ "user_id": "<user id>", "name": "Mako", "last_turn": "2026-12-30", "choice": "Alien", "passed": false }] }
+```
+
+- **The order.** Whoever waited longest comes first. **Next is the first person who is in the call and
+  has not passed,** or nobody. The app works that out from the live `presence`, because
+  it changes each time someone joins or leaves the call. Someone who is away keeps their place.
+- **On the list.** People put only themselves on it, and start at the end. Doing it again changes
+  nothing. It has at most 100 people, and another one answers `409`.
+- **`chosen`** moves the caller to the end, whether they were next or not, and also when they are not in
+  the call. `choice` has up to 100 characters in one line, and replaces the one before, also when it is
+  left out. `day` is today where the person lives, such as `2026-12-30`. A day that is today nowhere
+  answers `400`.
+- **`pass`** lets the others go first, and the caller keeps their place for another evening. It ends when they
+  take it back or choose, once the call has been empty for 10 minutes, after 12 hours, or
+  with a restart, because it is only in the server's memory.
+- **Off the list.** `DELETE …/picks/me` erases everything that the list says about the caller. It
+  always answers `204`, also during a timeout and where they can't see the channel any more. Whoever leaves the
+  server or deletes their account is gone from the list too. That sends no `picks_changed`, only
+  the usual `member_left`.
+- `chosen` and `pass` answer `409` for someone who is not on the list.
+- **Live.** Everyone who can see the channel gets `picks_changed`. It has no number and is not
+  repeated, so load the list again after a lost connection or a `resync`.
+
 ### Slow mode
 
 In a channel with slow mode, each person can write once every so many seconds.
@@ -2251,14 +2290,16 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 ### Rounds
 
-A round is something short that the people in one call do together. So far there is one kind, the
-ready check. The app does not use it yet.
+A round is something short that the people in one call do together. There are two kinds: the
+ready check and the wheel. The app does not use them yet.
 
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/round` | This device in the call |
 | `POST /channels/{channel}/round/ready-check` | This device in the call, and someone else with an account there |
 | `PUT`, `DELETE /channels/{channel}/rounds/{round}/ready` | This device in the call |
+| `POST /channels/{channel}/round/wheel` | This device in the call |
+| `POST /channels/{channel}/rounds/{round}/spin` | This device in the call, and having started the wheel, or `move_members` |
 | `DELETE /channels/{channel}/rounds/{round}` | Having started it, or `move_members`. It also works from outside the call |
 
 `GET` answers with the round, or `null` if there is none:
@@ -2285,16 +2326,27 @@ ready check. The app does not use it yet.
 - **Devices in the call get `round_changed`** with the whole `round` at each change, and nobody else
   does. After joining, a lost connection or a `resync`, load the round again.
 - **At the end** the round comes once more, with `ended`, and is then gone: `everyone_ready`,
-  `time_up` after 2 minutes, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
-  id of the person who stopped it. It is missing if it stopped because fewer than two people with
-  an account were left, which splitting a call into teams can do too. An app whose `seconds_left` ran out without
-  that message loads the round again.
-- **A ready check** asks everyone with an account in the call. Whoever starts it is ready. Those who come later are
+  `time_up`, or `stopped`. Whoever is not `ready` in it was missing. `ended_by` is the
+  id of the person who stopped it. It is missing if it stopped because fewer than two people with an
+  account were left in a ready check, or nobody at a wheel. Splitting a call into teams can do that too. An app whose
+  `seconds_left` ran out without that message loads the round again.
+- **A ready check** asks everyone with an account in the call, for 2 minutes. Whoever starts it is ready. Those who come later are
   added, and those who leave are taken out. A lost connection does so after 30 seconds. `DELETE` takes
   an answer back while the check goes on. After that, the answer is `409`.
 - **[Guests](guests.md) take no part.** They can't start a round or answer one, no round lists or counts
-  them, and they don't hear of any. So someone alone with guests can't start a ready check. Joining a call as a guest answers without `rounds`.
+  them, and they don't hear of any. So someone alone with guests can't start a ready check, and a wheel takes a guest only as a typed name. Joining a call as a guest answers without `rounds`.
 - **It belongs to a person,** so an answer on one of their devices in the call counts for all.
+- **A wheel** takes 2 to 30 `entries`, which are typed or people in the call:
+  `[{ "text": "Valheim" }, { "user_id": "…" }]`. A text has up to 60 characters. The same person or
+  the same text twice is a `409`, whatever the capitals.
+- The server picks an entry at random, each with the same chance, and only then answers. The round
+  has the `entries`, the place of the picked one in them as `chosen`, how often it was spun as
+  `spins`, and `turned_for`, the milliseconds since the last spin. Apps show it turning until that
+  is 5000. An entry for a person has their name as `text`, and their `user_id`.
+- `spin` spins it again. With `{ "take_out": true }`, the entry that was chosen last leaves first
+  and goes to the end of `taken_out`. When only one is left, it is `chosen` without a spin. While the
+  wheel turns, and once one entry is left, the answer is `409`.
+- A wheel goes away 10 minutes after the last spin, with `time_up`.
 - The server keeps rounds in memory only. They are never stored or logged, and a restart ends
   them without a message. It sends no sound, and never touches the call.
 
@@ -2520,6 +2572,7 @@ start from now. The server then sends:
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
@@ -2798,7 +2851,7 @@ nobody else, not even the person themselves:
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
-| Changes to counters by one person, and to what their stream shows of them, together | 20, then 2 a second |
+| Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds started by one person | 5, then 1 every 20 seconds |

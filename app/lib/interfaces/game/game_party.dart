@@ -7,6 +7,7 @@ import '../../screens/caller_menu.dart';
 import '../../screens/person_in_call.dart';
 import '../../screens/watch_parts.dart';
 import '../../screens/who_is_here.dart';
+import '../../theme/reading.dart';
 import '../interface_host.dart';
 import '../party.dart';
 import 'game_colours.dart';
@@ -45,7 +46,7 @@ class PartyFigures extends StatelessWidget {
         final party = partyOf(host);
         final me = host.session.account;
         final count = max(1, party.length);
-        final text = MediaQuery.textScalerOf(context).scale(1);
+        final text = ReadingScope.room(context);
         // Below the figure for the name, and above it for the sign that they talk.
         final extra = 24 * text + _TalkSign.height;
         const moreHeight = 44.0;

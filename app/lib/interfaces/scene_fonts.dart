@@ -20,9 +20,15 @@ enum SceneFont {
   dotGothic16('DotGothic16', 'DotGothic16', '-Regular'),
   zenOldMincho('Zen Old Mincho', 'ZenOldMincho', '-Medium');
 
-  const SceneFont(this.family, this._file, [this._weight = '']);
+  const SceneFont(this._family, this._file, [this._weight = '']);
 
-  final String family;
+  /// The font of someone who chose another one for the whole app, in place of all of these.
+  /// Kept here because the styles of the interfaces are made without a context.
+  static String? standIn;
+
+  final String _family;
+
+  String get family => standIn ?? _family;
   final String _file;
 
   /// At the end of the file's name, where it has only one weight.
@@ -39,13 +45,13 @@ enum SceneFont {
   Future<void> load() async {
     if (!_asked.add(this)) return;
     try {
-      final font = FontLoader(family)
+      final font = FontLoader(_family)
         ..addFont(rootBundle.load('fonts/$_file$_weight.ttf'));
       await font.load();
       _read.add(this);
     } on Object catch (error) {
       // The app's own font stands in for it.
-      debugPrint('No font $family: $error');
+      debugPrint('No font $_family: $error');
     }
   }
 
@@ -53,7 +59,7 @@ enum SceneFont {
   static void registerLicences() => LicenseRegistry.addLicense(() async* {
     for (final font in values) {
       yield LicenseEntryWithLineBreaks([
-        font.family,
+        font._family,
       ], await rootBundle.loadString('fonts/OFL-${font._file}.txt'));
     }
   });

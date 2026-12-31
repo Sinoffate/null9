@@ -58,6 +58,7 @@ import '../stream_windows/stream_windows.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import '../tournaments/events_tabs.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
@@ -971,8 +972,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Whether a button fits beside the title of a page, also in large text.
   bool get _hasWideHeader =>
-      MediaQuery.sizeOf(context).width >=
-      MediaQuery.textScalerOf(context).scale(1000);
+      MediaQuery.sizeOf(context).width >= ReadingScope.room(context, 1000);
 
   Widget _startButton() => canShare(_session.calls)
       ? ValueListenableBuilder(
@@ -1700,7 +1700,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// With [interface] in place of the list of channels, and in its colours. Null for the
   /// normal view.
-  Widget _phone(Palette palette, [AppInterface? interface]) {
+  Widget _phone(Palette palette, [AppInterface? chosen]) {
+    // A phone has no room for a scene with words of such a size.
+    final isTooLarge = _roominess > 1.5;
+    final interface = isTooLarge ? null : chosen;
     final strip = interface?.phone?.isStrip ?? false ? interface : null;
     // With a strip, every page is as in the normal view.
     final phone = strip == null ? interface?.phone : null;
@@ -1834,12 +1837,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             SizedBox(height: MediaQuery.paddingOf(context).top),
           if (isList && phone == null && strip == null)
             if (chosenInterface(widget.settings) case final chosen?
-                when chosen == _broken)
-              NormalForNow(
-                interface: chosen,
-                problem: _whyBroken,
-                fits: true,
-                onBack: _backToInterface,
+                when chosen == _broken || isTooLarge && !_isKeyboardOpen)
+              // Words of such a size leave the screen to the call.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: isTooLarge
+                      ? MediaQuery.sizeOf(context).height * 0.15
+                      : double.infinity,
+                ),
+                child: SingleChildScrollView(
+                  child: NormalForNow(
+                    interface: chosen,
+                    problem: chosen == _broken
+                        ? _whyBroken
+                        : 'Text this large has no room in ${chosen.name}.',
+                    fits: true,
+                    onBack: _backToInterface,
+                  ),
+                ),
               ),
           Expanded(
             child: Row(
@@ -1936,10 +1951,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return (isNormalNow ? null : chosen, chosen);
   }
 
-  static bool _fits(AppInterface interface, Size size) =>
-      interface.isEdgeBar ||
-      size.width >= interface.leastSize.width &&
-          size.height >= interface.leastSize.height;
+  bool _fits(AppInterface interface, Size size) {
+    if (interface.isEdgeBar) return true;
+    final least = interface.leastSize * max(1, _roominess / 1.25);
+    return size.width >= least.width && size.height >= least.height;
+  }
+
+  /// How many times the usual room text needs, where the whole app has more space in text.
+  double get _roominess =>
+      !ReadingScope.isRoomy(context) ? 1 : ReadingScope.room(context);
 
   void _giveUp(AppInterface interface, String why) => setState(() {
     _broken = interface;

@@ -28,6 +28,8 @@ pub enum Wake {
     Personal(Uuid, Personal),
     /// The counters of a channel changed: its server, and the channel.
     Counters(Uuid, Uuid),
+    /// The same for the list of who picks next.
+    Picks(Uuid, Uuid),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
     /// This server now listens for changes. Look for any from just before.
@@ -270,6 +272,11 @@ pub async fn counters_changed(
     notify(db, format!("counters:{server_id}:{channel_id}")).await
 }
 
+/// The same for the list of who picks next.
+pub async fn picks_changed(db: &mut PgConnection, server_id: Uuid, channel_id: Uuid) -> Result<()> {
+    notify(db, format!("picks:{server_id}:{channel_id}")).await
+}
+
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
     sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
@@ -295,6 +302,9 @@ fn parse(payload: &str) -> Option<Wake> {
         }
         ["counters", server, channel] => {
             Some(Wake::Counters(server.parse().ok()?, channel.parse().ok()?))
+        }
+        ["picks", server, channel] => {
+            Some(Wake::Picks(server.parse().ok()?, channel.parse().ok()?))
         }
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))

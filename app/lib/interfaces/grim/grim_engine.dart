@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/reading.dart';
+import '../scene_theme.dart';
 import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
@@ -226,7 +228,7 @@ class GrimEngineState extends State<GrimEngine> {
 
   /// Everything below each other. What is out of sight is not drawn, which saves the battery.
   Widget _small(BuildContext context, BoxConstraints box) {
-    final text = MediaQuery.textScalerOf(context).scale(1);
+    final text = ReadingScope.room(context);
     final countdown = _countdown;
     final open = _open;
     final isBehind = countdown != null || open != null;
@@ -337,14 +339,19 @@ class GrimEngineState extends State<GrimEngine> {
   static const _leastHatch = 420.0;
 
   /// The looks that the parts of the normal view get here, by what they are made from.
-  (bool, bool)? _madeFor;
+  (bool, bool, String?)? _madeFor;
   late ThemeData _stone, _paper, _plain;
 
   void _makeThemes(Palette own) {
-    final key = (own.showsRoleColours, own.showsChannelLooks);
+    final key = (
+      own.showsRoleColours,
+      own.showsChannelLooks,
+      ReadingScope.of(context).appFont,
+    );
     if (key == _madeFor) return;
     _madeFor = key;
-    ThemeData made(Look look) => grimPalette(look, widget.host.settings).theme;
+    ThemeData made(Look look) =>
+        SceneTheme.themeIn(context, grimPalette(look, widget.host.settings));
     _stone = made(GrimColours.stoneLook);
     _paper = made(GrimColours.paperLook);
     _plain = made(GrimColours.plainLook);
@@ -877,7 +884,7 @@ class PlainPanel extends StatelessWidget {
     return Material(
       color: palette.bar,
       textStyle: TextStyle(
-        fontFamily: Palette.textFont,
+        fontFamily: palette.buttonFont,
         fontSize: 14,
         color: palette.listText,
       ),
