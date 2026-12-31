@@ -253,7 +253,8 @@ cd /mnt/user/appdata/null9
 docker build -t null9-server -f server/Dockerfile .
 ```
 
-It worked if there is no line with `ERROR` at the end.
+It worked if there is no line with `ERROR` at the end. You can now
+[try it on a copy of your data](#try-a-version-first) before anyone notices.
 
 **4. Start the new version.** Put your own address in place of `voice.example.org`, and your
 own port if you didn't pick 8480. It is the only line here that you have to change:
@@ -302,8 +303,32 @@ cd deploy
 git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate
 ```
 
+To [try it on a copy of your data](#try-a-version-first) first, run
+`git pull && docker compose build && ./try-update.sh`, and then the line above.
+
 **3. Check it,** and keep a copy of the two-factor key, as in steps 5 and 6
 [for Unraid](#update-on-unraid).
+
+### Try a version first
+
+Once the new version is built, and before you start it, run this in the `deploy` folder:
+
+```sh
+./try-update.sh
+```
+
+It starts the new version on a copy of your database, while the real server goes on. After a
+minute or so, or longer with a large database, it says one of these:
+
+- **It starts,** and how long the change of the database took. Your server will be away for
+  about that much longer than usual.
+- **It does not start.** Then don't start it, and report the lines above that.
+- **There is too little space.** It needs room for three times your database, and 2 GB that
+  stay free. You can go on without trying.
+
+The copy has no network and none of your server's keys, and is deleted afterwards. Shared files
+are not part of it, and neither are your own settings. So it finds a version that can't use your
+data, but not a mistake in `settings.env`.
 
 ### Update from the app
 
@@ -340,6 +365,9 @@ What the helper does:
 
 - It installs only versions that Null9 signed and that are newer than yours. It checks that
   before it opens anything it downloaded.
+- It [tries the new version on a copy of your database](#try-a-version-first) before it stops
+  anything. If that does not start, it leaves your server as it is, and nobody is sent away. If there is
+  too little space for a copy, the app says so, and pressing **Update server** again goes on without trying.
 - It backs up the database to `deploy/backups/before-<version>.backup` and keeps the newest
   three. If the new version does not start, it puts everything back, and nobody has to sign in
   again. Shared files are not in there, so still make your own [backups](#back-up-and-restore).
@@ -354,6 +382,8 @@ Good to know:
   Null9 server can't use that. It can only ask for an update.
 - An update never changes the helper itself. When the notes of a version say that there is a
   new helper, update by hand and turn it on again.
+- **An older helper doesn't try versions first.** Turn it on once more to get that: update by hand until
+  there is a file `deploy/try-update.sh`, and then do step 2 again.
 - If you installed with Git and update by hand later, run `git restore .` in `deploy` before
   `git pull`. It drops the files that the helper put there.
 - A new main version of PostgreSQL has to be installed by hand. The app says so, and nothing
@@ -578,7 +608,8 @@ Good to know:
 - **What people delete stays in the backups** until those are deleted, up to 4 weeks later. That includes deleted
   accounts. While no new backup can be made, the old ones stay longer. Once you turn the backups
   off, nobody deletes the old ones but you.
-- **Look at `./backups.sh status` now and then.** The app doesn't warn you yet when a backup fails.
+- **The server knows when a backup or a test fails,** or when none was made for 3 days. The app doesn't show it
+  yet, so look at `./backups.sh status` now and then.
 - If the second disk was not connected, the backups go on without it. Once it is back, the newest one is
   copied within the hour.
 - If you [update from the app](#update-from-the-app) with a helper from before 31 December 2026,
