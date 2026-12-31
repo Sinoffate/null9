@@ -528,6 +528,19 @@ async fn the_command_works_with_an_old_copy_and_ends_all_sign_ins(db: PgPool) {
     machines.end().await;
 }
 
+/// A machine that gave its place away for a planned change, and takes it back within the minute
+/// that it would have waited for the record of the other.
+#[sqlx::test]
+async fn a_place_can_be_taken_back_at_once(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    fs::write(machines.on(2).dir.join("handing-over"), "").unwrap();
+    machines.change(2).start();
+    machines.on(2).is("waiting").await;
+    take_over(&machines.on(2).dir, true).await.unwrap();
+    machines.on(2).is("in_charge").await;
+    machines.end().await;
+}
+
 #[sqlx::test]
 async fn a_planned_change_loses_nothing(db: PgPool) {
     let mut machines = Machines::new(db, 2).await;
