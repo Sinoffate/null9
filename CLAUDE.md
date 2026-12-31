@@ -49,6 +49,9 @@ python3 -I release/test_release.py <folder with the files>
   && cargo test --locked && cargo deny check)
 # After a change in tests/voices/. Set up first, as its README says.
 (cd tests/voices && .venv/bin/python -m unittest)
+# After a change in tests/saved-pages/, or to the rule or style in
+# app/lib/channel_copy/page_text.dart. Needs Chrome, Edge or Firefox.
+python3 -I tests/saved-pages/trial.py <browser>
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 ```

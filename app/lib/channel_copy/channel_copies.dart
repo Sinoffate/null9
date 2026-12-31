@@ -466,6 +466,10 @@ class ChannelCopy {
       problem = error.message;
     } on FileSystemException {
       problem = "The folder can't be written. The disk may be full.";
+    } on Object catch (error, stack) {
+      // Never leave it saying that it goes on.
+      problem = 'Something went wrong in Null9.';
+      Zone.current.handleUncaughtError(error, stack);
     }
     _bytesOfThis = 0;
     try {

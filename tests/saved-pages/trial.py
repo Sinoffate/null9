@@ -217,9 +217,9 @@ def main():
     options.add_argument("browsers", nargs="+", help="the programs to try")
     options = options.parse_args()
     # The app puts the hash of its own style here.
-    style = "sha256-" + base64.b64encode(
+    style = base64.b64encode(
         hashlib.sha256(STYLE.encode()).digest()).decode()
-    rule = re.sub(r"STYLE", style, options.rule or rule_of_the_app())
+    rule = (options.rule or rule_of_the_app()).replace("STYLE", style)
     outside = Outside()
     is_good = True
     with concurrent.futures.ThreadPoolExecutor(4) as pool:

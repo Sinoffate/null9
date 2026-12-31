@@ -38,6 +38,7 @@ before opening a server to the public.
 | Events they planned, and to which events they said yes. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
+| That they saved a copy of a channel, and when. Everyone who can read the channel sees it | The channel or their account is deleted |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
@@ -59,7 +60,10 @@ is different: it is a recording that the host keeps and can listen to, until som
 COPPA counts a recording of a child's voice as personal information. The app says who can listen
 each time someone records one. Backups hold copies of everything in the database, for as long as
 the host keeps them. [Nightly backups](self-hosting.md#back-up-every-night), if the host turned them on, are
-deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that.
+deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that. Someone
+with the permission for it can [save a copy of a whole channel](server-api.md#saving-a-copy), with the
+names, messages and files of everyone in it. The channel and the log say who did that and when. What
+someone deletes later stays in that copy, and the app says so before it saves.
 
 ## Rules for every feature
 

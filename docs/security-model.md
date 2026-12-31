@@ -259,6 +259,32 @@ and so can everyone who can read the channel. The app says so each time someone 
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
 
+## Saved copies of channels
+
+Someone with the permission can [save a text channel](server-api.md#saving-a-copy) as pages on their
+device. The pages hold words, names and files from many people, and a browser opens them, so they
+must never do anything.
+
+- **Told first.** The channel and the log are told before the app saves anything. This is a promise of
+  the app: someone who can read a channel can always copy it another way.
+- **One way into a page.** Only the code in `app/lib/channel_copy/page_text.dart` can make a part of a
+  page. It writes all text escaped, and has a short list of elements. None of them runs or loads
+  something from elsewhere. Links lead only to `http` and `https`, show their address, and don't tell
+  where they were clicked.
+- **A rule for the browser.** Each page tells the browser to run nothing and to load nothing from outside.
+  This is the second barrier. Chrome and Edge keep to it fully. Firefox does not when a page is opened from a
+  folder: a page could still run a script file beside it, or load a picture through `srcset`.
+  [Our trial](../tests/saved-pages/README.md) has the details. Our pages contain neither.
+- **Files.** Pictures, sound and video that the app knows by their content keep an ending that opens
+  them. Everything else, web pages and drawings too, gets `.saved` at the end, so a double click opens
+  nothing. Names can't lead to another folder, have none that Windows reserves, and have no signs that turn text
+  around. On Windows, files keep the mark that they came from someone else.
+- **What it can't do.** A copy is not locked, and nobody can take it back. What is deleted in the channel later
+  stays in it. The app says both before it saves. A picture or sound can still attack a weakness in the
+  program that opens it.
+- **On the device.** Until a copy is done, the app keeps its state in its own folder: the channel, the folder and the names of the files,
+  but no messages. It is deleted when the copy is done or thrown away.
+
 ## Invites as links
 
 An invite can be a link to a page of the server it is for, `https://voice.example.org/invite#code`. A

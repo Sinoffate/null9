@@ -13,6 +13,10 @@ without the switch "Try what comes after 0.5.0", which
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
   and on are under Hotkeys. They work during a call.
 
+- Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
+  messages, threads, pictures and files. Any browser opens them, without Null9 and without a
+  connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.
+
 ## New people
 
 - **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says

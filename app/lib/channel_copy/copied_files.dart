@@ -129,8 +129,9 @@ final _reserved = RegExp(
   caseSensitive: false,
 );
 
-/// The disks of most computers hold 255 bytes, and Windows 260 characters for a whole path.
-const _longest = 150;
+/// In bytes. Many programs on Windows open no file whose whole path is longer than 260
+/// characters.
+const _longest = 80;
 
 /// [name] as something that can be the name of a file anywhere. It never leads elsewhere, looks
 /// like something else, or hides.
@@ -196,7 +197,7 @@ class FileNames {
 
 /// What the folder of a copy is called.
 String folderName(String channel, DateTime day) =>
-    '${_shortened(_plainName(channel), 100)}, ${dayInWords(day, withYear: true)}';
+    '${_shortened(_plainName(channel), 60)}, ${dayInWords(day, withYear: true)}';
 
 /// Why a file is not in the copy.
 enum WhyMissing { tooLarge, gone, unreadable }
