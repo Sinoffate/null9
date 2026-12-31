@@ -277,12 +277,12 @@ The command line gets `/check`.
 
 ## Beyond the plan
 
-These points came up while drawing. `planner` has agreed to all of them. `security-engineer` has not answered yet, and decides on 1, 2, 4 and 7.
+These points came up while drawing. `planner` and `security-engineer` have agreed to all of them.
 
 1. **If the check breaks off, the person stays muted.** The issue says that the microphone is as before when the test ends. We read that as a test that ended as it should.
 2. **Unmuting during the check stops it.**
 3. **Car mode ends one's own camera and share too,** not only a watched stream.
-4. **Private messages are never read aloud in the car while the microphone is open.**
+4. **Private messages are never read aloud in the car while the microphone is open,** or while it isn't certain that it is closed.
 5. **Car mode has no "Deafen".** The [map of places](where-things-go.md#rules) has it as the one exception.
 6. **Starting with the car** mutes and reads, but can't open the page while another app is in front.
 7. **The button on a headset does nothing at first.**

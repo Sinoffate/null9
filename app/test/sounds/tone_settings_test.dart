@@ -125,6 +125,18 @@ void main() {
     expect(player.played.single, (Tone.deafen, choices[Tone.deafen]!));
   });
 
+  testWidgets('equal volumes stand at the same place', (tester) async {
+    await show(
+      tester,
+      groups: [...ToneSettings.microphone, ...ToneSettings.joining],
+    );
+    final scales = {
+      for (final slider in tester.widgetList<Slider>(find.byType(Slider)))
+        (slider.value, slider.min, slider.max),
+    };
+    expect(scales, {(0.5, 0.0, 1.0)});
+  });
+
   testWidgets('the arrow keys play it once after a pause', (tester) async {
     await show(tester);
     for (var i = 0; i < 2; i++) {
