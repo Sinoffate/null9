@@ -78,7 +78,11 @@ For [#655](https://github.com/Sinoffate/null9/issues/655).
 - **The box before a part** says "I have finished it". Only the person themselves can press it, and nothing is
   announced. Another press takes it back.
 - **Below a part** stands who has finished it, if they share that. A part where nobody does has no such line.
-- **"Share how far I am" is off at first.** Others see what someone finished, and never what they did not.
+- **"Share how far I am" is off at first.** It decides whether the own name shows at a part. Others see what someone
+  finished, and never what they did not.
+- **Not sharing hides the name, and not everything.** The bar still counts people who don't share, once there are two of them. So
+  others can work out how far these are together, above all another one who doesn't share, and a full bar means that
+  everyone has finished. The app says so before joining and at the switch, on a computer and on Android.
 - **There is no date, no reminder and no order of people.** "Who plays along" is a list of names and says nothing else.
 
 ![The talk about one part](desktop-club-talk.png)
@@ -93,13 +97,15 @@ For [#655](https://github.com/Sinoffate/null9/issues/655).
   name is just "Part 4".
 - **Who may start one:** people who may make events.
 
-![A closed talk, opened anyway, finished, before joining, sharing, small groups, notifications, leaving, ending, changing, nothing there, and failures](desktop-club-states.png)
+![A closed talk, opened anyway, finished, before joining, sharing, left out of the bar, notifications, leaving, ending, changing, nothing there, and failures](desktop-club-states.png)
 
 - **"Open anyway" is always there.** Closing a talk stops slips and hides no secrets, and the club's page says that.
   Nobody learns that someone pressed it. Writing in the talk shows it, of course.
-- **Nothing from a closed talk shows anywhere:** not in notifications, "Catch up", the search, the pins, a link or a reply. A
-  mention says that there is one, without the part and the text.
-- **In a group of fewer than 4,** someone who doesn't share is left out of the bar, and their own page says so.
+- **The text and the part of a closed talk show nowhere:** not in notifications, "Catch up", the search, the pins, a link or a
+  reply. There is only a line that says there is a message. So a search for a word can tell that it is in some closed talk.
+  That is fine, because everyone may open the talk.
+- **In a group of fewer than 4,** people who don't share are left out of the bar. So is the only one who doesn't share in a
+  larger group. Their own page says so, with the reason. The server says whether someone counts.
 - **Leaving** deletes what the server knows about how far the person is. Ending the club deletes it for everyone.
 - **After the end,** the talks stay as threads that open only with a press.
 
@@ -132,7 +138,9 @@ For [#867](https://github.com/Sinoffate/null9/issues/867). They need the [rounds
 
 - **All points go to those who were right,** in the proportion of what each put in. Parts of a point are rounded
   down, but nobody who was right gets less than they put in.
-- **"Best guesses this evening"** has the names of people who guessed at least once, for those who took part. It is gone the next day.
+- **"Best guesses this evening"** has the names of people who guessed at least once in this channel, for those who took part. It
+  says what each won or lost here, such as "+25", and not what they have left. That would hint at guesses in channels
+  that a reader can't see. It is gone the next day.
 - **After it closed,** everyone sees how many points and people stand on each answer, and no names. In a small
   group, the list of the evening can still tell who was right.
 
@@ -141,13 +149,16 @@ For [#867](https://github.com/Sinoffate/null9/issues/867). They need the [rounds
 ![Someone who streams without a call](desktop-own-stream-activities.png)
 
 - **Without a call,** "Activities" stands beside the preview of the own stream, with only what a stream can have.
+- **Someone who watches reads before the first guess** that their name will be in the list of the evening.
 - **The person who streams** says what happened in the same block, beside their own preview.
 
-![After guessing, for whoever asked, closed, wrong, nobody right, called off, no points, too late, someone gone, the sign, without the permission, and no connection](desktop-prediction-states.png)
+![After guessing, for whoever asked, closed, wrong, nobody right, called off, no points, too late, someone gone, the sign, without the permission, no connection, and a new day](desktop-prediction-states.png)
 
 - **Someone without points can still guess.** Nobody has to sit out the evening.
-- **Nobody was right, it was called off, or the stream ended:** everyone gets their points back.
-- **If the person who asked is gone** after it closed, they have 10 minutes to come back. Then the points go back.
+- **Everyone gets their points back** if nobody was right, if those who were right put in no points, if it was called off,
+  if the stream ended, or if it was still running at 6 in the morning.
+- **If the person who asked is gone** after it closed, they have 10 minutes to come back. Then the points go back. The same
+  holds while it is open, if only they can close it.
 - **No sound, no red and no confetti** for points. A win is a sentence.
 
 | From | What |
@@ -273,7 +284,8 @@ These points came up while drawing. They are proposals by `ux-engineer`, and the
 2. **Everyone who may ask for players can save and delete sets of spots.**
 3. **The bar of the club has ten steps and no exact number.** If only one person in the group doesn't share, they are left out of
    it, whatever the size of the group. Otherwise the others could work out how far that person is. The plan
-   leaves them out only in a group of fewer than 4.
+   leaves them out only in a group of fewer than 4. With two such people, each can still work out how far the other is, and
+   the app says so.
 4. **The names of parts are not hidden,** so the window asks for names that give nothing away.
 5. **Someone without points can still guess,** and nobody who was right gets less back than they put in.
 6. **After 10 minutes without the person who asked,** the points of a prediction go back.
