@@ -467,7 +467,9 @@ int main(int argc, char** argv) {
       const auto numbers = removal->GetStatistics();
       Log("removal_delay_ms", numbers.delay_ms.value_or(-1));
     }
-    std::this_thread::sleep_until(start + std::chrono::milliseconds(10) * (block + 1));
+    // With a sign. Without one, being late by a hair would mean waiting for centuries.
+    std::this_thread::sleep_until(start +
+                                  std::chrono::milliseconds(10 * static_cast<int64_t>(block + 1)));
   }
   Log("ends", 0);
   stop = true;

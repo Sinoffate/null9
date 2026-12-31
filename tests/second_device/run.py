@@ -42,6 +42,11 @@ SCENES = {
     "told, 400 ms late": dict(trial=["told=both"], room=SPEAKER | {"second_late_ms": 400}),
     "told, bad speaker": dict(trial=["told=both"], room=SPEAKER | {"bends": 1}),
     "today, bad speaker": dict(trial=[], room={"first_volume": 0.6, "bends": 1}, one_device=True),
+    # A stream that is 10 dB quieter than the person who talks.
+    "today, quiet": dict(trial=[], room={"first_volume": 0.2}, one_device=True),
+    "not told, quiet": dict(trial=["told=nothing"], room={"second_volume": 0.2}),
+    "told, quiet": dict(trial=["told=both"], room={"second_volume": 0.2}),
+    "told second, quiet": dict(trial=["told=second"], room={"second_volume": 0.2}),
     "told, loud": dict(trial=["told=both"], room={"second_volume": 1.5}),
     "today, loud": dict(trial=[], room={"first_volume": 1.5}, one_device=True),
 }
