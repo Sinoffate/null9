@@ -3,7 +3,7 @@
 targets = ["x86_64-pc-windows-msvc"]
 
 [licenses]
-allow = ["Apache-2.0", "MIT"]
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
 private = { ignore = true }
 
 [bans]

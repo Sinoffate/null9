@@ -637,7 +637,7 @@ fn report(notes: &str, acts: &[Act], ended: i64, drawn: i64) -> bool {
     let (mut last_there, mut was_there) = (i64::MIN, false);
     let mut linger = Vec::new();
     for picture in &pictures {
-        if picture.window || picture.view || picture.told || was_there {
+        if picture.window || picture.view || picture.told || picture.unknown || was_there {
             last_there = picture.checked;
         }
         was_there = picture.window || picture.view;
