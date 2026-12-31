@@ -117,8 +117,9 @@ class PermissionGroup {
       ];
     }
     // No server without the parts knows poking, cameras or guests.
-    if (const {_poke, _camera, _guests}.contains(parts.first.name))
+    if (const {_poke, _camera, _guests}.contains(parts.first.name)) {
       return const [];
+    }
     if (!hasParts) return [this];
     final first = parts.first;
     return [

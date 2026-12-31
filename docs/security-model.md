@@ -282,6 +282,21 @@ picture code holds the same link.
 - **The app draws the picture code itself,** and asks nobody for it. The code goes away once the invite is
   used up or has ended, and streamer mode covers it.
 
+## Guests
+
+A [guest](guests.md) joins one call with a pass and has no account.
+
+- **The server opens only a short list of addresses to them,** and a live connection of their own kind. Everything
+  else answers as if nobody were signed in.
+- **The link of a pass** works as [that of an invite](#invites-as-links), at `/guest#code`. The app shows the address and
+  contacts nobody before the person says yes.
+- **The device key is made for this pass alone.** It and the token stand in the system's key store, apart from those of the
+  person's own account, and are deleted when the pass ends or the guest leaves, also if the server can't be reached.
+- **The app draws the mark "Guest of Ann"** from what the server says, outside of the name, so nobody can type one. A
+  dishonest server could still leave it out.
+- **Nobody can verify a guest,** because that key is gone afterwards. The call code still shows whether someone listens in.
+- **Whoever has the link first can use it.** So a pass works once unless its maker picks more.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place that it contacts for everyone is
@@ -504,7 +519,6 @@ No other company passes notifications on, so none can see them, or that there ar
 
 These have a security design. Nothing of them is built yet, except where it says so:
 
-- [Guests](guests.md), who join one call for one evening without an account. The server part is built, the app is not
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into

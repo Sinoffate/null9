@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../guests/passes.dart' show InvitingGuests;
 import '../state/call_volumes.dart';
 import '../state/line_writer.dart';
 import '../api/null9_api.dart';
@@ -140,6 +141,7 @@ class CommandPlaces {
     required this.share,
     required this.stopSharing,
     required this.leave,
+    required this.inviteGuest,
     required this.openCall,
     required this.search,
     required this.threads,
@@ -171,6 +173,9 @@ class CommandPlaces {
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
   final Future<void> Function() leave;
+
+  /// Makes a guest pass, for [channel] at first.
+  final void Function(Channel channel) inviteGuest;
   final void Function() openCall;
   final void Function() search;
   final void Function() threads;
@@ -526,6 +531,20 @@ List<Command> commandsFor(
       if (!isIn) return _cannot(outside);
       return go(to.openCall, 'This is your call.');
     }, isOffered: isIn),
+    if (session.channelsForGuests case [final first, ...] && final open)
+      Command(
+        'guest',
+        'Invite a guest into a call',
+        () => go(
+          () => to.inviteGuest(
+            open.firstWhere(
+              (one) => one.id == callChannel?.id,
+              orElse: () => first,
+            ),
+          ),
+          '',
+        ),
+      ),
     if (to.soundboard case final soundboard?)
       Command(
         'soundboard',

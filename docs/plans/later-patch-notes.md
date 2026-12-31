@@ -22,6 +22,12 @@ without the switch "Try what comes after 0.5.0", which
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
 
+- **Guests.** Let a friend into one call without an account. Pick "Invite a guest" in the menu of a voice channel, or "To one
+  call, as a guest" when you invite people, and send the link. Your friend opens it in Null9, types a name and is in the call, muted at first.
+  Everyone sees "Guest of" and your name next to theirs. The pass ends when you say, after a day at most, or once you end it.
+- Guests hear the call and see shares and cameras. They can't see your other channels, messages or members. Making passes is a
+  permission of its own, "Invite guests", which only the owner and administrators have at first.
+
 ## For hosts
 
 - If you run a Null9 server, the app tells you before its disk, its memory or its line runs full. Each

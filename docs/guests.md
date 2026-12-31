@@ -2,7 +2,7 @@
 
 How someone without an account can join one call for one evening, and reach nothing else. This is the
 security design for "Guest pass" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**The server part is built, the app is not.** The [server interface](server-api.md#guests) has the addresses and messages. [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
+**It is built,** and the app shows it from the release after 0.5.0 on. The [server interface](server-api.md#guests) has the addresses and messages. [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
 and [linked servers](linked-servers.md) builds on it. Read [call keys](call-keys.md) first.
 
 ## What people get
@@ -109,6 +109,10 @@ Most of [call keys](call-keys.md) applies unchanged. A guest's name in the group
 | Internet address | Log files of the server's parts | As for [everyone](childrens-privacy.md#the-main-things-a-server-holds-about-a-person) |
 | That a pass was made and used | Log of the server | 90 days |
 
+The app deletes the key and token by its own clock, so a clock that is wrong ends the call early or keeps them too long. The
+server refuses them at the right time in any case. If the key store of the device won't delete them, the app says so and tries again at
+the next start.
+
 They are in the table in [children's privacy](childrens-privacy.md) too.
 
 **Staying:** a guest who gets a normal invite makes a normal account, with a new id and a new key. Nothing ties it to the guest.
@@ -137,6 +141,8 @@ They are in the table in [children's privacy](childrens-privacy.md) too.
 7. After the end, no table holds the typed name, and the log file holds neither code nor token.
 8. A guest with the name of a member is refused, also with look-alike letters.
 9. A guest who joins while someone records sees the sign and hears its sound before they get a key.
+
+`app/integration_test/guest_test.dart` holds real calls between a member and a guest, with a real server, media server and sound.
 
 ## For whoever builds it
 

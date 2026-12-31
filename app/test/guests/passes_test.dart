@@ -1,8 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/guests/models.dart';
+import 'package:null9/interfaces/command_line_interface.dart';
+import 'package:null9/screens/command_line.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/two_factor/qr_picture.dart';
 
@@ -112,6 +115,22 @@ void main() {
     await tapOn(tester, find.text('Make the pass'));
     expect(it.api.log, contains('make pass room, 1440 minutes, 10, listens'));
     expect(find.text('For 10 guests in Staff room'), findsOne);
+  });
+
+  testDesktop('the command line makes one too', (tester) async {
+    it.settings.interface = commandLineInterface.id;
+    await it.open(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(CommandLine),
+        matching: find.byType(EditableText),
+      ),
+      '/guest',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Invite a guest'), findsOne);
+    expect(find.text('Make the pass'), findsOne);
   });
 
   testDesktop('without the permission for invites, it is only about guests', (
