@@ -488,7 +488,7 @@ docker compose exec -T server /null9-server delete-account theirname
 ```
 
 It shows how much will go, and waits until you type the username again. This erases their
-name, messages, files and reactions for everyone, and can't be undone.
+name, messages, files, reactions and votes for everyone, and can't be undone.
 
 - If they own servers here, it lists them and stops. Add `--give-servers-to anothername` to
   hand them to someone who is a member of all of them.
