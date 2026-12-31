@@ -87,6 +87,24 @@ class Findings {
   final bool isMutedByModerator;
   final bool isDeafened;
 
+  /// The same, once the person has said what they heard.
+  Findings withHeard(Heard heard) => Findings(
+    isPrivate: isPrivate,
+    isReached: isReached,
+    way: way,
+    upload: upload,
+    voiceKbps: voiceKbps,
+    loudest: loudest,
+    isDistorted: isDistorted,
+    microphone: microphone,
+    heard: heard,
+    network: network,
+    isPhone: isPhone,
+    isMuted: isMuted,
+    isMutedByModerator: isMutedByModerator,
+    isDeafened: isDeafened,
+  );
+
   static const _normalVoice = 108;
 
   // The numbers for the microphone were tried with recordings, see
