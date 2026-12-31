@@ -993,6 +993,7 @@ mod tests {
             domain: None,
             guests: true,
             machine: crate::health::Machine::real(None, None, None),
+            spare: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

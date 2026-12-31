@@ -57,6 +57,7 @@ pub struct Limits {
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
@@ -100,6 +101,8 @@ pub struct Limits {
     new_key_packages: Bucket<Uuid>,
     /// A device, and the conversation.
     put_back: Bucket<(Uuid, Uuid)>,
+    signals: Bucket<Uuid>,
+    direct_settings: Bucket<Uuid>,
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
     /// These two count bytes.
@@ -115,6 +118,7 @@ impl Default for Limits {
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
             // the password has a chance of 1 in 1,000 for each day of trying.
             two_factor: Bucket::new(10.0, 1.0 / 300.0),
@@ -163,6 +167,10 @@ impl Default for Limits {
             key_packages: Bucket::new(10.0, 1.0 / 3600.0),
             new_key_packages: Bucket::new(20.0, 0.1),
             put_back: Bucket::new(3.0, 1.0 / 3600.0),
+            // Each address that a device finds can be one.
+            signals: Bucket::new(60.0, 2.0),
+            // Everyone whom this person writes with may be told.
+            direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
             // One check by the app sends about 3 MB, and at most twice that.
@@ -209,6 +217,16 @@ impl Limits {
     /// For a right password that has to be sent again with the second step.
     pub fn password_change_unfinished(&self, user: Uuid) {
         self.password.give_back(&user);
+    }
+
+    /// For letting a spare take over. By name, so that it says nothing about who has an account.
+    pub fn take_over(&self, username: &str) -> Result<()> {
+        self.take_over.take(username.to_owned())
+    }
+
+    /// Only failures should count.
+    pub fn take_over_unfinished(&self, username: &str) {
+        self.take_over.give_back(&username.to_owned());
     }
 
     /// Counts from every address together, because someone who has the password can try from
@@ -398,9 +416,17 @@ impl Limits {
         self.put_back.take((session, conversation))
     }
 
+    pub fn signal(&self, session: Uuid) -> Result<()> {
+        self.signals.take(session)
+    }
+
     /// Everyone whom this person writes with is warned about it.
     pub fn start_over(&self, user: Uuid) -> Result<()> {
         self.start_over.take(user)
+    }
+
+    pub fn direct_settings(&self, user: Uuid) -> Result<()> {
+        self.direct_settings.take(user)
     }
 
     pub fn quality(&self, session: Uuid) -> Result<()> {
