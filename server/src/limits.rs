@@ -57,6 +57,7 @@ pub struct Limits {
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    take_over: Bucket<String>,
     two_factor: Bucket<Uuid>,
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
@@ -113,6 +114,7 @@ impl Default for Limits {
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            take_over: Bucket::new(5.0, 5.0 / 3600.0),
             // Three of a million codes are right at any time. At this rate, someone who knows
             // the password has a chance of 1 in 1,000 for each day of trying.
             two_factor: Bucket::new(10.0, 1.0 / 300.0),
@@ -205,6 +207,16 @@ impl Limits {
     /// For a right password that has to be sent again with the second step.
     pub fn password_change_unfinished(&self, user: Uuid) {
         self.password.give_back(&user);
+    }
+
+    /// For letting a spare take over. By name, so that it says nothing about who has an account.
+    pub fn take_over(&self, username: &str) -> Result<()> {
+        self.take_over.take(username.to_owned())
+    }
+
+    /// Only failures should count.
+    pub fn take_over_unfinished(&self, username: &str) {
+        self.take_over.give_back(&username.to_owned());
     }
 
     /// Counts from every address together, because someone who has the password can try from
