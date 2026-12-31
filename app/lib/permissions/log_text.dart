@@ -49,6 +49,8 @@ const logActions = {
   'spacer_created': 'Spacers made',
   'spacer_updated': 'Spacers changed',
   'spacer_deleted': 'Spacers deleted',
+  'event_changed': 'Events changed',
+  'event_called_off': 'Events called off',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -141,6 +143,8 @@ String logText(Session session, LogEntry entry) {
           'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
+    'event_changed' => 'changed an event by $whom in $place',
+    'event_called_off' => 'called off an event by $whom in $place',
     'group_created' => 'made the group ${text('name') ?? place}',
     'group_deleted' => 'deleted the group ${text('name') ?? place}',
     'group_updated' => switch (_change(details, 'name')) {

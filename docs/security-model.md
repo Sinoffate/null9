@@ -394,8 +394,9 @@ picked:
 ## Streamer mode
 
 While a device shares or streams a screen through Null9, the app there hides what a viewer
-could misuse, and shows no notifications of messages, no pokes and no warnings about the
-[host's machine](#how-the-hosts-machine-does). A person can also keep this on, for streaming with another program, or turn it off.
+could misuse, and shows no notifications of messages or [events](server-api.md#events), no pokes and
+no warnings about the [host's machine](#how-the-hosts-machine-does). A person can also keep this on,
+for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
@@ -500,8 +501,10 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message, without names or text. The person can
-  choose to show them.
+- A locked phone shows that there is a new message or news about an event, without names or text.
+  The person can choose to show them. The buttons of a notification about an event, such as "Not
+  coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
+  unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 - The sleep timer of a call runs on the device alone, and tells the server nothing but that the
