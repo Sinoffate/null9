@@ -270,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         calls: _session.calls,
         settings: widget.settings,
         player: widget.app.soundPlayer,
-        speakerId: () => _session.voice.settings.speakerId,
+        speakerId: () => _session.voice.speakerForStreams,
         files: widget.app.soundFiles,
       );
     }

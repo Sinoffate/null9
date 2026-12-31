@@ -18,6 +18,7 @@ class SoundSettings extends StatefulWidget {
     required this.onChanged,
     required this.microphones,
     required this.speakers,
+    this.canSplitSpeakers = false,
     required this.test,
     this.callLevel,
     this.isForMusic = false,
@@ -30,6 +31,9 @@ class SoundSettings extends StatefulWidget {
   final ValueChanged<VoiceSettings> onChanged;
   final Future<List<AudioDevice>> Function() microphones;
   final Future<List<AudioDevice>> Function() speakers;
+
+  /// Whether to offer a speaker for each kind of sound.
+  final bool canSplitSpeakers;
   final MicrophoneTest test;
 
   /// How loud the microphone is in the current call, or null outside a call. The
@@ -199,18 +203,30 @@ class _SoundSettingsState extends State<SoundSettings> {
           chosen: settings.speakerId,
           onChosen: (id) => _changeAndStopTest(settings.withSpeaker(id)),
         ),
-        // Phones play everything in one place.
-        if (widget.sounds != null)
+        if (widget.canSplitSpeakers ||
+            settings.streamsSpeakerId != null ||
+            settings.soundsSpeakerId != null) ...[
+          _DeviceMenu(
+            label: 'Streams and the soundboard',
+            unchosen: _sameAsCall,
+            devices: _speakers.devices,
+            chosen: settings.streamsSpeakerId,
+            onChosen: (id) => _change(settings.withStreamsSpeaker(id)),
+          ),
           _DeviceMenu(
             label: "Null9's own sounds",
-            help:
-                'For muting, joining and leaving, recordings, and messages that '
-                'are read out.',
-            unchosen: 'The same as the call',
+            unchosen: _sameAsCall,
             devices: _speakers.devices,
             chosen: settings.soundsSpeakerId,
             onChosen: (id) => _change(settings.withSoundsSpeaker(id)),
           ),
+          Text(
+            "Null9's own sounds are those for muting, joining and leaving, for "
+            'recordings, and messages that are read out. When a stream begins, '
+            'others may hear a little of it from your speakers for some seconds.',
+            style: text.bodySmall,
+          ),
+        ],
         Text('Background noise', style: text.titleSmall),
         SegmentedButton<NoiseSuppression>(
           segments: const [
@@ -387,6 +403,8 @@ class _SoundSettingsState extends State<SoundSettings> {
   }
 }
 
+const _sameAsCall = 'The same as the call';
+
 String _inWords(double volume) =>
     volume == 0 ? 'Off' : '${(volume * 100).round()}%';
 
@@ -397,7 +415,6 @@ class _DeviceMenu extends StatelessWidget {
     required this.chosen,
     required this.onChosen,
     this.unchosen = "The system's choice",
-    this.help,
   });
 
   final String label;
@@ -407,7 +424,6 @@ class _DeviceMenu extends StatelessWidget {
 
   /// What choosing none is called.
   final String unchosen;
-  final String? help;
 
   @override
   Widget build(BuildContext context) {
@@ -417,7 +433,6 @@ class _DeviceMenu extends StatelessWidget {
       // The menu does not notice a new name for the same choice.
       key: ValueKey(isHere),
       label: Text(label),
-      helperText: help,
       // Null is a choice of its own here, so an unplugged device shows as such.
       initialSelection: chosen,
       width: 360,

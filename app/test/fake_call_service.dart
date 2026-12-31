@@ -12,6 +12,7 @@ import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/viewer_voice.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/call/stream_speaker.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
 
@@ -531,6 +532,22 @@ class FakeCallService implements CallService {
 
   @override
   Future<void> useSpeaker(AudioDevice device) async => speaker = device;
+
+  @override
+  bool canSplitSpeakers = true;
+
+  AudioDevice? streamSpeaker;
+  StreamSpeakerState streamSpeakerState = (
+    status: StreamSpeakerStatus.playing,
+    late: const Duration(milliseconds: 60),
+  );
+
+  @override
+  Future<void> useStreamSpeaker(AudioDevice? device) async =>
+      streamSpeaker = device;
+
+  @override
+  Future<StreamSpeakerState> lookAtStreamSpeaker() async => streamSpeakerState;
 
   @override
   Future<List<ShareSource>> shareSources() async => [

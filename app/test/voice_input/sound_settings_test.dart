@@ -44,6 +44,7 @@ void main() {
                 onChanged: (changed) => setState(() => settings = changed),
                 microphones: () async => microphones,
                 speakers: () async => speakers,
+                canSplitSpeakers: !usesButton,
                 test: test,
                 callLevel: callLevel,
                 usesButton: usesButton,
@@ -166,15 +167,23 @@ void main() {
       expect(settings.soundsSpeakerId, isNull);
     });
 
-    testWidgets("Null9's own sounds can have another speaker", (tester) async {
+    testWidgets('each kind of sound can have its own speaker', (tester) async {
+      tester.view.physicalSize = const Size(2400, 4800);
+      addTearDown(tester.view.reset);
       await show(tester);
       speakers = const [headphones];
       await look(tester);
-      await tester.tap(menu("Null9's own sounds"));
-      await tester.pumpAndSettle();
-      expect(find.text('The same as the call'), findsWidgets);
-      await tester.tap(find.text('Headphones').last);
-      await tester.pumpAndSettle();
+      for (final label in [
+        'Streams and the soundboard',
+        "Null9's own sounds",
+      ]) {
+        await tester.tap(menu(label));
+        await tester.pumpAndSettle();
+        expect(find.text('The same as the call'), findsWidgets);
+        await tester.tap(find.text('Headphones').last);
+        await tester.pumpAndSettle();
+      }
+      expect(settings.streamsSpeakerId, 'phones');
       expect(settings.soundsSpeakerId, 'phones');
       expect(settings.speakerId, isNull);
     });

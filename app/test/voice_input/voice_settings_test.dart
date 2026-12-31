@@ -13,6 +13,7 @@ void main() {
       microphoneId: 'mic',
       speakerId: 'speaker',
       soundsSpeakerId: 'other speaker',
+      streamsSpeakerId: 'third speaker',
       mode: VoiceMode.pushToTalk,
       threshold: 0.3,
       talkKey: HoldButton.back,

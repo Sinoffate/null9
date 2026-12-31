@@ -10,6 +10,7 @@ import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
+import 'stream_speaker.dart';
 import 'streaming.dart';
 import 'viewer_voice.dart';
 import 'voice_sound.dart';
@@ -140,6 +141,14 @@ abstract interface class CallService {
   Future<List<AudioDevice>> speakers();
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);
+
+  /// Whether streams and the soundboard can have another speaker than the voices.
+  bool get canSplitSpeakers;
+
+  /// Plays streams and the soundboard there from now on, or where the voices play if
+  /// [device] is null.
+  Future<void> useStreamSpeaker(AudioDevice? device);
+  Future<StreamSpeakerState> lookAtStreamSpeaker();
 
   ShareSupport get shareSupport;
 

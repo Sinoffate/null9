@@ -8,6 +8,7 @@ import '../call/call_service.dart';
 import '../call/message_recorder.dart';
 import '../call/microphone_test.dart';
 import 'game_voice.dart';
+import 'streams_speaker_watch.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
 
@@ -39,6 +40,11 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.addListener(_onUse);
     calls.state.addListener(_onReadyForGame);
     unawaited(calls.setNoiseSuppression(_settings.noise));
+    _streams = StreamsSpeakerWatch(
+      calls: calls,
+      settings: () => _settings,
+      tell: _tell,
+    );
   }
 
   final CallService calls;
@@ -118,6 +124,12 @@ class VoiceInput extends ChangeNotifier {
     beforeOther: _closeForOther,
   );
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
+  late final StreamsSpeakerWatch _streams;
+
+  /// Where the person hears streams and their own soundboard now.
+  String? get speakerForStreams => _streams.isAway
+      ? _settings.speakerId
+      : _settings.streamsSpeakerId ?? _settings.speakerId;
 
   /// Joins with the microphone closed, whatever the mode.
   ///
@@ -222,6 +234,10 @@ class VoiceInput extends ChangeNotifier {
     }
     if (settings.noise != old.noise) {
       await calls.setNoiseSuppression(settings.noise);
+    }
+    if (settings.streamsSpeakerId != old.streamsSpeakerId ||
+        settings.speakerId != old.speakerId) {
+      _streams.onChanged();
     }
     if (_use != _Use.none) await _checkDevices();
   }
@@ -466,6 +482,7 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.removeListener(_onUse);
     calls.state.removeListener(_onReadyForGame);
     _devices?.cancel();
+    _streams.dispose();
     unawaited(_lost?.cancel());
     unawaited(_gate.stop());
     super.dispose();

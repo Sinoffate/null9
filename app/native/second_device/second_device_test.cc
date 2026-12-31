@@ -12,6 +12,7 @@
 #include "second_device.h"
 #include "second_player.h"
 #include "sound_sum.h"
+#include "track_sound.h"
 
 namespace {
 
@@ -20,6 +21,7 @@ using second_device::SecondDevice;
 using second_device::SecondPlayer;
 using second_device::SoundSum;
 using second_device::Status;
+using second_device::TrackSound;
 
 void Check(bool is_right, const std::string& what) {
   printf("%s: %s\n", is_right ? "ok" : "WRONG", what.c_str());
@@ -153,6 +155,34 @@ void TestSum() {
   Check(pieces.size() == 3 && pieces[2] == all(32767), "too loud is cut off, not turned over");
 }
 
+void TestTrack() {
+  const std::vector<int16_t> one(kPiece, 1000);
+  int16_t out[kPiece * 2];
+  TrackSound track(0.5f);
+  Check(track.Take(one.data(), 16, 48000, 1, kPiece, out) && out[0] == 500 &&
+            out[1] == 500 && out[959] == 500,
+        "one channel plays on both sides, as loud as chosen");
+  std::vector<int16_t> two;
+  for (size_t i = 0; i < kPiece; ++i)
+    two.insert(two.end(), {1000, -200});
+  track.Take(two.data(), 16, 48000, 2, kPiece, out);
+  Check(out[958] == 500 && out[959] == -100, "keeps left and right apart");
+  track.SetVolume(0);
+  track.Take(two.data(), 16, 48000, 2, kPiece, out);
+  Check(out[0] > 490 && out[480] > 200 && out[480] < 300 && std::abs(out[958]) < 5,
+        "a new volume comes in steps too small to click");
+  track.SetVolume(2);
+  track.Take(two.data(), 16, 48000, 2, kPiece, out);
+  const std::vector<int16_t> loud(kPiece * 2, 30000);
+  track.Take(loud.data(), 16, 48000, 2, kPiece, out);
+  Check(out[0] == 32767, "too loud is cut off for one track too");
+  track.SwitchOn(false);
+  Check(!track.Take(one.data(), 16, 48000, 1, kPiece, out),
+        "nothing of a track that is off");
+  track.SwitchOn(true);
+  Check(!track.Take(one.data(), 16, 16000, 1, 160, out), "refuses any other form");
+}
+
 double Now() {
   return std::chrono::duration<double>(
              std::chrono::steady_clock::now().time_since_epoch())
@@ -201,6 +231,7 @@ bool TestDevice(const std::string& name) {
 // The first argument names a speaker as the app's list does.
 int main(int count, char** arguments) {
   TestSum();
+  TestTrack();
   TestClocks();
   TestPause();
   TestStall();

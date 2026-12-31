@@ -16,6 +16,7 @@ track is set to 0. Two things then need care:
 | File | What is in it |
 | --- | --- |
 | `second_device.h` | What the app calls |
+| `track_sound.h` | One track, with its own volume |
 | `sound_sum.h` | Adds up the tracks |
 | `second_player.h` | Follows the second device's clock |
 | `windows.cc`, `linux.cc` | The speaker itself |

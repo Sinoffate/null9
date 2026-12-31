@@ -7,6 +7,7 @@ import 'call_encryption.dart';
 import 'incoming_tracks.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
+import 'stream_speaker.dart';
 import 'watch_agreement.dart';
 
 /// Receives shares.
@@ -57,6 +58,9 @@ class ReceivedShares implements ShareReceiver {
       if (wanted.contains(key) && received.group == key.$1.group) continue;
       _open.remove(key);
       _encryption.stopReceiving(received.name);
+      if (received.played?.$1 case final id?) {
+        StreamSpeaker.shared.forget(id).ignore();
+      }
     }
     for (final (watch, track) in wanted) {
       _ask(watch, track);
@@ -174,10 +178,14 @@ class ReceivedShares implements ShareReceiver {
       final played = (media.id, watch.volume);
       if (played == received.played) continue;
       received.played = played;
-      rtc.Helper.setVolume(watch.volume, media).onError((_, _) {
-        // It is too new, or gone. The next look tries again.
-        if (received.played == played) received.played = null;
-      });
+      // The sharer's voice stays with the other voices.
+      (track == WatchTrack.sound
+              ? StreamSpeaker.shared.play(media, watch.volume)
+              : rtc.Helper.setVolume(watch.volume, media))
+          .onError((_, _) {
+            // It is too new, or gone. The next look tries again.
+            if (received.played == played) received.played = null;
+          });
     }
   }
 

@@ -49,6 +49,7 @@ import 'share_support.dart';
 import 'sound_sender.dart';
 import 'stream_sender.dart';
 import 'stream_details.dart';
+import 'stream_speaker.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
 import 'viewer_voice_sender.dart';
@@ -2078,6 +2079,17 @@ class LiveKitCallService implements CallService {
   Future<void> useSpeaker(AudioDevice device) =>
       _useDevice(() => rtc.Helper.selectAudioOutput(device.id));
 
+  @override
+  bool get canSplitSpeakers => Platform.isLinux || Platform.isWindows;
+
+  @override
+  Future<void> useStreamSpeaker(AudioDevice? device) =>
+      StreamSpeaker.shared.use(device);
+
+  @override
+  Future<StreamSpeakerState> lookAtStreamSpeaker() =>
+      StreamSpeaker.shared.look();
+
   Future<void> _useDevice(Future<void> Function() select) async {
     try {
       // Just after a switch, the library sometimes can't find a device it lists.
@@ -2168,12 +2180,18 @@ class LiveKitCallService implements CallService {
         if (track == null || id == null) continue;
         tracks.add(id);
         final volume = _volumeOf(person, publication, others: _priority.now);
-        if (volume == (_played[id] ?? 1)) continue;
+        final isSoundboard = _isSoundboard(publication);
+        // A new voice is as loud as it is. A new soundboard can have another speaker.
+        if (volume == (_played[id] ?? (isSoundboard ? null : 1))) continue;
         _played[id] = volume;
-        changes.add(_play(track, id, volume));
+        changes.add(_play(track, id, volume, isSoundboard: isSoundboard));
       }
     }
-    _played.removeWhere((id, _) => !tracks.contains(id));
+    for (final id in _played.keys.toList()) {
+      if (tracks.contains(id)) continue;
+      _played.remove(id);
+      StreamSpeaker.shared.forget(id).ignore();
+    }
     _record();
     await changes.wait;
   }
@@ -2181,10 +2199,13 @@ class LiveKitCallService implements CallService {
   Future<void> _play(
     rtc.MediaStreamTrack track,
     String id,
-    double volume,
-  ) async {
+    double volume, {
+    required bool isSoundboard,
+  }) async {
     try {
-      await rtc.Helper.setVolume(volume, track);
+      await (isSoundboard
+          ? StreamSpeaker.shared.play(track, volume)
+          : rtc.Helper.setVolume(volume, track));
     } catch (_) {
       // The track is gone, or it is too new. The next look tries again.
       if (_played[id] == volume) _played.remove(id);
