@@ -150,7 +150,7 @@ const OTHERS: &str = "
     conversations: id kind last_number last_message
     direct_devices: session_id state device_key
     direct_entries: conversation_id number kind group_id epoch session_id nonce sent_at quiet data
-        file_ids
+        file_ids sha256 size message_before
     direct_groups: conversation_id group_id epoch has_proposals state
     direct_handouts: id session_id conversation_id packages made_at
     direct_key_packages: reference session_id package is_last_resort expires_at
@@ -160,6 +160,7 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
+    file_waits: file_id session_id
     friend_requests: created_at declined withdrawn
     friends: since
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
@@ -217,7 +218,7 @@ const OTHERS: &str = "
     tournaments: id channel_id kind players_report created_at
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
-        accepts_pokes event_reminders who_may_write name_effect frame
+        accepts_pokes event_reminders who_may_write connect_directly name_effect frame
 ";
 
 fn others() -> Vec<String> {
