@@ -325,6 +325,9 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   who takes over the server can't choose a version or an address, or give a command.
 - The helper installs only a version that is newer and that our keys signed. It checks that
   before it opens the download. An update can't change the helper or its keys.
+- It first tries the version on a copy of the database, with no network and none of the server's keys. The copy
+  stays on the machine and is deleted afterwards. What goes wrong there is logged without the messages of
+  the database, which could hold something that people wrote.
 - The button asks for the password again, and for the second step of people with two-factor
   sign-in. So a stolen session is not enough to end everyone's calls.
 - After the press, the server's machine contacts GitHub, which sees its internet address.

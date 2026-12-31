@@ -15,5 +15,5 @@ RUN cd /tmp \
 # Only test_updates.py changes this.
 ARG KEYS=app/release-keys
 COPY ${KEYS}/*.pub /keys/
-COPY deploy/updater/update.sh /update.sh
+COPY deploy/updater/update.sh deploy/try-update.sh /
 ENTRYPOINT ["/bin/sh", "/update.sh"]
