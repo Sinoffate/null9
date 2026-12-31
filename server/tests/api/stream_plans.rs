@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::{
     common::{Client, Live, Reply, text},
+    free_times::ask,
     planned::{
         Scene, comes, connect, events, hears_of_no_notice, in_minutes, make, move_start,
         next_notice, plan,
@@ -160,6 +161,16 @@ async fn nobody_plans_a_stream_that_they_could_not_start(db: PgPool) {
     }
     set_in_voice(&s, &s.bob, json!({ "deny": [], "knows_parts": true })).await;
     s.ann.put(&path, plan(&s.voice, "Speedrun", 2)).await.ok(200);
+}
+
+/// That puts people down as coming, which only those who make events may do.
+#[sqlx::test]
+async fn a_stream_is_not_planned_from_a_message(db: PgPool) {
+    let s = Scene::start(db).await;
+    let asked = ask(&s.ann, &s.text).await;
+    let mut body = stream_plan(&s.voice, "Speedrun", 1);
+    body["from_message"] = json!(asked);
+    make(&s.bob, &s.id, body).await.ok(400);
 }
 
 #[sqlx::test]
