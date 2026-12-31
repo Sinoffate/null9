@@ -1540,6 +1540,25 @@ class Session extends ChangeNotifier {
     _messageChanges.add(changed);
   }
 
+  /// Whether the person sees polls as polls. Apps show a text about them otherwise.
+  bool get showsPolls => triesNext;
+
+  /// Whether the person can make polls on this server.
+  bool get hasPolls => showsPolls && (server?.hasPolls ?? false);
+
+  /// Chooses these answers in the poll of a message, and nothing else. Throws an
+  /// [ApiException].
+  Future<void> vote(String messageId, Set<int> answers) async {
+    final changed = await api.vote(messageId, answers);
+    if (!_isDisposed) _onMessage(changed);
+  }
+
+  /// Ends the poll of a message before its time. Throws an [ApiException].
+  Future<void> endPoll(String messageId) async {
+    final changed = await api.endPoll(messageId);
+    if (!_isDisposed) _onMessage(changed);
+  }
+
   /// Gets the message that started a thread again. Its author may be gone.
   Future<void> _reloadRoot(Timeline open) async {
     try {

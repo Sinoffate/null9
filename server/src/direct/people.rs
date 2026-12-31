@@ -146,6 +146,12 @@ pub async fn waiting(db: &mut PgConnection, conversations: &[Uuid]) -> Result<Ve
     Ok(waiting)
 }
 
+/// Whether the devices of the two may connect directly.
+pub async fn is_direct(db: &mut PgConnection, conversation: Uuid) -> Result<bool> {
+    let query = concat!("SELECT ", is_direct!(), " FROM conversations c WHERE c.id = $1");
+    Ok(sqlx::query_scalar(query).bind(conversation).fetch_one(db).await?)
+}
+
 /// True when nobody can write in a pair: one of the two has left or blocked the other, or they
 /// have no server in common any more.
 pub async fn is_closed(db: &mut PgConnection, conversation: Uuid) -> Result<bool> {

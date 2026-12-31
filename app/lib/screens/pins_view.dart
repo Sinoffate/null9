@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../files/file_names.dart';
 import '../message_body/message_body.dart';
 import '../permissions/ranks.dart';
+import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -337,7 +338,9 @@ class _PinCard extends StatelessWidget {
                         const SizedBox(height: 40),
                     ],
                   ),
-                  if (message.body.isNotEmpty)
+                  if (message.poll != null && session.showsPolls)
+                    PollName(session: session, message: message)
+                  else if (message.body.isNotEmpty)
                     FirstLines(
                       child: MessageBody(
                         text: message.body,

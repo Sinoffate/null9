@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
+import '../polls/poll_draft.dart';
 import '../voice_messages/voice_draft.dart';
 
 /// A message on its way to the server.
@@ -63,6 +64,9 @@ class Timeline extends ChangeNotifier {
   /// What someone started to write here, and the files they added.
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
+
+  /// The poll that someone started to make here.
+  PollDraft draftPoll = PollDraft();
 
   /// The voice message that someone records here, until it is sent or thrown away.
   final voiceDraft = ValueNotifier<VoiceDraft?>(null);
@@ -270,6 +274,23 @@ class Timeline extends ChangeNotifier {
     _pending.add(PendingMessage(body, files: files));
     notifyListeners();
     return sendWaiting();
+  }
+
+  /// Sends [draftPoll] with this [question] and starts a new one. Throws an [ApiException]
+  /// if that fails, and then keeps the draft.
+  Future<void> sendPoll(String question) async {
+    final draft = draftPoll;
+    final sent = await _api.send(
+      channelId,
+      body: question,
+      nonce: draft.nonce,
+      threadRootId: root?.id,
+      poll: draft.poll,
+    );
+    if (draftPoll == draft) draftPoll = PollDraft();
+    if (_isDisposed) return;
+    apply(sent);
+    if (root != null) noteReply(sent);
   }
 
   Future<void> retry(PendingMessage message) {
