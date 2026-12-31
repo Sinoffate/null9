@@ -124,6 +124,8 @@ to favorites".
 | Mute a channel | "Notifications" |
 | Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts, forms, "Save a copy" | Channel settings |
 | "Fill in the form", in a channel that has one | Above the message box, in the one line that slow mode and who is typing share |
+| Hide or report the background | Only the menu of the channel in the list |
+| News of games | The page "Game news" of the server. "News from a feed" has a line that leads there |
 | "AI allowed here", a press on it explains it | Beside the name of the channel. On Android, below it |
 | What is going on in a call | Below the title of the call's page |
 | Knock | On the page of a channel that the person can't join |
