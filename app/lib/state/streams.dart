@@ -137,6 +137,9 @@ class Streams extends ChangeNotifier {
   /// that nobody is told by habit.
   bool tellsFollowersOfShare = false;
 
+  /// Whether the next share in a call can be the stream that the person planned there.
+  bool isSharePlanned = true;
+
   bool isOnThisDevice(Message stream) =>
       _streaming.state.value.streamId == stream.id || _sharedId == stream.id;
 
@@ -145,6 +148,8 @@ class Streams extends ChangeNotifier {
   Future<CallStream?> beginInCall(String serverId, String channelId) async {
     final tellFollowers = tellsFollowersOfShare;
     tellsFollowersOfShare = false;
+    final isPlanned = isSharePlanned;
+    isSharePlanned = true;
     final Message made;
     try {
       final started = await _api.startStream(
@@ -152,6 +157,7 @@ class Streams extends ChangeNotifier {
         title: '',
         nonce: PendingMessage.newNonce(),
         tellFollowers: tellFollowers,
+        isPlanned: isPlanned,
       );
       made = started.message;
     } on ApiException {
@@ -188,6 +194,7 @@ class Streams extends ChangeNotifier {
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
     bool tellFollowers = false,
+    bool isPlanned = true,
   }) async {
     final server = _StreamServer(
       this,
@@ -195,6 +202,7 @@ class Streams extends ChangeNotifier {
       channelId,
       title,
       tellFollowers: tellFollowers,
+      isPlanned: isPlanned,
     );
     await _streaming.start(
       source,
@@ -259,12 +267,14 @@ class _StreamServer implements StreamServer {
     this.channelId,
     this._title, {
     required this._tellFollowers,
+    required this._isPlanned,
   });
 
   final Streams _streams;
   final String _serverId;
   final String _title;
   final bool _tellFollowers;
+  final bool _isPlanned;
   final _nonce = PendingMessage.newNonce();
   Message? stream;
 
@@ -280,6 +290,7 @@ class _StreamServer implements StreamServer {
         title: _title,
         nonce: _nonce,
         tellFollowers: _tellFollowers,
+        isPlanned: _isPlanned,
       );
     } on ApiException catch (error) {
       throw CallException(error.message);

@@ -14,26 +14,38 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
+import 'stream_plans.dart';
 
-/// Plans an event on the server on screen, or changes [before].
+/// Plans an event or a stream on the server on screen, or changes [before].
 Future<void> showPlanWindow(
   BuildContext context,
   Session session, {
   PlannedEvent? before,
+  bool isStream = false,
 }) => showCallWindow(
   context,
-  PlanWindow(session: session, before: before),
+  PlanWindow(
+    session: session,
+    before: before,
+    isStream: before?.isStream ?? isStream,
+  ),
   // That would lose what was typed.
   closesBeside: false,
 );
 
 class PlanWindow extends StatefulWidget {
-  const PlanWindow({super.key, required this.session, this.before});
+  const PlanWindow({
+    super.key,
+    required this.session,
+    this.before,
+    this.isStream = false,
+  });
 
   final Session session;
 
   /// Null for a new event.
   final PlannedEvent? before;
+  final bool isStream;
 
   @override
   State<PlanWindow> createState() => _PlanWindowState();
@@ -61,6 +73,20 @@ class _PlanWindowState extends State<PlanWindow> {
   String? _problem;
 
   Session get _session => widget.session;
+  bool get _isStream => widget.isStream;
+
+  /// For a stream, those where this person may stream. The server decides for someone who
+  /// changes that of another person.
+  List<Channel> get _channels =>
+      _isStream &&
+          (widget.before == null ||
+              widget.before!.madeBy == _session.account.id)
+      ? channelsForStreamPlans(_session)
+      : _session.channelsForEvents;
+
+  /// Another one more would be too many.
+  bool get _isFull =>
+      _isStream && widget.before == null && hasMostStreamPlans(_session);
   DateTime get _now => _session.events.now();
 
   /// The next evening.
@@ -72,7 +98,7 @@ class _PlanWindowState extends State<PlanWindow> {
 
   /// The channel of the call that the person is in, or the first one.
   String? _firstChannel() {
-    final channels = _session.channelsForEvents;
+    final channels = _channels;
     return (channels
                 .where((one) => one.id == _session.callChannel?.id)
                 .firstOrNull ??
@@ -192,6 +218,7 @@ class _PlanWindowState extends State<PlanWindow> {
       startsAt: _start,
       endsAt: _end,
       channelId: _channelId!,
+      isStream: _isStream,
     );
     final content = plan.toJson().toString();
     if (_sent != null && _sent != content) _nonce = randomId();
@@ -221,8 +248,14 @@ class _PlanWindowState extends State<PlanWindow> {
     final place = channels.where((one) => one.id == _channelId).firstOrNull;
     final end = _end;
     return [
+      if (_isFull)
+        const Note(
+          icon: Icons.info_outline,
+          title: 'You have planned $mostStreamPlans streams.',
+          text: 'That is the most at once. Call one off to plan another.',
+        ),
       _TextPart(
-        label: 'What',
+        label: _isStream ? 'What do you want to stream?' : 'What',
         controller: _title,
         longest: _longestTitle,
         autofocus: widget.before == null,
@@ -243,7 +276,9 @@ class _PlanWindowState extends State<PlanWindow> {
         ),
       ),
       if (_startProblem case final problem?) Problem(problem),
-      if (end == null)
+      if (_isStream)
+        ...[]
+      else if (end == null)
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
@@ -282,7 +317,9 @@ class _PlanWindowState extends State<PlanWindow> {
         key: ValueKey(place?.id),
         initialValue: place?.id,
         isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Voice channel'),
+        decoration: InputDecoration(
+          labelText: _isStream ? 'Channel' : 'Voice channel',
+        ),
         items: [
           for (final one in channels)
             DropdownMenuItem(
@@ -292,15 +329,21 @@ class _PlanWindowState extends State<PlanWindow> {
         ],
         onChanged: (id) => setState(() => _channelId = id),
       ),
-      _TextPart(
-        label: 'More about it',
-        controller: _words,
-        longest: _longestWords,
-        lines: 3,
-      ),
+      if (!_isStream)
+        _TextPart(
+          label: 'More about it',
+          controller: _words,
+          longest: _longestWords,
+          lines: 3,
+        ),
       Muted(
         'This is your time. Others see it in theirs.'
-        '${place == null ? '' : ' Only people who can see ${place.name} '
+        '${place == null
+            ? ''
+            : _isStream
+            ? ' Everyone who can see ${place.name} sees the plan, and whoever '
+                  'runs this server can read it.'
+            : ' Only people who can see ${place.name} '
                   'see the event.'}',
         size: 15,
       ),
@@ -310,20 +353,24 @@ class _PlanWindowState extends State<PlanWindow> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_session, _title]),
+    listenable: Listenable.merge([_session, _session.events, _title]),
     builder: (context, _) {
-      final channels = _session.channelsForEvents;
+      final channels = _channels;
       final maySave =
           !_isBusy &&
+          !_isFull &&
           _title.text.trim().isNotEmpty &&
           _startProblem == null &&
           _endProblem == null &&
           // The server on screen can change behind the window.
           _session.serverId == _serverId &&
           channels.any((one) => one.id == _channelId);
-      final title = widget.before == null
-          ? 'Plan an event'
-          : 'Change the event';
+      final title = switch ((widget.before, _isStream)) {
+        (null, false) => 'Plan an event',
+        (null, true) => 'Plan a stream',
+        (_, false) => 'Change the event',
+        (_, true) => 'Change the stream',
+      };
       final fields = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

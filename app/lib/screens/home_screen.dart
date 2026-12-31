@@ -21,6 +21,7 @@ import '../events/event_page.dart';
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
+import '../events/stream_plans.dart';
 import '../friends/friends_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
@@ -339,7 +340,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Shows the event that a notification was about.
   void _openNews(EventNotice notice) {
-    if (_goToServer(notice.serverId)) _showEvents(notice.eventId);
+    if (!_goToServer(notice.serverId)) return;
+    if (notice.streamId case final id?) {
+      unawaited(_openStarted(id));
+    } else if (notice.isOfStreaming) {
+      _showStreams();
+    } else {
+      _showEvents(notice.eventId);
+    }
+  }
+
+  /// Shows a stream that has started, or the others if it is gone.
+  Future<void> _openStarted(String id) async {
+    Message? stream;
+    try {
+      stream = await _session.streamWith(id);
+    } on ApiException {
+      // As above.
+    }
+    if (!mounted) return;
+    stream == null ? _showStreams() : _openStream(stream);
   }
 
   /// Shows a server, and nothing in front of it. False if the person is no longer on it.
@@ -426,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The one before is the last again when a newer one closes.
     if (news == null || before.contains(news)) return;
     final LiveNews(:stream, :isNamed) = news;
-    _say(isNamed ? '${liveTitle(stream)}. ${liveText(stream)}' : someoneIsLive);
+    _say(isNamed ? '${news.title}. ${liveText(stream)}' : news.title);
   }
 
   List<LiveNews> _liveCards = const [];
@@ -986,8 +1006,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         )
       : const SizedBox.shrink();
 
-  Future<void> _startStream() async {
-    final stream = await startStream(context, _session, widget.settings);
+  Future<void> _startStream([PlannedEvent? plan]) async {
+    final stream = await startStream(
+      context,
+      _session,
+      widget.settings,
+      plan: plan,
+    );
     if (stream != null && mounted) _openStream(stream);
   }
 
@@ -1592,6 +1617,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _openStream(stream);
           },
           onWindow: _openStreamWindow,
+          onStart: canShare(_session.calls) ? _startStream : null,
         ),
       ),
       _Pane.requests when _canRequest => (
@@ -1670,7 +1696,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           detail: detail!,
           onBack: isPhone || eventId != null ? _back : null,
           actions: [
-            if (_pane == _Pane.streams && _hasWideHeader) _startButton(),
+            if (_pane == _Pane.streams && _hasWideHeader) ...[
+              PlanStreamButton(_session),
+              const SizedBox(width: 10),
+              _startButton(),
+            ],
             if (event != null)
               EventMenu(_session, event)
             else if (_pane == _Pane.events &&

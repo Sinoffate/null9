@@ -258,11 +258,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// Says that this device streams in a voice channel. The [title] may be empty. An older
   /// server tells no followers.
+  /// Without [isPlanned], it is none of the streams that this person planned.
   Future<StartedStream> startStream(
     String channelId, {
     required String title,
     required String nonce,
     bool tellFollowers = false,
+    bool isPlanned = true,
   });
 
   /// Only for the person who streams.

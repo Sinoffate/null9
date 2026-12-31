@@ -998,9 +998,11 @@ class FakeNull9Api implements Null9Api {
     required String title,
     required String nonce,
     bool tellFollowers = false,
+    bool isPlanned = true,
   }) async {
     _check(
-      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}',
+      'stream $title in $channelId${tellFollowers ? ', telling followers' : ''}'
+      '${isPlanned ? '' : ', not the planned one'}',
     );
     final message = Message(
       id: 'stream-$nonce',
@@ -1523,6 +1525,7 @@ class FakeNull9Api implements Null9Api {
       endsAt: old.endsAt,
       madeBy: old.madeBy,
       mayChange: old.mayChange,
+      isStream: old.isStream,
       people: people ?? old.people,
       reminder: reminder,
     ),
@@ -1538,6 +1541,9 @@ class FakeNull9Api implements Null9Api {
       endsAt: plan.endsAt,
       madeBy: account.id,
       mayChange: true,
+      isStream: plan.isStream,
+      people:
+          planned.where((one) => one.id == id).firstOrNull?.people ?? const [],
     ),
   );
 
@@ -1555,7 +1561,10 @@ class FakeNull9Api implements Null9Api {
     EventPlan plan, {
     required String nonce,
   }) async {
-    _check('plan $serverId ${plan.title} in ${plan.channelId}');
+    _check(
+      'plan $serverId ${plan.title} in ${plan.channelId}'
+      '${plan.isStream ? ' as a stream' : ''}',
+    );
     return _planned(nonce, plan);
   }
 
@@ -1579,6 +1588,7 @@ class FakeNull9Api implements Null9Api {
         reminder: old.reminder,
         isCalledOff: true,
         calledOffBy: account.id,
+        isStream: old.isStream,
       ),
     );
   }

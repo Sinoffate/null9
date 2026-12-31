@@ -25,6 +25,13 @@ class PlannedEvents extends ChangeNotifier {
   /// Null before they have loaded.
   List<PlannedEvent>? of(String? serverId) => _lists[serverId];
 
+  /// Those in a channel, on whichever server it is.
+  Iterable<PlannedEvent> inChannel(String? channelId) => [
+    for (final MapEntry(key: serverId, value: events) in _lists.entries)
+      if (areShownOn(serverId))
+        ...events.where((event) => event.channelId == channelId),
+  ];
+
   /// Why they could not be loaded the last time, or null.
   String? problemOf(String? serverId) => _problems[serverId];
 

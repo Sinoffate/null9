@@ -73,6 +73,8 @@ class AppNotifications {
         session: () => _session,
         open: _openedEvents.add,
         isHeldBack: () => _app.streamerMode.holdsBack,
+        isLiveHeldBack: () => _app.streamerMode.holdsLive,
+        namesNobody: () => _app.streamerMode.isOn,
       );
       _matches = MatchNotices(
         notifier: _notifier!,
@@ -256,14 +258,18 @@ class AppNotifications {
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
       session.liveStarts.listen(_onLive),
+      session.eventNotices.listen(_onEvent),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
-        session.eventNotices.listen(_onEvent),
         session.readyMatches.listen(_onMatch),
-        session.reads.listen((mark) => notifier.read(mark.id, mark.seq)),
+        session.reads.listen((mark) {
+          notifier.read(mark.id, mark.seq);
+          _events!.readChannel(mark.id);
+        }),
         session.deletions.listen((id) {
           _waiting.removeWhere((arrival) => arrival.message.id == id);
           notifier.deleted(id);
+          _events!.deleted(id);
         }),
         session.lostChannels.listen((id) {
           _waiting.removeWhere((arrival) => arrival.channel.id == id);
@@ -348,8 +354,8 @@ class AppNotifications {
 
   void _onStreamerMode() {
     final mode = _app.streamerMode;
+    if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
-      _events?.hold();
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
     } else {
@@ -481,9 +487,13 @@ class AppNotifications {
         _app.streamerMode.holdsLive) {
       return;
     }
+    _showCard(stream);
+  }
+
+  void _showCard(ArrivedMessage stream, {bool isAsked = false}) {
     final all = [
       ..._liveNews.value,
-      LiveNews(stream, isNamed: !_app.streamerMode.isOn),
+      LiveNews(stream, isNamed: !_app.streamerMode.isOn, isAsked: isAsked),
     ];
     _liveNews.value = all.sublist(max(0, all.length - _mostCards));
   }
@@ -508,10 +518,23 @@ class AppNotifications {
   }
 
   Future<void> _onEvent(EventNotice notice) async {
-    if (phone?.isOn == false) return;
     final session = _session;
     await _store.current;
-    if (session == _session) _events!.arrived(notice);
+    if (session != _session) return;
+    if (notice.streamId case final id?) {
+      final stream = await session!.liveStream(notice.serverId, id);
+      if (stream == null || session != _session) return;
+      if (_isInFront() && hasRoomForCards) {
+        // A level is about what the person did not ask for.
+        if (!(_events?.saw(notice) ?? true) ||
+            _store.settings.value.doNotDisturb ||
+            _app.streamerMode.holdsLive) {
+          return;
+        }
+        return _showCard(stream, isAsked: true);
+      }
+    }
+    if (phone?.isOn != false) _events?.arrived(notice);
   }
 
   /// Tells someone who is looking at another app. In Null9 it shows by itself.

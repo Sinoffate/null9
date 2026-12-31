@@ -185,6 +185,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasEvents = false,
+    this.hasStreamPlans = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
@@ -222,6 +223,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
+      hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
@@ -302,6 +304,9 @@ class ServerDetails extends ServerSummary {
   /// Whether people can plan events there.
   final bool hasEvents;
 
+  /// Whether people can plan streams there.
+  final bool hasStreamPlans;
+
   /// The most that the person's roles let them do. Null if this server is too old for that,
   /// and then its bans can't end either.
   final Map<String, int>? limits;
@@ -381,6 +386,7 @@ class ServerDetails extends ServerSummary {
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasEvents: hasEvents,
+    hasStreamPlans: hasStreamPlans,
     limits: limits,
   );
 }

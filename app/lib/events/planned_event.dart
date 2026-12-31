@@ -20,6 +20,7 @@ class PlannedEvent {
     this.people = const [],
     this.reminder,
     this.mayChange = false,
+    this.isStream = false,
   });
 
   PlannedEvent.fromJson(Json json)
@@ -35,10 +36,14 @@ class PlannedEvent {
       calledOffBy = json['called_off_by'] as String?,
       people = [for (final id in json['people'] as List) id as String],
       reminder = json['reminder'] as bool?,
-      mayChange = json['may_change'] as bool;
+      mayChange = json['may_change'] as bool,
+      isStream = json['is_stream'] as bool? ?? false;
 
   /// How long one without an end stays, as on the server.
   static const _usualLength = Duration(hours: 4);
+
+  /// How long before and after its time a stream is the planned one, as on the server.
+  static const _streamsWithin = Duration(hours: 1);
 
   final String id;
 
@@ -66,11 +71,26 @@ class PlannedEvent {
   /// Whether this person may change it and call it off.
   final bool mayChange;
 
-  bool get isComing => reminder != null;
-  DateTime get _end => endsAt ?? startsAt.add(_usualLength);
+  /// Whether it is a stream that [madeBy] plans. It is gone once that starts.
+  final bool isStream;
 
+  bool get isComing => reminder != null;
+  DateTime get _end =>
+      endsAt ?? startsAt.add(isStream ? _streamsWithin : _usualLength);
+
+  /// A planned stream never does: it is with the others that are live then.
   bool isRunning(DateTime now) =>
-      !isCalledOff && !now.isBefore(startsAt) && now.isBefore(_end);
+      !isStream &&
+      !isCalledOff &&
+      !now.isBefore(startsAt) &&
+      now.isBefore(_end);
+
+  /// Whether a stream that starts now would be this one.
+  bool mayStart(DateTime now) =>
+      isStream &&
+      !isCalledOff &&
+      !now.isBefore(startsAt.subtract(_streamsWithin)) &&
+      now.isBefore(_end);
 
   /// The server drops one that was called off after a day by itself.
   bool isOver(DateTime now) => !isCalledOff && !now.isBefore(_end);
@@ -94,10 +114,14 @@ class EventPlan {
     required this.channelId,
     this.words = '',
     this.endsAt,
+    this.isStream = false,
   });
 
   final String title;
   final String words;
+
+  /// It can't change later.
+  final bool isStream;
   final DateTime startsAt;
   final DateTime? endsAt;
   final String channelId;
@@ -108,13 +132,17 @@ class EventPlan {
     'starts_at': startsAt.toUtc().toIso8601String(),
     'ends_at': endsAt?.toUtc().toIso8601String(),
     'channel_id': channelId,
+    if (isStream) 'is_stream': true,
   };
 }
 
 enum EventNews {
   reminder('reminder'),
   moved('moved'),
-  calledOff('called_off');
+  calledOff('called_off'),
+
+  /// A planned stream is live.
+  started('started');
 
   const EventNews(this.name);
 
@@ -136,6 +164,8 @@ class EventNotice {
     required this.news,
     required this.startsAt,
     this.oldStartsAt,
+    this.streamerName,
+    this.streamId,
   });
 
   /// Null for a kind of news that this version of the app does not know.
@@ -155,6 +185,8 @@ class EventNotice {
       news: news,
       startsAt: _time(json['starts_at'])!,
       oldStartsAt: _time(json['old_starts_at']),
+      streamerName: json['streamer_name'] as String?,
+      streamId: json['stream_id'] as String?,
     );
   }
 
@@ -171,6 +203,17 @@ class EventNotice {
 
   /// The start that the person knows, if it moved.
   final DateTime? oldStartsAt;
+
+  /// Who streams. Null for an event that is no stream.
+  final String? streamerName;
+
+  /// The stream that [EventNews.started] is about.
+  final String? streamId;
+
+  /// Whether it says that someone streams now or soon.
+  bool get isOfStreaming =>
+      news == EventNews.started ||
+      news == EventNews.reminder && streamerName != null;
 }
 
 DateTime? _time(Object? json) =>

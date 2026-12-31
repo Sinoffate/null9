@@ -361,6 +361,7 @@ class Notifier {
     required String title,
     required String body,
     required String lockedTitle,
+    String? lockedBody,
     required List<NoticeAction> actions,
     required void Function(String action) onAction,
   }) {
@@ -373,6 +374,7 @@ class Notifier {
           title: title,
           body: body,
           lockedTitle: lockedTitle,
+          lockedBody: lockedBody,
           actions: actions,
         ),
       ),

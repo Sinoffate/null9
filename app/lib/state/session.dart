@@ -277,6 +277,9 @@ class Session extends ChangeNotifier {
   /// Whether the app shows events on the server on screen.
   bool get showsEvents => events.areShownOn(_serverId ?? '');
 
+  /// Whether people can plan streams on the server on screen, and the app shows that.
+  bool get showsStreamPlans => showsEvents && (server?.hasStreamPlans ?? false);
+
   /// Whether the page "Events" has anything on it.
   bool get hasEventsPage => showsEvents || showsTournaments;
 
@@ -1003,6 +1006,9 @@ class Session extends ChangeNotifier {
     return open.loadAround(message);
   }
 
+  /// The stream with this id, over or not.
+  Future<Message> streamWith(String id) => _findRoot(id);
+
   Future<Message> _findRoot(String id) async =>
       _knownMessage(id) ?? await api.message(id);
 
@@ -1322,14 +1328,21 @@ class Session extends ChangeNotifier {
 
   /// The server only tells whoever wants to hear of it and can see the channel.
   Future<void> _onStreamStarted(LiveStreamStarted news) async {
+    if (await liveStream(news.serverId, news.messageId) case final stream?) {
+      _liveStarts.add(stream);
+    }
+  }
+
+  /// A stream that the person could watch now. Null if it is over, or no news to them.
+  Future<ArrivedMessage?> liveStream(String serverId, String id) async {
     final Message stream;
     try {
-      stream = await _findRoot(news.messageId);
+      stream = await _findRoot(id);
     } on ApiException {
       // It may be over already.
-      return;
+      return null;
     }
-    final server = _details[news.serverId];
+    final server = _details[serverId];
     final channel = _channel(server, stream.channelId);
     final isWatched = calls.watching.state.value.watched.any(
       (one) => one.streamId == stream.id && one.phase != WatchPhase.ended,
@@ -1340,17 +1353,15 @@ class Session extends ChangeNotifier {
         stream.streamEndedAt != null ||
         isWatched ||
         (_whisperChoices?.blocked.contains(stream.authorId) ?? false)) {
-      return;
+      return null;
     }
-    _liveStarts.add(
-      ArrivedMessage(
-        serverId: news.serverId,
-        serverName: server!.name,
-        channel: channel,
-        message: stream,
-        isMention: false,
-        isFollowedThread: false,
-      ),
+    return ArrivedMessage(
+      serverId: serverId,
+      serverName: server!.name,
+      channel: channel,
+      message: stream,
+      isMention: false,
+      isFollowedThread: false,
     );
   }
 
@@ -2219,6 +2230,7 @@ class Session extends ChangeNotifier {
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
     bool tellFollowers = false,
+    bool isPlanned = true,
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
@@ -2237,6 +2249,7 @@ class Session extends ChangeNotifier {
       encoder: encoder,
       withSound: withSound,
       tellFollowers: tellFollowers,
+      isPlanned: isPlanned,
     );
   }
 

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../live_alerts/live_follows.dart' show liveIcon;
 import '../permissions/parts.dart';
 import '../profiles/person_picture.dart';
 import '../screens/menu_parts.dart';
@@ -86,6 +87,36 @@ class EventPlace extends StatelessWidget {
   }
 }
 
+/// Marks a planned stream among the other events.
+class StreamMark extends StatelessWidget {
+  const StreamMark({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.muted),
+        borderRadius: palette.corners,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Icon(liveIcon, size: 16, color: palette.muted),
+          Flexible(
+            child: Text(
+              'Stream',
+              style: TextStyle(fontSize: 14, color: palette.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Says that an event was called off, and by whom.
 class CalledOff extends StatelessWidget {
   const CalledOff(this.session, this.event, {super.key});
@@ -129,10 +160,17 @@ class EventPeople extends StatelessWidget {
   Widget build(BuildContext context) {
     final people = event.people;
     final style = TextStyle(fontSize: 15, color: context.palette.muted);
-    if (people.isEmpty) return Text(peopleText(0), style: style);
+    final isStream = event.isStream;
+    if (people.isEmpty) {
+      return Text(peopleText(0, isStream: isStream), style: style);
+    }
     final more = people.length - _most;
+    final rest = [
+      if (more > 0) 'and $more more',
+      if (isStream) people.length == 1 ? 'wants to watch' : 'want to watch',
+    ].join(' ');
     return Semantics(
-      label: peopleText(people.length),
+      label: peopleText(people.length, isStream: isStream),
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -143,11 +181,11 @@ class EventPeople extends StatelessWidget {
               message: session.nameOf(id),
               child: PersonPicture(id: id, name: session.nameOf(id), size: 24),
             ),
-          if (more > 0)
+          if (rest.isNotEmpty)
             Flexible(
               child: Padding(
                 padding: const EdgeInsets.only(left: 4),
-                child: Text('and $more more', style: style),
+                child: Text(rest, style: style),
               ),
             ),
         ],
@@ -163,12 +201,21 @@ Future<void> tryWithEvent(
   Session session,
   String serverId,
   Future<void> Function() action,
+) => tryBelow(ScaffoldMessenger.of(context), session, serverId, action);
+
+/// As [tryWithEvent], for what is no longer on screen by then.
+Future<void> tryBelow(
+  ScaffoldMessengerState messenger,
+  Session session,
+  String serverId,
+  Future<void> Function() action,
 ) async {
-  final messenger = ScaffoldMessenger.of(context);
   try {
     await action();
   } on ApiException catch (error) {
-    messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    if (messenger.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
     unawaited(session.events.load(serverId));
   }
 }
@@ -275,6 +322,11 @@ class EventMenu extends StatelessWidget {
       session,
       title: 'Call off $title?',
       text: switch (others) {
+        0 when event.isStream =>
+          'Nobody has asked to be reminded, so nobody is told.',
+        1 when event.isStream => 'The other person who wants to watch is told.',
+        _ when event.isStream =>
+          'The $others others who want to watch are told.',
         0 => 'Nobody else has said that they come, so nobody is told.',
         1 => 'The other person who comes is told.',
         _ => 'The $others others who come are told.',

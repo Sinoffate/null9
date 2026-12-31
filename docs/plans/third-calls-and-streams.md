@@ -2,7 +2,7 @@
 
 Seven features that the project owner picked from a list on 30 December 2026, after the ones in
 [better calls and streams](calls-and-streams.md) and [more for calls and streams](more-calls-and-streams.md).
-**The owner agreed to this plan on 31 December 2026. Nothing of it is built yet.** The sizes and the rules for all of
+**The owner agreed to this plan on 31 December 2026. The [stream calendar](#stream-calendar) is built, the rest is not yet.** The sizes and the rules for all of
 them are the same as there.
 
 | Joins the group | Feature | Size | Needs first |

@@ -53,6 +53,11 @@ without the switch "Try what comes after 0.5.0", which
   disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.
 - **You choose who hears of your stream.** "Tell people who follow me" is on when you start a stream, and off
   when you share your screen in a call. Null9 never says whether anyone follows you.
+- **Plan a stream.** Say on the Streams page what you will stream and when. It stands there for two weeks before,
+  in each person's own time, for people who can see the channel. You can plan five, and change them or
+  call them off.
+- **"Remind me"** under a planned stream tells you 15 minutes before it starts, and once more when it is live,
+  also if that is early. Others see that you want to watch.
 - **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
 - This needs an update of the server.
 

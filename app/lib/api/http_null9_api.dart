@@ -829,6 +829,7 @@ class HttpNull9Api implements Null9Api {
     required String title,
     required String nonce,
     bool tellFollowers = false,
+    bool isPlanned = true,
   }) => readAnswer(
     _ask(
       'POST',
@@ -837,6 +838,7 @@ class HttpNull9Api implements Null9Api {
         'title': title,
         'nonce': nonce,
         if (tellFollowers) 'tell_followers': true,
+        if (!isPlanned) 'is_planned': false,
       },
     ),
     StartedStream.fromJson,

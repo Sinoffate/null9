@@ -143,6 +143,8 @@ void main() {
       'nonce': 'n',
       'tell_followers': true,
     });
+    await api.startStream('c1', title: '', nonce: 'n', isPlanned: false);
+    expect(requests.last.$3, {'title': '', 'nonce': 'n', 'is_planned': false});
     expect(started.serverKey, [9]);
 
     answer = (request, _) => reply(request, 204);

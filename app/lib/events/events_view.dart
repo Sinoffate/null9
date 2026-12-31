@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../live_alerts/live_follows.dart' show liveIcon;
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -12,6 +13,7 @@ import 'event_clock.dart';
 import 'event_parts.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
+import 'stream_plans.dart';
 
 /// The events of the server on screen, the next one first.
 class EventsView extends StatelessWidget {
@@ -57,7 +59,7 @@ class EventsView extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: _widest),
-                    child: _EventCard(
+                    child: EventCard(
                       key: ValueKey(event.id),
                       session: session,
                       event: event,
@@ -143,21 +145,34 @@ class EventsView extends StatelessWidget {
   );
 }
 
-class _EventCard extends StatelessWidget {
-  const _EventCard({
+/// One event in a list.
+class EventCard extends StatelessWidget {
+  const EventCard({
     super.key,
     required this.session,
     required this.event,
     required this.now,
-    required this.onOpen,
-    required this.onJoin,
+    this.onOpen,
+    this.onJoin,
+    this.onStart,
+    this.isWithStreams = false,
   });
 
   final Session session;
   final PlannedEvent event;
   final DateTime now;
-  final VoidCallback onOpen;
-  final ValueChanged<Channel> onJoin;
+
+  /// Shows all about it. Null where the card has everything.
+  final VoidCallback? onOpen;
+
+  /// Null where nothing runs.
+  final ValueChanged<Channel>? onJoin;
+
+  /// Starts a planned stream. Null while that can't be done.
+  final VoidCallback? onStart;
+
+  /// Whether it stands among streams, where it needs no mark.
+  final bool isWithStreams;
 
   @override
   Widget build(BuildContext context) {
@@ -167,10 +182,22 @@ class _EventCard extends StatelessWidget {
     final buttons = event.isCalledOff
         ? const <Widget>[]
         : [
-            if (!isRunning) ComingButton(session, event),
+            if (onStart case final onStart?)
+              FilledButton.icon(
+                onPressed: onStart,
+                icon: const Icon(liveIcon, size: 20),
+                label: Text('Start it', semanticsLabel: 'Start ${event.title}'),
+              ),
+            if (event.isStream)
+              RemindButton(session, event)
+            else if (!isRunning)
+              ComingButton(session, event),
             EventMenu(session, event),
           ];
-    final join = isRunning ? JoinEvent(session, event, onJoin: onJoin) : null;
+    final join = switch (onJoin) {
+      final onJoin? when isRunning => JoinEvent(session, event, onJoin: onJoin),
+      _ => null,
+    };
     final about = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 5,
@@ -181,9 +208,14 @@ class _EventCard extends StatelessWidget {
         ),
         Wrap(
           spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (event.isStream && !isWithStreams) const StreamMark(),
             Text(
-              eventTimeText(context, event, now, hasDay: false),
+              isWithStreams
+                  ? streamTimeText(context, session, event, now)
+                  : eventTimeText(context, event, now, hasDay: false),
               style: muted,
             ),
             EventPlace(session, event, style: muted),
