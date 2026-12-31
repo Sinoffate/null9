@@ -88,3 +88,49 @@ jobs:
           path: tests/jam/homes/out
           if-no-files-found: error
           retention-days: 90
+
+  # Only for one try. Not to be merged.
+  meet:
+    needs: [linux, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runs-on: ubuntu-24.04, me: linux, other: windows, program: ./jam-homes }
+          - { runs-on: windows-2025, me: windows, other: linux, program: ./jam-homes.exe }
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download ${{ github.run_id }} -n jam-homes-${{ matrix.me }}
+          if [ -f jam-homes-linux.tar.gz ]; then tar -xzf jam-homes-linux.tar.gz jam-homes; fi
+          python tests/jam/homes/meet.py start ${{ matrix.program }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-${{ matrix.me }}-${{ github.run_attempt }}
+          path: mine.txt
+          retention-days: 1
+      - name: Meet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 60); do
+            gh run download ${{ github.run_id }} -n code-${{ matrix.other }}-${{ github.run_attempt }} -D other 2>/dev/null && break
+            sleep 3
+          done
+          mv other/mine.txt theirs.txt
+          for i in $(seq 100); do [ -f done.txt ] && break; sleep 3; done
+          cat log.txt | sed 's/jam1\.[A-Za-z0-9_-]*/(code)/g'
+          [ -f done.txt ]
