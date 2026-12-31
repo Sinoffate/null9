@@ -33,8 +33,9 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
+| 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
 
-[Private messages](#private-messages) and [guests](#guests) have a few codes of their own.
+[Private messages](#private-messages), [guests](#guests) and [taking over](#taking-over) have a few codes of their own.
 
 ## Who runs the server
 
@@ -42,7 +43,7 @@ wording:
 
 ```json
 { "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null,
-  "needs_setup": false }
+  "needs_setup": false, "spares": 1 }
 ```
 
 - `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
@@ -52,6 +53,8 @@ wording:
   server does not give. Nothing about anyone's age is sent or stored.
 - `needs_setup` is `true` while the server has a setup code and no accounts. Then the app
   offers to [make the first one](#accounts). Older servers leave it out.
+- `spares` says how many other machines hold a copy of everything that this server can read. The app shows
+  it, so that members know. Older servers leave it out.
 - A server from before this answers `404`.
 
 ## Accounts
@@ -145,6 +148,84 @@ restart, until it is over or gets worse. So an app shows each `id` once. If both
 `database` comes. Devices of accounts with `is_admin` hear of warnings at once, over `/live` and the
 [quiet connection](#the-quiet-connection-for-phones). If no `health` message follows `ready`, there are no
 warnings, so forget the ones from before.
+
+### Several machines
+
+A host can keep a copy on a [second machine](self-hosting.md#keep-a-copy-on-a-second-machine), which can take the
+place of the first. [A spare server](spare-server.md) has the rules for apps and machines, and why they are so. Without
+other machines, everything here but `spares` in [`about`](#who-runs-the-server) answers `404` with the code `no_spare`.
+
+| Request | Who | What it does |
+| --- | --- | --- |
+| `GET /machines` | Everyone signed in | `group`, `key` and `machines`, each with its `number` and `address`. The app keeps them, and goes to no other address |
+| `GET /machines/last-takeover` | Everyone signed in | `takeover`: `machine`, `at`, `planned` and `copied_until`, or `null`. What was written after `copied_until` may be missing. Accounts with `is_admin` also get `user_id` and `name` of who pressed the button, unless it was the command |
+| `GET /machines/has?change=…` | Everyone signed in | Where a [removal](#removals-and-copies) is by now |
+| `GET /takeover` | Anyone | How this machine stands, see below |
+| `POST /takeover/record` | Anyone | Shows this machine a `record`. If it is higher than the one it knows, it takes that, and shuts if it was in charge. It answers like `GET /takeover`, and `400` to a record that no machine of the group signed |
+| `POST /takeover/start` | Accounts with `is_admin`, on a spare | [Taking over](#taking-over) |
+| `POST /takeover/hand-over` | The other machines | A spare asks the main to stop. It signs the `nonce` of the main, so nobody else can |
+
+For accounts with `is_admin`, each machine in `GET /machines` also has `is_reached`, and a spare that waits has `copied_until`
+and `follows`.
+
+`GET /takeover` answers in every state of a machine:
+
+```json
+{ "group": "…", "machine": 2, "state": "waiting", "record": null,
+  "copied_until": "2026-12-30T21:13:52Z", "follows": true, "nonce": null }
+```
+
+| `state` | Meaning |
+| --- | --- |
+| `starting` | It asks the other machines whether one took over, for up to 30 seconds |
+| `in_charge` | It serves everyone |
+| `waiting` | A spare. `copied_until` is the last sign of life of the main in its copy, and `follows` says whether more comes in |
+| `opening` | It took over, and still has something to do before it serves |
+| `closed` | Another machine took over. Or one asked it to stop, and then it goes on after a minute if nobody took over |
+
+- In every state but `in_charge`, a machine answers only `/about` and `/takeover`. Everything else answers `503` with the code
+  `not_in_charge`, and live connections are closed.
+- **The record** is a JSON Web Token with `alg` `EdDSA` and `typ` `null9-takeover+jwt`. Its claims are `group`, `term`,
+  `machine` and `iat`. `key` is the Ed25519 public key in base64url. Take only a record with this signature, this
+  `typ`, your `group`, and a `machine` from your list. The higher `term` counts, and for the same term the lower `machine`. It never runs out.
+- `record` is `null` before the first takeover. Then machine 1 is in charge.
+- **An app that has a record under which it got its numbers, and then gets a higher one, loads everything again.**
+
+#### Taking over
+
+`POST /takeover/start` takes `username`, `password`, `main_is_off`, and a [second step](#two-factor-sign-in) if the account has one,
+the same way as `/sign-in`. A certificate signs it with its own purpose. The answer is `200` with the new `record`. The door
+opens a little later: ask `GET /takeover` until it says `in_charge`.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 401 | `unauthorized` | Wrong username or password |
+| 403 | `forbidden` | This account doesn't run the server |
+| 403 | `two_factor_needed` and the others | See [two-factor sign-in](#two-factor-sign-in) |
+| 409 | `copy_too_old` | The copy is more than an hour old. Only the command on the machine is left |
+| 409 | `main_not_reached` | The spare can't reach the main. Ask whether it is switched off or without a network, say what happens if not, and send all of it again with `main_is_off` and a new second step |
+| 409 | `copy_behind` | The main stopped, but the copy didn't catch up within 30 seconds. Nothing changed, and the main goes on within a minute |
+| 409 | `taking_over` | A machine is already taking over, or the main is about to serve: it is just starting, or stopped for a spare that didn't catch up. Try again in a minute |
+| 429 | `too_many_requests` | No tries left |
+
+If the main answers, `main_is_off` changes nothing: it stops first, and nothing is lost. Only the
+[command](#running-it) on the spare can go past a machine that answers, when that one hangs while it takes over.
+
+#### Removals and copies
+
+After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
+account, a change to a role, an owner or the permissions of a channel, and deleting an invite or a guest pass, a server
+with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
+
+| Header | Meaning |
+| --- | --- |
+| `null9-change` | What this change is called, such as `0.1.0/16B3D48` |
+| `null9-copied-to` | The numbers of the spares that have it, separated by commas. Empty if there is none yet: "Not on the spare yet" |
+
+The change counts at once in any case. Without the headers, nobody knows whether a spare has it.
+
+`GET /machines/has?change=0.1.0/16B3D48` answers `in_charge` and `machines`. `in_charge` is `false` if another machine took over
+without this change. Then the app offers to do it again. `machines` are the spares that have it by now.
 
 ### Two-factor sign-in
 
@@ -242,7 +323,7 @@ without padding.
   | Part | Bytes | Content |
   | --- | --- | --- |
   | Label | 27 | `Null9 certificate check v1` in ASCII, then one zero byte |
-  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages |
+  | Purpose | 1 | 1 to sign in, 2 for a change to the second step, 3 to add this certificate, 4 to update the server, 5 to [start over](#private-messages) with private messages, 6 to let a [spare take over](#taking-over) |
   | Host length | 2 | Length of the next part |
   | Host | 1 to 253 | The server's name in lower case and ASCII (punycode), without a port or a last dot |
   | Account | 16 | `account_id` |
@@ -2366,7 +2447,8 @@ nobody else, not even the person themselves:
 | --- | --- |
 | Failed sign-ins from one address for one username | 10, then 1 a minute |
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
-| Reading `about` or looking at a guest pass from one address, together | 60, then 1 a second |
+| Reading `about` or looking at a guest pass from one address, and anything under `/takeover`, together | 60, then 1 a second |
+| Wrong passwords and second steps for letting a spare take over, for one username from any address | 5, then 1 every 12 minutes |
 | Registrations, tries at `setup`, uses of a guest pass and wrong codes for one, from one address, together | 20, then 1 a minute |
 | Guest passes open on one server | 50 |
 | Guests in one call | 10 |
@@ -2433,7 +2515,11 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
-| `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
+| `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
+| `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
+| `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back |
+| `NULL9_MACHINES` | A JSON file with `group`, a random UUID, and `machines`. Each has a `number`, the `address` for apps, and for the other machines `ask`, where this server reaches them through an encrypted tunnel, such as `http://spare-way:9002`. The server reads it again each time |
+| `LIVEKIT_PUBLIC_URL` | Where apps reach the LiveKit of this machine, such as `wss://voice.example`. It doesn't have to be `NULL9_DOMAIN`, which stays the same on a spare |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
@@ -2457,6 +2543,7 @@ null9-server create-admin ann
 null9-server reset-password ann
 null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
+null9-server take-over --main-is-off
 null9-server healthcheck
 null9-server check-backups
 ```
@@ -2468,9 +2555,14 @@ their authenticator app or security keys, and their recovery codes.
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a
 member of all of them.
 
+`take-over` lets a spare [take over](#several-machines), also with an old copy. It needs no account, and asks the server that
+runs on the same machine. Without `--main-is-off`, it only does so if the main answers and stops first. If the copy is more than an hour old,
+everyone has to sign in again.
+
 `check-backups` runs until it is stopped, next to the [nightly backups](self-hosting.md#back-up-every-night). When a
 backup was restored into the database that `DATABASE_URL` names and a table `backup_check.answer` is there, it
 starts the server on that database for a moment. It then writes `ok`, `failed`, or `older` if the
 database is from a newer version. Never point it at the real database.
 
-`GET /healthz` answers `200` when the server and its database work.
+`GET /healthz` answers `200` when the server and its database work. While another machine is in charge, it says only that
+the server runs.
