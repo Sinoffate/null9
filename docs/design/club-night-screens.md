@@ -175,6 +175,8 @@ For [#657](https://github.com/Sinoffate/null9/issues/657).
 
 ![Hiding or reporting it, in the menu of the channel](desktop-background-menu.png)
 
+- **The menu opens** with a right click or a long press on the channel, in the list or on its name at the top of the page.
+  Whoever wants a picture gone is looking at the page.
 - **"Hide the background here"** is for one channel, on this device. For all channels there is a switch on the page
   "Look", under "What others may show you". Nobody is told of either.
 - **"Report the background…"** is there only for a picture. It works like
@@ -253,6 +255,7 @@ For [#656](https://github.com/Sinoffate/null9/issues/656).
 - **Everything is there** except hotkeys and the window for OBS, which a phone has no use for. The runner has
   a large "Split" instead.
 - **Beside a stream,** an open prediction takes the place of the chat, as a bingo card does, and the picture stays above it.
+- **The menu of a channel** opens with a long press on its name at the top, because the list is not in view there.
 - **Who finished a part** of the club is on the page of that part.
 - **On the locked screen** a mention from a closed talk names only the club.
 
