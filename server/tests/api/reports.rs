@@ -17,6 +17,7 @@ use crate::{
     common::{Client, Live, PASSWORD, TestServer, text},
     emoji,
     files::{on_disk, wait_until_empty},
+    free_times,
 };
 
 /// Ann owns the server. Mia and Mo may handle reports, and Mia ranks above Mo. Bob, Cy and Dan are
@@ -114,7 +115,7 @@ impl Scene {
             update_dir: None,
             domain: None,
             guests: true,
-            machine: Machine::real(None, None, None),
+            machine: Machine::real(None, None, None, None),
             spare: None,
         };
         App::new(self.server.db.clone(), config)
@@ -449,7 +450,7 @@ async fn hiding_ends_a_pin_and_showing_again_brings_back_the_emoji(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn showing_again_brings_back_a_roll_and_a_poll_that_nobody_can_edit(db: PgPool) {
+async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
     let s = Scene::start(db).await;
     let hide_and_show = async |message: &str| {
         let code = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
@@ -469,6 +470,25 @@ async fn showing_again_brings_back_a_roll_and_a_poll_that_nobody_can_edit(db: Pg
     assert_eq!((&gone["body"], &gone["roll"]), (&json!(""), &Value::Null));
     assert!(sent["roll"].is_object());
     assert_eq!((&shown["body"], &shown["roll"]), (&sent["body"], &sent["roll"]));
+
+    let form = json!({ "name": "Bug", "fields": [{ "kind": "line", "name": "What" }] });
+    let form = s.ann.post(&format!("/channels/{}/forms", s.channel), form).await.ok(201);
+    let answer = json!({ "field_id": form["fields"][0]["id"], "value": "It broke" });
+    let filled = json!({ "form": { "id": form["id"], "version": 1, "answers": [answer] } });
+    let sent = s.dan.post_message(&s.channel, filled).await.ok(201);
+    let (_, gone, shown) = hide_and_show(&text(&sent["id"])).await;
+    assert_eq!((&gone["body"], &gone["form"]), (&json!(""), &Value::Null));
+    assert!(sent["form"].is_object());
+    assert_eq!((&shown["body"], &shown["form"]), (&sent["body"], &sent["form"]));
+
+    let question = free_times::ask(&s.dan, &s.channel).await;
+    let sent = s.dan.get(&format!("/messages/{question}")).await.ok(200);
+    let marks = json!(["2222", "0000"]);
+    free_times::answer(&s.bob, &question, marks, &Value::Null).await.ok(200);
+    let (reported, gone, shown) = hide_and_show(&question).await;
+    assert_eq!(reported, "Finish the last dungeon");
+    assert_eq!((&gone["body"], &gone["free_times"]), (&json!(""), &Value::Null));
+    assert_eq!((&shown["body"], &shown["free_times"]), (&sent["body"], &sent["free_times"]));
 
     let poll = json!({ "answers": ["Yes", "No"], "several": true, "minutes": 60 });
     let sent = s.dan.post_message(&s.channel, json!({ "body": "Raid?", "poll": poll })).await;

@@ -267,13 +267,19 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
     if there.server_id != access.server_id || message.deleted {
         return Err(Error::NotFound);
     }
+    // Without what the server adds for older apps.
+    let text = match (message.poll, message.free_times) {
+        (Some(poll), _) => poll.written(),
+        (_, Some(question)) => question.written(),
+        _ => message.body,
+    };
     Ok(Target {
         kind,
         user_id: message.author_id,
         channel_id: Some(message.channel_id),
         message_id: Some(message_id),
         file_id: body.file_id,
-        body: message.poll.map_or(message.body, |poll| poll.written()),
+        body: text,
         sent_at: Some(message.created_at),
     })
 }

@@ -14,6 +14,8 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../tournaments/match_notices.dart';
+import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import 'direct_notice.dart';
 import 'host_warnings.dart';
@@ -68,6 +70,11 @@ class AppNotifications {
         session: () => _session,
         open: _openedEvents.add,
         isHeldBack: () => _app.streamerMode.holdsBack,
+      );
+      _matches = MatchNotices(
+        notifier: _notifier!,
+        settings: _store.settings,
+        open: _openedMatches.add,
       );
       unawaited(_notifier!.start());
       if (_phone case final phone?) {
@@ -129,6 +136,7 @@ class AppNotifications {
   final ServerNotificationSettings _store;
   Notifier? _notifier;
   EventNotices? _events;
+  MatchNotices? _matches;
 
   /// Null on a computer.
   PhoneNotifications? phone;
@@ -156,6 +164,7 @@ class AppNotifications {
 
   final _openedChats = _Clicks<DirectChat>();
   final _openedEvents = _Clicks<EventNotice>();
+  final _openedMatches = _Clicks<ReadyMatch>();
 
   /// Private conversations, as long as the app shows them.
   DirectMessages? _direct;
@@ -184,6 +193,9 @@ class AppNotifications {
   /// Private conversations whose notification was clicked.
   Stream<DirectChat> get openedChats => _openedChats.stream;
 
+  /// Matches whose notification was clicked.
+  Stream<ReadyMatch> get openedMatches => _openedMatches.stream;
+
   void _onApp() {
     final session = _app.session;
     if (!_app.isStarting) phone?.use(session);
@@ -205,8 +217,10 @@ class AppNotifications {
     _healthOpened.forget();
     _openedChats.forget();
     _openedEvents.forget();
+    _openedMatches.forget();
     if (_session != null) {
       _events?.clearAll();
+      _matches?.clearAll();
       unawaited(_notifier?.clearAll());
     }
     _session = session;
@@ -224,6 +238,7 @@ class AppNotifications {
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.eventNotices.listen(_onEvent),
+        session.readyMatches.listen(_onMatch),
         session.reads.listen((mark) => notifier.read(mark.id, mark.seq)),
         session.deletions.listen((id) {
           _waiting.removeWhere((arrival) => arrival.message.id == id);
@@ -233,6 +248,7 @@ class AppNotifications {
           _waiting.removeWhere((arrival) => arrival.channel.id == id);
           notifier.lostChannel(id);
           _events!.lostChannel(id);
+          _matches!.lostChannel(id);
         }),
       ],
     ];
@@ -312,6 +328,7 @@ class AppNotifications {
   void _onStreamerMode() {
     if (!_app.streamerMode.holdsBack) return _events?.showHeld();
     _events?.hold();
+    _matches?.clearAll();
     unawaited(_notifier?.hold());
     unawaited(_notifier?.clearPoke());
   }
@@ -423,6 +440,7 @@ class AppNotifications {
     _waiting.clear();
     _events!.clearAll();
     _waitingDirect.clear();
+    _matches!.clearAll();
     unawaited(_notifier!.clearAll());
   }
 
@@ -438,6 +456,20 @@ class AppNotifications {
     final session = _session;
     await _store.current;
     if (session == _session) _events!.arrived(notice);
+  }
+
+  /// Tells someone who is looking at another app. In Null9 it shows by itself.
+  Future<void> _onMatch(ReadyMatch match) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    _matches!.show(match);
   }
 
   void _onQuietEvents(List<EventNotice> notices) =>
@@ -462,6 +494,7 @@ class AppNotifications {
     _store.use(null);
     _opened.close();
     _openedEvents.close();
+    _openedMatches.close();
     _healthOpened.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());

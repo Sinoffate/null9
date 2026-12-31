@@ -14,8 +14,8 @@ nothing is sent between two people: `trial.py` plays both the friend and the gam
 
 **It works, if the app can always tell which window is in front.** Both SDL 2 and SDL 3 see an
 ordinary gamepad on Ubuntu 24.04, Ubuntu 26.04 and Arch, with every button in its place, and
-without any setup by the game or the person. How the app knows the window in front is not tried
-yet, and it decides whether this can be built. See below.
+without any setup by the game or the person. The [front window trial](../front-window/README.md)
+says on which desktops it can.
 
 **The delay is far below what a person can notice.** Measured on 2026-12-30 on GitHub's machines,
 with 1000 presses in each of the three systems, three times:
@@ -54,10 +54,8 @@ built:
 - **It warns about KDE's and Steam's own use of gamepads,** and finds out where it can whether they
   are on.
 
-**Wayland is the open question.** There, a program can't simply ask which window is in front, and
-most desktops now use Wayland. Without an answer, passing the controller stays paused there.
-Many games still run through X11 inside Wayland, which may show enough. The next step is to try
-that, with GNOME and KDE.
+**The app can know which window is in front** on GNOME and KDE, with limits on GNOME. The
+[front window trial](../front-window/README.md) has the answer for each desktop.
 
 ## What it takes in
 
