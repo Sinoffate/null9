@@ -7,10 +7,11 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
-| Calls, messages and files between two people who [connect directly](direct-connections.md) (planned for step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Calls, messages and files between two people who [connect directly](direct-connections.md) (the server's part is built, the app's comes with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -56,6 +57,10 @@ server does:
   asks too often gets only the last resort one, and can't use up the others.
 - **A refusal never says why.** A block, a setting, no server in common, an account that is gone and one
   that never was all get the same answer.
+- **It helps two devices to connect directly,** only if both people accepted each other and turned that on. What it
+  passes on for that holds internet addresses, and is neither stored nor logged. The sender can't tell whether it was passed on. A message that then goes directly leaves only its
+  size and SHA-256 on the server.
+- **It deletes a sealed file once every device has it,** and after 30 days at the latest.
 - **What it still knows:** who is in which conversation, on how many devices, who sends when and
   roughly how much, and who has blocked whom.
 - **A member can hold up a conversation** with a changed app: part of a commit can be checked only by
@@ -515,6 +520,11 @@ No other company passes notifications on, so none can see them, or that there ar
   choose to show them.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
+- The sleep timer of a call runs on the device alone, and tells the server nothing but that the
+  person left. To know who has been quiet, it uses only what the call already tells the app about
+  the person's own voice: it opens no microphone, and hears nothing from one that is off. Its
+  notification names nobody and no channel. So a locked phone shows it whole, and anyone who holds
+  the phone can press "Stay" or "Leave now" there.
 
 ## Planned, not built
 

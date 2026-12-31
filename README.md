@@ -60,6 +60,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
 | How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |
+| How the whiteboard, dice and tournaments look | [Screens for the whiteboard, dice and tournaments](docs/design/table-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |
